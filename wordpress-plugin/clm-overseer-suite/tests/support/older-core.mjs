@@ -1,0 +1,124 @@
+/**
+ * A stand-in for the ./core a page opened before the shared web UI builders moved into it.
+ *
+ * The browser keeps the first ./core a page loads for as long as the page stays open, and the
+ * administrator shell is loaded later, so a page opened before an update runs the newer shell
+ * against its older core (see newerCoreFunction in admin-web-app.mjs). That core had everything
+ * the current one has except these builders, which the shell then draws with its own copies.
+ */
+import { readFile } from 'node:fs/promises';
+
+/** What ./core gained when the shared web UI builders moved into it, what draws the Overview and More since, the drafts of the schedules, the groups that take turns, and the request to look at the family's emergency info. */
+export const SHARED_UI_BUILDER_EXPORTS = Object.freeze([
+	'COMING_UP_FIRST',
+	'DRAFT_BADGE',
+	'FIELD_SERVICE_GROUP_TURNS_WORDING',
+	'NOT_PUBLISHED_YET',
+	'SCHEDULE_DRAFT_ARCHIVED_TEXT',
+	'SCHEDULE_DRAFT_KINDS',
+	'SCHEDULE_DRAFT_NAMES',
+	'SCHEDULE_PUBLISH_UNCERTAIN_TEXT',
+	'TOP_NOTICES',
+	'awayDatesAddForm',
+	'awayDatesPeriodList',
+	'awayDaysLabel',
+	'classifySchedulePublishFailure',
+	'createNoticePreviews',
+	'createNoticeProposalsView',
+	'createNotificationOfferController',
+	'daysAwayText',
+	'emergencyInfoRequestAnswered',
+	'emergencyInfoRequestCard',
+	'fieldServiceDateGroup',
+	'fieldServiceFirstGroupTurn',
+	'fieldServiceGroupTurnsFrom',
+	'fieldServiceGroupTurnsText',
+	'fieldServiceMeetingByKey',
+	'fieldServiceSkipHint',
+	'fieldServiceTurnRequest',
+	'fieldServiceTurnState',
+	'formatOfflineFollowUpText',
+	'isNoticeOpened',
+	'matchBrowserBar',
+	'monthlyReportPromptText',
+	'monthlyReportRow',
+	'moreMenuGroups',
+	'noticeBoardRights',
+	'noticeFileLabels',
+	'noticeFileView',
+	'noticeFingerprint',
+	'noticeProposalRequests',
+	'notificationsSettingsCard',
+	'openedNoticesNow',
+	'overviewComingUp',
+	'overviewDateLine',
+	'overviewFirstRows',
+	'overviewHeaderWithoutPart',
+	'overviewHero',
+	'overviewIcon',
+	'overviewNextPart',
+	'overviewPartDetails',
+	'overviewPartFlags',
+	'overviewRow',
+	'overviewRowList',
+	'overviewRowText',
+	'overviewSavedCopyNote',
+	'overviewSection',
+	'overviewTopNotices',
+	'parseEmergencyInfoConfirmation',
+	'parseNoticeProposals',
+	'parseScheduleDraftDetail',
+	'parseScheduleDrafts',
+	'parseTalkDraftRoles',
+	'parseUnpublishedMonths',
+	'personalTerritoryCardTitle',
+	'personalTerritoryDetailSection',
+	'personalTerritoryDueBadge',
+	'personalTerritoryMapNodes',
+	'personalTerritoryRequestStatusCard',
+	'personalTerritoryReturnFlow',
+	'personalTerritoryViewState',
+	'pioneerLogReportBlock',
+	'pioneerMonthText',
+	'readOpenedNotices',
+	'renderLoadErrorState',
+	'sameSelfEmergencyRecord',
+	'scheduleDraftNeed',
+	'scheduleDraftWords',
+	'scheduleMonthLabel',
+	'scheduleNotPublished',
+	'scheduleNotPublishedText',
+	'scheduleOfflineFollowUpGroups',
+	'scheduleOwnerMonth',
+	'schedulePublishWentThrough',
+	'schedulePublishWords',
+	'schedulePublishedText',
+	'selfEmergencyNotSavedText',
+	'shepherdingHouseholdPicker',
+	'shepherdingVisitorPicker',
+	'shepherdingVisitorText',
+	'specialTerritoryTypeLabel',
+	'territoryTypeBadge',
+	'territoryTypeFilterBar',
+	'topNoticeSnippet',
+	'topNotices',
+	'unpublishedScheduleKinds',
+	'witnessingShiftsStatus',
+]);
+
+/** Today's core source with the shared UI builders no longer exported: the older core, as far as the shell can tell. */
+export async function coreWithoutSharedUiBuilders() {
+	const today = await readFile(new URL('../../assets/participant-web-core-v1.mjs', import.meta.url), 'utf8');
+	const left = new Set(SHARED_UI_BUILDER_EXPORTS);
+	const older = today.replace(
+		/^export ((?:async )?(?:function|const|let|class) ([A-Za-z0-9_$]+))/gm,
+		(whole, declaration, name) => {
+			if (!left.has(name)) return whole;
+			left.delete(name);
+			return declaration;
+		}
+	);
+	// A builder renamed or removed since would leave this stand-in proving nothing.
+	if (left.size > 0) throw new Error(`./core no longer exports ${[...left].join(', ')}: update SHARED_UI_BUILDER_EXPORTS.`);
+	return older;
+}

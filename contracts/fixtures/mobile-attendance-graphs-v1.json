@@ -1,0 +1,104 @@
+{
+  "description": "Admin attendance graphs (plugin 0.1.181, app 0.30.0). GET /clm-mobile/v1/attendance/service-year and GET /clm-mobile/v1/attendance/recent, both under the existing attendance:read scope (since plugin 0.1.215 an active elder's connected device may read them too; no scope was added), and the graphs flag the phone's GET/PUT /attendance answers carry. Since plugin 0.1.311 (app 0.85.0) every month's midweek and weekend also have inPerson and online, each {meetings, total, average} of the meetings where that count was entered, and every recent meeting has inPersonAttendance and onlineAttendance (null when not entered). An older plugin leaves those keys out, which the apps read as no split; everything else is as before. Read by the plugin's PHP tests (the server's keys), the Android JsonCodec tests and the iPhone/iPad admin web app's vitest suite (what they parse).",
+  "monthFlag": {
+    "month": 11,
+    "year": 2026,
+    "meetings": [],
+    "graphs": true,
+    "split": true
+  },
+  "serviceYear": {
+    "serviceYear": 2027,
+    "months": [
+      {
+        "month": 9,
+        "year": 2026,
+        "midweek": { "meetings": 4, "total": 412, "average": 103, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } },
+        "weekend": { "meetings": 4, "total": 520, "average": 130, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } }
+      },
+      {
+        "month": 10,
+        "year": 2026,
+        "midweek": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } },
+        "weekend": { "meetings": 4, "total": 540, "average": 135, "inPerson": { "meetings": 2, "total": 255, "average": 128 }, "online": { "meetings": 1, "total": 15, "average": 15 } }
+      },
+      {
+        "month": 11,
+        "year": 2026,
+        "midweek": { "meetings": 2, "total": 198, "average": 99, "inPerson": { "meetings": 2, "total": 189, "average": 95 }, "online": { "meetings": 2, "total": 9, "average": 5 } },
+        "weekend": { "meetings": 2, "total": 250, "average": 125, "inPerson": { "meetings": 2, "total": 223, "average": 112 }, "online": { "meetings": 2, "total": 27, "average": 14 } }
+      },
+      {
+        "month": 12,
+        "year": 2026,
+        "midweek": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } },
+        "weekend": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } }
+      },
+      {
+        "month": 1,
+        "year": 2027,
+        "midweek": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } },
+        "weekend": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } }
+      },
+      {
+        "month": 2,
+        "year": 2027,
+        "midweek": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } },
+        "weekend": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } }
+      },
+      {
+        "month": 3,
+        "year": 2027,
+        "midweek": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } },
+        "weekend": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } }
+      },
+      {
+        "month": 4,
+        "year": 2027,
+        "midweek": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } },
+        "weekend": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } }
+      },
+      {
+        "month": 5,
+        "year": 2027,
+        "midweek": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } },
+        "weekend": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } }
+      },
+      {
+        "month": 6,
+        "year": 2027,
+        "midweek": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } },
+        "weekend": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } }
+      },
+      {
+        "month": 7,
+        "year": 2027,
+        "midweek": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } },
+        "weekend": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } }
+      },
+      {
+        "month": 8,
+        "year": 2027,
+        "midweek": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } },
+        "weekend": { "meetings": 0, "total": 0, "average": null, "inPerson": { "meetings": 0, "total": 0, "average": null }, "online": { "meetings": 0, "total": 0, "average": null } }
+      }
+    ],
+    "averageAttendanceMonth": { "midweek": 101, "weekend": 130 },
+    "currentServiceYear": 2027
+  },
+  "recent": {
+    "today": "2026-11-15",
+    "from": "2025-11-16",
+    "to": "2026-11-15",
+    "meetings": [
+      { "kind": "midweek", "weekStart": "2025-11-17", "date": "2025-11-20", "attendance": 98, "inPersonAttendance": null, "onlineAttendance": null, "skipped": false, "circuitVisit": false },
+      { "kind": "weekend", "weekStart": "2025-11-17", "date": "2025-11-23", "attendance": 121, "inPersonAttendance": 121, "onlineAttendance": null, "skipped": false, "circuitVisit": false },
+      { "kind": "midweek", "weekStart": "2026-06-29", "date": "2026-07-02", "attendance": null, "inPersonAttendance": null, "onlineAttendance": null, "skipped": true, "circuitVisit": false },
+      { "kind": "weekend", "weekStart": "2026-06-29", "date": "2026-07-05", "attendance": null, "inPersonAttendance": null, "onlineAttendance": null, "skipped": true, "circuitVisit": false },
+      { "kind": "midweek", "weekStart": "2026-09-28", "date": "2026-09-29", "attendance": 110, "inPersonAttendance": null, "onlineAttendance": null, "skipped": false, "circuitVisit": true },
+      { "kind": "weekend", "weekStart": "2026-09-28", "date": "2026-10-04", "attendance": 142, "inPersonAttendance": 130, "onlineAttendance": 12, "skipped": false, "circuitVisit": false },
+      { "kind": "midweek", "weekStart": "2026-11-09", "date": "2026-11-12", "attendance": 101, "inPersonAttendance": 101, "onlineAttendance": 0, "skipped": false, "circuitVisit": false },
+      { "kind": "weekend", "weekStart": "2026-11-09", "date": "2026-11-15", "attendance": null, "inPersonAttendance": null, "onlineAttendance": null, "skipped": false, "circuitVisit": false }
+    ]
+  }
+}

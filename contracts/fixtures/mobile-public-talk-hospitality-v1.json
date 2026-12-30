@@ -1,0 +1,108 @@
+{
+  "_comment": "Who offered hospitality for a visiting speaker, as each device sees a talk's hospitality (plugin Public_Talk_Hospitality::states, sent in /schedule publicTalks, the Overview's next talk and an offer's answer). Only devices that manage public talks (Mobile::device_can_manage with public-talks:swap) get the hostName key, null until someone offers; publishers never see who. errors is WordPress's refusal when the publisher is away on the talk's date, or not with the congregation then: message answers an offer, hostMessage a coordinator who chooses that host or moves a talk that keeps them. Shared by the plugin's PHP tests, the Android app (JsonCodec publicTalkHospitality, hostShown) and the iPhone/iPad admin web app (normalizeTalk).",
+  "today": "2030-04-10",
+  "talks": [
+    {
+      "id": "talk-arranged",
+      "date": "2030-04-14",
+      "isLocal": false,
+      "status": "planned"
+    },
+    {
+      "id": "talk-no-offer",
+      "date": "2030-04-21",
+      "isLocal": false,
+      "status": "planned"
+    },
+    {
+      "id": "talk-local",
+      "date": "2030-04-28",
+      "isLocal": true,
+      "status": "planned"
+    }
+  ],
+  "hosts": [
+    {
+      "talk_id": "talk-arranged",
+      "participant_id": "participant-ada",
+      "first_name": "Ada",
+      "last_name": "Host"
+    }
+  ],
+  "views": {
+    "manager": {
+      "participantId": null,
+      "manager": true,
+      "states": {
+        "talk-arranged": {
+          "canOffer": false,
+          "arranged": true,
+          "mine": false,
+          "hostName": "Ada Host"
+        },
+        "talk-no-offer": {
+          "canOffer": false,
+          "arranged": false,
+          "mine": false,
+          "hostName": null
+        },
+        "talk-local": {
+          "canOffer": false,
+          "arranged": false,
+          "mine": false,
+          "hostName": null
+        }
+      }
+    },
+    "publisher": {
+      "participantId": "participant-ben",
+      "manager": false,
+      "states": {
+        "talk-arranged": {
+          "canOffer": true,
+          "arranged": true,
+          "mine": false
+        },
+        "talk-no-offer": {
+          "canOffer": true,
+          "arranged": false,
+          "mine": false
+        },
+        "talk-local": {
+          "canOffer": false,
+          "arranged": false,
+          "mine": false
+        }
+      }
+    },
+    "host": {
+      "participantId": "participant-ada",
+      "manager": false,
+      "states": {
+        "talk-arranged": {
+          "canOffer": true,
+          "arranged": true,
+          "mine": true
+        },
+        "talk-no-offer": {
+          "canOffer": true,
+          "arranged": false,
+          "mine": false
+        },
+        "talk-local": {
+          "canOffer": false,
+          "arranged": false,
+          "mine": false
+        }
+      }
+    }
+  },
+  "errors": {
+    "notAvailable": {
+      "status": 409,
+      "code": "clm_talk_assignee_ineligible",
+      "message": "You can't offer hospitality for this speaker, because you are away or not with the congregation on that date.",
+      "hostMessage": "Hospitality host must be with the congregation and available on the date of the talk."
+    }
+  }
+}

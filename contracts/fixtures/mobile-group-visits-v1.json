@@ -1,0 +1,272 @@
+{
+  "_comment": "Service Overseer group visits (plugin 0.1.206, schema 1.0.65, app 0.46.0), shared by the plugin (Group_Visits.php, Group_Visits_Export.php, Mobile.php, Mobile_Routes.php, Routes.php), the WordPress console (admin-app.js), the Android app (MobileApiClient, JsonCodec) and the iPhone/iPad web app (participant-web-core-v1.mjs, participant-web-app.mjs, admin-web-app.mjs). No new device scope: the signed routes use schedule:read and the server allows them only for an administrator device whose account is an exact Coordinator or Service Overseer holding every active group (rechecked fresh on every call); GET /schedule says so in canManageGroupVisits. Notes are encrypted and returned only in the managing bundle. On a save an absent key keeps the stored value; notes sent as null or empty clears them. rowVersion is required to change or remove a visit and a mismatch is 409 stale_row. Publishers see their own group's upcoming planned or postponed visits in GET /assignments (groupVisits), without notes; Group Overseers also get the group_overseer reminder, Secretaries see all upcoming visits with the secretary reminder, and Service Overseers see all upcoming visits.",
+  "routes": {
+    "bundle": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/group-visits",
+      "scope": "schedule:read",
+      "query": [
+        "from",
+        "to"
+      ]
+    },
+    "save": {
+      "method": "PUT",
+      "path": "/clm-mobile/v1/group-visits",
+      "scope": "schedule:read",
+      "bodyKeys": [
+        "id",
+        "rowVersion",
+        "groupId",
+        "startDate",
+        "endDate",
+        "status",
+        "notes"
+      ]
+    },
+    "generate": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/group-visits/generate",
+      "scope": "schedule:read",
+      "bodyKeys": [
+        "startDate",
+        "interval",
+        "count",
+        "groupIds",
+        "skipCongregationEvents",
+        "save"
+      ]
+    },
+    "remove": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/group-visits/{id}/delete",
+      "scope": "schedule:read",
+      "bodyKeys": [
+        "rowVersion"
+      ]
+    },
+    "schedulePdf": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/group-visits/schedule-pdf",
+      "scope": "schedule:read",
+      "query": [
+        "from",
+        "to"
+      ]
+    },
+    "browserBundle": {
+      "method": "GET",
+      "path": "/clm/v1/group-visits"
+    },
+    "browserSave": {
+      "method": "PUT",
+      "path": "/clm/v1/group-visits"
+    },
+    "browserGenerate": {
+      "method": "POST",
+      "path": "/clm/v1/group-visits/generate"
+    },
+    "browserRemove": {
+      "method": "POST",
+      "path": "/clm/v1/group-visits/{id}/delete"
+    },
+    "browserSchedulePdf": {
+      "method": "GET",
+      "path": "/clm/v1/group-visits/schedule-pdf"
+    }
+  },
+  "limits": {
+    "maxRangeDays": 1100,
+    "defaultPastDays": 365,
+    "defaultFutureDays": 550,
+    "maxSpanDays": 7,
+    "maxVisits": 400,
+    "maxGenerateCount": 24,
+    "notesMaxChars": 4000,
+    "statuses": [
+      "planned",
+      "completed",
+      "postponed",
+      "cancelled"
+    ],
+    "intervals": [
+      "monthly",
+      "every_2_weeks",
+      "every_3_weeks",
+      "every_4_weeks"
+    ],
+    "overviewStatuses": [
+      "planned",
+      "postponed"
+    ],
+    "overviewDays": 180,
+    "overviewMaxVisits": 12,
+    "reminderRoles": [
+      "group_overseer",
+      "secretary"
+    ]
+  },
+  "scheduleFlags": {
+    "_comment": "GET /schedule adds this flag (absent before plugin 0.1.206 = false).",
+    "canManageGroupVisits": true
+  },
+  "bundle": {
+    "today": "2026-11-24",
+    "from": "2025-11-24",
+    "to": "2028-05-27",
+    "groups": [
+      {
+        "id": 1,
+        "name": "Group 1"
+      },
+      {
+        "id": 2,
+        "name": "Group 2"
+      },
+      {
+        "id": 3,
+        "name": "Group 3"
+      },
+      {
+        "id": 4,
+        "name": "Group 4"
+      }
+    ],
+    "visits": [
+      {
+        "id": "group-visit-1",
+        "rowVersion": 2,
+        "groupId": 4,
+        "groupName": "Group 4",
+        "startDate": "2026-12-05",
+        "endDate": "2026-12-06",
+        "status": "planned",
+        "notes": "Review pioneering applications"
+      },
+      {
+        "id": "group-visit-2",
+        "rowVersion": 1,
+        "groupId": 3,
+        "groupName": "Group 3",
+        "startDate": "2027-01-16",
+        "endDate": "2027-01-17",
+        "status": "planned",
+        "notes": null
+      }
+    ]
+  },
+  "saveCreate": {
+    "request": {
+      "groupId": 2,
+      "startDate": "2027-02-13",
+      "endDate": "2027-02-14",
+      "status": "planned",
+      "notes": ""
+    },
+    "responseKeys": [
+      "id",
+      "rowVersion",
+      "groupId",
+      "groupName",
+      "startDate",
+      "endDate",
+      "status",
+      "notes"
+    ]
+  },
+  "saveUpdate": {
+    "_comment": "Marking a group visit done; dates, group and notes are kept.",
+    "request": {
+      "id": "group-visit-1",
+      "rowVersion": 2,
+      "status": "completed"
+    },
+    "responseRowVersion": 3
+  },
+  "generate": {
+    "request": {
+      "startDate": "2026-12-05",
+      "interval": "monthly",
+      "count": 4,
+      "groupIds": [
+        4,
+        3,
+        2,
+        1
+      ],
+      "skipCongregationEvents": true,
+      "save": false
+    },
+    "response": {
+      "saved": false,
+      "visits": [
+        {
+          "groupId": 4,
+          "groupName": "Group 4",
+          "startDate": "2026-12-05",
+          "endDate": "2026-12-06",
+          "status": "planned"
+        }
+      ],
+      "skippedEvents": [
+        {
+          "date": "2027-01-02",
+          "label": "Circuit Assembly",
+          "type": "assembly"
+        }
+      ],
+      "alreadyPlanned": [
+        {
+          "groupId": 1,
+          "groupName": "Group 1",
+          "startDate": "2027-03-06",
+          "endDate": "2027-03-07",
+          "status": "planned"
+        }
+      ]
+    }
+  },
+  "remove": {
+    "path": "/clm-mobile/v1/group-visits/group-visit-1/delete",
+    "request": {
+      "rowVersion": 2
+    },
+    "response": {
+      "success": true
+    }
+  },
+  "errors": {
+    "stale_row": 409,
+    "not_found": 404,
+    "group_visits_forbidden": 403,
+    "group_inactive": 409,
+    "invalid_date_range": 400,
+    "span_too_long": 400,
+    "date_out_of_range": 400,
+    "invalid_status": 400,
+    "invalid_interval": 400,
+    "notes_too_long": 400,
+    "range_too_long": 400,
+    "too_many_visits": 409,
+    "no_groups": 409,
+    "invalid_request": 400,
+    "no_free_date": 409
+  },
+  "assignments": {
+    "_comment": "GET /assignments adds groupVisits: upcoming planned or postponed group visits (endDate >= today, startDate <= today + overviewDays, at most overviewMaxVisits). Regular publishers see their own group; Group Overseers also receive the group_overseer reminder; Secretaries see all groups with the secretary reminder; Service Overseers see all groups. Absent before plugin 0.1.206 (treat as empty). Never includes notes.",
+    "groupVisits": [
+      {
+        "id": "group-visit-1",
+        "groupId": 4,
+        "groupName": "Group 4",
+        "startDate": "2026-12-05",
+        "endDate": "2026-12-06",
+        "status": "planned",
+        "forOwnGroup": true,
+        "reminders": [
+          "group_overseer"
+        ]
+      }
+    ]
+  }
+}

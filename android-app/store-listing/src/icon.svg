@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="18 18 72 72">
+  <!-- The launcher icon (res/drawable/ic_launcher_foreground.xml on @color/brand_primary),
+       cropped to the 72-unit area launchers show. Play adds the rounded corners. -->
+  <rect x="0" y="0" width="108" height="108" fill="#0E4C8A"/>
+  <g transform="translate(54 54) scale(0.72) translate(-54 -54)">
+    <path fill="#FFFFFF" d="M31,31h46a5,5 0,0 1,5 5v39a5,5 0,0 1,-5 5h-46a5,5 0,0 1,-5 -5v-39a5,5 0,0 1,5 -5z"/>
+    <path fill="#9CCCF8" d="M26,42h56v11h-56z"/>
+    <path fill="#0E4C8A" d="M38,24h6v14h-6zM64,24h6v14h-6zM37,60h12v7h-12zM57,60h14v7h-14z"/>
+  </g>
+</svg>

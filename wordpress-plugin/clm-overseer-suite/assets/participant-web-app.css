@@ -1,0 +1,5412 @@
+:root {
+  color-scheme: light;
+  --clm-app-bg: #f4f7fc;
+  --clm-app-surface: #ffffff;
+  --clm-app-surface-low: #f1f5fb;
+  --clm-app-surface-high: #e4ebf4;
+  --clm-app-text: #141f2b;
+  --clm-app-muted: #2e4258;
+  --clm-app-muted-subtle: #536579;
+  --clm-app-border: #aebdd1;
+  --clm-app-outline: #5c6f84;
+  --clm-app-control-border: var(--clm-app-outline);
+  --clm-app-accent: #0e4c8a;
+  --clm-app-accent-text: #ffffff;
+  --clm-app-accent-container: #d3e4fa;
+  --clm-app-on-accent-container: #0a3060;
+  /* The navy header of the Overview, and the text and buttons on it. */
+  --clm-app-hero: #0e4c8a;
+  --clm-app-on-hero: #ffffff;
+  --clm-app-focus: #d33f00;
+  --clm-app-warning-bg: #ffdf9e;
+  --clm-app-warning-border: #6e4a00;
+  --clm-app-warning-text: #4a3200;
+  /* Amber words on a card or the page ("Nobody yet"), with no amber behind them. */
+  --clm-app-amber-text: #6e4a00;
+  --clm-app-highlight-bg: #ffe9a8;
+  --clm-app-highlight-border: #6e4a00;
+  --clm-app-error: #9b1c1c;
+  --clm-app-on-error: #ffffff;
+  --clm-app-error-bg: #ffdad6;
+  --clm-app-error-text: #5f0808;
+  --clm-app-success: #137333;
+  --clm-app-chart-midweek: #2a78d6;
+  --clm-app-chart-weekend: #eb6834;
+  --clm-app-chart-total: var(--clm-app-text);
+  --clm-app-chart-in-person: #0a7d5c;
+  --clm-app-chart-online: #7a3fd0;
+  --clm-app-chart-grid: #dde4eb;
+  /*
+   * The page's side padding when connected: the title in the top bar, the words of the
+   * navy header and the cards all start there. Larger text does not make it wider.
+   */
+  --clm-page-side: min(0.75rem, 14px);
+  /*
+   * Room the connected shells keep clear of the top bar and the bottom bar:
+   * 52px minimum bar buttons (or the topbar's heading: a title of two lines and the
+   * line under it), bar padding/wrapping, 0.4rem focus ring clearance (0.2rem
+   * outline + 0.2rem offset), and safe areas.
+   */
+  --clm-topbar-offset: calc(max(52px, 4.25rem) + 1.2rem + 0.4rem + env(safe-area-inset-top));
+  --clm-bottom-nav-offset: calc(52px + 2.6rem + 0.4rem + env(safe-area-inset-bottom));
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  font-size: 18px;
+  line-height: 1.55;
+  -webkit-text-size-adjust: 100%;
+}
+
+:root[data-text-scale="small"] {
+  font-size: 15.3px;
+}
+
+:root[data-text-scale="default"] {
+  font-size: 18px;
+}
+
+:root[data-text-scale="large"] {
+  font-size: 20.7px;
+}
+
+:root[data-text-scale="extra_large"] {
+  font-size: 23.4px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--clm-app-bg);
+  overscroll-behavior-y: contain;
+}
+
+html:has(.clm-app-shell--connected) {
+  scroll-padding-top: var(--clm-topbar-offset);
+  scroll-padding-bottom: var(--clm-bottom-nav-offset);
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  color: var(--clm-app-text);
+  background: var(--clm-app-bg);
+  /* The bars and the navy header reach the edges of a wide screen; nothing scrolls sideways for it. */
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.clm-app-skip-link {
+  position: fixed;
+  z-index: 60;
+  top: max(0.75rem, env(safe-area-inset-top));
+  left: max(0.75rem, env(safe-area-inset-left));
+  padding: 0.75rem 1rem;
+  color: var(--clm-app-accent-text);
+  background: var(--clm-app-accent);
+  border-radius: 0.5rem;
+  font-weight: 700;
+  transform: translateY(-200%);
+}
+
+.clm-app-skip-link:focus {
+  transform: translateY(0);
+}
+
+/* Where the skip link goes: a frame around the whole page would say nothing. */
+#clm-participant-content:focus,
+#clm-participant-main:focus,
+#clm-admin-main:focus {
+  outline: none;
+}
+
+.clm-app-shell {
+  width: min(100% - 1.5rem, 48rem);
+  margin-inline: auto;
+  padding-top: max(1.25rem, env(safe-area-inset-top));
+  padding-bottom: max(2rem, env(safe-area-inset-bottom));
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+.clm-app-shell--connected {
+  width: min(100%, 56rem);
+  padding-top: 0;
+  padding-bottom: var(--clm-bottom-nav-offset);
+  padding-left: max(var(--clm-page-side), env(safe-area-inset-left));
+  padding-right: max(var(--clm-page-side), env(safe-area-inset-right));
+}
+
+#clm-connected-panel :is(a, button, input, select, textarea, summary, [tabindex]),
+#clm-admin-panel :is(a, button, input, select, textarea, summary, [tabindex]) {
+  scroll-margin-block: 0.4rem;
+}
+
+/*
+ * The top bar is sticky, so its own buttons always sit inside the scroll
+ * padding above. Without this, moving to one with Tab would scroll the page
+ * to "reveal" a button that is already in view. The negative margin cancels
+ * the padding for them (the ids keep this above the rule before it).
+ */
+#clm-connected-panel .clm-topbar :is(a, button, [tabindex]),
+#clm-admin-panel .clm-topbar :is(a, button, [tabindex]) {
+  scroll-margin-top: calc(-1 * var(--clm-topbar-offset));
+}
+
+.clm-app-shell--connected .clm-app-header {
+  display: none;
+}
+
+.clm-app-shell--connected #clm-app-message {
+  display: none;
+}
+
+/*
+ * A backstop: the script already keeps "Connect this device" hidden while a
+ * connection is open, and the connected shell hides it too. The class goes when
+ * the device disconnects or a saved connection needs a reset, and the card
+ * shows again.
+ */
+.clm-app-shell--connected #clm-pairing-panel {
+  display: none;
+}
+
+/*
+ * When launched from the Home Screen icon, suppress the Safari install card from
+ * the very first paint so an already-installed web app never flashes setup steps
+ * while checking its saved connection.
+ */
+@media (display-mode: standalone) {
+  #clm-install-panel {
+    display: none;
+  }
+}
+
+.clm-app-header {
+  margin-bottom: 1.5rem;
+}
+
+.clm-app-icon {
+  display: block;
+  width: 4.5rem;
+  height: 4.5rem;
+  margin-bottom: 1rem;
+  border-radius: 1rem;
+}
+
+.clm-app-eyebrow {
+  margin: 0 0 0.2rem;
+  color: var(--clm-app-accent);
+  font-size: 0.95rem;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  overflow-wrap: anywhere;
+}
+
+.clm-app-header h1 {
+  margin: 0;
+  font-size: clamp(1.85rem, 7vw, 2.75rem);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+}
+
+h2 {
+  margin: 0 0 0.65rem;
+  font-size: clamp(1.25rem, 4.5vw, 1.55rem);
+  line-height: 1.25;
+}
+
+p {
+  margin-block: 0.5rem;
+}
+
+.clm-app-summary {
+  max-width: 36rem;
+  margin-top: 0.7rem;
+  color: var(--clm-app-muted);
+  font-size: 1.05rem;
+}
+
+/* Home Screen tile preview on the Safari install card. */
+.clm-install-tile-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  width: fit-content;
+  margin: 0 auto 1.1rem;
+  padding: 0.85rem 1.25rem;
+  background: var(--clm-app-surface-low);
+  border: 1px solid var(--clm-app-border);
+  border-radius: 1rem;
+}
+
+.clm-install-tile-icon-wrap {
+  padding: 0.15rem;
+  background: var(--clm-app-surface);
+  border-radius: 1rem;
+  box-shadow: 0 0.25rem 0.65rem rgb(20 31 43 / 16%);
+}
+
+.clm-install-tile-icon {
+  display: block;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 0.85rem;
+}
+
+.clm-install-tile-label {
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--clm-app-text);
+  letter-spacing: -0.01em;
+}
+
+.clm-install-step-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.clm-install-step-icon {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  color: var(--clm-app-accent);
+}
+
+.clm-install-actions {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 1rem;
+}
+
+.clm-install-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 52px;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.clm-install-btn--primary {
+  color: var(--clm-app-accent-text);
+  background: var(--clm-app-accent);
+  border: 2px solid var(--clm-app-accent);
+}
+
+.clm-install-btn--secondary {
+  color: var(--clm-app-accent);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+}
+
+.clm-install-btn--secondary:hover {
+  background: var(--clm-app-surface-low);
+}
+
+.clm-install-btn-icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.clm-install-status {
+  margin: 0.5rem 0 0;
+  color: var(--clm-app-accent);
+  font-size: 0.94rem;
+  font-weight: 650;
+}
+
+.clm-install-copy-fallback {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.25rem;
+}
+
+.clm-install-copy-fallback label {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.clm-install-url-input {
+  width: 100%;
+  min-height: 52px;
+  padding: 0.7rem 0.9rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.65rem;
+  font: inherit;
+  font-size: max(16px, 0.94rem);
+}
+
+.clm-install-complete {
+  margin-top: 1rem;
+  padding: 0.85rem 1rem;
+  color: var(--clm-app-on-accent-container);
+  background: var(--clm-app-accent-container);
+  border-radius: 0.75rem;
+  font-weight: 650;
+}
+
+.clm-install-complete p {
+  margin: 0;
+}
+
+/*
+ * Empty, the install status regions stay out of sight but mounted in the
+ * accessibility tree: screen readers miss the first update of a live region
+ * that was display: none until text was written.
+ */
+.clm-install-status[hidden],
+.clm-install-complete[hidden] {
+  position: absolute;
+  display: block !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+  pointer-events: none;
+}
+
+.clm-install-footer-note {
+  margin-top: 1.25rem;
+  margin-bottom: 0;
+  text-align: center;
+}
+
+/* Sticky top bar and fixed bottom navigation for connected iOS/iPadOS apps. */
+.clm-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-inline: calc(-1 * max(var(--clm-page-side), env(safe-area-inset-left)));
+  margin-bottom: 0.75rem;
+  padding-top: max(0.6rem, env(safe-area-inset-top));
+  padding-bottom: 0.6rem;
+  /* The bar goes to the edges of the page, and its title starts where the page does. */
+  padding-left: max(var(--clm-page-side), env(safe-area-inset-left));
+  padding-right: max(0.85rem, env(safe-area-inset-right));
+  background: var(--clm-app-surface-high);
+}
+
+/* On an iPad or a computer the bars' colour carries on to the edges of the screen. */
+.clm-topbar::before,
+.clm-app-nav.clm-bottom-nav::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(50% - 50vw);
+  z-index: -1;
+  background: inherit;
+}
+
+/*
+ * The Overview opens with a navy header (.clm-hero): the top bar above it is
+ * navy too, so the two read as one. Every other page keeps the light bar.
+ */
+.clm-app-connected:has(:not([hidden]) > .clm-hero) > .clm-topbar {
+  --clm-app-focus: var(--clm-app-on-hero);
+  margin-bottom: 0;
+  color: var(--clm-app-on-hero);
+  background: var(--clm-app-hero);
+}
+
+.clm-app-connected:has(:not([hidden]) > .clm-hero) > .clm-topbar :is(.clm-topbar-sub, .clm-topbar-inbox, .clm-topbar-refresh) {
+  color: inherit;
+}
+
+.clm-topbar-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The name of the page: on a second line rather than cut. */
+.clm-topbar-title {
+  display: -webkit-box;
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 750;
+  line-height: 1.25;
+  letter-spacing: normal;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.clm-topbar-sub {
+  margin: 0.1rem 0 0;
+  color: var(--clm-app-muted);
+  font-size: 0.88rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* What does not fit beside the first words goes to a second line, which is not shown. */
+.clm-topbar-sub:has(> .clm-topbar-sub-extra) {
+  display: flex;
+  flex-wrap: wrap;
+  max-height: 1.25em;
+}
+
+.clm-topbar-sub > span {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.clm-topbar-back,
+.clm-topbar-inbox,
+.clm-topbar-refresh {
+  flex: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-width: 52px;
+  min-height: 52px;
+  padding: 0.45rem 0.7rem;
+  color: var(--clm-app-accent);
+  background: var(--clm-app-surface-low);
+  border: 1.5px solid var(--clm-app-control-border);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/*
+ * On a phone the page's own title needs the room beside the bell and Refresh: the
+ * way back shows only its arrow, what is between them does not grow with the text
+ * size, and the longest word ("Shepherding") still fits the narrowest screen whole.
+ */
+@media (max-width: 30rem) {
+  .clm-topbar {
+    gap: 8px;
+    padding-right: max(12px, env(safe-area-inset-right));
+  }
+
+  .clm-topbar-title {
+    font-size: min(1.2rem, 7.5vw);
+  }
+
+  .clm-topbar-back {
+    padding-inline: 0;
+  }
+
+  .clm-topbar-back > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+/* The bell and Refresh are plain icons; the two together stay 52px wide each to touch. */
+.clm-topbar-inbox,
+.clm-topbar-refresh {
+  padding: 0;
+  width: 52px;
+  color: var(--clm-app-text);
+  background: transparent;
+  border-color: transparent;
+}
+
+.clm-topbar-inbox + .clm-topbar-refresh {
+  margin-left: -0.5rem;
+}
+
+/* Three of them beside the title leave it a third of the narrowest phones. */
+@media (max-width: 22.5rem) {
+  .clm-topbar-back,
+  .clm-topbar-inbox,
+  .clm-topbar-refresh {
+    min-width: 44px;
+    padding-inline: 0;
+  }
+
+  .clm-topbar-inbox,
+  .clm-topbar-refresh {
+    width: 44px;
+  }
+
+  /* As high as it is wide: a circle here too. */
+  .clm-topbar-back {
+    width: 44px;
+    min-height: 44px;
+    padding-block: 0;
+  }
+}
+
+/* The Inbox is the page shown: the same pill as behind the bottom bar's icon. */
+.clm-topbar-inbox.is-active {
+  color: var(--clm-app-on-accent-container);
+  background: var(--clm-app-accent-container);
+}
+
+.clm-topbar-badge {
+  position: absolute;
+  top: min(0.2rem, 4px);
+  right: min(0.2rem, 4px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* The bell's button does not grow with the text either: the number would cover the bell. */
+  min-width: min(1.15rem, 24px);
+  height: min(1.15rem, 24px);
+  padding: 0 min(0.3rem, 6px);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--clm-app-error);
+  color: var(--clm-app-on-error);
+  font-size: min(0.68rem, 14px);
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.clm-topbar-icon {
+  width: min(1.5rem, 32px);
+  height: min(1.5rem, 32px);
+}
+
+.clm-app-shell[aria-busy="true"] .clm-topbar-refresh .clm-topbar-icon {
+  animation: clm-spin 0.9s linear infinite;
+}
+
+@keyframes clm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.clm-app-nav.clm-bottom-nav {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 50;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.2rem;
+  max-width: 56rem;
+  margin-inline: auto;
+  padding: 0.35rem max(0.35rem, env(safe-area-inset-right)) max(0.35rem, env(safe-area-inset-bottom)) max(0.35rem, env(safe-area-inset-left));
+  background: var(--clm-app-surface-high);
+}
+
+.clm-app-nav.clm-bottom-nav button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-height: 52px;
+  min-width: 0;
+  padding: 0.35rem 0.2rem;
+  color: var(--clm-app-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 0.75rem;
+  font: inherit;
+  /* Five labels share a phone's width, so they grow no further than the Default text size. */
+  font-size: min(0.72rem, 13px);
+  font-weight: 650;
+  line-height: 1.15;
+  cursor: pointer;
+}
+
+.clm-app-nav.clm-bottom-nav button.is-active {
+  color: var(--clm-app-text);
+  font-weight: 750;
+}
+
+/* The room beside the icon is the pill of the page shown. */
+.clm-bottom-nav-icon {
+  box-sizing: content-box;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0.18rem min(0.8rem, 14px);
+  border-radius: 999px;
+  flex: none;
+}
+
+.clm-app-nav.clm-bottom-nav button.is-active .clm-bottom-nav-icon {
+  color: var(--clm-app-on-accent-container);
+  background: var(--clm-app-accent-container);
+}
+
+/* A label too long for its slot ("Hall cleaning") takes a second line instead of being cut off. */
+.clm-bottom-nav-label {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: center;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/*
+ * Five buttons (Overview, Schedule, Service, Maps and More) leave each
+ * about 61px on a 320pt screen, so the bar packs tighter and its labels shrink
+ * a little; every label then fits on one line from 320pt at every text size.
+ * Four or fewer keep the sizes above.
+ */
+.clm-app-nav.clm-bottom-nav:has(> button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden])) {
+  gap: 0.1rem;
+  padding-inline: max(0.2rem, env(safe-area-inset-left)) max(0.2rem, env(safe-area-inset-right));
+}
+
+.clm-app-nav.clm-bottom-nav:has(> button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden])) button {
+  padding-inline: 0.05rem;
+  font-size: clamp(10.5px, 0.62rem, 11px);
+  letter-spacing: -0.01em;
+}
+
+/* From 360pt on there is room for the size that four buttons have. */
+@media (min-width: 22.5rem) {
+  .clm-app-nav.clm-bottom-nav:has(> button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden]) ~ button:not([hidden])) button {
+    font-size: min(0.72rem, 13px);
+    letter-spacing: normal;
+  }
+}
+
+.clm-more-section {
+  margin-top: 0.5rem;
+}
+
+.clm-more-list {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.clm-more-item {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  width: 100%;
+  min-height: 56px;
+  padding: 0.8rem 1rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.85rem;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.clm-more-item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The arrow at the end of a row, on the Overview and on More. An older script has a letter in it. */
+.clm-row::after,
+.clm-more-item-chevron {
+  content: "";
+  flex: none;
+  box-sizing: content-box;
+  width: 0.42rem;
+  height: 0.42rem;
+  margin-right: 0.2rem;
+  border-top: 0.14rem solid currentColor;
+  border-right: 0.14rem solid currentColor;
+  font-size: 0;
+  transform: rotate(45deg);
+}
+
+/*
+ * More in groups: a heading over one card of rows, each row with its icon, its
+ * name and, when it is known, what it stands at now ("2 up now"). Two groups
+ * stand side by side on an iPad.
+ */
+.clm-more-groups {
+  display: grid;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.clm-more-heading {
+  margin: 0 0 0.45rem;
+  color: var(--clm-app-accent);
+  font-size: 0.94rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.clm-more-card {
+  background: var(--clm-app-surface);
+  border: 1px solid var(--clm-app-border);
+  border-radius: 1.1rem;
+}
+
+.clm-more-card .clm-more-item {
+  position: relative;
+  min-height: 3.1rem;
+  padding: 0.7rem 0.95rem;
+  background: none;
+  border: 0;
+  border-radius: 1.05rem;
+}
+
+/* The line between two rows starts and ends with their text, not at the card's edge. */
+.clm-more-card .clm-more-item + .clm-more-item::before,
+.clm-row-list > li + li::before,
+.clm-meeting-row + .clm-meeting-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0.95rem;
+  left: 0.95rem;
+  border-top: 1px solid var(--clm-app-border);
+}
+
+.clm-more-card .clm-more-item:focus-visible,
+.clm-top-notice-button:focus-visible,
+.clm-row:focus-visible {
+  outline-offset: -0.25rem;
+}
+
+.clm-more-icon {
+  width: 1.4rem;
+  height: 1.4rem;
+  flex: none;
+  color: var(--clm-app-accent);
+}
+
+/* The name and its status share a line, or take one each when the text is large. */
+.clm-more-item-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.15rem 0.75rem;
+  min-width: 0;
+}
+
+.clm-more-item-text .clm-more-item-label {
+  overflow-wrap: anywhere;
+}
+
+.clm-more-status {
+  color: var(--clm-app-muted);
+  font-size: 0.92rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+/* What waits for an administrator ("2 waiting"). */
+.clm-more-status--amber {
+  padding: 0.2rem 0.6rem;
+  color: var(--clm-app-warning-text);
+  background: var(--clm-app-warning-bg);
+  border-radius: 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.clm-people-switcher {
+  margin-bottom: 0.75rem;
+}
+
+/* Two in a row, or four on a wide screen, while their words fit; as .clm-ops-segmented. */
+.clm-text-scale-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.clm-text-scale-switcher button {
+  flex: 1 1 calc(50% - 0.25rem - 0.5px);
+  min-width: min-content;
+  min-height: 52px;
+  padding: 0.55rem 0.5rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface-low);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.65rem;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.clm-text-scale-switcher button[aria-pressed="true"] {
+  color: var(--clm-app-accent-text);
+  background: var(--clm-app-accent);
+  border-color: var(--clm-app-accent);
+  font-weight: 750;
+}
+
+.clm-settings-danger-card {
+  border-color: color-mix(in srgb, var(--clm-app-error) 55%, var(--clm-app-border));
+}
+
+.clm-settings-danger-card .clm-app-button--danger {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 0.5rem;
+  padding: 0.75rem 1rem;
+  color: #ffffff;
+  background: #9b1c1c;
+  border: 2px solid #9b1c1c;
+  border-radius: 0.65rem;
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.clm-app-card,
+.clm-card {
+  padding: clamp(1.1rem, 3.5vw, 1.65rem);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-border);
+  border-radius: 1rem;
+  box-shadow: 0 0.25rem 0.85rem rgb(20 31 43 / 8%);
+}
+
+.clm-app-card + .clm-app-card,
+.clm-card + .clm-card,
+.clm-app-status + .clm-app-card {
+  margin-top: 1rem;
+}
+
+.clm-app-card--warning {
+  margin-top: 1rem;
+  color: var(--clm-app-warning-text);
+  background: var(--clm-app-warning-bg);
+  border-color: var(--clm-app-warning-border);
+}
+
+.clm-section-title {
+  margin: 0 0 0.5rem;
+}
+
+.clm-schedule-part-section {
+  margin-block: 1rem 0.5rem;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+/*
+ * The Overview, for publishers and administrators alike. It opens with the navy
+ * header: what comes next, in one glance. The header is a direct child of the
+ * page's content (#clm-overview-content or #clm-admin-content) and the first
+ * thing in it, or the top bar does not turn navy with it.
+ */
+.clm-hero {
+  --clm-app-focus: var(--clm-app-on-hero);
+  position: relative;
+  isolation: isolate;
+  padding: 0.35rem 0 1.5rem;
+  color: var(--clm-app-on-hero);
+}
+
+/* A pixel up, so that no line shows between the bar and the header at any zoom. */
+.clm-hero::before {
+  content: "";
+  position: absolute;
+  inset: -1px calc(50% - 50vw) 0;
+  z-index: -1;
+  background: var(--clm-app-hero);
+  border-radius: 0 0 1.6rem 1.6rem;
+}
+
+.clm-hero-eyebrow,
+.clm-hero-title,
+.clm-hero-line {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.clm-hero-eyebrow {
+  font-size: 0.94rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.clm-hero-title {
+  margin-block: 0.1rem 0.2rem;
+  font-size: 1.55rem;
+  font-weight: 750;
+  line-height: 1.2;
+}
+
+.clm-hero-line {
+  line-height: 1.4;
+}
+
+.clm-hero-line + .clm-hero-line {
+  margin-top: 0.15rem;
+}
+
+.clm-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.clm-hero-button {
+  min-height: max(48px, 2.7rem);
+  padding: 0.5rem 1.2rem;
+  color: var(--clm-app-on-hero);
+  background: transparent;
+  border: 1.5px solid currentColor;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.94rem;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.clm-hero-button:disabled,
+.clm-hero-button[aria-busy="true"] {
+  opacity: 0.72;
+  cursor: progress;
+}
+
+.clm-hero-button--filled {
+  color: var(--clm-app-hero);
+  background: var(--clm-app-on-hero);
+  border-color: var(--clm-app-on-hero);
+}
+
+.clm-overview-section {
+  margin-top: 1.4rem;
+}
+
+.clm-overview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+  margin-bottom: 0.6rem;
+}
+
+.clm-overview-heading {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+/* "See all" beside a heading. Its touch area is taller than the line it stands on. */
+.clm-overview-link {
+  min-height: 48px;
+  margin-block: -0.6rem;
+  padding: 0.4rem 0.25rem;
+  color: var(--clm-app-accent);
+  background: none;
+  border: 0;
+  border-radius: 0.5rem;
+  font: inherit;
+  font-size: 0.94rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Under a list instead: a row of its own, with the space a line of text has. */
+.clm-overview-link--below {
+  display: block;
+  /* Its words, not its touch area, start where the list does. */
+  margin: 0.25rem 0 -0.5rem -0.25rem;
+  text-align: left;
+}
+
+/* "3 open parts" beside a heading. */
+.clm-overview-note {
+  color: var(--clm-app-muted);
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.clm-overview-note--amber {
+  color: var(--clm-app-amber-text);
+}
+
+.clm-overview-quiet {
+  margin: 0.6rem 0.25rem 0;
+  color: var(--clm-app-muted);
+}
+
+/*
+ * The notices right under the header: a card each, amber while it is new. Its heading is the
+ * button that opens it where it stands.
+ */
+.clm-top-notices {
+  display: grid;
+  gap: 0.7rem;
+  margin-top: 1.1rem;
+}
+
+.clm-top-notices > .clm-overview-link--below {
+  justify-self: start;
+  margin-top: -0.35rem;
+}
+
+.clm-top-notice {
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 1px solid var(--clm-app-border);
+  border-radius: 1.1rem;
+}
+
+.clm-top-notice--new {
+  --clm-app-focus: currentColor;
+  color: var(--clm-app-warning-text);
+  background: var(--clm-app-warning-bg);
+  border-color: transparent;
+}
+
+.clm-top-notice-heading {
+  margin: 0;
+  font: inherit;
+}
+
+.clm-top-notice-button {
+  display: grid;
+  gap: 0.15rem;
+  width: 100%;
+  min-height: 3.6rem;
+  padding: 0.8rem 0.95rem;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 1.05rem;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.clm-top-notice-kind {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+/* The arrow at the end of the line: down while closed, up while open. */
+.clm-top-notice-kind::after {
+  content: "";
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin: -0.25rem 0.3rem 0 auto;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+[aria-expanded="true"] > .clm-top-notice-kind::after {
+  margin-top: 0.3rem;
+  transform: rotate(-135deg);
+}
+
+.clm-top-notice-title {
+  font-size: 1.1rem;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.clm-top-notice-snippet {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.clm-top-notice-text {
+  padding: 0 0.95rem 0.85rem;
+}
+
+.clm-top-notice-text > :last-child {
+  margin-bottom: 0;
+}
+
+.clm-top-notice .clm-notice-attachment-row button,
+.clm-notice-proposals .clm-notice-attachment-btn {
+  min-height: 44px;
+  padding: 0.4rem 0.95rem;
+  color: var(--clm-app-accent);
+  background: none;
+  border: 1.5px solid currentColor;
+  border-radius: 0.55rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* The pinned one is open while it is amber: its small words and buttons take the dark amber too. */
+.clm-top-notice--new .clm-top-notice-text :is(p, span, button) {
+  color: inherit;
+}
+
+/*
+ * One card of rows, each row a button. The tile in front holds a date, a
+ * number or an icon: amber for what waits, navy for the person's own part.
+ */
+.clm-row-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--clm-app-surface);
+  border: 1px solid var(--clm-app-border);
+  border-radius: 1.1rem;
+}
+
+.clm-row-list > li {
+  position: relative;
+}
+
+.clm-row {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  width: 100%;
+  min-height: 3.6rem;
+  padding: 0.7rem 0.95rem;
+  color: var(--clm-app-text);
+  background: none;
+  border: 0;
+  border-radius: 1.05rem;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.clm-row-tile {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 2.65rem;
+  min-height: 2.65rem;
+  padding: 0.25rem 0.1rem;
+  color: var(--clm-app-on-accent-container);
+  background: var(--clm-app-accent-container);
+  border: 1px solid transparent;
+  border-radius: 0.8rem;
+  font-size: 1.15rem;
+  font-weight: 750;
+  line-height: 1.2;
+}
+
+.clm-row-tile--own {
+  color: var(--clm-app-accent-text);
+  background: var(--clm-app-accent);
+}
+
+.clm-row-tile--amber {
+  color: var(--clm-app-warning-text);
+  background: var(--clm-app-warning-bg);
+}
+
+.clm-row-tile-weekday {
+  font-size: 0.8rem;
+  line-height: 1.25;
+}
+
+.clm-row-tile-day {
+  line-height: 1.15;
+}
+
+.clm-row-icon {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.clm-row-text {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 0.1rem;
+  min-width: 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.clm-row-title {
+  font-weight: 700;
+}
+
+.clm-row-line {
+  color: var(--clm-app-muted);
+  font-size: 0.92rem;
+}
+
+/* "Cancelled", "Moved from Thursday 14 January": what is different about a row. */
+.clm-row-flag {
+  color: var(--clm-app-amber-text);
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+/* A second thing to do about a row ("Hide until next month"), under its words. */
+.clm-row-aside {
+  min-height: 44px;
+  margin: -0.45rem 0.95rem 0.3rem 4.2rem;
+  padding: 0.3rem 0.25rem;
+  color: var(--clm-app-accent);
+  background: none;
+  border: 0;
+  border-radius: 0.5rem;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* A narrow phone with large text: the words need the room more than the space between them. */
+@media (max-width: 22rem) {
+  .clm-row {
+    gap: 0.6rem;
+    padding-inline: 0.7rem;
+  }
+
+  /* The line between two rows starts where their tiles do. */
+  .clm-row-list > li + li::before {
+    right: 0.7rem;
+    left: 0.7rem;
+  }
+
+  .clm-row-aside {
+    margin-left: 3.7rem;
+  }
+}
+
+/* A day and its month in a row or the header: "9–10 January". */
+.clm-nowrap {
+  white-space: nowrap;
+}
+
+/*
+ * Text enlarged so far that a row is under about twelve letters wide (in the browser, or on the
+ * phone): the words go under the tile and the arrow, and have the whole width for themselves.
+ */
+.clm-row-list,
+.clm-more-card {
+  container-type: inline-size;
+}
+
+@container (max-width: 12rem) {
+  .clm-row,
+  .clm-more-card .clm-more-item {
+    flex-wrap: wrap;
+  }
+
+  .clm-row-text,
+  .clm-more-card .clm-more-item-text {
+    flex: 1 0 100%;
+    order: 1;
+  }
+
+  .clm-row::after,
+  .clm-more-card .clm-more-item-chevron {
+    margin-left: auto;
+  }
+
+  .clm-row-aside {
+    margin-left: 0.95rem;
+  }
+}
+
+/* One meeting of an administrator's week: when it is, and what is still open. */
+.clm-meeting-cards {
+  display: grid;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.clm-meeting-card {
+  padding: 0.95rem;
+  background: var(--clm-app-surface);
+  border: 1px solid var(--clm-app-border);
+  border-radius: 1.1rem;
+}
+
+.clm-meeting-title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.clm-meeting-line {
+  margin: 0.15rem 0 0;
+  color: var(--clm-app-muted);
+  font-size: 0.94rem;
+  overflow-wrap: anywhere;
+}
+
+.clm-meeting-rows {
+  margin: 0.55rem -0.95rem -0.4rem;
+  padding: 0;
+  list-style: none;
+}
+
+.clm-meeting-row {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+  padding: 0.5rem 0.95rem;
+}
+
+.clm-meeting-row-text {
+  display: grid;
+  flex: 1 1 8rem;
+  min-width: 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* The words open the schedule where the part is. */
+button.clm-meeting-row-text {
+  align-content: center;
+  min-height: 48px;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  font: inherit;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.clm-meeting-role {
+  font-weight: 700;
+}
+
+.clm-meeting-open {
+  color: var(--clm-app-amber-text);
+  font-size: 0.92rem;
+}
+
+/* The soft pill of "Choose" and "Replace". */
+.clm-pill {
+  flex: none;
+  min-height: max(48px, 2.7rem);
+  padding: 0.5rem 1.05rem;
+  color: var(--clm-app-on-accent-container);
+  background: var(--clm-app-accent-container);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.94rem;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.clm-empty-state {
+  margin: 0.75rem 0;
+  padding: 1rem;
+  color: var(--clm-app-muted);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-border);
+  border-radius: 0.85rem;
+}
+
+.clm-app-status {
+  margin-top: 1rem;
+  padding: 0.85rem 1rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border-left: 0.35rem solid var(--clm-app-accent);
+  border-radius: 0.45rem;
+  font-weight: 650;
+}
+
+.clm-app-steps {
+  margin-block: 1rem;
+  padding-left: 1.5rem;
+}
+
+.clm-app-steps li + li {
+  margin-top: 0.6rem;
+}
+
+.clm-app-help,
+.clm-help {
+  color: var(--clm-app-muted);
+  font-size: 0.94rem;
+}
+
+.clm-app-form {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.1rem;
+}
+
+.clm-app-form label {
+  font-weight: 750;
+}
+
+button,
+.clm-button {
+  min-height: 52px;
+  font: inherit;
+}
+
+.clm-app-form input,
+.clm-app-form select,
+.clm-app-form button,
+.clm-button {
+  min-height: 52px;
+  padding: 0.7rem 0.95rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.65rem;
+  font: inherit;
+}
+
+.clm-app-form input,
+.clm-app-form select {
+  width: 100%;
+  font-size: max(16px, 1rem);
+}
+
+.clm-app-form button,
+.clm-button--primary {
+  color: var(--clm-app-accent-text);
+  background: var(--clm-app-accent);
+  border-color: var(--clm-app-accent);
+  font-weight: 750;
+  cursor: pointer;
+}
+
+/* The app did not start, but this device is still connected. */
+.clm-start-again {
+  display: grid;
+  gap: 0.75rem;
+}
+
+/* The one-time code: 12 characters, easy to read back; never under 16px, so iOS does not zoom. */
+.clm-app-form #clm-pairing-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: max(20px, 1.25rem);
+  letter-spacing: 0.08em;
+}
+
+/* An older saved page: its Paste button, which took two taps on an iPhone and is gone. */
+.clm-app-form .clm-pairing-paste {
+  display: none;
+}
+
+.clm-report-month + .clm-report-month {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 2px solid var(--clm-app-border);
+}
+
+.clm-report-month h3 {
+  margin: 0;
+}
+
+/* A month still running is not asked for, so its button is the quiet kind. */
+.clm-report-early {
+  width: 100%;
+  min-height: 52px;
+  padding: 0.7rem 0.9rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.55rem;
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.clm-report-field {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.clm-report-pioneer-prefill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.clm-report-pioneer-note {
+  flex: 1 0 100%;
+  margin: 0;
+}
+
+/*
+ * Empty, the note is out of sight but stays in the accessibility tree: VoiceOver does not
+ * read the first words of a live region that was display: none until they were written.
+ */
+.clm-report-pioneer-note:empty,
+.clm-ops-memorial-clear-warning:empty,
+.clm-offline-maps-progress:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+.clm-app-form .clm-report-check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+}
+
+.clm-app-form .clm-report-check input {
+  width: 1.4rem;
+  min-height: 0;
+  height: 1.4rem;
+  margin: 0;
+  padding: 0;
+}
+
+.clm-report-form textarea {
+  width: 100%;
+  padding: 0.7rem 0.9rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.55rem;
+  font: inherit;
+  /* Under 16px, iOS Safari zooms the page when a field takes the focus. */
+  font-size: max(16px, 1rem);
+}
+
+.clm-load-error-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.clm-load-error-card--embedded {
+  margin-top: 0.5rem;
+}
+
+.clm-load-error-card .clm-section-title {
+  margin: 0;
+}
+
+.clm-load-error-alert {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  color: var(--clm-app-error-text);
+  background: var(--clm-app-error-bg);
+  background: color-mix(in srgb, var(--clm-app-error-bg) 55%, var(--clm-app-surface));
+  border: 1px solid color-mix(in srgb, var(--clm-app-error) 25%, transparent);
+  border-left: 4px solid var(--clm-app-error);
+  border-radius: 0 0.5rem 0.5rem 0;
+  font-weight: 500;
+}
+
+.clm-load-error-loading {
+  margin: 0;
+}
+
+.clm-load-error-loading:empty {
+  margin-top: -0.9rem;
+  height: 0;
+  overflow: hidden;
+}
+
+.clm-load-error-card .clm-load-error-retry,
+.clm-admin-dialog button.clm-load-error-retry,
+.clm-ops-section button.clm-load-error-retry,
+.clm-ops-dialog button.clm-load-error-retry,
+.clm-report-error-card .clm-report-retry {
+  width: 100%;
+  min-height: 52px;
+  margin-top: 0;
+  color: var(--clm-app-accent-text);
+  background: var(--clm-app-accent);
+  border-color: var(--clm-app-accent);
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.clm-load-error-card .clm-load-error-retry:disabled,
+.clm-load-error-card .clm-load-error-retry[aria-disabled="true"],
+.clm-admin-dialog button.clm-load-error-retry:disabled,
+.clm-admin-dialog button.clm-load-error-retry[aria-disabled="true"],
+.clm-ops-section button.clm-load-error-retry:disabled,
+.clm-ops-section button.clm-load-error-retry[aria-disabled="true"],
+.clm-ops-dialog button.clm-load-error-retry:disabled,
+.clm-ops-dialog button.clm-load-error-retry[aria-disabled="true"] {
+  opacity: 0.65;
+  cursor: progress;
+}
+
+.clm-app-button--danger {
+  border-color: currentColor;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.clm-app-notice {
+  margin-block: 1rem;
+  padding: 0.9rem 1rem;
+  border: 2px solid var(--clm-app-border);
+  border-left-width: 0.4rem;
+  border-radius: 0.5rem;
+  font-weight: 650;
+}
+
+.clm-app-notice--success {
+  border-left-color: var(--clm-app-success);
+}
+
+.clm-app-notice--error {
+  border-left-color: var(--clm-app-error);
+}
+
+/* Something to act on, such as a conductor who is away on a meeting's date. */
+.clm-app-notice--warning {
+  color: var(--clm-app-warning-text);
+  background: var(--clm-app-warning-bg);
+  border-color: var(--clm-app-warning-border);
+}
+
+.clm-messages,
+.clm-glance-card,
+.clm-assignment-section,
+.clm-settings-card {
+  margin-top: 1rem;
+  padding: clamp(1.1rem, 4vw, 1.6rem);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-border);
+  border-radius: 0.85rem;
+}
+
+.clm-glance-primary {
+  margin-bottom: 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+/*
+ * No page of this version uses .clm-glance-next, .clm-later-toggle,
+ * .clm-assignment-show or .clm-public-talk. The service worker can still give
+ * this stylesheet together with an older saved script, which does.
+ */
+.clm-glance-secondary,
+.clm-glance-next {
+  color: var(--clm-app-muted);
+}
+
+.clm-assignment-list {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.clm-message-card {
+  margin-top: 0.75rem;
+  padding: 1rem;
+  background: var(--clm-app-bg);
+  /* As wide as a pinned one's, so that the words of both start at the same place. */
+  border-inline-start: 4px solid var(--clm-app-border);
+  border-radius: 0.5rem;
+}
+
+.clm-message-from,
+.clm-message-time {
+  margin: 0;
+  color: var(--clm-app-muted);
+  font-weight: 700;
+}
+
+.clm-message-body {
+  margin: 0.4rem 0;
+  font-size: 1.15rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.clm-message-time {
+  font-weight: 400;
+}
+
+.clm-assignment-card {
+  padding: 1rem;
+  background: var(--clm-app-bg);
+  border-left: 0.4rem solid var(--clm-app-accent);
+  border-radius: 0.5rem;
+}
+
+.clm-assignment-date,
+.clm-assignment-category {
+  color: var(--clm-app-muted);
+  font-weight: 700;
+}
+
+.clm-assignment-title {
+  margin-block: 0.35rem;
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+
+/* What a row's dialog says, above its buttons. */
+.clm-coming-up-facts {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.clm-coming-up-facts > * {
+  margin: 0;
+}
+
+.clm-assignment-role {
+  font-size: 1.1rem;
+  font-weight: 750;
+}
+
+.clm-assignment-status {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid currentColor;
+  border-radius: 0.4rem;
+  font-weight: 700;
+}
+
+.clm-assignment-card--cancelled {
+  opacity: 0.8;
+}
+
+/* A field service meeting's Zoom details and notes keep the lines they were typed in. */
+.clm-assignment-zoom,
+.clm-assignment-notes {
+  margin-block: 0.35rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.clm-assignment-link {
+  color: var(--clm-app-accent);
+  font-weight: 700;
+  text-decoration-thickness: 0.1em;
+  text-underline-offset: 0.15em;
+}
+
+.clm-special-event-banner {
+  border-inline-start: 4px solid var(--clm-app-accent);
+  background: var(--clm-app-accent-container);
+  color: var(--clm-app-on-accent-container);
+}
+
+.clm-special-event-banner .clm-assignment-category,
+.clm-special-event-banner .clm-help {
+  color: inherit;
+  opacity: 0.9;
+}
+
+/*
+ * The participant web app's read-only Schedule tab (since plugin 0.1.221):
+ * one week at a time, a slim ‹ week › row above the cards.
+ */
+.clm-schedule-week-bar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  margin-bottom: 1rem;
+  padding: 0.35rem;
+  color: var(--clm-app-on-accent-container);
+  background: var(--clm-app-accent-container);
+  border-radius: 1rem;
+}
+
+.clm-schedule-week-label {
+  min-width: 0;
+  text-align: center;
+}
+
+.clm-schedule-week-label p {
+  margin: 0;
+}
+
+.clm-schedule-week-label .clm-help {
+  color: inherit;
+}
+
+.clm-schedule-week-range {
+  font-weight: 750;
+}
+
+.clm-schedule-week-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  grid-column: 1 / -1;
+}
+
+.clm-schedule-week-button {
+  min-width: 52px;
+  min-height: 52px;
+  padding: 0.5rem 0.85rem;
+  color: inherit;
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.65rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.clm-schedule-section + .clm-schedule-section {
+  margin-top: 1.25rem;
+}
+
+.clm-schedule-date {
+  margin: 0.15rem 0 0.35rem;
+}
+
+.clm-schedule-today {
+  display: inline-block;
+  margin: 0 0 0.5rem;
+  padding: 0.15rem 0.55rem;
+  color: var(--clm-app-on-accent-container);
+  background: var(--clm-app-accent-container);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 750;
+}
+
+.clm-schedule-part {
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--clm-app-border);
+}
+
+.clm-schedule-section-chip {
+  display: inline-block;
+  margin: 0 0 0.5rem;
+  padding: 0.2rem 0.6rem;
+  background: var(--clm-app-surface-high);
+  border-radius: 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 750;
+}
+
+.clm-schedule-row,
+.clm-schedule-panel {
+  margin-top: 0.5rem;
+}
+
+.clm-schedule-row p,
+.clm-schedule-panel p {
+  margin: 0;
+}
+
+.clm-schedule-name {
+  font-weight: 650;
+}
+
+.clm-schedule-panel {
+  padding: 0.65rem 0.75rem;
+  background: var(--clm-app-surface-low);
+  border-radius: 0.65rem;
+}
+
+/*
+ * A schedule row or card this device's own person holds. Only the colours
+ * change on a service card, which keeps .clm-app-card's padding and corners;
+ * a plain row gains room inside its new border (its corners are the anchored
+ * rows' rule below).
+ */
+.clm-schedule-own {
+  background: color-mix(in srgb, var(--clm-app-accent) 14%, var(--clm-app-surface));
+  border: 2px solid color-mix(in srgb, var(--clm-app-accent) 48%, var(--clm-app-border));
+}
+
+.clm-schedule-own:not(.clm-app-card) {
+  padding: 0.65rem 0.75rem;
+}
+
+.clm-schedule-you-chip {
+  display: inline-block;
+  margin-bottom: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  color: var(--clm-app-accent-text);
+  background: var(--clm-app-accent);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 750;
+}
+
+/* Read by VoiceOver, not shown (as admin.css's rule of the same name). */
+.clm-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* An older saved script: the Overview's Later section, whose whole heading is the button that opens it. */
+.clm-section-title .clm-later-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.clm-later-toggle::after {
+  content: "";
+  flex: none;
+  width: 0.55em;
+  height: 0.55em;
+  margin-right: 0.3em;
+  border-right: 0.16em solid currentColor;
+  border-bottom: 0.16em solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+.clm-later-toggle[aria-expanded="true"]::after {
+  transform: rotate(45deg);
+}
+
+/* An older saved admin script: an Overview card's way to its row in the Schedule tab. */
+.clm-assignment-show {
+  min-height: 52px;
+  margin-top: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  color: var(--clm-app-accent);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-accent);
+  border-radius: 0.55rem;
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+/*
+ * The schedule row an Overview card opened at turns amber for a few seconds.
+ * It shows at once and fades when the class goes; the reduced-motion rule
+ * below ends the fade at once. The outer shadows pad the colour without
+ * moving anything.
+ */
+[data-clm-schedule-anchor]:not(.clm-app-card) {
+  border-radius: 0.3rem;
+}
+
+[data-clm-schedule-anchor]:not(.clm-schedule-highlight) {
+  transition:
+    background-color 0.7s ease,
+    border-color 0.7s ease,
+    box-shadow 0.7s ease;
+}
+
+.clm-schedule-highlight {
+  background-color: var(--clm-app-highlight-bg);
+  box-shadow:
+    0 0 0 0.4rem var(--clm-app-highlight-bg),
+    0 0 0 0.6rem var(--clm-app-highlight-border);
+}
+
+.clm-app-card.clm-schedule-highlight {
+  border-color: var(--clm-app-highlight-border);
+  box-shadow: 0 0 0 0.2rem var(--clm-app-highlight-border);
+}
+
+.clm-participant-shell--obscured {
+  visibility: hidden;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 0.2rem solid var(--clm-app-focus);
+  outline-offset: 0.2rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --clm-app-bg: #0b1420;
+    --clm-app-surface: #121c29;
+    --clm-app-surface-low: #16202e;
+    --clm-app-surface-high: #22303f;
+    --clm-app-text: #e4ebf4;
+    --clm-app-muted: #d5dfec;
+    --clm-app-muted-subtle: #98acc2;
+    --clm-app-border: #3e5063;
+    --clm-app-outline: #8fa3b8;
+    --clm-app-accent: #9cccf8;
+    --clm-app-accent-text: #062e4e;
+    --clm-app-accent-container: #0d3b60;
+    --clm-app-on-accent-container: #d6e9fc;
+    --clm-app-hero: #0d3b60;
+    --clm-app-on-hero: #d6e9fc;
+    --clm-app-focus: #ffb26b;
+    --clm-app-warning-bg: #4f3a00;
+    --clm-app-warning-border: #efc15e;
+    --clm-app-warning-text: #ffdf9e;
+    --clm-app-amber-text: #ffdf9e;
+    --clm-app-highlight-bg: #4f3a00;
+    --clm-app-highlight-border: #efc15e;
+    --clm-app-error: #ffb4ab;
+    --clm-app-on-error: #410002;
+    --clm-app-error-bg: #8c1d18;
+    --clm-app-error-text: #ffdad6;
+    --clm-app-success: #6dd58c;
+    --clm-app-chart-midweek: #3987e5;
+    --clm-app-chart-weekend: #d95926;
+    --clm-app-chart-in-person: #1fb397;
+    --clm-app-chart-online: #9887ef;
+    --clm-app-chart-grid: #2e3f4e;
+  }
+
+  .clm-settings-danger-card .clm-app-button--danger {
+    color: #ffdad6;
+    background: #8c1d18;
+    border-color: #ffb4ab;
+  }
+}
+
+@media (min-width: 48rem) {
+  .clm-more-list,
+  .clm-more-groups,
+  .clm-meeting-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .clm-text-scale-switcher button {
+    flex-basis: calc(25% - 0.375rem - 0.5px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .clm-app-card,
+  .clm-card,
+  .clm-app-status,
+  .clm-app-toast,
+  .clm-ops-card,
+  .clm-ops-dialog,
+  .clm-admin-dialog {
+    border: 2px solid CanvasText;
+  }
+
+  .clm-app-nav.clm-bottom-nav button.is-active {
+    outline: 2px solid Highlight;
+  }
+
+  /* The bars and the header are told apart by colour alone otherwise. */
+  .clm-topbar {
+    border-bottom: 1px solid CanvasText;
+  }
+
+  .clm-app-nav.clm-bottom-nav {
+    border-top: 1px solid CanvasText;
+  }
+
+  .clm-row-tile,
+  .clm-pill {
+    border: 1px solid CanvasText;
+  }
+
+  /* Forced colours drop the amber and the shadows, so outline the row instead. */
+  .clm-schedule-highlight {
+    outline: 0.2rem solid Highlight;
+    outline-offset: 0.4rem;
+  }
+}
+
+/* An older saved admin script: how many parts of a meeting are filled, which is no longer shown. */
+.clm-meeting-filled,
+.clm-meeting-bar {
+  display: none;
+}
+
+/* An older saved participant script: the Overview's public talk. */
+.clm-public-talk {
+  margin-top: 1rem;
+  padding: clamp(1.1rem, 4vw, 1.6rem);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-border);
+  border-left: 0.4rem solid var(--clm-app-accent);
+  border-radius: 0.85rem;
+}
+
+.clm-public-talk-title {
+  margin: 0.25rem 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.clm-public-talk-speaker,
+.clm-public-talk-hospitality {
+  margin: 0.25rem 0;
+  overflow-wrap: anywhere;
+}
+
+.clm-public-talk button {
+  margin-top: 0.5rem;
+}
+
+.clm-hall-duty {
+  margin-top: 1rem;
+  padding: clamp(1.1rem, 4vw, 1.6rem);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-border);
+  border-left: 0.4rem solid var(--clm-app-accent);
+  border-radius: 0.85rem;
+}
+
+.clm-hall-duty-text {
+  margin: 0.25rem 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.clm-hall-plan {
+  padding: clamp(1rem, 4vw, 1.4rem);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-border);
+  border-radius: 0.85rem;
+}
+
+.clm-hall-plan > button {
+  width: 100%;
+}
+
+.clm-hall-plan-weeks {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.clm-hall-plan-week {
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--clm-app-border);
+  border-radius: 0.6rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.clm-hall-plan-week legend {
+  font-weight: 700;
+  padding: 0 0.25rem;
+}
+
+.clm-hall-plan-choice {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.clm-hall-plan-choice select {
+  width: 100%;
+  min-height: 52px;
+  padding: 0.6rem 0.85rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.65rem;
+  font: inherit;
+  font-size: max(16px, 1rem);
+}
+
+/* The talk outlines a person can give: a search box and a row to tick for each. */
+.clm-outlines {
+  padding: clamp(1rem, 4vw, 1.4rem);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-border);
+  border-radius: 0.85rem;
+}
+
+.clm-outlines > p:first-child {
+  margin-top: 0;
+}
+
+.clm-outlines input[type="search"] {
+  width: 100%;
+  min-height: 52px;
+  padding: 0.6rem 0.85rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.55rem;
+  font: inherit;
+  font-size: max(16px, 1rem);
+}
+
+.clm-outlines-choice {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  min-height: 44px;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--clm-app-border);
+}
+
+.clm-outlines-choice[hidden] {
+  display: none;
+}
+
+.clm-outlines-choice input {
+  flex: none;
+  width: 1.35rem;
+  height: 1.35rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--clm-app-accent);
+}
+
+.clm-outlines > button {
+  width: 100%;
+  margin-top: 1rem;
+}
+
+/* The rotation helper and the rota PDF, below the weeks. */
+.clm-hall-fill,
+.clm-hall-rota-share {
+  margin-top: 1rem;
+}
+
+.clm-hall-fill-turns {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.clm-hall-rota-share {
+  display: grid;
+  gap: 0.5rem;
+}
+
+/* Territories, for a territory servant. */
+
+.clm-territory-section {
+  margin-top: 1rem;
+  padding: clamp(1.1rem, 4vw, 1.6rem);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-border);
+  border-radius: 0.85rem;
+}
+
+.clm-territory-item {
+  margin-top: 0.9rem;
+  padding: 1rem;
+  background: var(--clm-app-bg);
+  border-left: 0.4rem solid var(--clm-app-accent);
+  border-radius: 0.5rem;
+}
+
+.clm-territory-item--out {
+  border-left-color: var(--clm-app-focus);
+}
+
+.clm-territory-title {
+  margin-block: 0.35rem;
+  font-size: 1.2rem;
+  line-height: 1.3;
+}
+
+.clm-territory-holder {
+  font-weight: 750;
+}
+
+.clm-territory-note {
+  white-space: pre-line;
+}
+
+.clm-territories button,
+.clm-territories select,
+.clm-territories input {
+  min-height: 52px;
+  max-width: 100%;
+  padding: 0.6rem 0.9rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.55rem;
+  font: inherit;
+}
+
+.clm-territories select,
+.clm-territories input {
+  font-size: max(16px, 1rem);
+}
+
+.clm-territories button {
+  color: var(--clm-app-accent-text);
+  background: var(--clm-app-accent);
+  border-color: var(--clm-app-accent);
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.clm-territories button.clm-territory-secondary {
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border-color: var(--clm-app-control-border);
+}
+
+.clm-territory-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.clm-territory-actions > button {
+  flex: 1 1 9rem;
+}
+
+.clm-territory-form {
+  flex: 1 1 100%;
+  margin-top: 0;
+}
+
+.clm-territory-form-title {
+  margin: 0;
+  font-weight: 800;
+}
+
+.clm-territory-field {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.clm-territory-map {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 2px solid var(--clm-app-border);
+  border-radius: 0.5rem;
+}
+
+.clm-territory-roads {
+  margin: 0.5rem 0 0;
+  padding-left: 1.4rem;
+}
+
+.clm-territory-decided {
+  margin-top: 1rem;
+}
+
+.clm-territory-decided summary {
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.clm-territory-meta {
+  display: grid;
+  gap: 0.45rem;
+  margin-block: 0.35rem 0.65rem;
+}
+
+.clm-territory-meta > p {
+  margin: 0;
+}
+
+.clm-territory-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.clm-territory-pending-card {
+  margin-block: 0.75rem 0;
+  background: var(--clm-app-accent-container, var(--clm-app-surface-high));
+  border-color: color-mix(in srgb, var(--clm-app-accent) 45%, var(--clm-app-border));
+  border-left-color: var(--clm-app-accent);
+  color: var(--clm-app-on-accent-container, var(--clm-app-text));
+}
+
+.clm-territory-pending-title {
+  margin: 0;
+  font-weight: 700;
+}
+
+.clm-territory-pending-detail {
+  margin: 0.35rem 0 0;
+}
+
+.clm-admin-dialog .clm-territory-form {
+  padding: 0.9rem;
+  background: var(--clm-app-surface-high);
+  border: 1px solid var(--clm-app-border);
+  border-radius: 0.65rem;
+}
+
+/* Administrator Ops sections & modal dialogs. */
+.clm-ops-section {
+  display: grid;
+  gap: 0.75rem;
+}
+
+/* A wide table scrolls inside its own box; without this it widens the whole page on a phone. */
+.clm-ops-section > .clm-ops-body {
+  min-width: 0;
+}
+
+/* A group overseer's group reports in the Report view (since plugin 0.1.226): the
+   Field service section inside a report card, titled like the cards above it. An
+   Inbox report alert moves the focus to the card, which needs no ring of its own. */
+.clm-group-reports .clm-ops-heading {
+  font-size: 1.2rem;
+}
+
+.clm-group-reports:focus {
+  outline: none;
+}
+
+.clm-ops-heading {
+  margin: 0;
+  font-size: 1.35rem;
+  line-height: 1.25;
+}
+
+.clm-ops-group-heading {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 1.05rem;
+  font-weight: 750;
+  color: var(--clm-app-muted);
+}
+
+.clm-ops-description,
+.clm-ops-note,
+.clm-ops-message {
+  margin: 0.25rem 0;
+  color: var(--clm-app-muted);
+  font-size: 0.94rem;
+}
+
+.clm-ops-error {
+  margin: 0.4rem 0;
+  padding: 0.75rem 0.9rem;
+  color: var(--clm-app-error-text);
+  background: var(--clm-app-error-bg);
+  border: 1.5px solid var(--clm-app-error);
+  border-radius: 0.65rem;
+  font-weight: 650;
+}
+
+.clm-ops-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.clm-ops-toolbar input,
+.clm-ops-toolbar select,
+.clm-last-visits input,
+.clm-last-visits select,
+.clm-ops-section select,
+.clm-ops-section input:not([type="checkbox"]):not([type="radio"]),
+.clm-ops-section textarea,
+.clm-ops-dialog input:not([type="checkbox"]):not([type="radio"]),
+.clm-ops-dialog select,
+.clm-ops-dialog textarea,
+.clm-admin-dialog input:not([type="checkbox"]):not([type="radio"]),
+.clm-admin-dialog select,
+.clm-admin-dialog textarea {
+  min-height: 52px;
+  max-width: 100%;
+  padding: 0.6rem 0.85rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.55rem;
+  font: inherit;
+  font-size: max(16px, 1rem);
+}
+
+.clm-ops-toolbar input {
+  flex: 1 1 12rem;
+}
+
+.clm-last-visits :is(input, select) {
+  width: 100%;
+}
+
+/* The search hides cards in place: the first card still shown has no space above it. */
+.clm-last-visits .clm-app-card {
+  margin-top: 0;
+}
+
+.clm-last-visits .clm-app-card:not([hidden]) ~ .clm-app-card {
+  margin-top: 1rem;
+}
+
+.clm-ops-period {
+  font-weight: 750;
+  flex: 1 1 auto;
+  text-align: center;
+}
+
+.clm-ops-section button,
+.clm-ops-dialog button,
+.clm-admin-dialog button {
+  min-height: 52px;
+  padding: 0.65rem 1rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.65rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.clm-ops-dialog button {
+  padding-inline: min(1rem, 5vw);
+  overflow-wrap: anywhere;
+}
+
+.clm-ops-section button.clm-ops-primary,
+.clm-ops-dialog button.clm-ops-primary,
+.clm-admin-dialog button.clm-ops-primary,
+.clm-admin-dialog button.clm-button--primary {
+  color: var(--clm-app-accent-text);
+  background: var(--clm-app-accent);
+  border-color: var(--clm-app-accent);
+}
+
+.clm-ops-section button.clm-app-button--danger,
+.clm-ops-dialog button.clm-app-button--danger,
+.clm-admin-dialog button.clm-app-button--danger {
+  color: var(--clm-app-on-error);
+  background: var(--clm-app-error);
+  border-color: var(--clm-app-error);
+}
+
+/* The month between Previous and Next stays on their line on the narrowest phones, and with large text stands whole above them. */
+@media (max-width: 22.5rem) {
+  .clm-ops-toolbar:has(> .clm-ops-period) {
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .clm-ops-toolbar > .clm-ops-period {
+    flex-basis: 0;
+    min-width: min-content;
+    overflow-wrap: normal;
+  }
+
+  :root:is([data-text-scale="large"], [data-text-scale="extra_large"]) .clm-ops-toolbar > .clm-ops-period {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  .clm-ops-section .clm-ops-toolbar:has(> .clm-ops-period) > button {
+    padding-inline: 0.6rem;
+  }
+}
+
+/*
+ * The administrators' pages. A button or a field there with no look of its own has the one of
+ * .clm-button and of a form's fields, and not the browser's: with :where, so that whatever is
+ * styled anywhere keeps its own.
+ */
+:where(#clm-admin-content button:not([class])),
+:where(#clm-admin-content input[type="file"])::file-selector-button {
+  padding: 0.7rem 0.95rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.65rem;
+  cursor: pointer;
+}
+
+:where(#clm-admin-content input[type="file"]) {
+  max-width: 100%;
+  font: inherit;
+}
+
+:where(#clm-admin-content input[type="file"])::file-selector-button {
+  margin-inline-end: 0.75rem;
+  font: inherit;
+}
+
+/* What takes something away is red, and filled only in the dialog that asks about it. */
+:where(#clm-admin-content button.clm-app-button--danger) {
+  padding: 0.7rem 0.95rem;
+  color: var(--clm-app-error);
+  background: var(--clm-app-surface);
+  border: 2px solid;
+  border-radius: 0.65rem;
+}
+
+/* Never under 16px, so iOS does not zoom. */
+:where(#clm-admin-content :is(.clm-notice-form, .clm-territory-field) :is(input:not([type="checkbox"]), select, textarea)) {
+  width: 100%;
+  min-height: 52px;
+  padding: 0.6rem 0.85rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.55rem;
+  font: inherit;
+  font-size: max(16px, 1rem);
+}
+
+/* Buttons under each other, or side by side, in a card. */
+:where(#clm-admin-content .clm-app-card > :is(button:not([class]), button.clm-app-button--danger)) {
+  margin: 0.5rem 0.5rem 0 0;
+}
+
+/* The blocks of a page stand apart, whatever each of them is; the ones with a margin of their own keep it. */
+:where(#clm-admin-content > * + :is(section, article, div, button)) {
+  margin-top: 1rem;
+}
+
+:where(#clm-admin-content :is(.clm-ops-body, .clm-ops-attendance-record) > * + :is(div, select, button)) {
+  margin-top: 0.75rem;
+}
+
+:where(#clm-admin-content) > :where(section, article, div, p, button) + .clm-section-title {
+  margin-top: 1.25rem;
+}
+
+:where(#clm-admin-content) > .clm-app-card + .clm-ops-segmented {
+  margin-top: 1rem;
+}
+
+:where(#clm-admin-content .clm-ops-body) > .clm-ops-message {
+  margin-block: 0.6rem;
+}
+
+/* The line under the rota's buttons takes room only once it says something. */
+:where(#clm-admin-content) .clm-hall-rota-share > .clm-help:empty {
+  margin: 0;
+}
+
+/* A long choice does not make the page wider than a narrow phone. */
+:where(#clm-admin-content .clm-ops-field > select) {
+  width: 100%;
+}
+
+/* A name to choose for a part: the whole line is the radio button's label. */
+.clm-choice-card {
+  padding: 0.35rem 0.9rem;
+}
+
+.clm-choice-card + .clm-choice-card {
+  margin-top: 0;
+}
+
+.clm-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.clm-choice input {
+  flex: none;
+  width: 1.35rem;
+  height: 1.35rem;
+  margin: 0;
+}
+
+.clm-choice span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.clm-choice-card > p {
+  margin: 0 0 0.5rem 2.1rem;
+}
+
+.clm-away-confirm {
+  display: grid;
+  gap: 0.55rem;
+  margin-top: 0.5rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--clm-app-border);
+}
+
+.clm-away-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.clm-away-confirm-actions button {
+  flex: 1 1 auto;
+}
+
+.clm-ops-section button.clm-ops-confirm-armed,
+.clm-ops-dialog button.clm-ops-confirm-armed,
+.clm-admin-dialog button.clm-ops-confirm-armed {
+  color: var(--clm-app-warning-text);
+  background: var(--clm-app-warning-bg);
+  border-color: var(--clm-app-warning-border);
+}
+
+/* The control that takes the first tap back (for example beside "Confirm save"). It shares the armed
+   button's border so the two read as one pair, and a gap keeps it apart from what
+   follows: in a dialog that is the dialog's own Cancel. */
+.clm-ops-section button.clm-ops-confirm-back,
+.clm-ops-dialog button.clm-ops-confirm-back,
+.clm-admin-dialog button.clm-ops-confirm-back,
+button.clm-ops-confirm-back {
+  min-height: 52px;
+  margin-inline-end: 1.5rem;
+  padding: 0.65rem 1.1rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px dashed var(--clm-app-warning-border);
+  border-radius: 0.65rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.clm-ops-section button.clm-ops-confirm-back:hover,
+.clm-ops-dialog button.clm-ops-confirm-back:hover,
+.clm-admin-dialog button.clm-ops-confirm-back:hover,
+button.clm-ops-confirm-back:hover {
+  background: var(--clm-app-surface-low);
+}
+
+.clm-ops-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.clm-ops-list.clm-ops-list--has-sticky-bar {
+  padding-bottom: 8rem;
+}
+
+.clm-ops-card {
+  display: grid;
+  gap: 0.55rem;
+  padding: 1rem;
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-border);
+  border-radius: 0.85rem;
+}
+
+.clm-ops-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.clm-ops-card-head .clm-ops-card-title {
+  min-width: 0;
+}
+
+.clm-ops-remind-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: none;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--clm-app-accent, #1e3a5f);
+  background: transparent;
+  color: var(--clm-app-accent, #1e3a5f);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.clm-ops-remind-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.clm-ops-reminded-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: none;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  background: var(--clm-app-accent-container, #d3e4fa);
+  color: var(--clm-app-on-accent-container, #0a3060);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.clm-ops-unsaved-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: none;
+  padding: 0.2rem 0.6rem;
+  color: var(--clm-app-warning-text);
+  background: var(--clm-app-warning-bg);
+  border: 1px solid var(--clm-app-warning-border);
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 750;
+  line-height: 1.2;
+}
+
+.clm-ops-unsaved-badge[hidden] {
+  display: none;
+}
+
+.clm-ops-unsaved-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--clm-app-warning-border);
+  flex: none;
+}
+
+.clm-ops-sticky-bar {
+  position: fixed;
+  inset: auto 0 var(--clm-bottom-nav-height, var(--clm-bottom-nav-offset));
+  z-index: 48;
+  max-width: 56rem;
+  margin-inline: auto;
+  background: var(--clm-app-surface);
+  border-top: 1.5px solid var(--clm-app-border);
+  box-shadow: 0 -0.25rem 0.9rem rgb(20 31 43 / 12%);
+}
+
+.clm-ops-sticky-bar[hidden] {
+  display: none;
+}
+
+/* A field reached with the keyboard or VoiceOver is scrolled clear of the bar. */
+html:has(.clm-ops-sticky-bar:not([hidden])) {
+  scroll-padding-bottom: calc(var(--clm-bottom-nav-offset) + 8rem);
+}
+
+.clm-ops-sticky-bar-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.6rem max(0.75rem, env(safe-area-inset-right)) 0.6rem max(0.75rem, env(safe-area-inset-left));
+}
+
+.clm-ops-sticky-bar-status {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.clm-ops-sticky-bar-count {
+  font-size: 0.94rem;
+  font-weight: 750;
+  color: var(--clm-app-text);
+  line-height: 1.25;
+}
+
+.clm-ops-sticky-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+
+.clm-ops-sticky-bar-actions button {
+  min-height: 52px;
+  padding: 0.55rem 0.9rem;
+  white-space: nowrap;
+}
+
+.clm-ops-sticky-bar-actions button[aria-disabled="true"] {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.clm-unsaved-modal-actions {
+  display: grid;
+  gap: 0.55rem;
+  margin-top: 0.25rem;
+}
+
+.clm-unsaved-modal-actions button {
+  width: 100%;
+  min-height: 52px;
+}
+
+body:has(.clm-ops-sticky-bar:not([hidden])) .clm-admin-toast {
+  bottom: calc(var(--clm-bottom-nav-height, 4.5rem) + 7.75rem + env(safe-area-inset-bottom));
+}
+
+.clm-ops-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.clm-ops-row-info {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.clm-ops-card-title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 750;
+  line-height: 1.3;
+}
+
+.clm-ops-card-sub,
+.clm-ops-card-date,
+.clm-ops-card-role {
+  margin: 0.15rem 0 0;
+  color: var(--clm-app-muted);
+  font-size: 0.94rem;
+}
+
+.clm-ops-card-date,
+.clm-ops-card-role {
+  font-weight: 700;
+}
+
+.clm-ops-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.25rem 0.65rem;
+  color: var(--clm-app-muted);
+  background: var(--clm-app-surface-high);
+  border: 1px solid var(--clm-app-border);
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.clm-ops-badge-on {
+  color: var(--clm-app-on-accent-container);
+  background: var(--clm-app-accent-container);
+  border-color: color-mix(in srgb, var(--clm-app-accent) 45%, var(--clm-app-border));
+}
+
+/* Families: each member on a line, with what they are for the family beside the name while it fits. */
+.clm-family-members {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clm-family-members li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.clm-family-member-name {
+  font-weight: 700;
+}
+
+.clm-family-member-relationship {
+  color: var(--clm-app-muted);
+  font-size: 0.94rem;
+}
+
+/*
+ * Administrator Field service meetings, Shepherding calls and Group visits: what a card is
+ * (Midweek, Weekly) and its state (Changed, Cancelled, Postponed, Completed), in a row above
+ * its title.
+ */
+.clm-assignment-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.clm-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.25rem 0.65rem;
+  color: var(--clm-app-muted);
+  background: var(--clm-app-surface-high);
+  border: 1px solid var(--clm-app-border);
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.clm-badge--info {
+  color: var(--clm-app-on-accent-container);
+  background: var(--clm-app-accent-container);
+  border-color: color-mix(in srgb, var(--clm-app-accent) 45%, var(--clm-app-border));
+}
+
+.clm-badge--review {
+  color: var(--clm-app-warning-text);
+  background: var(--clm-app-warning-bg);
+  border-color: var(--clm-app-warning-border);
+}
+
+.clm-badge--cancelled {
+  color: var(--clm-app-error-text);
+  background: var(--clm-app-error-bg);
+  border-color: var(--clm-app-error);
+}
+
+.clm-ops-field {
+  display: grid;
+  gap: 0.35rem;
+  margin-block: 0.35rem;
+}
+
+.clm-ops-field-label {
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+/* Attendance: In person and Online side by side, under each other on a very narrow screen. */
+.clm-ops-attendance-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  align-items: start;
+  gap: 0 0.75rem;
+}
+
+.clm-ops-attendance-counts input {
+  width: 100%;
+  min-width: 0;
+}
+
+.clm-ops-attendance-record > .clm-ops-list {
+  margin-top: 0.75rem;
+}
+
+/* A count somebody else entered, or of a meeting that was not held. */
+.clm-ops-section .clm-ops-attendance-counts input[type="text"]:disabled {
+  background: var(--clm-app-surface-high);
+  border-style: dashed;
+  opacity: 1;
+}
+
+.clm-ops-attendance-total {
+  margin: 0;
+  font-weight: 700;
+}
+
+.clm-ops-years {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clm-ops-years li + li {
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--clm-app-border);
+}
+
+.clm-ops-check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.clm-ops-check input {
+  width: 1.35rem;
+  height: 1.35rem;
+  margin: 0;
+  flex: none;
+}
+
+.clm-ops-check-label {
+  font-weight: 650;
+}
+
+.clm-ops-readonly {
+  padding: 1rem;
+  background: var(--clm-app-surface-low);
+  border: 2px solid var(--clm-app-border);
+  border-radius: 0.85rem;
+}
+
+.clm-ops-readonly-title {
+  margin: 0;
+  font-weight: 750;
+}
+
+.clm-ops-readonly-message {
+  margin: 0.3rem 0 0;
+  color: var(--clm-app-muted);
+}
+
+.clm-ops-hospitality {
+  display: grid;
+  gap: 0.45rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--clm-app-border);
+}
+
+.clm-ops-hospitality-groups {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.clm-ops-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: max(1rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+  background: rgb(11 20 32 / 58%);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+/*
+ * A section's dialog sits on the page itself, after the shell (admin-web-ops.mjs
+ * mountOverlayModal): the privacy cover hides it with the shell while the app is in the
+ * background, so a visiting speaker's contact or an away talk's notes stay off the
+ * app-switcher snapshot.
+ */
+.clm-participant-shell--obscured ~ .clm-ops-dialog-overlay {
+  visibility: hidden;
+}
+
+/*
+ * The page behind an open dialog does not scroll. Only the root is locked:
+ * locking the body too would unstick the top bar while a dialog is open.
+ */
+html.clm-dialog-open {
+  overflow: hidden;
+}
+
+.clm-ops-dialog,
+.clm-admin-dialog {
+  display: grid;
+  gap: 0.75rem;
+  width: min(100%, 34rem);
+  max-height: 85dvh;
+  overflow-y: auto;
+  /* A scroll that reaches the dialog's end stays in the dialog. */
+  overscroll-behavior: contain;
+  padding: 1.25rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-border);
+  border-radius: 1.1rem;
+  box-shadow: 0 1rem 2.5rem rgb(11 20 32 / 35%);
+}
+
+/* A wide box or a long word never makes the dialog's fields wider than the dialog; very large text takes no more room at the sides. */
+.clm-ops-dialog {
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline: min(1.25rem, 7vw);
+}
+
+.clm-ops-dialog .clm-ops-field > :is(input, select, textarea) {
+  min-width: 0;
+}
+
+.clm-ops-dialog .clm-ops-field > input[type="date"] {
+  padding-inline: min(0.85rem, 4vw);
+}
+
+.clm-ops-visit-summary {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.9rem 1rem;
+  background: color-mix(in srgb, var(--clm-app-accent, #1e3a5f) 8%, var(--clm-app-surface, #ffffff));
+  border: 1px solid color-mix(in srgb, var(--clm-app-accent, #1e3a5f) 22%, var(--clm-app-border, #c4c6cf));
+  border-radius: 0.75rem;
+}
+
+.clm-ops-visit-summary-date {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--clm-app-text);
+}
+
+.clm-ops-visit-summary-line {
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.4;
+  color: var(--clm-app-muted);
+  overflow-wrap: anywhere;
+}
+
+.clm-ops-visit-summary-line--primary {
+  color: var(--clm-app-text);
+}
+
+@media (min-width: 40rem) {
+  .clm-ops-dialog-overlay {
+    align-items: center;
+  }
+}
+
+.clm-discard-confirm-overlay {
+  z-index: 110;
+}
+
+.clm-discard-confirm-dialog {
+  width: min(100%, 28rem);
+}
+
+.clm-discard-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  margin-top: 0.35rem;
+}
+
+/* Shared connected status, success, warning, and error toast floating above .clm-bottom-nav. */
+.clm-app-toast,
+.clm-admin-toast {
+  position: fixed;
+  right: max(0.75rem, env(safe-area-inset-right));
+  bottom: calc(var(--clm-bottom-nav-offset) - 0.25rem);
+  left: max(0.75rem, env(safe-area-inset-left));
+  z-index: 60;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 0.75rem;
+  max-width: 40rem;
+  max-height: 45vh;
+  max-height: 45dvh;
+  overflow-y: auto;
+  margin: 0 auto;
+  padding: 0.75rem 0.9rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 1.5px solid var(--clm-app-border);
+  border-left: 0.35rem solid var(--clm-app-accent);
+  border-radius: 0.85rem;
+  box-shadow: 0 0.45rem 1.35rem rgb(20 31 43 / 22%);
+  font-weight: 600;
+}
+
+/*
+ * Empty, the note is out of sight but stays in the accessibility tree: VoiceOver does not
+ * read the first words of a live region that was display: none until they were written.
+ */
+.clm-app-toast[hidden],
+.clm-admin-toast[hidden] {
+  display: block !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  border: 0;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+/* Room to scroll the end of the page out from under a note that is showing. */
+.clm-app-shell--connected:has(> .clm-app-toast:not([hidden])) {
+  padding-bottom: calc(var(--clm-bottom-nav-offset) + 6rem);
+}
+
+html:has(.clm-app-shell--connected > .clm-app-toast:not([hidden])) {
+  scroll-padding-bottom: calc(var(--clm-bottom-nav-offset) + 6rem);
+}
+
+/* Keep focused fields clear when a visible toast stacks above the sticky save bar. */
+html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm-app-toast:not([hidden])) {
+  scroll-padding-bottom: calc(var(--clm-bottom-nav-offset) + 14rem);
+}
+
+.clm-app-toast.clm-app-notice--info,
+.clm-app-toast.clm-app-notice--success {
+  cursor: pointer;
+}
+
+.clm-app-toast.clm-app-notice--success {
+  border-left-color: var(--clm-app-success);
+}
+
+.clm-app-toast.clm-app-notice--error {
+  color: var(--clm-app-error-text);
+  border-left-color: var(--clm-app-error);
+}
+
+.clm-app-toast.clm-app-notice--warning {
+  color: var(--clm-app-warning-text);
+  background: var(--clm-app-warning-bg);
+  border-color: var(--clm-app-warning-border);
+  border-left-color: var(--clm-app-warning-border);
+}
+
+.clm-app-toast-text {
+  margin: 0;
+  flex: 1 1 11rem;
+  min-width: 0;
+  font-size: 0.88rem;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+
+.clm-app-toast-dismiss {
+  flex: none;
+  min-height: 44px;
+  padding: 0.4rem 0.8rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface-low);
+  border: 1.5px solid var(--clm-app-control-border);
+  border-radius: 0.55rem;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.clm-app-toast.clm-app-notice--error .clm-app-toast-dismiss {
+  color: var(--clm-app-error-text);
+  background: var(--clm-app-error-bg);
+  border-color: var(--clm-app-error);
+}
+
+.clm-app-toast.clm-app-notice--warning .clm-app-toast-dismiss {
+  color: var(--clm-app-warning-text);
+  background: var(--clm-app-surface);
+  border-color: var(--clm-app-warning-border);
+}
+
+.clm-app-toast-dismiss[hidden] {
+  display: none;
+}
+
+/* The dialog's own gap spaces what went wrong from the buttons around it. */
+.clm-admin-dialog > .clm-app-notice {
+  margin-block: 0;
+}
+
+.clm-ops-dialog-title {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+
+.clm-ops-dialog-sub {
+  margin: 0;
+  color: var(--clm-app-muted);
+}
+
+/* An auxiliary pioneer's goal choice while a change is on its way: it shows that it waits, and takes no tap. */
+.clm-ops-segmented[aria-busy="true"] button {
+  border-style: dashed;
+  cursor: progress;
+}
+
+/* Administrator Attendance: Record | Graph, and the attendance graphs. */
+
+/*
+ * Two of the same width in a row while the longest word of each fits its half; one that does not,
+ * as with large text on a narrow phone, takes a row of its own.
+ */
+.clm-ops-segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+
+.clm-ops-segmented button {
+  /* A hair under half: two halves rounded up would not fit beside each other. */
+  flex: 1 1 calc(50% - 0.25rem - 0.5px);
+  min-width: min-content;
+  min-height: 52px;
+  padding: 0.55rem 0.75rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.55rem;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+/* A third choice keeps to its half of the second row. */
+.clm-ops-segmented:not(.clm-ops-segmented--fit) button:nth-child(odd):last-child {
+  flex-grow: 0;
+}
+
+.clm-ops-segmented button[aria-pressed="true"] {
+  color: var(--clm-app-accent-text);
+  background: var(--clm-app-accent);
+  border-color: var(--clm-app-accent);
+  font-weight: 750;
+}
+
+.clm-ops-segmented--secondary button[aria-pressed="true"] {
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  box-shadow: inset 0 -0.3rem 0 var(--clm-app-accent);
+}
+
+/*
+ * Three or more short choices (Upcoming, Past and All in Shepherding): all side by side while their
+ * words fit, otherwise on another row, so a word is never cut off at a large text size. One that is
+ * longer than the whole row goes over two lines.
+ */
+.clm-ops-segmented--fit button {
+  flex: 1 1 0;
+  min-width: fit-content;
+}
+
+.clm-ops-graph-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.clm-ops-graph-toolbar .clm-ops-field {
+  display: grid;
+  flex: 1 1 18rem;
+  gap: 0.25rem;
+  min-width: 0;
+  font-weight: 750;
+}
+
+.clm-ops-graph-toolbar select,
+.clm-ops-graph-toolbar button {
+  min-height: 52px;
+  padding: 0.55rem 0.85rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.55rem;
+  font: inherit;
+}
+
+.clm-ops-graph-toolbar select {
+  width: 100%;
+  max-width: 100%;
+  font-size: max(16px, 1rem);
+  font-weight: 400;
+}
+
+.clm-ops-graph-toolbar button {
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.clm-ops-graph-status {
+  min-height: 1.6em;
+  margin: 0.5rem 0;
+  color: var(--clm-app-muted);
+}
+
+.clm-ops-graph-body[aria-busy="true"] {
+  opacity: 0.55;
+}
+
+.clm-ops-graph-lead {
+  margin: 0 0 0.5rem;
+  font-weight: 750;
+}
+
+.clm-ops-graph-empty {
+  margin: 1rem 0;
+  padding: 1rem;
+  color: var(--clm-app-muted);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-border);
+  border-radius: 0.85rem;
+}
+
+.clm-ops-chart-title {
+  margin: 1.25rem 0 0;
+  font-size: 1.15rem;
+  line-height: 1.3;
+}
+
+.clm-ops-chart-title + .clm-ops-chart,
+.clm-ops-chart-title + .clm-ops-graph-empty {
+  margin-top: 0.5rem;
+}
+
+.clm-ops-graph-note {
+  margin: 0 0 1rem;
+  color: var(--clm-app-muted);
+}
+
+.clm-ops-chart {
+  margin: 0.75rem 0 1rem;
+  padding: 0.75rem 0.75rem 0.5rem;
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-border);
+  border-radius: 0.85rem;
+}
+
+.clm-ops-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.5rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.clm-ops-chart-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 650;
+}
+
+.clm-ops-chart-legend--three {
+  column-gap: 0.75rem;
+}
+
+.clm-ops-chart-legend--three li {
+  gap: 0.35rem;
+}
+
+.clm-ops-chart-key {
+  flex: none;
+  overflow: visible;
+}
+
+.clm-ops-chart-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+  color: var(--clm-app-text);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.clm-ops-chart-gridline {
+  stroke: var(--clm-app-chart-grid);
+  stroke-opacity: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.clm-ops-chart-gridline--zero {
+  stroke: var(--clm-app-border);
+}
+
+.clm-ops-chart-axis {
+  fill: var(--clm-app-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.clm-ops-chart-crosshair {
+  stroke: var(--clm-app-muted);
+  vector-effect: non-scaling-stroke;
+}
+
+.clm-ops-chart-line {
+  fill: none;
+  stroke-width: 2.5px;
+  vector-effect: non-scaling-stroke;
+}
+
+.clm-ops-chart-line--midweek {
+  stroke: var(--clm-app-chart-midweek);
+}
+
+.clm-ops-chart-line--weekend {
+  stroke: var(--clm-app-chart-weekend);
+  stroke-dasharray: 8 5;
+}
+
+.clm-ops-chart-line--total {
+  stroke: var(--clm-app-chart-total);
+}
+
+.clm-ops-chart-line--in-person {
+  stroke: var(--clm-app-chart-in-person);
+  stroke-dasharray: 7 4;
+}
+
+.clm-ops-chart-line--online {
+  stroke: var(--clm-app-chart-online);
+  stroke-dasharray: 2 4;
+}
+
+.clm-ops-chart-point {
+  stroke: var(--clm-app-surface);
+  stroke-width: 2px;
+}
+
+.clm-ops-chart-point--midweek {
+  fill: var(--clm-app-chart-midweek);
+}
+
+.clm-ops-chart-point--weekend {
+  fill: var(--clm-app-chart-weekend);
+}
+
+.clm-ops-chart-point--total {
+  fill: var(--clm-app-chart-total);
+}
+
+.clm-ops-chart-point--in-person {
+  fill: var(--clm-app-chart-in-person);
+}
+
+.clm-ops-chart-point--online {
+  fill: var(--clm-app-chart-online);
+}
+
+.clm-ops-chart-value {
+  fill: var(--clm-app-text);
+  stroke: var(--clm-app-surface);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.clm-ops-chart-readout {
+  min-height: 1.6em;
+  margin: 0.5rem 0 0;
+  font-weight: 650;
+}
+
+.clm-ops-chart-readout--hint {
+  color: var(--clm-app-muted);
+  font-weight: 400;
+}
+
+.clm-ops-table-scroll {
+  overflow-x: auto;
+  margin: 1rem 0;
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-border);
+  border-radius: 0.85rem;
+}
+
+.clm-ops-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.clm-ops-table caption {
+  padding: 0.75rem 0.9rem 0.35rem;
+  text-align: left;
+}
+
+/* Each caption line wraps within the screen even when the table scrolls sideways. */
+.clm-ops-table-title,
+.clm-ops-table-subtitle {
+  display: block;
+  max-width: calc(100vw - 5rem);
+}
+
+.clm-ops-table-title {
+  font-weight: 750;
+}
+
+.clm-ops-table-subtitle {
+  color: var(--clm-app-muted);
+}
+
+.clm-ops-table th,
+.clm-ops-table td {
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid var(--clm-app-border);
+  text-align: right;
+  vertical-align: top;
+}
+
+.clm-ops-table thead th {
+  color: var(--clm-app-muted);
+  font-size: 0.85rem;
+  line-height: 1.3;
+  vertical-align: bottom;
+}
+
+.clm-ops-table thead th:first-child,
+.clm-ops-table th[scope="row"],
+.clm-ops-table .clm-ops-table-text {
+  text-align: left;
+}
+
+.clm-ops-table th[scope="row"] {
+  position: sticky;
+  left: 0;
+  background: var(--clm-app-surface);
+  font-weight: 650;
+}
+
+/* The second row of a grouped heading starts with a column of figures, not with the row names. */
+.clm-ops-table.clm-ops-table--split thead tr + tr > th {
+  text-align: right;
+}
+
+.clm-ops-table--split th[scope="colgroup"] {
+  text-align: center;
+}
+
+.clm-ops-table tfoot th,
+.clm-ops-table tfoot td {
+  border-top-width: 2px;
+  font-weight: 750;
+}
+
+.clm-ops-details {
+  margin: 1rem 0;
+}
+
+.clm-ops-details > summary {
+  padding: 0.7rem 0.9rem;
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.55rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+/* Public talks: who offered hospitality to each visiting speaker (talk coordinators only). */
+.clm-ops-hospitality-list {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.clm-ops-hospitality-list li + li {
+  margin-top: 0.35rem;
+}
+
+@media (max-width: 34rem) {
+  /* Room for "2027 (September 2026 – August 2027)"; 16px or more, so iOS does not zoom. */
+  .clm-ops-graph-toolbar select {
+    padding-inline: 0.6rem;
+    font-size: max(16px, 0.9rem);
+  }
+
+  /* All five columns on a phone, without scrolling sideways. */
+  .clm-ops-table--split th,
+  .clm-ops-table--split td {
+    padding-inline: 0.35rem;
+  }
+
+  .clm-ops-table--split tbody th,
+  .clm-ops-table--split thead tr:first-child > th:first-child {
+    padding-left: 0.7rem;
+  }
+
+  .clm-ops-table--split :is(th, td):last-child {
+    padding-right: 0.7rem;
+  }
+}
+
+@media (max-width: 22rem) {
+  .clm-ops-table--split th,
+  .clm-ops-table--split td {
+    padding-inline: 0.2rem;
+  }
+
+  .clm-ops-table--split thead th {
+    font-size: 0.75rem;
+  }
+}
+
+@media (forced-colors: active) {
+  /* After its own rule, or the browser takes the dot's colour away. */
+  .clm-ops-unsaved-dot {
+    background: CanvasText;
+  }
+
+  .clm-ops-segmented button[aria-pressed="true"] {
+    border-color: Highlight;
+    text-decoration: underline;
+  }
+
+  .clm-ops-chart-line {
+    stroke: CanvasText;
+  }
+
+  .clm-ops-chart-point {
+    fill: CanvasText;
+    stroke: Canvas;
+  }
+
+  .clm-ops-chart-gridline,
+  .clm-ops-chart-crosshair {
+    stroke: GrayText;
+  }
+
+  .clm-ops-chart-axis,
+  .clm-ops-chart-value {
+    fill: CanvasText;
+  }
+
+  .clm-ops-chart-value {
+    stroke: Canvas;
+  }
+}
+
+/*
+ * A saved copy is on the page. Not something to act on, so it is the app's quiet blue and never
+ * amber: one slim line in the Overview's header, a small card on the other pages.
+ */
+.clm-offline-banner {
+  margin: 0 0 1rem;
+  padding: 0.55rem 0.85rem;
+  color: var(--clm-app-on-accent-container);
+  background: var(--clm-app-accent-container);
+  border: 1px solid transparent;
+  border-radius: 0.8rem;
+  line-height: 1.4;
+}
+
+.clm-offline-banner--hero {
+  width: fit-content;
+  margin: 0 auto 0.75rem;
+  padding: 0.35rem 0.75rem;
+  color: var(--clm-app-on-hero);
+  background: rgb(0 0 0 / 25%);
+  font-size: 0.92rem;
+}
+
+.clm-hero + .clm-offline-banner {
+  margin-top: 1rem;
+}
+
+.clm-offline-banner__title,
+.clm-offline-banner-title {
+  margin: 0;
+  display: block;
+  font-weight: 700;
+}
+
+.clm-offline-banner__meta,
+.clm-offline-banner-text {
+  margin: 0.1rem 0 0;
+  font-size: 0.92rem;
+}
+
+.clm-offline-maps-bar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+  margin: 0.75rem 0 1rem;
+  padding: 0.75rem 0.95rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--clm-app-border);
+  background: var(--clm-app-surface-low);
+}
+
+.clm-storage-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.75rem 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clm-storage-toggle input[type="checkbox"] {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: 0 0 auto;
+}
+
+.clm-storage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+
+.clm-notification-status {
+  margin: 0.6rem 0 0;
+  font-weight: 600;
+}
+
+/* "Turn on notifications" at the top of the first screen (participant Overview or the administrator's first section). */
+.clm-notification-offer {
+  border-left: 0.4rem solid var(--clm-app-accent);
+}
+
+.clm-notification-offer .clm-storage-actions .clm-button {
+  cursor: pointer;
+}
+
+/* Where to allow notifications when they are blocked: the Settings app's steps. */
+.clm-notification-steps {
+  margin: 0.5rem 0 0.75rem;
+  padding-left: 1.5rem;
+}
+
+.clm-notification-steps li + li {
+  margin-top: 0.35rem;
+}
+
+.clm-inbox-toolbar {
+  display: flex;
+  /* The button goes under the count before its own words break. */
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.clm-inbox-summary {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--clm-app-muted);
+  font-weight: 600;
+}
+
+.clm-inbox-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.clm-inbox-item {
+  width: 100%;
+  text-align: left;
+  padding: 0.9rem 1rem;
+  border-radius: 0.85rem;
+  border: 1.5px solid var(--clm-app-control-border);
+  background: var(--clm-app-surface);
+  color: var(--clm-app-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.clm-inbox-item--unread {
+  background: var(--clm-app-surface-low);
+  border-color: var(--clm-app-accent);
+  box-shadow: inset 4px 0 0 var(--clm-app-accent);
+}
+
+.clm-inbox-item-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.clm-inbox-category {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--clm-app-accent);
+}
+
+.clm-inbox-time {
+  font-size: 0.8rem;
+  color: var(--clm-app-muted);
+}
+
+.clm-inbox-title {
+  margin: 0 0 0.2rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.clm-inbox-body {
+  margin: 0;
+  font-size: 0.94rem;
+}
+
+.clm-schedule-edit-bar {
+  margin: 0.75rem 0;
+}
+
+.clm-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.clm-switch-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 52px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* An archived month, in Edit mode: nothing on its cards can be changed. */
+.clm-schedule-locked {
+  margin-block: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  color: var(--clm-app-warning-text);
+  background: var(--clm-app-warning-bg);
+  border: 1px solid var(--clm-app-warning-border);
+  border-radius: 0.4rem;
+}
+
+.clm-schedule-locked p {
+  margin: 0;
+}
+
+.clm-schedule-locked-title {
+  font-weight: 700;
+}
+
+.clm-schedule-undo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  margin: 0.75rem 0;
+}
+
+.clm-schedule-notice-item + .clm-schedule-notice-item {
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--clm-app-border);
+}
+
+/*
+ * Schedules that stay a draft until they are published. Publishers read one line where names are
+ * still to come; whoever plans a schedule sees the names with a Draft badge, and above them a card
+ * that says which months wait, with Publish. Its words and buttons wrap at any text size.
+ */
+.clm-schedule-unpublished {
+  margin: 0.35rem 0 0.75rem;
+  color: var(--clm-app-muted);
+  font-weight: 650;
+}
+
+.clm-badge--draft {
+  padding: 0.05rem 0.55rem;
+  color: var(--clm-app-on-accent-container);
+  background: var(--clm-app-accent-container);
+  border: 1px dashed currentColor;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.clm-draft-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+  margin-block: 0.75rem;
+}
+
+.clm-draft-bar > * {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.clm-draft-bar > * + * {
+  margin-top: 0.4rem;
+}
+
+.clm-draft-bar:not(.clm-draft-bar--urgent) + .clm-draft-bar:not(.clm-draft-bar--urgent) {
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--clm-app-border);
+}
+
+.clm-draft-bar-title {
+  font-size: 1.05rem;
+  line-height: 1.35;
+}
+
+.clm-draft-bar > button {
+  max-width: 100%;
+  margin-top: 0.75rem;
+}
+
+/* The first name is near, and its person knows nothing of it yet. */
+.clm-draft-bar--urgent {
+  padding: 0.85rem;
+  color: var(--clm-app-warning-text);
+  background: var(--clm-app-warning-bg);
+  border: 2px solid var(--clm-app-warning-border);
+  border-radius: 0.65rem;
+}
+
+.clm-draft-bar--urgent .clm-help {
+  color: inherit;
+}
+
+.clm-draft-bar-first {
+  font-weight: 750;
+}
+
+/* The Publish sheet: the names that go out, by date. */
+.clm-draft-sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.clm-draft-sheet p,
+.clm-draft-names {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.clm-draft-date {
+  margin: 0.5rem 0 0;
+  font-size: 1.05rem;
+  line-height: 1.35;
+}
+
+.clm-draft-names {
+  padding: 0;
+  list-style: none;
+}
+
+.clm-draft-names > li + li {
+  margin-top: 0.5rem;
+}
+
+.clm-draft-problem {
+  color: var(--clm-app-amber-text);
+  font-weight: 750;
+}
+
+.clm-draft-callout {
+  border-radius: 0.65rem;
+  padding: 0.85rem 1rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.clm-draft-callout--warning {
+  background: color-mix(in srgb, #fe932c 14%, var(--clm-app-surface));
+  border: 1px solid color-mix(in srgb, #fe932c 40%, var(--clm-app-border));
+  border-left: 4px solid #fe932c;
+}
+
+.clm-draft-callout--offline {
+  background: var(--clm-app-surface-low);
+  border: 1px solid var(--clm-app-border);
+}
+
+.clm-draft-callout-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.clm-draft-callout-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.clm-draft-conflict-list,
+.clm-draft-offline-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.clm-draft-conflict-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.92rem;
+}
+
+.clm-draft-conflict-reason {
+  font-size: 0.85rem;
+}
+
+.clm-draft-offline-list > li {
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.clm-draft-copy-status {
+  font-size: 0.85rem;
+  color: var(--clm-app-muted, inherit);
+}
+
+.clm-draft-copy-status:empty {
+  display: none;
+}
+
+.clm-draft-disclosure {
+  margin-top: 0.25rem;
+}
+
+.clm-draft-disclosure-summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.35rem 0;
+}
+
+.clm-overview-actions,
+.clm-overview-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 0.75rem 0;
+}
+
+.clm-overview-card-actions {
+  margin-bottom: 0;
+}
+
+.clm-dialog-stack,
+.clm-revision-list,
+.clm-away-list {
+  display: grid;
+  /* A list with long choices ("Saturday 26 December — a brother's name") stays inside a phone's dialog. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.clm-app-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+}
+
+.clm-app-fieldset {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.clm-app-fieldset > legend {
+  padding: 0;
+  margin: 0 0 0.35rem;
+  font: inherit;
+}
+
+.clm-admin-dialog input[type="date"],
+.clm-admin-dialog select {
+  font-size: max(16px, 1rem);
+  min-height: 52px;
+}
+
+.clm-request-summary {
+  margin-bottom: 1rem;
+}
+
+.clm-rotation-list,
+.clm-visitor-list,
+.clm-household-list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.clm-household-list {
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 0.25rem 0;
+}
+
+.clm-household-group {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 0.25rem;
+}
+
+.clm-household-group-toggle {
+  font-weight: 600;
+}
+
+.clm-household-members {
+  display: grid;
+  gap: 0.35rem;
+  padding-left: 1.5rem;
+}
+
+.clm-household-list [hidden] {
+  display: none !important;
+}
+
+.clm-rotation-row,
+.clm-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.clm-rotation-row {
+  justify-content: space-between;
+}
+
+/* The name and its three buttons don't fit beside each other on a phone: the last button would stand alone. */
+@media (max-width: 480px) {
+  .clm-rotation-row > span {
+    flex-basis: 100%;
+  }
+}
+
+.clm-connect-created-card input[type="text"] {
+  width: 100%;
+  font-size: max(16px, 1rem);
+  min-height: 44px;
+}
+
+/* An iPhone/iPad code just made: large and monospaced, as XXXX-XXXX-XXXX. */
+.clm-connect-code {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: max(24px, 1.5rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.clm-connect-code-steps {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+
+/* Under a person in Connect: an administrator's role, or why they can't be chosen here. */
+.clm-connect-person-detail {
+  flex-basis: 100%;
+  padding-left: 1.75rem;
+}
+
+.clm-connect-person--unavailable > span:not(.clm-connect-person-detail) {
+  opacity: 0.6;
+}
+
+.clm-connect-device-choice {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.clm-connect-device-choice legend {
+  font-weight: 700;
+  margin-bottom: 0.25rem;
+}
+
+.clm-admin-dialog input[type="text"],
+.clm-admin-dialog input[type="number"] {
+  font-size: max(16px, 1rem);
+  min-height: 52px;
+}
+
+.clm-self-report-ops-card {
+  margin-bottom: 1rem;
+}
+
+.clm-emergency-fieldset {
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 12px;
+  padding: 0.75rem 0.9rem;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.clm-emergency-fieldset legend {
+  font-weight: 600;
+  padding: 0 0.35rem;
+}
+
+.clm-talk-outline-list {
+  display: grid;
+  gap: 0.45rem;
+  max-height: 18rem;
+  overflow-y: auto;
+  padding: 0.4rem 0;
+}
+
+.clm-talk-outline-item {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  min-height: 44px;
+}
+
+.clm-talk-outline-item input {
+  flex: none;
+  width: 1.35rem;
+  height: 1.35rem;
+  margin: 0.1rem 0 0;
+}
+
+/* A talk dialog's list of outlines: the whole row chooses one, with when it was last given under it. */
+.clm-talk-outline-chooser {
+  min-height: 52px;
+}
+
+.clm-ops-dialog .clm-talk-outline-chooser > button {
+  width: 100%;
+}
+
+.clm-ops-dialog button.clm-talk-outline-choice {
+  display: grid;
+  gap: 0.15rem;
+  width: 100%;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.clm-ops-dialog button.clm-talk-outline-choice[hidden] {
+  display: none;
+}
+
+.clm-ops-dialog button.clm-talk-outline-choice[aria-pressed="true"] {
+  border-color: var(--clm-app-accent);
+}
+
+.clm-talk-outline-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.5rem;
+}
+
+.clm-talk-outline-meta[hidden] {
+  display: none;
+}
+
+.clm-talk-outline-choice small {
+  color: var(--clm-app-muted);
+  font-size: 0.94rem;
+  font-weight: 400;
+}
+
+.clm-talk-outline-repeat-badge {
+  padding: 0.12rem 0.5rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  line-height: 1.3;
+}
+
+.clm-talk-outline-repeat-badge[hidden] {
+  display: none;
+}
+
+/* Pioneer hours and the application for auxiliary pioneer service (a person's own). */
+.clm-own-section-back {
+  margin-bottom: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.clm-report-actions .clm-button {
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.clm-pioneer-progress {
+  margin: 0.5rem 0 0;
+  font-weight: 700;
+}
+
+/* A month's name opens its days: it reads as a link in the table, with a full-height target. */
+.clm-ops-section .clm-pioneer-table button.clm-pioneer-month-button {
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  color: var(--clm-app-accent);
+  background: transparent;
+  border: 0;
+  text-align: left;
+  text-decoration: underline;
+}
+
+/* Inside a card the month table scrolls sideways instead of widening the page. */
+.clm-own-section-body .clm-ops-section,
+.clm-own-section-body .clm-ops-body {
+  min-width: 0;
+}
+
+.clm-pioneer-table th,
+.clm-pioneer-table td {
+  padding-right: 0.6rem;
+  padding-left: 0.6rem;
+}
+
+.clm-pioneer-table td,
+.clm-pioneer-table tfoot th {
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.clm-pioneer-table th[scope="row"] {
+  vertical-align: middle;
+}
+
+.clm-pioneer-month {
+  margin-top: 1rem;
+}
+
+.clm-pioneer-month .clm-ops-primary {
+  margin-top: 0.75rem;
+}
+
+.clm-pioneer-time {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.clm-pioneer-time input {
+  width: 100%;
+}
+
+/* The assignment of a day's credit hours: one choice of the list, shown once there is credit time. */
+.clm-pioneer-kinds {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.clm-pioneer-kinds .clm-ops-check {
+  align-items: flex-start;
+  padding-block: 0.3rem;
+}
+
+/* The month's credit time under the credit boxes: the refusal once a month would hold too much. */
+.clm-pioneer-credit-over {
+  color: var(--clm-app-error-text);
+  font-weight: 650;
+}
+
+/* Calendar, Table and Credit: the three views of the year, under the Add hours button. */
+.clm-pioneer-views {
+  margin-top: 0.85rem;
+}
+
+/*
+ * Pioneer hours as a calendar: one month in a table of weeks, Monday first. A day that can
+ * be opened is a bordered button; a non-selectable day is a subdued, borderless cell with
+ * regular-weight text. A day with hours is filled and says its time, a day with credit hours
+ * carries a diamond, and today has a thick border and an underlined number, so nothing is told
+ * by colour alone.
+ */
+.clm-pioneer-calendar-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.clm-pioneer-calendar-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 1.25;
+  text-align: center;
+}
+
+/* The first and last month of the service year: the button stays, and shows it goes no further. */
+.clm-ops-section .clm-pioneer-calendar-nav button[aria-disabled="true"] {
+  color: var(--clm-app-muted);
+  border-style: dashed;
+  cursor: default;
+}
+
+.clm-pioneer-grid {
+  width: 100%;
+  margin: 0.5rem 0;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.clm-pioneer-grid th {
+  padding: 0.25rem 0;
+  color: var(--clm-app-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.clm-pioneer-grid td {
+  padding: 0;
+  text-align: center;
+  vertical-align: top;
+}
+
+.clm-ops-section .clm-pioneer-grid button.clm-pioneer-day,
+.clm-pioneer-grid td.clm-pioneer-day-off {
+  min-height: 3.75rem;
+  padding: 0.3rem 0.1rem;
+  line-height: 1.15;
+}
+
+.clm-ops-section .clm-pioneer-grid button.clm-pioneer-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.15rem;
+  width: 100%;
+  border-width: 1px;
+  border-radius: 0.45rem;
+  font-weight: 400;
+}
+
+.clm-pioneer-grid td.clm-pioneer-day-off {
+  height: 3.75rem;
+  color: var(--clm-app-muted-subtle);
+  background: var(--clm-app-surface-low);
+  border-radius: 0.45rem;
+}
+
+.clm-pioneer-day-number {
+  font-weight: 700;
+}
+
+.clm-pioneer-grid td.clm-pioneer-day-off .clm-pioneer-day-number {
+  font-weight: 400;
+}
+
+.clm-pioneer-day-time {
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+
+.clm-pioneer-day-credit {
+  color: var(--clm-app-accent);
+  font-size: 0.7rem;
+  line-height: 1;
+}
+
+.clm-ops-section .clm-pioneer-grid button.clm-pioneer-day:has(.clm-pioneer-day-time),
+.clm-ops-section .clm-pioneer-grid button.clm-pioneer-day:has(.clm-pioneer-day-credit) {
+  color: var(--clm-app-on-accent-container);
+  background: var(--clm-app-accent-container);
+}
+
+.clm-pioneer-day .clm-pioneer-day-credit {
+  color: inherit;
+}
+
+.clm-ops-section .clm-pioneer-grid button.clm-pioneer-day[aria-current="date"] {
+  border: 3px solid var(--clm-app-accent);
+}
+
+.clm-pioneer-day[aria-current="date"] .clm-pioneer-day-number {
+  text-decoration: underline;
+}
+
+.clm-pioneer-month-totals {
+  margin: 0.5rem 0 0;
+  font-weight: 700;
+}
+
+/* Credit hours: a day with credit is one wide button that opens its hours. */
+.clm-ops-section button.clm-pioneer-credit-entry {
+  display: grid;
+  gap: 0.2rem;
+  width: 100%;
+  padding: 0.85rem 1rem;
+  border-radius: 0.85rem;
+  font-weight: 400;
+  text-align: left;
+}
+
+.clm-pioneer-credit-date {
+  font-weight: 750;
+}
+
+.clm-pioneer-credit-line,
+.clm-pioneer-credit-note {
+  color: var(--clm-app-muted);
+  font-size: 0.94rem;
+}
+
+.clm-pioneer-credit-table th[scope="row"] {
+  white-space: normal;
+}
+
+@media (forced-colors: active) {
+  .clm-ops-section .clm-pioneer-grid button.clm-pioneer-day[aria-current="date"] {
+    border-color: Highlight;
+  }
+
+  .clm-pioneer-grid td.clm-pioneer-day-off {
+    color: GrayText;
+  }
+}
+
+.clm-auxiliary-form {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.clm-auxiliary-form .clm-ops-check {
+  align-items: flex-start;
+}
+
+.clm-auxiliary-month {
+  margin: 0;
+  font-weight: 700;
+}
+
+.clm-auxiliary-months {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Public witnessing shifts. */
+.clm-pw-day {
+  margin-top: 1.25rem;
+}
+
+.clm-pw-card {
+  margin-bottom: 0.9rem;
+}
+
+.clm-pw-card--mine {
+  border-left: 4px solid var(--clm-app-accent);
+}
+
+.clm-pw-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+}
+
+.clm-pw-detail {
+  margin: 0.35rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.clm-pw-card > button {
+  margin-top: 0.75rem;
+}
+
+/* Congregation Notice Board */
+.clm-board-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.75rem;
+}
+
+.clm-board-chip {
+  min-height: 44px;
+  padding: 0.35rem 0.8rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 1.5px solid var(--clm-app-control-border);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.clm-board-chip.is-active {
+  color: var(--clm-app-accent-text);
+  background: var(--clm-app-accent);
+  border-color: var(--clm-app-accent);
+}
+
+.clm-board-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.45rem;
+}
+
+.clm-board-badge {
+  display: inline-block;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  background: var(--clm-app-surface-high);
+  color: var(--clm-app-text);
+  border: 1px solid var(--clm-app-border);
+}
+
+.clm-board-badge-pinned {
+  color: var(--clm-app-accent-text);
+  background: var(--clm-app-accent);
+  border-color: var(--clm-app-accent);
+}
+
+.clm-message-card.is-pinned {
+  border-inline-start: 4px solid var(--clm-app-accent);
+}
+
+.clm-message-title {
+  margin: 0.1rem 0 0.4rem;
+  font-size: 1.1rem;
+  line-height: 1.3;
+}
+
+.clm-board-open-btn {
+  margin-top: 0.55rem;
+  min-height: 44px;
+  padding: 0.45rem 0.9rem;
+  color: var(--clm-app-accent);
+  background: transparent;
+  border: 1.5px solid var(--clm-app-accent);
+  border-radius: 0.55rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* "Mark as read", on a notice with nothing more to open: quieter than the button that opens one. */
+.clm-board-read-btn {
+  display: block;
+  min-height: 44px;
+  margin: 0.25rem 0 -0.35rem -0.25rem;
+  padding: 0.3rem 0.25rem;
+  color: var(--clm-app-accent);
+  background: none;
+  border: 0;
+  border-radius: 0.5rem;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* "Read", where that button was, or under the one that opened the notice. */
+.clm-board-read {
+  margin: 0.55rem 0 0;
+  color: var(--clm-app-muted);
+  font-size: 0.92rem;
+}
+
+.clm-notice-detail-body {
+  margin: 0.75rem 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.clm-notice-attachments {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.85rem 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--clm-app-border);
+}
+
+.clm-notice-attachment-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--clm-app-border);
+  border-radius: 0.55rem;
+}
+
+.clm-notice-attachment-name {
+  font-size: 0.94rem;
+  overflow-wrap: anywhere;
+}
+
+.clm-notice-attachment-btn {
+  min-height: 44px;
+  padding: 0.4rem 0.85rem;
+}
+
+/* The document of an open notice: the whole row opens it, not only the button at its end. */
+.clm-top-notice .clm-notice-attachment-row:has(> button),
+.clm-notice-attachment-row:has(> .clm-notice-attachment-btn) {
+  position: relative;
+  min-height: 4rem;
+  border: 2px solid var(--clm-app-accent);
+}
+
+.clm-top-notice .clm-notice-attachment-name,
+.clm-notice-attachment-name:has(+ .clm-notice-attachment-btn) {
+  flex: 99 1 10rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+/* As wide as the row where it does not fit beside the name. */
+.clm-top-notice .clm-notice-attachment-row > button,
+.clm-notice-attachment-btn {
+  flex: 1 0 auto;
+}
+
+.clm-top-notice .clm-notice-attachment-row > button::after,
+.clm-notice-attachment-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 0.55rem;
+}
+
+.clm-top-notice--new .clm-notice-attachment-row:has(> button) {
+  border-color: currentColor;
+}
+
+/* "Remove", in a form: above the button that takes the whole row. */
+.clm-notice-attachment-btn + button {
+  position: relative;
+}
+
+/* What a file is, for who reads the notice: an icon beside "PDF document" or "Picture". A tap anywhere on it opens it, but on the buttons after "Open". */
+.clm-notice-file {
+  position: relative;
+}
+
+.clm-notice-file > .clm-notice-attachment-name + button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 0.55rem;
+}
+
+.clm-notice-file > .clm-notice-attachment-name + button + button {
+  position: relative;
+}
+
+.clm-notice-file .clm-notice-attachment-name:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.clm-notice-file .clm-row-icon {
+  flex: none;
+}
+
+/* The picture, or the first page of a PDF, over the whole width of the row. */
+.clm-notice-preview {
+  flex: 0 0 100%;
+  text-align: center;
+}
+
+.clm-notice-preview img {
+  max-width: 100%;
+  max-height: 90vh;
+  vertical-align: top;
+  background: #fff;
+  border-radius: 0.4rem;
+}
+
+/* A picture needs no words. The button that opens it lies over it, unseen until it has the focus, or says "Tap to open". */
+.clm-notice-file:has(> .clm-notice-attachment-name[hidden]) {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+
+.clm-notice-file > .clm-notice-attachment-name[hidden] + button:not(.clm-button--primary) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  /* Not `color`: the outline of the focus can take that one. */
+  -webkit-text-fill-color: transparent;
+  background: none;
+  border: 0;
+  border-radius: 0.4rem;
+}
+
+.clm-notice-form {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.clm-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+/* Swap picker live search and same-week conflict filter. */
+.clm-admin-dialog--swap {
+  overflow-x: hidden;
+}
+
+.clm-swap-controls {
+  position: sticky;
+  top: -1.25rem;
+  z-index: 2;
+  display: grid;
+  gap: 0.55rem;
+  min-width: 0;
+  padding: 0.4rem 0 0.65rem;
+  background: var(--clm-app-surface);
+  border-bottom: 1px solid var(--clm-app-border);
+}
+
+.clm-swap-search-box {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 0.35rem 0 0.75rem;
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.65rem;
+}
+
+.clm-swap-search-box:focus-within {
+  outline: 3px solid var(--clm-app-focus);
+  outline-offset: 2px;
+  border-color: var(--clm-app-accent);
+}
+
+.clm-swap-search-icon {
+  flex: none;
+  color: var(--clm-app-muted);
+  font-size: 1rem;
+  line-height: 1;
+  user-select: none;
+}
+
+.clm-admin-dialog .clm-swap-search-box input.clm-swap-search-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.4rem 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+}
+
+.clm-admin-dialog .clm-swap-search-box button.clm-swap-search-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  color: var(--clm-app-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.clm-admin-dialog .clm-swap-search-box button.clm-swap-search-clear:hover {
+  background: var(--clm-app-surface-low);
+}
+
+.clm-swap-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+}
+
+.clm-admin-dialog button.clm-swap-conflict-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0.4rem 0.85rem;
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface-low);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.clm-admin-dialog button.clm-swap-conflict-toggle[aria-pressed="true"] {
+  color: var(--clm-app-on-accent-container);
+  background: var(--clm-app-accent-container);
+  border-color: var(--clm-app-accent);
+}
+
+.clm-swap-conflict-toggle[aria-pressed="false"] .clm-swap-conflict-check {
+  display: none;
+}
+
+.clm-swap-count {
+  color: var(--clm-app-muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.clm-choice-card--selected {
+  background: var(--clm-app-accent-container);
+  border-color: var(--clm-app-accent);
+}
+
+.clm-swap-empty-matches {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.25rem 0;
+}
+
+.clm-swap-selection {
+  font-weight: 700;
+  color: var(--clm-app-text);
+}
+
+/* "Change" beside the button that opens a notice: the row has the space above them. */
+.clm-notice-actions .clm-board-open-btn {
+  margin-top: 0;
+}
+
+/*
+ * Notices that wait for approval, above the others: "Write a notice", what waits, and what was
+ * answered lately. In a change the fields that differ stand out, and say so in words too.
+ */
+.clm-notice-proposals {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.clm-notice-proposals > * {
+  margin: 0;
+}
+
+.clm-notice-proposals > .clm-button {
+  justify-self: start;
+}
+
+.clm-proposal-versions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+@media (min-width: 48rem) {
+  .clm-proposal-versions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.clm-proposal-version {
+  min-width: 0;
+  padding: 0.75rem 0.85rem;
+  background: var(--clm-app-surface);
+  border: 1px solid var(--clm-app-border);
+  border-radius: 0.55rem;
+}
+
+.clm-proposal-version-title {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  font-weight: 750;
+}
+
+.clm-proposal-version > dl {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.clm-proposal-field.is-changed {
+  padding-inline-start: 0.65rem;
+  border-inline-start: 4px solid var(--clm-app-warning-border);
+}
+
+.clm-proposal-field > dt {
+  color: var(--clm-app-muted);
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.clm-proposal-field.is-changed > dt {
+  color: var(--clm-app-amber-text);
+}
+
+.clm-proposal-field > dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.clm-proposal-outdated {
+  margin: 0.6rem 0 0;
+  color: var(--clm-app-amber-text);
+  font-weight: 700;
+}
+
+.clm-proposal-answers > summary {
+  min-height: 44px;
+  padding-block: 0.5rem;
+  color: var(--clm-app-muted);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.clm-proposal-answers > ul {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clm-proposal-answers li {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--clm-app-border);
+  overflow-wrap: anywhere;
+}
+
+.clm-proposal-answers p {
+  margin: 0;
+}
+
+.clm-proposal-answer-title {
+  font-weight: 700;
+}
+
+.clm-proposal-answers .clm-proposal-reason {
+  margin-top: 0.35rem;
+}
+
+.clm-proposal-text > summary {
+  min-height: 44px;
+  padding-block: 0.6rem;
+  color: var(--clm-app-muted);
+  cursor: pointer;
+}
+
+.clm-proposal-answers li > .clm-button {
+  margin-top: 0.5rem;
+}
+
+/* The fields of a notice take the whole width of the dialog they are in. */
+.clm-admin-dialog .clm-notice-form :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+}

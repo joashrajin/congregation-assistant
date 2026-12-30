@@ -1,0 +1,309 @@
+{
+  "_comment": "Emergency management of the families on an administrator device (Android app and iPhone/iPad web app, plugin 0.1.237+). All routes are under /clm-mobile/v1 and use the existing emergency:read scope; no new scope. Every route except GET /emergency-families also needs the device's account to hold clm_manage_emergency for the group, checked live on every call (403 forbidden otherwise); the list tells the app with canManageEmergency. Shared by the plugin (Mobile::emergency_families and the Mobile::*_emergency_* methods, Domain\\Emergency, Rest\\Oversight::emergency_participant_directory; pinned by tests/MobileEmergencyManagementTest.php), the Android app and assets/admin-web-ops.mjs. The Families tab has routes of its own without any emergency details: mobile-families-v1.json. Times are UTC 'YYYY-MM-DD HH:MM:SS' unless noted. An invite's expiresAt is sent, and returned by the create call, as a plain YYYY-MM-DD date from today up to limits.inviteMaxDays days ahead; the family detail lists the stored end of that day. The invite token and link are returned once, by the create call only. A family write that lets a member send reports for someone they could not before (canReportForFamily) also needs clm_manage_field_service for the group (403 group_forbidden otherwise), as in WordPress. Only one invite can be active per family (409 active_invite_exists); issuing one needs a published Privacy Policy (409 privacy_policy_required). A deletion request's familyId can be null. In a manual record the text fields are strings (empty when not filled in) and latitude and longitude are both numbers or both null.",
+  "routes": {
+    "families": { "method": "GET", "path": "/clm-mobile/v1/emergency-families" },
+    "participants": { "method": "GET", "path": "/clm-mobile/v1/emergency-participants" },
+    "familyCreate": { "method": "POST", "path": "/clm-mobile/v1/emergency-families", "bodyKeys": ["groupId", "name", "notes", "members"] },
+    "familyDetail": { "method": "GET", "path": "/clm-mobile/v1/emergency-families/{familyId}" },
+    "familyUpdate": { "method": "PATCH", "path": "/clm-mobile/v1/emergency-families/{familyId}", "bodyKeys": ["groupId", "name", "notes", "members"] },
+    "familyDelete": { "method": "POST", "path": "/clm-mobile/v1/emergency-families/{familyId}/delete", "bodyKeys": [] },
+    "recordWrite": { "method": "PUT", "path": "/clm-mobile/v1/emergency-families/{familyId}/record", "bodyKeys": ["payload"] },
+    "recordReveal": { "method": "GET", "path": "/clm-mobile/v1/emergency-records/{recordId}" },
+    "recordDelete": { "method": "POST", "path": "/clm-mobile/v1/emergency-records/{recordId}/delete", "bodyKeys": [] },
+    "inviteCreate": { "method": "POST", "path": "/clm-mobile/v1/emergency-families/{familyId}/invites", "bodyKeys": ["label", "expiresAt", "maxUses"] },
+    "inviteRevoke": { "method": "POST", "path": "/clm-mobile/v1/emergency-invites/{inviteId}/revoke", "bodyKeys": [] },
+    "deletionRequests": { "method": "GET", "path": "/clm-mobile/v1/emergency-deletion-requests" },
+    "deletionRequestDetail": { "method": "GET", "path": "/clm-mobile/v1/emergency-deletion-requests/{requestId}" },
+    "deletionRequestResolve": { "method": "POST", "path": "/clm-mobile/v1/emergency-deletion-requests/{requestId}/resolve", "bodyKeys": ["deleteRecord"] }
+  },
+  "families": {
+    "canManageEmergency": true,
+    "groups": [
+      { "id": 1, "label": "Group 1" },
+      { "id": 2, "label": "Group 2" }
+    ],
+    "families": [
+      {
+        "id": "6f1c2a6e-3b0d-4c55-9a51-0d2f6f7a1001",
+        "groupId": 1,
+        "name": "Example household",
+        "memberCount": 2,
+        "hasRecord": true,
+        "recordUpdatedAt": "2030-01-09 08:15:00",
+        "hasActiveInvite": true,
+        "createdAt": "2030-01-02 17:30:00",
+        "updatedAt": "2030-01-08 19:05:00"
+      },
+      {
+        "id": "6f1c2a6e-3b0d-4c55-9a51-0d2f6f7a1002",
+        "groupId": 2,
+        "name": "Sample household",
+        "memberCount": 1,
+        "hasRecord": false,
+        "recordUpdatedAt": null,
+        "hasActiveInvite": false,
+        "createdAt": "2030-01-03 10:00:00",
+        "updatedAt": "2030-01-03 10:00:00"
+      }
+    ]
+  },
+  "participants": {
+    "participants": [
+      {
+        "id": "a3d9e7c0-51f2-4b7e-8c11-5e0b9d4c2001",
+        "groupId": 1,
+        "firstName": "Alex",
+        "lastName": "Example",
+        "active": true
+      },
+      {
+        "id": "a3d9e7c0-51f2-4b7e-8c11-5e0b9d4c2002",
+        "groupId": 1,
+        "firstName": "Jordan",
+        "lastName": "Example",
+        "active": true
+      },
+      {
+        "id": "a3d9e7c0-51f2-4b7e-8c11-5e0b9d4c2003",
+        "groupId": 2,
+        "firstName": "Sam",
+        "lastName": "Sample",
+        "active": false
+      }
+    ]
+  },
+  "familyDetail": {
+    "id": "6f1c2a6e-3b0d-4c55-9a51-0d2f6f7a1001",
+    "groupId": 1,
+    "name": "Example household",
+    "notes": "Blue gate, second house from the corner.",
+    "createdAt": "2030-01-02 17:30:00",
+    "updatedAt": "2030-01-08 19:05:00",
+    "members": [
+      {
+        "id": "c7b1f4d2-8e63-4a90-b2d7-1f3a5c6e3001",
+        "participantId": "a3d9e7c0-51f2-4b7e-8c11-5e0b9d4c2001",
+        "firstName": "Alex",
+        "lastName": "Example",
+        "relationship": "Father",
+        "isPrimaryContact": true,
+        "canReportForFamily": true
+      },
+      {
+        "id": "c7b1f4d2-8e63-4a90-b2d7-1f3a5c6e3002",
+        "participantId": "a3d9e7c0-51f2-4b7e-8c11-5e0b9d4c2002",
+        "firstName": "Jordan",
+        "lastName": "Example",
+        "relationship": "Son",
+        "isPrimaryContact": false,
+        "canReportForFamily": false
+      }
+    ],
+    "record": {
+      "id": "e2a4c6f8-1b3d-4e5f-9a7c-2d4f6b8a4001",
+      "source": "overseer_entry",
+      "consentVersion": null,
+      "consentHash": null,
+      "consentedAt": null,
+      "submittedAt": "2030-01-09 08:15:00",
+      "createdAt": "2030-01-04 12:00:00",
+      "updatedAt": "2030-01-09 08:15:00"
+    },
+    "invites": [
+      {
+        "id": "b5d7f9a1-2c4e-4f60-8b9d-3e5a7c9b5001",
+        "label": "Yearly check",
+        "expiresAt": "2030-01-23 23:59:59",
+        "disabled": false,
+        "maxUses": 1,
+        "useCount": 0,
+        "lastUsedAt": null,
+        "createdAt": "2030-01-09 09:00:00"
+      },
+      {
+        "id": "b5d7f9a1-2c4e-4f60-8b9d-3e5a7c9b5002",
+        "label": "First invite",
+        "expiresAt": "2030-01-18 23:59:59",
+        "disabled": true,
+        "maxUses": 3,
+        "useCount": 1,
+        "lastUsedAt": "2030-01-05 18:40:00",
+        "createdAt": "2030-01-04 11:00:00"
+      }
+    ]
+  },
+  "familyWriteRequest": {
+    "groupId": 1,
+    "name": "Example household",
+    "notes": "Blue gate, second house from the corner.",
+    "members": [
+      {
+        "participantId": "a3d9e7c0-51f2-4b7e-8c11-5e0b9d4c2001",
+        "relationship": "Father",
+        "isPrimaryContact": true,
+        "canReportForFamily": true
+      },
+      {
+        "participantId": "a3d9e7c0-51f2-4b7e-8c11-5e0b9d4c2002",
+        "relationship": "Son",
+        "isPrimaryContact": false,
+        "canReportForFamily": false
+      }
+    ]
+  },
+  "revealedRecord": {
+    "id": "e2a4c6f8-1b3d-4e5f-9a7c-2d4f6b8a4001",
+    "familyId": "6f1c2a6e-3b0d-4c55-9a51-0d2f6f7a1001",
+    "groupId": 1,
+    "source": "overseer_entry",
+    "payload": {
+      "contactName": "Alex Example",
+      "contactPhone": "+27 82 000 0000",
+      "contactEmail": "alex@example.test",
+      "currentAddress": {
+        "line1": "12 Example Road",
+        "line2": "Example Park",
+        "unit": "4B",
+        "suburb": "Central",
+        "city": "Sampletown",
+        "province": "Gauteng",
+        "postalCode": "2000",
+        "country": "South Africa",
+        "latitude": -26.2041,
+        "longitude": 28.0473
+      },
+      "emergencyContactName": "Robin Sample",
+      "emergencyContactRelationship": "Sister",
+      "emergencyContactPhone": "+27 82 111 1111",
+      "emergencyContactEmail": "",
+      "emergencyAddress": {
+        "line1": "45 Sample Avenue",
+        "line2": "",
+        "unit": "",
+        "suburb": "Northside",
+        "city": "Sampletown",
+        "province": "Gauteng",
+        "postalCode": "2195",
+        "country": "South Africa",
+        "latitude": null,
+        "longitude": null
+      },
+      "additionalNotes": "Spare key with the neighbour at number 14.",
+      "entrySource": "overseer_entry",
+      "receivedAt": "2030-01-09T08:15:00+00:00"
+    },
+    "consentVersion": null,
+    "consentHash": null,
+    "consentedAt": null,
+    "submittedAt": "2030-01-09 08:15:00",
+    "createdAt": "2030-01-04 12:00:00",
+    "updatedAt": "2030-01-09 08:15:00"
+  },
+  "recordWriteRequest": {
+    "payload": {
+      "contactName": "Alex Example",
+      "contactPhone": "+27 82 000 0000",
+      "contactEmail": "alex@example.test",
+      "currentAddress": {
+        "line1": "12 Example Road",
+        "line2": "Example Park",
+        "unit": "4B",
+        "suburb": "Central",
+        "city": "Sampletown",
+        "province": "Gauteng",
+        "postalCode": "2000",
+        "country": "South Africa",
+        "latitude": -26.2041,
+        "longitude": 28.0473
+      },
+      "emergencyContactName": "Robin Sample",
+      "emergencyContactRelationship": "Sister",
+      "emergencyContactPhone": "+27 82 111 1111",
+      "emergencyContactEmail": "",
+      "emergencyAddress": {
+        "line1": "45 Sample Avenue",
+        "line2": "",
+        "unit": "",
+        "suburb": "Northside",
+        "city": "Sampletown",
+        "province": "Gauteng",
+        "postalCode": "2195",
+        "country": "South Africa",
+        "latitude": null,
+        "longitude": null
+      },
+      "additionalNotes": "Spare key with the neighbour at number 14."
+    }
+  },
+  "recordWritten": {
+    "id": "e2a4c6f8-1b3d-4e5f-9a7c-2d4f6b8a4001",
+    "familyId": "6f1c2a6e-3b0d-4c55-9a51-0d2f6f7a1001",
+    "updatedAt": "2030-01-09 08:15:00"
+  },
+  "inviteCreateRequest": {
+    "label": "Yearly check",
+    "expiresAt": "2030-01-23",
+    "maxUses": 1
+  },
+  "inviteCreated": {
+    "id": "b5d7f9a1-2c4e-4f60-8b9d-3e5a7c9b5001",
+    "token": "ZXhhbXBsZS1pbnZpdGUtdG9rZW4tbm90LXJlYWwtMDAwMDAwMDAwMDA",
+    "link": "https://example.test/clm/emergency/#t=ZXhhbXBsZS1pbnZpdGUtdG9rZW4tbm90LXJlYWwtMDAwMDAwMDAwMDA",
+    "expiresAt": "2030-01-23",
+    "maxUses": 1
+  },
+  "deletionRequests": {
+    "requests": [
+      {
+        "id": "d9f1b3a5-4c6e-4a82-9d0f-5b7c9e1d6001",
+        "familyId": "6f1c2a6e-3b0d-4c55-9a51-0d2f6f7a1001",
+        "groupId": 1,
+        "status": "open",
+        "requestedAt": "2030-01-09 07:45:00",
+        "createdAt": "2030-01-09 07:45:00",
+        "resolvedAt": null,
+        "resolvedBy": null
+      },
+      {
+        "id": "d9f1b3a5-4c6e-4a82-9d0f-5b7c9e1d6002",
+        "familyId": null,
+        "groupId": 2,
+        "status": "resolved",
+        "requestedAt": "2029-12-20 16:10:00",
+        "createdAt": "2029-12-20 16:10:00",
+        "resolvedAt": "2029-12-21 09:30:00",
+        "resolvedBy": 17
+      }
+    ]
+  },
+  "deletionRequestDetail": {
+    "id": "d9f1b3a5-4c6e-4a82-9d0f-5b7c9e1d6001",
+    "familyId": "6f1c2a6e-3b0d-4c55-9a51-0d2f6f7a1001",
+    "groupId": 1,
+    "status": "open",
+    "payload": {
+      "requesterName": "Alex Example",
+      "requesterContact": "+27 82 000 0000",
+      "reason": "We are moving to another congregation.",
+      "receivedAt": "2030-01-09T07:45:00Z"
+    },
+    "requestedAt": "2030-01-09 07:45:00",
+    "createdAt": "2030-01-09 07:45:00",
+    "resolvedAt": null
+  },
+  "deletionRequestResolveRequest": {
+    "deleteRecord": true
+  },
+  "deletionRequestResolved": {
+    "success": true,
+    "recordDeleted": true
+  },
+  "limits": {
+    "familyNameMax": 140,
+    "familyNotesMax": 1000,
+    "relationshipMax": 80,
+    "inviteLabelMax": 120,
+    "inviteMaxUses": 10,
+    "inviteMaxDays": 30
+  }
+}

@@ -1,0 +1,969 @@
+{
+  "_comment": "What stands at the top of the Overview and in what order: the next part, the header without one, the rows of Coming up (Your own week for an administrator), which of them show at first, and the words of the talk and hall cleaning rows, of the person's own parts in a public talk, of a field service meeting the person conducts, of a public witnessing shift they booked, and of a row that lasts several days. The Android app and the web app work this out from the same answers by these rules, and both test against these cases. Today is Tuesday 12 January 2027; the week runs from Monday 11 to Sunday 17 January.",
+  "rules": {
+    "howToUse": "For each case: take 'answer' (GET /assignments), put the named 'items' in overview.items in the order given, and overwrite the top-level keys of 'replace' (overview.counts stays at zero: nothing here reads it). Take 'hallDuties' (GET /hall-duties) with the case's ownGroupId. Feed both through the app's own parsers. An app that reads the next talk from the schedule takes it from nextPublicTalk. canOffer false: this device cannot send an offer of hospitality now (a saved copy, or an older plugin). Compare own (the dark day tile of what is the person's own), the title and the line only where a row has them. A time in braces in a line, {09:30}, stands for that time as the app writes it.",
+    "page": "publisher: the header has the next part, so the list leaves it out (Coming up). administrator: the header is about the congregation, so the list has it (Your own week), and expected.header is null.",
+    "nextPart": "The first part from today on whose status is active. Of two on one day it is the one WordPress lists first: by date, type, title and ID, so meeting_part, public_talk, service, support. nextPart is its ID, or null.",
+    "order": "By date. On one day: hallDuty, specialEvent, fieldServiceMeeting, witnessingShift, part, talk, groupVisit, shepherdingVisit; the parts of one day stay in WordPress's order, and the shifts of one day go by their start. What lasts several days counts from the later of its first day and today: a week of hall cleaning too (its Monday). A visit without a date comes last.",
+    "ownTalk": "The person's own part in the congregation's next talk is that talk's row. Without one the row is there too, except on the publisher page when the header has the only part in it and there is no hospitality to show.",
+    "studyPoint": "An item of overview.items may have studyPoint (from schema 1.0.87; missing, or anything but a text of 1 to 120 characters, means none): what the workbook prints for the student to work on, 'th study 10'. It comes last in the line of the role, as 'Study point: ' and the text just as it was sent: in the header's 'details' ('Student, Study point: th study 10') and in a row of kind part ('Your part, Student, Study point: th study 10'), so a screen reader says it too.",
+    "ownTalkPart": "What the person's own part of type public_talk is called on the Overview, when its role is neither speaker nor away_speaker (chairman, watchtower_reader, hospitality_host): by the role, not by the speaker's talk. The title is the roleLabel, and where the role stands otherwise it says 'Public talk: ' and the talk's title; nothing stands there while the talk has no title ('Public talk' is what WordPress sends then). So in the header ('title', and 'details' for the line of the role), in a row of kind part ('Your part, Public talk: Why Pray?'), in the label of each for a screen reader, in the title of the dialog such a row opens, and where 'Can’t do this part?' names the part. The speaker's part, the Watchtower study somebody conducts (role watchtower_conductor, since plugin 0.1.325), a talk in another congregation and the row of the congregation's next talk ('Public talk: ' and the speaker) stay as they are.",
+    "severalDays": "The line of a groupVisit or specialEvent row that lasts several days has them without the year, as every other row has its date: 'Group 1, 18–19 January', and '30 January – 1 February' over the end of a month. The dialog the row opens has the year. A day and its month stay on one line on the screen; the text has an ordinary space between them.",
+    "youConduct": "An item of fieldServiceMeetings has youConduct true when this phone's publisher conducts that meeting (since plugin 0.1.310; missing, or anything but true, means false). Unless the meeting is cancelled, the row's line then starts with 'You conduct' ('You conduct, 09:30, Group 1'), its day has the dark tile of the person's own parts, and the row is an own row (see first). A cancelled one is a row like any other, without 'You conduct'. It is not a part: nextPart does not change.",
+    "witnessingShift": "An item of witnessingShifts (since plugin 0.1.308; missing means none) is a public witnessing shift the person booked, so its row is always an own row with the dark tile. Its id is the shiftId and the date with a | between them, because a weekly shift has one shiftId for all its dates. The line is the times and the place: '09:30–11:00, Station Square'. Where the row has flags in a case, they are compared: a shift inside the person's away dates says 'During your away dates'. It is not a part: nextPart does not change. All of the coming ones are in the list.",
+    "first": "The rows shown before 'See all' is pressed (first true): the first five; every own row dated up to this week's Sunday; and the row with the next part, which only an administrator's list has. An own row is a part (a cancelled one too), a talk with an own part in it or whose hospitality is theirs (hospitality.mine), a week of hall cleaning, a field service meeting they conduct that is not cancelled (see youConduct), a public witnessing shift, or a shepherding visit with a date. The order stays the same.",
+    "seeAll": "'See all' is there when a row is left out, and only then.",
+    "header": "With a next part: eyebrow 'Your next part' and the part ('part' is its ID; 'title' is its title and 'details' the line of its role, '' for none: see ownTalkPart). Without one, but with a week of hall cleaning in the list: eyebrow 'Coming up for you', and the title and line of the first such row; no 'Can’t do this part?', and no 'See schedule', because the schedule does not have the hall cleaning. Otherwise 'Nothing coming up'; the line that nothing is assigned is there only when the list has no part of the person's own, not even a cancelled one, no field service meeting they conduct (see youConduct) and no public witnessing shift. The rows are the same in every case.",
+    "talkLine": "Without an own part: the hospitality ('You are providing hospitality' or 'Offer hospitality'), else the talk's title, else 'Title to be announced'. With an own part: 'Your part', the role labels and the hospitality, separated by ', ', and then ' · ' and the talk's title; without a title it ends there. A talk in another month still says its date after that, as every row does.",
+    "hallDutyWords": "'Hall cleaning', 'Gardening' or 'Hall cleaning and gardening'; then 'Your group, this week' or 'Your group, next week'."
+  },
+  "answer": {
+    "contractVersion": 2,
+    "from": "2027-01-05",
+    "to": "2027-07-11",
+    "assignments": [],
+    "supportAssignments": [],
+    "serviceAssignments": [],
+    "publicTalkAssignments": [],
+    "awayTalkAssignments": [],
+    "fieldServiceMeetings": [],
+    "shepherdingVisits": [],
+    "groupVisits": [],
+    "specialEvents": [],
+    "witnessingShifts": [],
+    "nextPublicTalk": null,
+    "overview": {"contractVersion": 1, "generatedAt": "2027-01-12T06:00:00+00:00", "timezone": "Africa/Johannesburg", "from": "2027-01-05", "to": "2027-07-11", "today": "2027-01-12", "weekStart": "2027-01-11", "weekEnd": "2027-01-17", "revision": "bd445c462b7eebbc242e27f08c7d981e97fb28faf17ea73862bf95119b60e0f7", "counts": {"today": 0, "restOfWeek": 0, "thisWeek": 0, "upcoming": 0, "past": 0, "cancelled": 0, "needsReview": 0, "total": 0}, "items": []}
+  },
+  "hallDuties": {
+    "canEdit": false,
+    "ownGroupId": 4,
+    "from": "2027-01-11",
+    "thisWeek": "2027-01-11",
+    "weeks": [
+      {"weekStart": "2027-01-11", "cleaning": {"groupId": 1, "shared": false, "label": "Group 1", "congregationId": null}, "gardening": {"groupId": 3, "shared": false, "label": "Group 3", "congregationId": null}},
+      {"weekStart": "2027-01-18", "cleaning": {"groupId": 2, "shared": false, "label": "Group 2", "congregationId": null}, "gardening": {"groupId": 1, "shared": false, "label": "Group 1", "congregationId": null}},
+      {"weekStart": "2027-01-25", "cleaning": {"groupId": 4, "shared": false, "label": "Group 4", "congregationId": null}, "gardening": null}
+    ],
+    "groups": [{"id": 1, "label": "Group 1"}, {"id": 2, "label": "Group 2"}, {"id": 3, "label": "Group 3"}, {"id": 4, "label": "Group 4"}],
+    "congregations": [],
+    "sharedCongregation": "Another congregation (update the app)"
+  },
+  "items": {
+    "reading": {"id": "meeting:a-reading", "occurrenceDate": "2027-01-14", "type": "meeting_part", "title": "Bible Reading", "role": "student", "roleLabel": "Student", "status": "active", "contextLabel": "Thursday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "thisWeek", "revision": "9cca45db3d2f4f2164298c2d601c599a8afe0dba069be5feb98ed614397a4c7c"},
+    "reading with a study point": {"id": "meeting:a-reading", "occurrenceDate": "2027-01-14", "type": "meeting_part", "title": "Bible Reading", "role": "student", "roleLabel": "Student", "status": "active", "contextLabel": "Thursday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "thisWeek", "revision": "9cca45db3d2f4f2164298c2d601c599a8afe0dba069be5feb98ed614397a4c7c", "studyPoint": "th study 10"},
+    "conversation next week in a classroom": {"id": "meeting:c-conversation", "occurrenceDate": "2027-01-21", "type": "meeting_part", "title": "Starting a Conversation", "role": "student", "roleLabel": "Student", "status": "active", "contextLabel": "Thursday meeting · Auxiliary classroom 1", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "upcoming", "revision": "c062def10510e0cdd70b570c8989e61705291c35d0368f9cd59915a3f83ce8d0", "studyPoint": "lmd lesson 1 point 3"},
+    "reading cancelled": {"id": "meeting:a-reading", "occurrenceDate": "2027-01-14", "type": "meeting_part", "title": "Bible Reading", "role": "student", "roleLabel": "Student", "status": "cancelled", "contextLabel": "Thursday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "thisWeek", "revision": "9cca45db3d2f4f2164298c2d601c599a8afe0dba069be5feb98ed614397a4c7c"},
+    "prayer next week": {"id": "meeting:a-prayer", "occurrenceDate": "2027-01-21", "type": "meeting_part", "title": "Opening Prayer", "role": "prayer", "roleLabel": "Prayer", "status": "active", "contextLabel": "Thursday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "upcoming", "revision": "09f85b32fe451037d0f87c2d1b7bdc15df3d0befacb28a42ce237e941f3908f7"},
+    "prayer next month": {"id": "meeting:b-prayer", "occurrenceDate": "2027-02-04", "type": "meeting_part", "title": "Opening Prayer", "role": "prayer", "roleLabel": "Prayer", "status": "active", "contextLabel": "Thursday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "upcoming", "revision": "ecd24aead6fdb47e3e5a792abcebcd1260c32e560b51ea58525622bcea859164"},
+    "reading next month": {"id": "meeting:b-reading", "occurrenceDate": "2027-02-11", "type": "meeting_part", "title": "Bible Reading", "role": "student", "roleLabel": "Student", "status": "active", "contextLabel": "Thursday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "upcoming", "revision": "c062def10510e0cdd70b570c8989e61705291c35d0368f9cd59915a3f83ce8d0"},
+    "sound on Sunday": {"id": "support:a-sound:weekend", "occurrenceDate": "2027-01-17", "type": "support", "title": "Sound operator", "role": "soundControl1", "roleLabel": "Sound operator", "status": "active", "contextLabel": "Sunday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "thisWeek", "revision": "fa38e92e9a9db81267e22c94a4b280eb965417ea6923ff88be161b5dd6195fbd"},
+    "cart next Monday": {"id": "service:b-cart", "occurrenceDate": "2027-01-18", "type": "service", "title": "Cart group", "role": "cart_group", "roleLabel": "Cart group", "status": "active", "contextLabel": "Group 1", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "upcoming", "revision": "91de2e0ba31e4e91fbe15594492181afdb90446637d4bdb6a753657fe7491ef1"},
+    "cart on Sunday": {"id": "service:a-cart", "occurrenceDate": "2027-01-17", "type": "service", "title": "Cart group", "role": "cart_group", "roleLabel": "Cart group", "status": "active", "contextLabel": "Group 1", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "thisWeek", "revision": "6e44ce2dd81e4efb7d3f30855da93f01757b93a6d58a43ce5fac4f08b516c21f"},
+    "speaker": {"id": "talk:talk-own:speaker", "occurrenceDate": "2027-01-17", "type": "public_talk", "title": "Why Pray?", "role": "speaker", "roleLabel": "Speaker", "status": "active", "contextLabel": "Sunday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "thisWeek", "revision": "50c17d39596bb9295cd40035cf2d2a606d783db29062bebc9e6c8556f29e2d7e"},
+    "speaker without a title": {"id": "talk:talk-own:speaker", "occurrenceDate": "2027-01-17", "type": "public_talk", "title": "Public talk", "role": "speaker", "roleLabel": "Speaker", "status": "active", "contextLabel": "Sunday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "thisWeek", "revision": "50c17d39596bb9295cd40035cf2d2a606d783db29062bebc9e6c8556f29e2d7e"},
+    "chairman": {"id": "talk:talk-visit:chairman", "occurrenceDate": "2027-01-17", "type": "public_talk", "title": "Can You Trust Your Future?", "role": "chairman", "roleLabel": "Chairman", "status": "active", "contextLabel": "Sunday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "thisWeek", "revision": "7b0fda9aa01e5ab5e94a2e7ffcb318cfd0d20cbdeb39b8ddd6ef75c309dd72cb"},
+    "Watchtower reader": {"id": "talk:talk-visit:watchtower_reader", "occurrenceDate": "2027-01-17", "type": "public_talk", "title": "Can You Trust Your Future?", "role": "watchtower_reader", "roleLabel": "Watchtower reader", "status": "active", "contextLabel": "Sunday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "thisWeek", "revision": "23bdef0c95870ca84b8d40277b065a6003e7debde2f5aa72768395bbbd3a6881"},
+    "host": {"id": "talk:talk-visit:hospitality_host", "occurrenceDate": "2027-01-17", "type": "public_talk", "title": "Can You Trust Your Future?", "role": "hospitality_host", "roleLabel": "Hospitality host", "status": "active", "contextLabel": "Sunday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "thisWeek", "revision": "64c2ce56aedd299ec7f0fefd9a431ac5bccb7581207bcba669f2be27d074c170"},
+    "Watchtower reader next Sunday": {"id": "talk:talk-next:watchtower_reader", "occurrenceDate": "2027-01-24", "type": "public_talk", "title": "Why Pray?", "role": "watchtower_reader", "roleLabel": "Watchtower reader", "status": "active", "contextLabel": "Sunday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "upcoming", "revision": "9b12c2e3569b9c008da4ce038907dba06dea9fbc2de5c3aaa1ca3400681320c2"},
+    "chairman of a talk without a title": {"id": "talk:talk-open:chairman", "occurrenceDate": "2027-01-31", "type": "public_talk", "title": "Public talk", "role": "chairman", "roleLabel": "Chairman", "status": "active", "contextLabel": "Sunday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "upcoming", "revision": "a080d41a9fe36c3bc5623bca4fb8c70780531aaddb44eaff81a249398e72f76f"},
+    "host next Sunday": {"id": "talk:talk-next:hospitality_host", "occurrenceDate": "2027-01-24", "type": "public_talk", "title": "Why Pray?", "role": "hospitality_host", "roleLabel": "Hospitality host", "status": "active", "contextLabel": "Sunday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "upcoming", "revision": "9800145357718b3457546ff80ac57a9c5ad8ada2860209e4781b87af003a11b4"},
+    "own talk later": {"id": "talk:talk-mine:speaker", "occurrenceDate": "2027-01-31", "type": "public_talk", "title": "Is There a Creator?", "role": "speaker", "roleLabel": "Speaker", "status": "active", "contextLabel": "Sunday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "upcoming", "revision": "3d8a868cc2a497541471ebb4437a1a08cc10c3322fef2e04ec05fbc5455091c2"},
+    "talk in another congregation": {"id": "away-talk:away-1", "occurrenceDate": "2027-01-23", "type": "public_talk", "title": "No. 12 · Is There a Creator?", "role": "away_speaker", "roleLabel": "Away speaker · Hollybank", "status": "active", "contextLabel": null, "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "upcoming", "revision": "f00f6a4812d6b8fe137206a971aff1ddd9b234c42c1109548fb4b2465685f132"},
+    "Watchtower conductor next Sunday": {"id": "talk:2027-01-24:watchtower_conductor", "occurrenceDate": "2027-01-24", "type": "public_talk", "title": "Watchtower study (30 minutes)", "role": "watchtower_conductor", "roleLabel": "Watchtower conductor", "status": "active", "contextLabel": "Sunday meeting", "rescheduled": false, "circuitVisit": false, "previousDate": null, "bucket": "upcoming", "revision": "9b12c2e3569b9c008da4ce038907dba06dea9fbc2de5c3aaa1ca3400681320c2"}
+  },
+  "cases": [
+    {
+      "name": "Five field service meetings before the own part of this week",
+      "page": "administrator",
+      "items": ["reading"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "fieldServiceMeetings": [
+          {"key": "fsm-0930|2027-01-12", "date": "2027-01-12", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-1400|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "14:00", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-1400|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "14:00", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-16", "date": "2027-01-16", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"}
+        ]
+      },
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": null,
+        "rows": [
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-12", "date": "2027-01-12", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-13", "date": "2027-01-13", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-1400|2027-01-13", "date": "2027-01-13", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-14", "date": "2027-01-14", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-1400|2027-01-14", "date": "2027-01-14", "first": true},
+          {"kind": "part", "id": "meeting:a-reading", "date": "2027-01-14", "first": true, "title": "Bible Reading", "line": "Your part, Student"},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-16", "date": "2027-01-16", "first": false}
+        ],
+        "seeAll": true
+      }
+    },
+    {
+      "name": "The next part is in the header, and a duty on Sunday is the sixth row",
+      "page": "publisher",
+      "items": ["reading", "sound on Sunday"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "fieldServiceMeetings": [
+          {"key": "fsm-0930|2027-01-12", "date": "2027-01-12", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-15", "date": "2027-01-15", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-16", "date": "2027-01-16", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-18", "date": "2027-01-18", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"}
+        ]
+      },
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": {"eyebrow": "Your next part", "part": "meeting:a-reading"},
+        "rows": [
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-12", "date": "2027-01-12", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-13", "date": "2027-01-13", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-14", "date": "2027-01-14", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-15", "date": "2027-01-15", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-16", "date": "2027-01-16", "first": true},
+          {"kind": "part", "id": "support:a-sound:weekend", "date": "2027-01-17", "first": true, "title": "Sound operator", "line": "Your part"},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-18", "date": "2027-01-18", "first": false}
+        ],
+        "seeAll": true
+      }
+    },
+    {
+      "name": "The next part is only next month: the administrator’s Overview still shows it, and no later one",
+      "page": "administrator",
+      "items": ["prayer next month", "reading next month"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "fieldServiceMeetings": [
+          {"key": "fsm-0930|2027-01-12", "date": "2027-01-12", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-15", "date": "2027-01-15", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-16", "date": "2027-01-16", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-18", "date": "2027-01-18", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"}
+        ]
+      },
+      "expected": {
+        "nextPart": "meeting:b-prayer",
+        "header": null,
+        "rows": [
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-12", "date": "2027-01-12", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-13", "date": "2027-01-13", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-14", "date": "2027-01-14", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-15", "date": "2027-01-15", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-16", "date": "2027-01-16", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-18", "date": "2027-01-18", "first": false},
+          {"kind": "part", "id": "meeting:b-prayer", "date": "2027-02-04", "first": true},
+          {"kind": "part", "id": "meeting:b-reading", "date": "2027-02-11", "first": false}
+        ],
+        "seeAll": true
+      }
+    },
+    {
+      "name": "An own part from next Monday on waits behind See all when the header has the next one",
+      "page": "publisher",
+      "items": ["reading", "cart next Monday", "prayer next week"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "fieldServiceMeetings": [
+          {"key": "fsm-0930|2027-01-12", "date": "2027-01-12", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-15", "date": "2027-01-15", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-16", "date": "2027-01-16", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"}
+        ]
+      },
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": {"eyebrow": "Your next part", "part": "meeting:a-reading"},
+        "rows": [
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-12", "date": "2027-01-12", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-13", "date": "2027-01-13", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-14", "date": "2027-01-14", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-15", "date": "2027-01-15", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-16", "date": "2027-01-16", "first": true},
+          {"kind": "part", "id": "service:b-cart", "date": "2027-01-18", "first": false},
+          {"kind": "part", "id": "meeting:a-prayer", "date": "2027-01-21", "first": false}
+        ],
+        "seeAll": true
+      }
+    },
+    {
+      "name": "The person’s own shepherding visits: this week’s always shows, a later one and one without a date wait behind See all",
+      "page": "publisher",
+      "items": [],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "fieldServiceMeetings": [
+          {"key": "fsm-0930|2027-01-12", "date": "2027-01-12", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-1400|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "14:00", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-1400|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "14:00", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-16", "date": "2027-01-16", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"}
+        ],
+        "shepherdingVisits": [
+          {"id": "visit-friday", "visitDate": "2027-01-15", "status": "planned", "householdName": "Household of Peter Example", "otherVisitors": []},
+          {"id": "visit-monday", "visitDate": "2027-01-18", "status": "planned", "householdName": "Household of Peter Example", "otherVisitors": []},
+          {"id": "visit-no-date", "visitDate": null, "status": "postponed", "householdName": "Household of Peter Example", "otherVisitors": []}
+        ]
+      },
+      "expected": {
+        "nextPart": null,
+        "header": {"eyebrow": "Your next part", "title": "Nothing coming up", "line": "Nothing is assigned to you so far. Later weeks may not be scheduled yet."},
+        "rows": [
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-12", "date": "2027-01-12", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-13", "date": "2027-01-13", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-1400|2027-01-13", "date": "2027-01-13", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-14", "date": "2027-01-14", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-1400|2027-01-14", "date": "2027-01-14", "first": true},
+          {"kind": "shepherdingVisit", "id": "visit-friday", "date": "2027-01-15", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-16", "date": "2027-01-16", "first": false},
+          {"kind": "shepherdingVisit", "id": "visit-monday", "date": "2027-01-18", "first": false},
+          {"kind": "shepherdingVisit", "id": "visit-no-date", "date": null, "first": false}
+        ],
+        "seeAll": true
+      }
+    },
+    {
+      "name": "The hospitality of this Sunday is theirs, without a part in the talk: it is not behind See all",
+      "page": "publisher",
+      "items": [],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "fieldServiceMeetings": [
+          {"key": "fsm-0930|2027-01-12", "date": "2027-01-12", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-1400|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "14:00", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-1400|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "14:00", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-16", "date": "2027-01-16", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"}
+        ],
+        "nextPublicTalk": {"id": "talk-visit", "date": "2027-01-17", "talkNumber": 34, "title": "Can You Trust Your Future?", "speakerName": "Carl Speaker", "isLocal": false, "hospitality": {"canOffer": false, "arranged": true, "mine": true, "groups": []}}
+      },
+      "expected": {
+        "nextPart": null,
+        "header": {"eyebrow": "Your next part", "title": "Nothing coming up", "line": "Nothing is assigned to you so far. Later weeks may not be scheduled yet."},
+        "rows": [
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-12", "date": "2027-01-12", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-13", "date": "2027-01-13", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-1400|2027-01-13", "date": "2027-01-13", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-14", "date": "2027-01-14", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-1400|2027-01-14", "date": "2027-01-14", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-16", "date": "2027-01-16", "first": false},
+          {"kind": "talk", "id": "talk-visit", "date": "2027-01-17", "first": true, "title": "Public talk: Carl Speaker", "line": "You are providing hospitality"}
+        ],
+        "seeAll": true
+      }
+    },
+    {
+      "name": "Exactly five rows",
+      "page": "publisher",
+      "items": ["reading"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "fieldServiceMeetings": [
+          {"key": "fsm-0930|2027-01-12", "date": "2027-01-12", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-15", "date": "2027-01-15", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-16", "date": "2027-01-16", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"}
+        ]
+      },
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": {"eyebrow": "Your next part", "part": "meeting:a-reading"},
+        "rows": [
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-12", "date": "2027-01-12", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-13", "date": "2027-01-13", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-14", "date": "2027-01-14", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-15", "date": "2027-01-15", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-16", "date": "2027-01-16", "first": true}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "Six rows and none left out, so there is no See all",
+      "page": "publisher",
+      "items": ["reading", "sound on Sunday"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "fieldServiceMeetings": [
+          {"key": "fsm-0930|2027-01-12", "date": "2027-01-12", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-15", "date": "2027-01-15", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-16", "date": "2027-01-16", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"}
+        ]
+      },
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": {"eyebrow": "Your next part", "part": "meeting:a-reading"},
+        "rows": [
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-12", "date": "2027-01-12", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-13", "date": "2027-01-13", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-14", "date": "2027-01-14", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-15", "date": "2027-01-15", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-16", "date": "2027-01-16", "first": true},
+          {"kind": "part", "id": "support:a-sound:weekend", "date": "2027-01-17", "first": true}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "A cancelled part is never the next one, and is not hidden either",
+      "page": "publisher",
+      "items": ["reading cancelled"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "fieldServiceMeetings": [
+          {"key": "fsm-0930|2027-01-12", "date": "2027-01-12", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-1400|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "14:00", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-1400|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "14:00", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-15", "date": "2027-01-15", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"}
+        ]
+      },
+      "expected": {
+        "nextPart": null,
+        "header": {"eyebrow": "Your next part", "title": "Nothing coming up", "line": ""},
+        "rows": [
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-12", "date": "2027-01-12", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-13", "date": "2027-01-13", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-1400|2027-01-13", "date": "2027-01-13", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-14", "date": "2027-01-14", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-1400|2027-01-14", "date": "2027-01-14", "first": true},
+          {"kind": "part", "id": "meeting:a-reading", "date": "2027-01-14", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-15", "date": "2027-01-15", "first": false}
+        ],
+        "seeAll": true
+      }
+    },
+    {
+      "name": "Nothing at all",
+      "page": "publisher",
+      "items": [],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {},
+      "expected": {
+        "nextPart": null,
+        "header": {"eyebrow": "Your next part", "title": "Nothing coming up", "line": "Nothing is assigned to you so far. Later weeks may not be scheduled yet."},
+        "rows": [],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "Nothing at all for an administrator",
+      "page": "administrator",
+      "items": [],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {},
+      "expected": {
+        "nextPart": null,
+        "header": null,
+        "rows": [],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "The group cleans the hall this week, and nobody has a part: the header says so",
+      "page": "publisher",
+      "items": [],
+      "ownGroupId": 1,
+      "canOffer": true,
+      "replace": {
+        "fieldServiceMeetings": [
+          {"key": "fsm-0930|2027-01-12", "date": "2027-01-12", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-18", "date": "2027-01-18", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"}
+        ],
+        "specialEvents": [
+          {"id": "event-1", "type": "convention", "label": "Regional convention", "startDate": "2027-01-11", "endDate": "2027-01-13"}
+        ],
+        "groupVisits": [
+          {"id": "visit-1", "groupId": 1, "groupName": "Group 1", "startDate": "2027-01-18", "endDate": "2027-01-19", "status": "planned", "forOwnGroup": true, "reminders": []}
+        ],
+        "shepherdingVisits": [
+          {"id": "call-1", "visitDate": null, "status": "planned", "householdName": "Dora Publisher", "otherVisitors": []}
+        ]
+      },
+      "expected": {
+        "nextPart": null,
+        "header": {"eyebrow": "Coming up for you", "title": "Hall cleaning", "line": "Your group, this week"},
+        "rows": [
+          {"kind": "hallDuty", "id": "2027-01-11", "date": "2027-01-12", "first": true, "title": "Hall cleaning", "line": "Your group, this week"},
+          {"kind": "specialEvent", "id": "event-1", "date": "2027-01-12", "first": true, "title": "Regional convention", "line": "Convention, 11–13 January"},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-12", "date": "2027-01-12", "first": true},
+          {"kind": "hallDuty", "id": "2027-01-18", "date": "2027-01-18", "first": true, "title": "Gardening", "line": "Your group, next week"},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-18", "date": "2027-01-18", "first": true},
+          {"kind": "groupVisit", "id": "visit-1", "date": "2027-01-18", "first": false, "title": "Service Overseer visit", "line": "Group 1, 18–19 January"},
+          {"kind": "shepherdingVisit", "id": "call-1", "date": null, "first": false}
+        ],
+        "seeAll": true
+      }
+    },
+    {
+      "name": "The group cleans the hall next week, behind five other rows: the header still says it",
+      "page": "publisher",
+      "items": [],
+      "ownGroupId": 2,
+      "canOffer": true,
+      "replace": {
+        "fieldServiceMeetings": [
+          {"key": "fsm-0930|2027-01-12", "date": "2027-01-12", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-15", "date": "2027-01-15", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-16", "date": "2027-01-16", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-18", "date": "2027-01-18", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"}
+        ]
+      },
+      "expected": {
+        "nextPart": null,
+        "header": {"eyebrow": "Coming up for you", "title": "Hall cleaning", "line": "Your group, next week"},
+        "rows": [
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-12", "date": "2027-01-12", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-13", "date": "2027-01-13", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-14", "date": "2027-01-14", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-15", "date": "2027-01-15", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-16", "date": "2027-01-16", "first": true},
+          {"kind": "hallDuty", "id": "2027-01-18", "date": "2027-01-18", "first": false, "title": "Hall cleaning", "line": "Your group, next week"},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-18", "date": "2027-01-18", "first": false}
+        ],
+        "seeAll": true
+      }
+    },
+    {
+      "name": "The only part is cancelled, and the group looks after the garden",
+      "page": "publisher",
+      "items": ["reading cancelled"],
+      "ownGroupId": 3,
+      "canOffer": true,
+      "replace": {},
+      "expected": {
+        "nextPart": null,
+        "header": {"eyebrow": "Coming up for you", "title": "Gardening", "line": "Your group, this week"},
+        "rows": [
+          {"kind": "hallDuty", "id": "2027-01-11", "date": "2027-01-12", "first": true, "title": "Gardening", "line": "Your group, this week"},
+          {"kind": "part", "id": "meeting:a-reading", "date": "2027-01-14", "first": true}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "A part and hall cleaning: the header has the part, and the row stays",
+      "page": "publisher",
+      "items": ["reading"],
+      "ownGroupId": 1,
+      "canOffer": true,
+      "replace": {},
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": {"eyebrow": "Your next part", "part": "meeting:a-reading"},
+        "rows": [
+          {"kind": "hallDuty", "id": "2027-01-11", "date": "2027-01-12", "first": true, "title": "Hall cleaning", "line": "Your group, this week"},
+          {"kind": "hallDuty", "id": "2027-01-18", "date": "2027-01-18", "first": true}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "Two parts on one Sunday: the public talk comes before the sound, as WordPress lists them",
+      "page": "publisher",
+      "items": ["chairman", "sound on Sunday"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "nextPublicTalk": {"id": "talk-visit", "date": "2027-01-17", "talkNumber": 34, "title": "Can You Trust Your Future?", "speakerName": "Carl Speaker", "isLocal": false, "hospitality": {"canOffer": false, "arranged": false, "mine": false, "groups": []}}
+      },
+      "expected": {
+        "nextPart": "talk:talk-visit:chairman",
+        "header": {"eyebrow": "Your next part", "part": "talk:talk-visit:chairman", "title": "Chairman", "details": "Public talk: Can You Trust Your Future?"},
+        "rows": [
+          {"kind": "part", "id": "support:a-sound:weekend", "date": "2027-01-17", "first": true}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "Two parts on one Sunday on an administrator’s Overview",
+      "page": "administrator",
+      "items": ["chairman", "cart on Sunday", "sound on Sunday"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "nextPublicTalk": {"id": "talk-visit", "date": "2027-01-17", "talkNumber": 34, "title": "Can You Trust Your Future?", "speakerName": "Carl Speaker", "isLocal": false, "hospitality": {"canOffer": false, "arranged": false, "mine": false, "groups": []}},
+        "fieldServiceMeetings": [
+          {"key": "fsm-0930|2027-01-12", "date": "2027-01-12", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-15", "date": "2027-01-15", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-16", "date": "2027-01-16", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-18", "date": "2027-01-18", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"}
+        ]
+      },
+      "expected": {
+        "nextPart": "talk:talk-visit:chairman",
+        "header": null,
+        "rows": [
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-12", "date": "2027-01-12", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-13", "date": "2027-01-13", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-14", "date": "2027-01-14", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-15", "date": "2027-01-15", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-16", "date": "2027-01-16", "first": true},
+          {"kind": "part", "id": "service:a-cart", "date": "2027-01-17", "first": true},
+          {"kind": "part", "id": "support:a-sound:weekend", "date": "2027-01-17", "first": true},
+          {"kind": "talk", "id": "talk-visit", "date": "2027-01-17", "first": true},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-18", "date": "2027-01-18", "first": false}
+        ],
+        "seeAll": true
+      }
+    },
+    {
+      "name": "The brother’s own talk says which one it is",
+      "page": "publisher",
+      "items": ["reading", "speaker"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "nextPublicTalk": {"id": "talk-own", "date": "2027-01-17", "talkNumber": 12, "title": "Why Pray?", "speakerName": "Daniel Okafor", "isLocal": true, "hospitality": {"canOffer": false, "arranged": false, "mine": false, "groups": []}}
+      },
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": {"eyebrow": "Your next part", "part": "meeting:a-reading"},
+        "rows": [
+          {"kind": "talk", "id": "talk-own", "date": "2027-01-17", "first": true, "title": "Public talk: Daniel Okafor", "line": "Your part, Speaker · Why Pray?"}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "The brother’s own talk, without a title yet",
+      "page": "publisher",
+      "items": ["reading", "speaker without a title"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "nextPublicTalk": {"id": "talk-own", "date": "2027-01-17", "talkNumber": null, "title": "", "speakerName": "Daniel Okafor", "isLocal": true, "hospitality": {"canOffer": false, "arranged": false, "mine": false, "groups": []}}
+      },
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": {"eyebrow": "Your next part", "part": "meeting:a-reading"},
+        "rows": [
+          {"kind": "talk", "id": "talk-own", "date": "2027-01-17", "first": true, "title": "Public talk: Daniel Okafor", "line": "Your part, Speaker"}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "Two parts in the talk of a visiting speaker, and hospitality to offer: the title comes last",
+      "page": "publisher",
+      "items": ["reading", "chairman", "Watchtower reader"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "nextPublicTalk": {"id": "talk-visit", "date": "2027-01-17", "talkNumber": 34, "title": "Can You Trust Your Future?", "speakerName": "Carl Speaker", "isLocal": false, "hospitality": {"canOffer": true, "arranged": false, "mine": false, "groups": []}}
+      },
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": {"eyebrow": "Your next part", "part": "meeting:a-reading"},
+        "rows": [
+          {"kind": "talk", "id": "talk-visit", "date": "2027-01-17", "first": true, "title": "Public talk: Carl Speaker", "line": "Your part, Chairman, Watchtower reader, Offer hospitality · Can You Trust Your Future?"}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "The same on a device that cannot send an offer now",
+      "page": "publisher",
+      "items": ["reading", "chairman"],
+      "ownGroupId": 4,
+      "canOffer": false,
+      "replace": {
+        "nextPublicTalk": {"id": "talk-visit", "date": "2027-01-17", "talkNumber": 34, "title": "Can You Trust Your Future?", "speakerName": "Carl Speaker", "isLocal": false, "hospitality": {"canOffer": true, "arranged": false, "mine": false, "groups": []}}
+      },
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": {"eyebrow": "Your next part", "part": "meeting:a-reading"},
+        "rows": [
+          {"kind": "talk", "id": "talk-visit", "date": "2027-01-17", "first": true, "title": "Public talk: Carl Speaker", "line": "Your part, Chairman · Can You Trust Your Future?"}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "A part in the talk, and the hospitality is theirs too",
+      "page": "publisher",
+      "items": ["reading", "chairman"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "nextPublicTalk": {"id": "talk-visit", "date": "2027-01-17", "talkNumber": 34, "title": "Can You Trust Your Future?", "speakerName": "Carl Speaker", "isLocal": false, "hospitality": {"canOffer": false, "arranged": true, "mine": true, "groups": []}}
+      },
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": {"eyebrow": "Your next part", "part": "meeting:a-reading"},
+        "rows": [
+          {"kind": "talk", "id": "talk-visit", "date": "2027-01-17", "first": true, "title": "Public talk: Carl Speaker", "line": "Your part, Chairman, You are providing hospitality · Can You Trust Your Future?"}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "The host’s own part says it already",
+      "page": "publisher",
+      "items": ["reading", "host"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "nextPublicTalk": {"id": "talk-visit", "date": "2027-01-17", "talkNumber": 34, "title": "Can You Trust Your Future?", "speakerName": "Carl Speaker", "isLocal": false, "hospitality": {"canOffer": false, "arranged": true, "mine": true, "groups": []}}
+      },
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": {"eyebrow": "Your next part", "part": "meeting:a-reading"},
+        "rows": [
+          {"kind": "talk", "id": "talk-visit", "date": "2027-01-17", "first": true, "title": "Public talk: Carl Speaker", "line": "Your part, Hospitality host · Can You Trust Your Future?"}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "The talk of the header stays for its hospitality, and is nobody’s own part there",
+      "page": "publisher",
+      "items": ["chairman"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "nextPublicTalk": {"id": "talk-visit", "date": "2027-01-17", "talkNumber": 34, "title": "Can You Trust Your Future?", "speakerName": "Carl Speaker", "isLocal": false, "hospitality": {"canOffer": true, "arranged": false, "mine": false, "groups": []}}
+      },
+      "expected": {
+        "nextPart": "talk:talk-visit:chairman",
+        "header": {"eyebrow": "Your next part", "part": "talk:talk-visit:chairman", "title": "Chairman", "details": "Public talk: Can You Trust Your Future?"},
+        "rows": [
+          {"kind": "talk", "id": "talk-visit", "date": "2027-01-17", "first": true, "title": "Public talk: Carl Speaker", "line": "Offer hospitality"}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "Somebody else’s talk",
+      "page": "publisher",
+      "items": ["reading"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "nextPublicTalk": {"id": "talk-visit", "date": "2027-01-17", "talkNumber": 34, "title": "Can You Trust Your Future?", "speakerName": "Carl Speaker", "isLocal": false, "hospitality": {"canOffer": false, "arranged": false, "mine": false, "groups": []}}
+      },
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": {"eyebrow": "Your next part", "part": "meeting:a-reading"},
+        "rows": [
+          {"kind": "talk", "id": "talk-visit", "date": "2027-01-17", "first": true, "title": "Public talk: Carl Speaker", "line": "Can You Trust Your Future?"}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "Somebody else’s talk, without a title yet",
+      "page": "publisher",
+      "items": ["reading"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "nextPublicTalk": {"id": "talk-visit", "date": "2027-01-17", "talkNumber": null, "title": "", "speakerName": "Carl Speaker", "isLocal": false, "hospitality": {"canOffer": false, "arranged": false, "mine": false, "groups": []}}
+      },
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": {"eyebrow": "Your next part", "part": "meeting:a-reading"},
+        "rows": [
+          {"kind": "talk", "id": "talk-visit", "date": "2027-01-17", "first": true, "title": "Public talk: Carl Speaker", "line": "Title to be announced"}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "Parts in talks that others give are called by what the person does, and his own talks by their titles",
+      "page": "administrator",
+      "items": ["chairman", "talk in another congregation", "host next Sunday", "Watchtower reader next Sunday", "own talk later", "chairman of a talk without a title"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {},
+      "expected": {
+        "nextPart": "talk:talk-visit:chairman",
+        "header": null,
+        "rows": [
+          {"kind": "part", "id": "talk:talk-visit:chairman", "date": "2027-01-17", "first": true, "title": "Chairman", "line": "Your part, Public talk: Can You Trust Your Future?"},
+          {"kind": "part", "id": "away-talk:away-1", "date": "2027-01-23", "first": true, "title": "No. 12 · Is There a Creator?", "line": "Your part, Away speaker · Hollybank"},
+          {"kind": "part", "id": "talk:talk-next:hospitality_host", "date": "2027-01-24", "first": true, "title": "Hospitality host", "line": "Your part, Public talk: Why Pray?"},
+          {"kind": "part", "id": "talk:talk-next:watchtower_reader", "date": "2027-01-24", "first": true, "title": "Watchtower reader", "line": "Your part, Public talk: Why Pray?"},
+          {"kind": "part", "id": "talk:talk-mine:speaker", "date": "2027-01-31", "first": true, "title": "Is There a Creator?", "line": "Your part, Speaker"},
+          {"kind": "part", "id": "talk:talk-open:chairman", "date": "2027-01-31", "first": false, "title": "Chairman", "line": "Your part"}
+        ],
+        "seeAll": true
+      }
+    },
+    {
+      "name": "The header calls the reader by his part, and the row of his later talk without a title too",
+      "page": "publisher",
+      "items": ["Watchtower reader next Sunday", "chairman of a talk without a title"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {},
+      "expected": {
+        "nextPart": "talk:talk-next:watchtower_reader",
+        "header": {"eyebrow": "Your next part", "part": "talk:talk-next:watchtower_reader", "title": "Watchtower reader", "details": "Public talk: Why Pray?"},
+        "rows": [
+          {"kind": "part", "id": "talk:talk-open:chairman", "date": "2027-01-31", "first": true, "title": "Chairman", "line": "Your part"}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "The header with a part in a talk without a title says only what the person does",
+      "page": "publisher",
+      "items": ["chairman of a talk without a title"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {},
+      "expected": {
+        "nextPart": "talk:talk-open:chairman",
+        "header": {"eyebrow": "Your next part", "part": "talk:talk-open:chairman", "title": "Chairman", "details": ""},
+        "rows": [],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "The header with the brother’s own talk has its title",
+      "page": "publisher",
+      "items": ["speaker"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {},
+      "expected": {
+        "nextPart": "talk:talk-own:speaker",
+        "header": {"eyebrow": "Your next part", "part": "talk:talk-own:speaker", "title": "Why Pray?", "details": "Speaker"},
+        "rows": [],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "The brother conducts this Saturday’s field service meeting: it says so and is not behind See all, a cancelled one is, and so is next week’s",
+      "page": "publisher",
+      "items": [],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "fieldServiceMeetings": [
+          {"key": "fsm-0930|2027-01-12", "date": "2027-01-12", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-1400|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "14:00", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-1400|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "14:00", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-16", "date": "2027-01-16", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": "Alan Elder", "youConduct": true, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-whole|2027-01-17", "date": "2027-01-17", "status": "cancelled", "groupName": "Whole congregation", "startTime": "14:00", "locationLabel": "Kingdom Hall", "conductorName": "Alan Elder", "youConduct": true, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-1400|2027-01-18", "date": "2027-01-18", "status": "scheduled", "groupName": "Group 1", "startTime": "14:00", "locationLabel": "Main Road shops", "conductorName": "Alan Elder", "youConduct": true, "zoomUrl": null, "locationNotes": null, "type": "afternoon_witnessing"}
+        ]
+      },
+      "expected": {
+        "nextPart": null,
+        "header": {"eyebrow": "Your next part", "title": "Nothing coming up", "line": ""},
+        "rows": [
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-12", "date": "2027-01-12", "first": true, "own": false, "title": "Field service meeting", "line": "{09:30}, Group 1"},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-13", "date": "2027-01-13", "first": true, "own": false, "title": "Field service meeting", "line": "{09:30}, Group 1"},
+          {"kind": "fieldServiceMeeting", "id": "fsm-1400|2027-01-13", "date": "2027-01-13", "first": true, "own": false, "title": "Field service meeting", "line": "{14:00}, Group 1"},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-14", "date": "2027-01-14", "first": true, "own": false, "title": "Field service meeting", "line": "{09:30}, Group 1"},
+          {"kind": "fieldServiceMeeting", "id": "fsm-1400|2027-01-14", "date": "2027-01-14", "first": true, "own": false, "title": "Field service meeting", "line": "{14:00}, Group 1"},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-16", "date": "2027-01-16", "first": true, "own": true, "title": "Field service meeting", "line": "You conduct, {09:30}, Group 1"},
+          {"kind": "fieldServiceMeeting", "id": "fsm-whole|2027-01-17", "date": "2027-01-17", "first": false, "own": false, "title": "Field service meeting", "line": "{14:00}, Whole congregation"},
+          {"kind": "fieldServiceMeeting", "id": "fsm-1400|2027-01-18", "date": "2027-01-18", "first": false, "own": true, "title": "Field service meeting", "line": "You conduct, {14:00}, Afternoon Witnessing, Group 1"}
+        ],
+        "seeAll": true
+      }
+    },
+    {
+      "name": "The only field service meeting he conducts is cancelled: a row like any other, and nothing is assigned",
+      "page": "publisher",
+      "items": [],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "fieldServiceMeetings": [
+          {"key": "fsm-whole|2027-01-17", "date": "2027-01-17", "status": "cancelled", "groupName": "Whole congregation", "startTime": "14:00", "locationLabel": "Kingdom Hall", "conductorName": "Alan Elder", "youConduct": true, "zoomUrl": null, "locationNotes": null, "type": "midweek"}
+        ]
+      },
+      "expected": {
+        "nextPart": null,
+        "header": {"eyebrow": "Your next part", "title": "Nothing coming up", "line": "Nothing is assigned to you so far. Later weeks may not be scheduled yet."},
+        "rows": [
+          {"kind": "fieldServiceMeeting", "id": "fsm-whole|2027-01-17", "date": "2027-01-17", "first": true, "own": false, "title": "Field service meeting", "line": "{14:00}, Whole congregation"}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "The shifts the publisher booked: with the meetings and parts of their day, never behind See all this week, and by the clock on one day",
+      "page": "publisher",
+      "items": ["reading", "sound on Sunday"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "fieldServiceMeetings": [
+          {"key": "fsm-0930|2027-01-12", "date": "2027-01-12", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-1400|2027-01-12", "date": "2027-01-12", "status": "scheduled", "groupName": "Group 1", "startTime": "14:00", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-13", "date": "2027-01-13", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-1400|2027-01-14", "date": "2027-01-14", "status": "scheduled", "groupName": "Group 1", "startTime": "14:00", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"},
+          {"key": "fsm-0930|2027-01-16", "date": "2027-01-16", "status": "scheduled", "groupName": "Group 1", "startTime": "09:30", "locationLabel": "Kingdom Hall", "conductorName": null, "youConduct": false, "zoomUrl": null, "locationNotes": null, "type": "midweek"}
+        ],
+        "witnessingShifts": [
+          {"shiftId": "123e4567-e89b-42d3-a456-42661417400a", "date": "2027-01-13", "startTime": "14:30", "endTime": "16:00", "locationName": "Market Hall", "locationAddress": "", "away": false},
+          {"shiftId": "123e4567-e89b-42d3-a456-426614174007", "date": "2027-01-13", "startTime": "09:30", "endTime": "11:00", "locationName": "Station Square", "locationAddress": "1 Rail Road", "away": false},
+          {"shiftId": "123e4567-e89b-42d3-a456-426614174007", "date": "2027-01-16", "startTime": "09:30", "endTime": "11:00", "locationName": "Station Square", "locationAddress": "1 Rail Road", "away": true},
+          {"shiftId": "123e4567-e89b-42d3-a456-426614174007", "date": "2027-01-17", "startTime": "07:00", "endTime": "08:30", "locationName": "Station Square", "locationAddress": "1 Rail Road", "away": false},
+          {"shiftId": "123e4567-e89b-42d3-a456-426614174007", "date": "2027-01-20", "startTime": "09:30", "endTime": "11:00", "locationName": "Station Square", "locationAddress": "1 Rail Road", "away": false},
+          {"shiftId": "123e4567-e89b-42d3-a456-42661417400a", "date": "2027-02-03", "startTime": "14:30", "endTime": "16:00", "locationName": "Market Hall", "locationAddress": "", "away": false}
+        ]
+      },
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": {"eyebrow": "Your next part", "part": "meeting:a-reading", "title": "Bible Reading", "details": "Student"},
+        "rows": [
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-12", "date": "2027-01-12", "first": true, "own": false, "title": "Field service meeting", "line": "{09:30}, Group 1"},
+          {"kind": "fieldServiceMeeting", "id": "fsm-1400|2027-01-12", "date": "2027-01-12", "first": true, "own": false, "title": "Field service meeting", "line": "{14:00}, Group 1"},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-13", "date": "2027-01-13", "first": true, "own": false, "title": "Field service meeting", "line": "{09:30}, Group 1"},
+          {"kind": "witnessingShift", "id": "123e4567-e89b-42d3-a456-426614174007|2027-01-13", "date": "2027-01-13", "first": true, "own": true, "title": "Public witnessing", "line": "{09:30}–{11:00}, Station Square", "flags": []},
+          {"kind": "witnessingShift", "id": "123e4567-e89b-42d3-a456-42661417400a|2027-01-13", "date": "2027-01-13", "first": true, "own": true, "title": "Public witnessing", "line": "{14:30}–{16:00}, Market Hall", "flags": []},
+          {"kind": "fieldServiceMeeting", "id": "fsm-1400|2027-01-14", "date": "2027-01-14", "first": false, "own": false, "title": "Field service meeting", "line": "{14:00}, Group 1"},
+          {"kind": "fieldServiceMeeting", "id": "fsm-0930|2027-01-16", "date": "2027-01-16", "first": false, "own": false, "title": "Field service meeting", "line": "{09:30}, Group 1"},
+          {"kind": "witnessingShift", "id": "123e4567-e89b-42d3-a456-426614174007|2027-01-16", "date": "2027-01-16", "first": true, "own": true, "title": "Public witnessing", "line": "{09:30}–{11:00}, Station Square", "flags": ["During your away dates"]},
+          {"kind": "witnessingShift", "id": "123e4567-e89b-42d3-a456-426614174007|2027-01-17", "date": "2027-01-17", "first": true, "own": true, "title": "Public witnessing", "line": "{07:00}–{08:30}, Station Square", "flags": []},
+          {"kind": "part", "id": "support:a-sound:weekend", "date": "2027-01-17", "first": true, "title": "Sound operator", "line": "Your part"},
+          {"kind": "witnessingShift", "id": "123e4567-e89b-42d3-a456-426614174007|2027-01-20", "date": "2027-01-20", "first": false, "own": true, "title": "Public witnessing", "line": "{09:30}–{11:00}, Station Square", "flags": []},
+          {"kind": "witnessingShift", "id": "123e4567-e89b-42d3-a456-42661417400a|2027-02-03", "date": "2027-02-03", "first": false, "own": true}
+        ],
+        "seeAll": true
+      }
+    },
+    {
+      "name": "Only a booked shift: it is not a part, but the header does not say that nothing is assigned",
+      "page": "publisher",
+      "items": [],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "witnessingShifts": [
+          {"shiftId": "123e4567-e89b-42d3-a456-426614174007", "date": "2027-01-20", "startTime": "09:30", "endTime": "11:00", "locationName": "Station Square", "locationAddress": "1 Rail Road", "away": false}
+        ]
+      },
+      "expected": {
+        "nextPart": null,
+        "header": {"eyebrow": "Your next part", "title": "Nothing coming up", "line": ""},
+        "rows": [
+          {"kind": "witnessingShift", "id": "123e4567-e89b-42d3-a456-426614174007|2027-01-20", "date": "2027-01-20", "first": true, "own": true, "title": "Public witnessing", "line": "{09:30}–{11:00}, Station Square", "flags": []}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "Only a booked shift on an administrator’s Overview",
+      "page": "administrator",
+      "items": [],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "witnessingShifts": [
+          {"shiftId": "123e4567-e89b-42d3-a456-426614174007", "date": "2027-01-20", "startTime": "09:30", "endTime": "11:00", "locationName": "Station Square", "locationAddress": "1 Rail Road", "away": false}
+        ]
+      },
+      "expected": {
+        "nextPart": null,
+        "header": null,
+        "rows": [
+          {"kind": "witnessingShift", "id": "123e4567-e89b-42d3-a456-426614174007|2027-01-20", "date": "2027-01-20", "first": true, "own": true, "title": "Public witnessing", "line": "{09:30}–{11:00}, Station Square", "flags": []}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "The student’s study point, in the header and in the row of a later part in a classroom",
+      "page": "publisher",
+      "items": ["reading with a study point", "conversation next week in a classroom"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {},
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": {"eyebrow": "Your next part", "part": "meeting:a-reading", "title": "Bible Reading", "details": "Student, Study point: th study 10"},
+        "rows": [
+          {"kind": "part", "id": "meeting:c-conversation", "date": "2027-01-21", "first": true, "own": true, "title": "Starting a Conversation", "line": "Your part, Student, Auxiliary classroom 1, Study point: lmd lesson 1 point 3"}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "The student’s study point on an administrator’s Overview",
+      "page": "administrator",
+      "items": ["reading with a study point"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {},
+      "expected": {
+        "nextPart": "meeting:a-reading",
+        "header": null,
+        "rows": [
+          {"kind": "part", "id": "meeting:a-reading", "date": "2027-01-14", "first": true, "own": true, "title": "Bible Reading", "line": "Your part, Student, Study point: th study 10"}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "The Watchtower conductor’s own part is the study, in the header and in a row, also beside the congregation’s talk that day",
+      "page": "publisher",
+      "items": ["Watchtower conductor next Sunday"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {
+        "nextPublicTalk": {"id": "talk-next", "date": "2027-01-24", "talkNumber": null, "title": "Why Pray?", "speakerName": "Carl Speaker", "isLocal": false, "hospitality": {"canOffer": false, "arranged": false, "mine": false, "groups": []}}
+      },
+      "expected": {
+        "nextPart": "talk:2027-01-24:watchtower_conductor",
+        "header": {"eyebrow": "Your next part", "part": "talk:2027-01-24:watchtower_conductor", "title": "Watchtower study (30 minutes)", "details": "Watchtower conductor"},
+        "rows": [
+          {"kind": "talk", "id": "talk-next", "date": "2027-01-24", "first": true, "title": "Public talk: Carl Speaker", "line": "Why Pray?"}
+        ],
+        "seeAll": false
+      }
+    },
+    {
+      "name": "The Watchtower conductor’s part in a row of an administrator’s own week",
+      "page": "administrator",
+      "items": ["Watchtower conductor next Sunday"],
+      "ownGroupId": 4,
+      "canOffer": true,
+      "replace": {},
+      "expected": {
+        "nextPart": "talk:2027-01-24:watchtower_conductor",
+        "header": null,
+        "rows": [
+          {"kind": "part", "id": "talk:2027-01-24:watchtower_conductor", "date": "2027-01-24", "first": true, "title": "Watchtower study (30 minutes)", "line": "Your part, Watchtower conductor"}
+        ],
+        "seeAll": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,152 @@
+{
+  "_comment": "How a one-time code typed into the iPhone/iPad web app is read (since plugin 0.1.221), shared by Mobile.php (pairing_code_or_null) and participant-web-core-v1.mjs (normalizePairingCode). New web codes are 12 characters of Crockford base32 (0-9 and A-Z without I, L, O, U), shown as XXXX-XXXX-XXXX: case does not matter, spaces, dashes and invisible format marks (Unicode Cf, such as the direction marks WhatsApp or iOS may add when text is copied; since plugin 0.1.231) are ignored, O reads as 0 and I or L as 1. A 43-character base64url code (Android, connect links, and web codes made before 0.1.221) is used exactly as given apart from spaces. 'canonical' is what is hashed and sent; null means the generic invalid_pairing refusal. Android does not read this fixture.",
+  "oldBrowserRefusal": {
+    "_comment": "Since plugin 0.1.236: a web pairing request with no Sec-Fetch-Site header (Safari before iOS and iPadOS 16.4, or another browser too old to send it) gets this answer instead of invalid_pairing. The grant is not read for it, so every well-formed code gets it and none is used up; the attempt still counts against the pairing allowance like any refusal, and a malformed code is still invalid_pairing. 400 clm_invalid_request is already a definite refusal in every web app version, which shows the message as sent. A request that sends the header with any value other than same-origin still gets invalid_pairing.",
+    "status": 400,
+    "code": "clm_invalid_request",
+    "message": "This browser is too old to connect. On an iPhone or iPad, update to iOS or iPadOS 16.4 or newer in Settings > General > Software Update, then enter the code again. If no update is offered, use another phone, tablet or computer."
+  },
+  "alphabet": "0123456789ABCDEFGHJKMNPQRSTVWXYZ",
+  "length": 12,
+  "grouped": {
+    "code": "H0K1M2P3Q4R5",
+    "display": "H0K1-M2P3-Q4R5"
+  },
+  "cases": [
+    {
+      "name": "canonical",
+      "input": "H0K1M2P3Q4R5",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "lower case",
+      "input": "h0k1m2p3q4r5",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "grouped with dashes",
+      "input": "H0K1-M2P3-Q4R5",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "grouped with spaces",
+      "input": "H0K1 M2P3 Q4R5",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "surrounding spaces and a tab",
+      "input": "  h0k1-m2p3-q4r5\t",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "letter O for zero",
+      "input": "HOK1-M2P3-Q4R5",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "lower-case o for zero",
+      "input": "hok1m2p3q4r5",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "letter I for one",
+      "input": "H0KI-M2P3-Q4R5",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "lower-case l for one",
+      "input": "h0kl m2p3 q4r5",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "pasted non-breaking hyphens",
+      "input": "H0K1\u2011M2P3\u2011Q4R5",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "en dashes",
+      "input": "H0K1\u2013M2P3\u2013Q4R5",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "minus signs",
+      "input": "H0K1\u2212M2P3\u2212Q4R5",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "no-break spaces",
+      "input": "H0K1\u00a0M2P3\u202fQ4R5",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "left-to-right marks around a pasted code (since 0.1.231)",
+      "input": "\u200eH0K1-M2P3-Q4R5\u200e",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "direction isolates and a zero-width space (since 0.1.231)",
+      "input": "\u2068H0K1\u200b-M2P3-Q4R5\u2069",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "embedding marks and a byte order mark (since 0.1.231)",
+      "input": "\ufeff\u202aH0K1 M2P3 Q4R5\u202c",
+      "canonical": "H0K1M2P3Q4R5"
+    },
+    {
+      "name": "older 43-character code keeps its case",
+      "input": "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE",
+      "canonical": "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE"
+    },
+    {
+      "name": "older 43-character code with spaces",
+      "input": " AbCd EfGh IjKl MnOp QrSt UvWx Yz01 2345 6789 -_Ab CdE ",
+      "canonical": "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE"
+    },
+    {
+      "name": "U is not in the alphabet",
+      "input": "H0K1M2P3Q4RU",
+      "canonical": null
+    },
+    {
+      "name": "11 characters",
+      "input": "H0K1M2P3Q4R",
+      "canonical": null
+    },
+    {
+      "name": "13 characters",
+      "input": "H0K1M2P3Q4R5S",
+      "canonical": null
+    },
+    {
+      "name": "a symbol",
+      "input": "H0K1M2P3Q4R*",
+      "canonical": null
+    },
+    {
+      "name": "underscores are not separators",
+      "input": "H0K1_M2P3_Q4R5",
+      "canonical": null
+    },
+    {
+      "name": "only ASCII letters change case: a dotless i is not an I",
+      "input": "H0K\u0131M2P3Q4R5",
+      "canonical": null
+    },
+    {
+      "name": "empty",
+      "input": "",
+      "canonical": null
+    },
+    {
+      "name": "42 base64url characters",
+      "input": "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCd",
+      "canonical": null
+    },
+    {
+      "name": "44 base64url characters",
+      "input": "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdEA",
+      "canonical": null
+    }
+  ]
+}

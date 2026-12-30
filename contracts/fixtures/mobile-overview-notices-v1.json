@@ -1,0 +1,158 @@
+{
+  "_comment": "Which notices of GET /clm-mobile/v1/messages are new on the Overview, where they stand at the top: the ones not opened on this device as they are now. 'top' says which stand there and in what order, 'open' which of them are open. The server knows nothing of it: the Android app and the web app remember it on the device by these rules, and both test against these cases. The notices are as in mobile-notice-board-v1.json.",
+  "rules": {
+    "opened": "A notice is new on this device until it is opened, on the Overview or on the Notice board, or marked as read there. One that stands open at the top of the Overview ('open' below) counts as opened once the Overview shows it. It counts as opened only while it says what it said then: the same title, the same text, and files with the same IDs in the same order. When one of these changes it is new again, and with what was opened once more it counts as opened.",
+    "notCompared": "updatedAt, the pin, the category, who it is for and its dates: they change without a word of it being different (a pin alone moves updatedAt).",
+    "remembered": "The device keeps the notice's ID and a short code for its title, text and files, never the words themselves. The code never leaves the device, so each app makes its own; only what it does is the same.",
+    "olderIds": "savedIds: the app before 0.84.0 kept the ID alone. Such a notice counts as opened with what it says when this version first sees it, and is remembered with that from then on.",
+    "forgotten": "What is remembered is compared with every answer of GET /messages by ID: a notice that is not in the answer any more is forgotten. A saved copy is not such an answer.",
+    "howToUse": "Start each case with nothing remembered but savedIds. For each step: make the answer from 'showing' (a notice of 'notices' with its keys of 'change' overwritten), read it with the app's own parser and take it in; then toDo is the IDs of the notices that are new, and remembered the IDs still remembered. After that, open the notices of 'open'. Save and read what is remembered between two steps, as when the app was closed."
+  },
+  "notices": {
+    "memorial": {"id": "notice-1", "title": "Memorial", "body": "At 18:00 in the Kingdom Hall.", "category": "general", "isPinned": false, "isStanding": false, "audienceType": "all", "audienceGroupId": null, "audienceLabel": "Everyone", "authorName": "Sam Secretary", "createdAt": "2030-01-07 09:00:00", "updatedAt": "2030-01-07 09:00:00", "expiresAt": "2030-01-21 09:00:00", "mine": false, "attachments": []},
+    "letter": {"id": "notice-2", "title": "Letter about the convention", "body": "Please read the letter.", "category": "letters", "isPinned": false, "isStanding": false, "audienceType": "all", "audienceGroupId": null, "audienceLabel": "Everyone", "authorName": "Sam Secretary", "createdAt": "2030-01-07 09:00:00", "updatedAt": "2030-01-07 09:00:00", "expiresAt": "2030-01-21 09:00:00", "mine": false, "attachments": [{"id": "file-1", "fileName": "Letter.pdf", "mimeType": "application/pdf", "byteSize": 24576}, {"id": "file-2", "fileName": "Programme.pdf", "mimeType": "application/pdf", "byteSize": 24576}]}
+  },
+  "cases": [
+    {
+      "name": "Opened, and the same at the next refresh",
+      "savedIds": [],
+      "steps": [
+        {"showing": [{"notice": "memorial", "change": {}}], "toDo": ["notice-1"], "remembered": [], "open": ["notice-1"]},
+        {"showing": [{"notice": "memorial", "change": {}}], "toDo": [], "remembered": ["notice-1"], "open": []}
+      ]
+    },
+    {
+      "name": "The text is corrected: it comes back until it is opened again",
+      "savedIds": [],
+      "steps": [
+        {"showing": [{"notice": "memorial", "change": {}}], "toDo": ["notice-1"], "remembered": [], "open": ["notice-1"]},
+        {"showing": [{"notice": "memorial", "change": {"body": "At 19:00 in the Town Hall.", "updatedAt": "2030-01-09 10:00:00"}}], "toDo": ["notice-1"], "remembered": ["notice-1"], "open": ["notice-1"]},
+        {"showing": [{"notice": "memorial", "change": {"body": "At 19:00 in the Town Hall.", "updatedAt": "2030-01-09 10:00:00"}}], "toDo": [], "remembered": ["notice-1"], "open": []}
+      ]
+    },
+    {
+      "name": "The title is corrected",
+      "savedIds": [],
+      "steps": [
+        {"showing": [{"notice": "memorial", "change": {}}], "toDo": ["notice-1"], "remembered": [], "open": ["notice-1"]},
+        {"showing": [{"notice": "memorial", "change": {"title": "Memorial on 2 April", "updatedAt": "2030-01-09 10:00:00"}}], "toDo": ["notice-1"], "remembered": ["notice-1"], "open": []}
+      ]
+    },
+    {
+      "name": "A file is added",
+      "savedIds": [],
+      "steps": [
+        {"showing": [{"notice": "letter", "change": {}}], "toDo": ["notice-2"], "remembered": [], "open": ["notice-2"]},
+        {"showing": [{"notice": "letter", "change": {"attachments": [{"id": "file-1", "fileName": "Letter.pdf", "mimeType": "application/pdf", "byteSize": 24576}, {"id": "file-2", "fileName": "Programme.pdf", "mimeType": "application/pdf", "byteSize": 24576}, {"id": "file-3", "fileName": "Map.pdf", "mimeType": "application/pdf", "byteSize": 24576}], "updatedAt": "2030-01-09 10:00:00"}}], "toDo": ["notice-2"], "remembered": ["notice-2"], "open": []}
+      ]
+    },
+    {
+      "name": "A file is taken away",
+      "savedIds": [],
+      "steps": [
+        {"showing": [{"notice": "letter", "change": {}}], "toDo": ["notice-2"], "remembered": [], "open": ["notice-2"]},
+        {"showing": [{"notice": "letter", "change": {"attachments": [{"id": "file-1", "fileName": "Letter.pdf", "mimeType": "application/pdf", "byteSize": 24576}], "updatedAt": "2030-01-09 10:00:00"}}], "toDo": ["notice-2"], "remembered": ["notice-2"], "open": []}
+      ]
+    },
+    {
+      "name": "A file is replaced by a new one with the same name",
+      "savedIds": [],
+      "steps": [
+        {"showing": [{"notice": "letter", "change": {}}], "toDo": ["notice-2"], "remembered": [], "open": ["notice-2"]},
+        {"showing": [{"notice": "letter", "change": {"attachments": [{"id": "file-1", "fileName": "Letter.pdf", "mimeType": "application/pdf", "byteSize": 24576}, {"id": "file-4", "fileName": "Programme.pdf", "mimeType": "application/pdf", "byteSize": 24576}], "updatedAt": "2030-01-09 10:00:00"}}], "toDo": ["notice-2"], "remembered": ["notice-2"], "open": []}
+      ]
+    },
+    {
+      "name": "The files stand in another order",
+      "savedIds": [],
+      "steps": [
+        {"showing": [{"notice": "letter", "change": {}}], "toDo": ["notice-2"], "remembered": [], "open": ["notice-2"]},
+        {"showing": [{"notice": "letter", "change": {"attachments": [{"id": "file-2", "fileName": "Programme.pdf", "mimeType": "application/pdf", "byteSize": 24576}, {"id": "file-1", "fileName": "Letter.pdf", "mimeType": "application/pdf", "byteSize": 24576}], "updatedAt": "2030-01-09 10:00:00"}}], "toDo": ["notice-2"], "remembered": ["notice-2"], "open": []}
+      ]
+    },
+    {
+      "name": "Only pinned, moved to another category or shown to others and for longer: nobody has to read it again",
+      "savedIds": [],
+      "steps": [
+        {"showing": [{"notice": "letter", "change": {}}], "toDo": ["notice-2"], "remembered": [], "open": ["notice-2"]},
+        {"showing": [{"notice": "letter", "change": {"isPinned": true, "category": "general", "isStanding": true, "audienceType": "group", "audienceGroupId": 4, "audienceLabel": "Group 3", "updatedAt": "2030-01-09 10:00:00", "expiresAt": "9999-12-31 23:59:59"}}], "toDo": [], "remembered": ["notice-2"], "open": []}
+      ]
+    },
+    {
+      "name": "Corrected, and then put back to what was opened",
+      "savedIds": [],
+      "steps": [
+        {"showing": [{"notice": "memorial", "change": {}}], "toDo": ["notice-1"], "remembered": [], "open": ["notice-1"]},
+        {"showing": [{"notice": "memorial", "change": {"body": "At 19:00.", "updatedAt": "2030-01-09 10:00:00"}}], "toDo": ["notice-1"], "remembered": ["notice-1"], "open": []},
+        {"showing": [{"notice": "memorial", "change": {"updatedAt": "2030-01-10 10:00:00"}}], "toDo": [], "remembered": ["notice-1"], "open": []}
+      ]
+    },
+    {
+      "name": "Opened with an older version of the app, which kept the ID alone: opened with what it says when it is first seen",
+      "savedIds": ["notice-1"],
+      "steps": [
+        {"showing": [{"notice": "memorial", "change": {}}], "toDo": [], "remembered": ["notice-1"], "open": []},
+        {"showing": [{"notice": "memorial", "change": {"body": "At 19:00 in the Town Hall.", "updatedAt": "2030-01-09 10:00:00"}}], "toDo": ["notice-1"], "remembered": ["notice-1"], "open": []}
+      ]
+    },
+    {
+      "name": "An ID from an older version whose notice has gone",
+      "savedIds": ["notice-1"],
+      "steps": [
+        {"showing": [{"notice": "letter", "change": {}}], "toDo": ["notice-2"], "remembered": [], "open": []}
+      ]
+    },
+    {
+      "name": "A notice that has gone is forgotten",
+      "savedIds": [],
+      "steps": [
+        {"showing": [{"notice": "memorial", "change": {}}], "toDo": ["notice-1"], "remembered": [], "open": ["notice-1"]},
+        {"showing": [{"notice": "letter", "change": {}}], "toDo": ["notice-2"], "remembered": [], "open": []},
+        {"showing": [{"notice": "memorial", "change": {}}, {"notice": "letter", "change": {}}], "toDo": ["notice-1", "notice-2"], "remembered": [], "open": []}
+      ]
+    },
+    {
+      "name": "Of two opened notices only the corrected one comes back",
+      "savedIds": [],
+      "steps": [
+        {"showing": [{"notice": "memorial", "change": {}}, {"notice": "letter", "change": {}}], "toDo": ["notice-1", "notice-2"], "remembered": [], "open": ["notice-1", "notice-2"]},
+        {"showing": [{"notice": "memorial", "change": {}}, {"notice": "letter", "change": {"body": "Please read the new letter.", "updatedAt": "2030-01-09 10:00:00"}}], "toDo": ["notice-2"], "remembered": ["notice-1", "notice-2"], "open": []}
+      ]
+    }
+  ],
+  "top": {
+    "rule": "At most 'limit' notices stand at the top of the Overview, right under its header: first the new ones, then the pinned one that was opened, which stays until it is unpinned or ends; each in the order of the answer (the pinned one first). One notice is pinned at a time since plugin 0.1.329; an older plugin can send several. The first pinned one always has a place, also when 'limit' or more others are new. A notice is never new to who wrote it ('mine'). One that was new when it was opened on this visit ('openedHere') keeps the place it had; one that was opened before and is opened again is not in 'openedHere', it stays where it stands. The one the person opened by a tap ('reading', the last of them) stays on the Overview when newer ones come in, after them. So nothing moves away while it is read. The others are on the Notice board.",
+    "limit": 3,
+    "board": [
+      { "id": "pinned-1", "isPinned": true, "mine": false },
+      { "id": "pinned-2", "isPinned": true, "mine": false },
+      { "id": "plain-1", "isPinned": false, "mine": false },
+      { "id": "plain-2", "isPinned": false, "mine": false },
+      { "id": "plain-3", "isPinned": false, "mine": false },
+      { "id": "own", "isPinned": false, "mine": true }
+    ],
+    "cases": [
+      { "name": "Nothing opened yet", "opened": [], "openedHere": [], "pinned": [], "top": ["pinned-1", "pinned-2", "plain-1"] },
+      { "name": "The new ones come before a pinned one that was opened, but three new ones do not push it away", "opened": ["pinned-1", "pinned-2"], "openedHere": [], "pinned": [], "top": ["plain-1", "plain-2", "pinned-1"] },
+      { "name": "Everything opened: the pinned ones stay", "opened": ["pinned-1", "pinned-2", "plain-1", "plain-2", "plain-3"], "openedHere": [], "pinned": [], "top": ["pinned-1", "pinned-2"] },
+      { "name": "Opened on this visit, it keeps its place", "opened": ["plain-1"], "openedHere": ["plain-1"], "pinned": [], "top": ["pinned-1", "pinned-2", "plain-1"] },
+      { "name": "Newer ones came in while it is read: it stays, in the last place", "opened": ["plain-2"], "openedHere": ["plain-2"], "reading": "plain-2", "pinned": [], "top": ["pinned-1", "pinned-2", "plain-2"] },
+      { "name": "A pinned one that was read before is read again: nothing moves", "opened": ["pinned-1", "pinned-2"], "openedHere": [], "reading": "pinned-1", "pinned": [], "top": ["plain-1", "plain-2", "pinned-1"] },
+      { "name": "The one that is read and the pinned one both stay", "opened": ["pinned-1", "pinned-2", "plain-3"], "openedHere": ["plain-3"], "reading": "plain-3", "pinned": [], "top": ["plain-1", "plain-3", "pinned-1"] },
+      { "name": "Closed again, it makes room", "opened": ["plain-2"], "openedHere": ["plain-2"], "pinned": [], "top": ["pinned-1", "pinned-2", "plain-1"] },
+      { "name": "On the next visit it is gone", "opened": ["plain-1"], "openedHere": [], "pinned": [], "top": ["pinned-1", "pinned-2", "plain-2"] },
+      { "name": "A person's own notice stands there only when it is pinned", "opened": ["pinned-1", "pinned-2", "plain-1", "plain-2", "plain-3"], "openedHere": [], "pinned": ["own"], "top": ["pinned-1", "pinned-2", "own"] }
+    ]
+  },
+  "open": {
+    "rule": "Which of these stand open, with their whole text, when the person comes to the Overview: the pinned one, on every visit. A tap closes it until the next visit, and one that is corrected meanwhile is new and open again. It is read by being shown, so it counts as opened as soon as the Overview shows it; its card stays amber ('New notice') until the person closes it or leaves. A notice for the elders alone stays closed, pinned or not: others may be looking at the screen, so its words show only when somebody opens it. The others are closed too. A visit ends when the person goes to another page, and when the app was in the background for newVisitMinutes or longer.",
+    "newVisitMinutes": 30,
+    "cases": [
+      { "name": "Pinned", "change": { "isPinned": true }, "open": true },
+      { "name": "Not pinned", "change": {}, "open": false },
+      { "name": "Pinned, for a group", "change": { "isPinned": true, "audienceType": "group", "audienceGroupId": 4, "audienceLabel": "Group 3" }, "open": true },
+      { "name": "Pinned, by the person", "change": { "isPinned": true, "mine": true }, "open": true },
+      { "name": "Pinned, for the elders", "change": { "isPinned": true, "audienceType": "elders", "audienceLabel": "Elders" }, "open": false }
+    ]
+  }
+}

@@ -1,0 +1,92 @@
+{
+  "description": "Monthly field service reports on a publisher's own device (plugin 0.1.185, app 0.32.1). GET /clm-mobile/v1/reports under the existing assignments:self scope, answered here for a phone linked to Ruth Moyo on 2026-11-16 in the congregation's time zone. Each month says whether WordPress asks for its report now (due: from the 1st of the next month, and only for a publisher who was in the congregation that month) and the day it is due from (dueFrom, null when no report is expected because the publisher joined later). The apps ask only for due months that have no report: here only Anele Moyo's October. November is still running, so it is not asked for but can be sent early. Thabo Nkosi joined on 2026-11-05, so no October report is expected from him. Older plugins sent neither key. reminderSchedule (plugin 0.1.289) is sent beside the overview fields in the same answer: the congregation's monthly report reminder switch, days of the month and hour, here as they are until someone turns reminders on. Read by the plugin's PHP tests (the server's answer for this state), the participant web app's node tests and the Android JsonCodec and prompt tests. Since schema 1.0.86 a person whose report has a box for credit hours (a regular pioneer, special pioneer or field missionary) carries reportsCredit true, left out for everyone else and by older plugins, and every report carries creditHours (null for none), never part of hours. PUT /reports takes creditHours too, and it is the only optional key: an app from before it leaves it out, and the credit hours the report holds then stay as they are; null, an empty string or 0 clears them.",
+  "today": "2026-11-16",
+  "timezone": "Africa/Johannesburg",
+  "joinDates": {
+    "p-thabo": "2026-11-05"
+  },
+  "reminderSchedule": { "enabled": false, "days": [1, 8, 15], "hour": 19 },
+  "overview": {
+    "periods": [
+      { "month": 10, "year": 2026 },
+      { "month": 11, "year": 2026 }
+    ],
+    "people": [
+      {
+        "participantId": "p-ruth",
+        "displayName": "Ruth Moyo",
+        "isSelf": true,
+        "pioneerStatus": "regular",
+        "isContinuousAuxiliary": false,
+        "reports": [
+          {
+            "month": 10,
+            "year": 2026,
+            "due": true,
+            "dueFrom": "2026-11-01",
+            "report": {
+              "sharedInMinistry": true,
+              "bibleStudies": 2,
+              "auxiliaryPioneer": false,
+              "hours": 50.5,
+              "creditHours": 12.5,
+              "remarks": "Pioneer school week",
+              "sentBy": "you",
+              "locked": false
+            }
+          },
+          { "month": 11, "year": 2026, "due": false, "dueFrom": "2026-12-01", "report": null }
+        ],
+        "reportsCredit": true
+      },
+      {
+        "participantId": "p-sipho",
+        "displayName": "Sipho Dlamini",
+        "isSelf": false,
+        "pioneerStatus": "none",
+        "isContinuousAuxiliary": false,
+        "reports": [
+          {
+            "month": 10,
+            "year": 2026,
+            "due": true,
+            "dueFrom": "2026-11-01",
+            "report": {
+              "sharedInMinistry": true,
+              "bibleStudies": 0,
+              "auxiliaryPioneer": false,
+              "hours": null,
+              "creditHours": null,
+              "remarks": null,
+              "sentBy": "congregation",
+              "locked": true
+            }
+          },
+          { "month": 11, "year": 2026, "due": false, "dueFrom": "2026-12-01", "report": null }
+        ]
+      },
+      {
+        "participantId": "p-anele",
+        "displayName": "Anele Moyo",
+        "isSelf": false,
+        "pioneerStatus": "none",
+        "isContinuousAuxiliary": false,
+        "reports": [
+          { "month": 10, "year": 2026, "due": true, "dueFrom": "2026-11-01", "report": null },
+          { "month": 11, "year": 2026, "due": false, "dueFrom": "2026-12-01", "report": null }
+        ]
+      },
+      {
+        "participantId": "p-thabo",
+        "displayName": "Thabo Nkosi",
+        "isSelf": false,
+        "pioneerStatus": "none",
+        "isContinuousAuxiliary": false,
+        "reports": [
+          { "month": 10, "year": 2026, "due": false, "dueFrom": null, "report": null },
+          { "month": 11, "year": 2026, "due": false, "dueFrom": "2026-12-01", "report": null }
+        ]
+      }
+    ]
+  }
+}

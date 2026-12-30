@@ -1,0 +1,4276 @@
+{
+  "_comment": "Meetings for field service (plugin 0.1.204, schema 1.0.64, app 0.45.0), shared by the plugin (Field_Service_Meetings.php, Mobile.php, Mobile_Routes.php, Routes.php), the WordPress console (admin-app.js), the Android app (MobileApiClient, JsonCodec) and the iPhone/iPad web app (participant-web-core-v1.mjs, participant-web-app.mjs, admin-web-app.mjs). No new device scope: managing uses the existing field-service:read / field-service:write scopes and the server rechecks clm_manage_field_service plus the group on every call; publishers get their own group's meetings inside GET /assignments (assignments:self). A weekly arrangement makes one meeting per matching ISO weekday; a dated change (override) replaces or cancels one date; a one-off is a dated row with no arrangement. Dated meetings are addressed by arrangementId + date, or by overrideId once stored; there are no synthetic ids. On every save a key that is absent keeps the stored value and a key sent as null or empty clears it (only conductorParticipantId, zoomUrl and locationNotes can be cleared). rowVersion is required to change or remove a stored row and a mismatch is 409 stale_row. Times are site-local HH:MM; dates are site-local Y-m-d. Keys and formats here must match what each side sends and reads. Error codes arrive prefixed with clm_ on both /clm/v1 and /clm-mobile/v1 (for example clm_stale_row); clients compare with the prefix removed. Restoring a cancelled date: when the stored change has detailsChanged false it is removed (the weekly meeting comes back with its current details); when detailsChanged is true it is saved with status scheduled, keeping that date's own changes. Since plugin 0.1.207 (schema 1.0.66, app 0.47.0): whole-congregation meetings (groupId 0, groupName \"Whole congregation\") and conductor rotations on weekly meetings; see wholeCongregation and rotation below. Since plugin 0.1.219 (schema 1.0.68, app 0.59.0): meeting types, monthly meetings and the schedule PDF; see types, monthly, olderApps, schedulePdf and wording below. Since plugin 0.1.312 (app 0.86.0, no new schema or scope): the wording's changeOverseer (another brother for one date of a repeating meeting), conductorAway for every conductor, and the conductor's own \"I can't make it\" notice; see changeOverseer and cannotMakeIt below.",
+  "routes": {
+    "bundle": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/field-service-meetings",
+      "scope": "field-service:read",
+      "queryKeys": [
+        "from",
+        "to",
+        "wholeCongregation",
+        "monthly",
+        "groupTurns"
+      ]
+    },
+    "saveArrangement": {
+      "method": "PUT",
+      "path": "/clm-mobile/v1/field-service-meetings/arrangements",
+      "scope": "field-service:write",
+      "bodyKeys": [
+        "id",
+        "rowVersion",
+        "groupId",
+        "weekday",
+        "startTime",
+        "locationLabel",
+        "conductorParticipantId",
+        "zoomUrl",
+        "locationNotes",
+        "conductorRotation",
+        "rotationStartDate",
+        "type",
+        "repeat",
+        "monthWeek",
+        "groupTurns",
+        "groupTurnsStartDate"
+      ]
+    },
+    "retireArrangement": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/field-service-meetings/arrangements/{id}/delete",
+      "scope": "field-service:write",
+      "bodyKeys": [
+        "rowVersion"
+      ]
+    },
+    "saveDate": {
+      "method": "PUT",
+      "path": "/clm-mobile/v1/field-service-meetings/dates",
+      "scope": "field-service:write",
+      "bodyKeys": [
+        "overrideId",
+        "rowVersion",
+        "arrangementId",
+        "date",
+        "status",
+        "groupId",
+        "startTime",
+        "locationLabel",
+        "conductorParticipantId",
+        "zoomUrl",
+        "locationNotes",
+        "type",
+        "turnMovesOn",
+        "turnGroupId"
+      ]
+    },
+    "removeDate": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/field-service-meetings/dates/{overrideId}/delete",
+      "scope": "field-service:write",
+      "bodyKeys": [
+        "rowVersion",
+        "turnGroupId"
+      ]
+    },
+    "schedulePdf": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/field-service-meetings/schedule-pdf",
+      "scope": "field-service:read",
+      "queryKeys": [
+        "month",
+        "year",
+        "months"
+      ]
+    },
+    "browserBundle": {
+      "method": "GET",
+      "path": "/clm/v1/field-service-meetings",
+      "queryKeys": [
+        "from",
+        "to",
+        "wholeCongregation",
+        "monthly",
+        "groupTurns"
+      ]
+    },
+    "browserSaveArrangement": {
+      "method": "PUT",
+      "path": "/clm/v1/field-service-meetings/arrangements"
+    },
+    "browserRetireArrangement": {
+      "method": "POST",
+      "path": "/clm/v1/field-service-meetings/arrangements/{id}/delete"
+    },
+    "browserSaveDate": {
+      "method": "PUT",
+      "path": "/clm/v1/field-service-meetings/dates"
+    },
+    "browserRemoveDate": {
+      "method": "POST",
+      "path": "/clm/v1/field-service-meetings/dates/{overrideId}/delete"
+    },
+    "browserSchedulePdf": {
+      "method": "GET",
+      "path": "/clm/v1/field-service-meetings/schedule-pdf",
+      "queryKeys": [
+        "month",
+        "year",
+        "months"
+      ]
+    }
+  },
+  "limits": {
+    "maxRangeDays": 120,
+    "maxArrangements": 60,
+    "maxMeetings": 1000,
+    "locationLabelMaxChars": 120,
+    "zoomUrlMaxChars": 500,
+    "locationNotesMaxChars": 1000,
+    "overviewDays": 14,
+    "overviewMaxMeetings": 8,
+    "weekdays": "ISO 1 (Monday) to 7 (Sunday)",
+    "statuses": [
+      "scheduled",
+      "cancelled"
+    ],
+    "conductor": "an active brother who is an elder or ministerial servant, has joined by the date, has not left before it and is not away on it; any group",
+    "oneOffWindow": "clients offer one-off dates from today to the last day the page lists (default 42 days); the server accepts any date",
+    "wholeCongregationGroupId": 0,
+    "wholeCongregationName": "Whole congregation",
+    "minRotationConductors": 2,
+    "maxRotationConductors": 12,
+    "types": [
+      "midweek",
+      "cart_witnessing",
+      "afternoon_witnessing"
+    ],
+    "repeats": [
+      "weekly",
+      "monthly"
+    ],
+    "meetingRepeats": [
+      "once",
+      "weekly",
+      "monthly"
+    ],
+    "monthWeeks": "1 (first) to 4 (fourth), 5 (last)",
+    "startTime": "stored and sent as HH:MM; a save also accepts H:MM, H.MM, HhMM, HMM and HHMM",
+    "minGroupTurns": 2,
+    "maxGroupTurns": 12
+  },
+  "scheduleFlags": {
+    "_comment": "GET /schedule adds this flag (absent before plugin 0.1.204 = false). It is true when this device has field-service:write and its account holds clm_manage_field_service for at least one active group. GET /field-service (field-service:read, which territory-only Group Overseer phones have and /schedule they do not) carries the same flag, so apps OR the two.",
+    "canManageFieldServiceMeetings": true
+  },
+  "bundle": {
+    "today": "2027-01-11",
+    "from": "2027-01-11",
+    "to": "2027-01-24",
+    "canManageAllGroups": false,
+    "groups": [
+      {
+        "id": 1,
+        "name": "Group 1"
+      }
+    ],
+    "arrangements": [
+      {
+        "id": "fsm-arr-sat-1",
+        "rowVersion": 3,
+        "groupId": 1,
+        "groupName": "Group 1",
+        "weekday": 6,
+        "startTime": "08:30",
+        "locationLabel": "Kingdom Hall",
+        "conductorParticipantId": "participant-elder-1",
+        "conductorName": "Alan Elder",
+        "conductorRotation": [],
+        "rotationStartDate": null,
+        "zoomUrl": null,
+        "locationNotes": "Use the back entrance",
+        "type": "midweek",
+        "repeat": "weekly",
+        "monthWeek": null
+      }
+    ],
+    "meetings": [
+      {
+        "key": "fsm-arr-sat-1|2027-01-16",
+        "arrangementId": "fsm-arr-sat-1",
+        "overrideId": null,
+        "rowVersion": null,
+        "date": "2027-01-16",
+        "status": "scheduled",
+        "changed": false,
+        "detailsChanged": false,
+        "groupId": 1,
+        "groupName": "Group 1",
+        "startTime": "08:30",
+        "locationLabel": "Kingdom Hall",
+        "conductorParticipantId": "participant-elder-1",
+        "conductorName": "Alan Elder",
+        "conductorFromRotation": false,
+        "conductorAway": false,
+        "zoomUrl": null,
+        "locationNotes": "Use the back entrance",
+        "type": "midweek",
+        "repeat": "weekly",
+        "started": false
+      },
+      {
+        "key": "fsm-one-1",
+        "arrangementId": null,
+        "overrideId": "fsm-one-1",
+        "rowVersion": 1,
+        "date": "2027-01-19",
+        "status": "scheduled",
+        "changed": true,
+        "detailsChanged": true,
+        "groupId": 1,
+        "groupName": "Group 1",
+        "startTime": "18:00",
+        "locationLabel": "Brother Servant's home",
+        "conductorParticipantId": "participant-servant-2",
+        "conductorName": "Ben Servant",
+        "conductorFromRotation": false,
+        "conductorAway": false,
+        "zoomUrl": "https://zoom.example/j/123",
+        "locationNotes": null,
+        "type": "midweek",
+        "repeat": "once",
+        "started": false
+      },
+      {
+        "key": "fsm-arr-sat-1|2027-01-23",
+        "arrangementId": "fsm-arr-sat-1",
+        "overrideId": "fsm-ovr-1",
+        "rowVersion": 2,
+        "date": "2027-01-23",
+        "status": "cancelled",
+        "changed": true,
+        "detailsChanged": false,
+        "groupId": 1,
+        "groupName": "Group 1",
+        "startTime": "08:30",
+        "locationLabel": "Kingdom Hall",
+        "conductorParticipantId": "participant-elder-1",
+        "conductorName": "Alan Elder",
+        "conductorFromRotation": false,
+        "conductorAway": false,
+        "zoomUrl": null,
+        "locationNotes": "Use the back entrance",
+        "type": "midweek",
+        "repeat": "weekly",
+        "started": false
+      }
+    ],
+    "candidates": [
+      {
+        "id": "participant-elder-1",
+        "displayName": "Alan Elder",
+        "groupId": 1,
+        "appointment": "elder",
+        "awayDates": []
+      },
+      {
+        "id": "participant-servant-2",
+        "displayName": "Ben Servant",
+        "groupId": 1,
+        "appointment": "ministerial_servant",
+        "awayDates": []
+      },
+      {
+        "id": "participant-elder-3",
+        "displayName": "Carl Elder",
+        "groupId": 2,
+        "appointment": "elder",
+        "awayDates": []
+      }
+    ]
+  },
+  "saveArrangementCreate": {
+    "request": {
+      "groupId": 1,
+      "weekday": 3,
+      "startTime": "09:15",
+      "locationLabel": "Kingdom Hall",
+      "conductorParticipantId": "participant-servant-2"
+    },
+    "response": {
+      "id": "<uuid>",
+      "rowVersion": 1,
+      "groupId": 1,
+      "groupName": "Group 1",
+      "weekday": 3,
+      "startTime": "09:15",
+      "locationLabel": "Kingdom Hall",
+      "conductorParticipantId": "participant-servant-2",
+      "conductorName": "Ben Servant",
+      "conductorRotation": [],
+      "rotationStartDate": null,
+      "zoomUrl": null,
+      "locationNotes": null,
+      "type": "midweek",
+      "repeat": "weekly",
+      "monthWeek": null
+    }
+  },
+  "saveArrangementUpdate": {
+    "_comment": "Only the changed keys are sent; zoomUrl and locationNotes stay as stored.",
+    "request": {
+      "id": "fsm-arr-sat-1",
+      "rowVersion": 3,
+      "startTime": "09:00"
+    },
+    "responseRowVersion": 4
+  },
+  "cancelDate": {
+    "_comment": "Cancelling one date of a weekly meeting. The conductor is not rechecked for a cancellation.",
+    "request": {
+      "arrangementId": "fsm-arr-sat-1",
+      "date": "2027-01-16",
+      "status": "cancelled"
+    },
+    "responseStatus": "cancelled",
+    "responseChanged": true
+  },
+  "restoreDate": {
+    "_comment": "Restoring fsm-ovr-1, a cancellation with no other change (detailsChanged false): removing the stored change brings the weekly meeting back for that date with its current details.",
+    "request": {
+      "rowVersion": 2
+    },
+    "path": "/clm-mobile/v1/field-service-meetings/dates/fsm-ovr-1/delete",
+    "response": {
+      "success": true
+    }
+  },
+  "addOneOff": {
+    "request": {
+      "date": "2027-01-21",
+      "groupId": 1,
+      "startTime": "18:00",
+      "locationLabel": "Brother Servant's home",
+      "conductorParticipantId": "participant-servant-2",
+      "zoomUrl": "https://zoom.example/j/123"
+    }
+  },
+  "errors": {
+    "stale_row": 409,
+    "not_found": 404,
+    "group_forbidden": 403,
+    "conductor_not_eligible": 409,
+    "conductor_away": 409,
+    "invalid_time": 400,
+    "invalid_weekday": 400,
+    "location_required": 400,
+    "details_too_long": 400,
+    "range_too_long": 400,
+    "too_many_arrangements": 409,
+    "group_inactive": 409,
+    "invalid_request": 400,
+    "details_unreadable": 409,
+    "too_many_candidates": 413,
+    "rotation_invalid": 400
+  },
+  "assignments": {
+    "_comment": "GET /assignments adds fieldServiceMeetings: the meetings of the linked publisher's own group and of the whole congregation from the congregation's today for overviewDays days, scheduled and cancelled, date then time order, at most overviewMaxMeetings. Absent before plugin 0.1.204 (treat as empty). No rowVersion, overrideId or conductorParticipantId here. Since plugin 0.1.310 (app 0.84.0) every item has youConduct, a boolean: true when the linked publisher himself conducts that meeting, which is when conductorName is his own name. A dated change counts (a meeting he takes over is his, one he gives to another is not), a rotation counts for the date of his turn, and a cancelled meeting keeps the answer it had. False on a date he is away on (before plugin 0.1.312 only on a rotation date), on a meeting without a conductor and on Cart Witnessing. Missing (an older plugin), or anything but true, means false. Since plugin 0.1.312 (app 0.86.0) the list also holds the meetings of other groups the publisher conducts, except on a date he is away on (the ones he conducts are kept first when there are more than overviewMaxMeetings), conductorName is null on every date the conductor is away, and every item carries noticeTarget: what a can't-make-it notice names (see cannotMakeIt), a string on a meeting he conducts that takes place and has not started, and null on every other one; absent from an older plugin. These items are what another publisher of the group gets; assignmentsYouConduct is what the brother who conducts gets.",
+    "fieldServiceMeetings": [
+      {
+        "key": "fsm-arr-sat-1|2027-01-16",
+        "date": "2027-01-16",
+        "status": "scheduled",
+        "groupName": "Group 1",
+        "startTime": "08:30",
+        "locationLabel": "Kingdom Hall",
+        "conductorName": "Alan Elder",
+        "youConduct": false,
+        "zoomUrl": null,
+        "locationNotes": "Use the back entrance",
+        "type": "midweek",
+        "noticeTarget": null
+      },
+      {
+        "key": "fsm-arr-sat-1|2027-01-23",
+        "date": "2027-01-23",
+        "status": "cancelled",
+        "groupName": "Group 1",
+        "startTime": "08:30",
+        "locationLabel": "Kingdom Hall",
+        "conductorName": "Alan Elder",
+        "youConduct": false,
+        "zoomUrl": null,
+        "locationNotes": "Use the back entrance",
+        "type": "midweek",
+        "noticeTarget": null
+      }
+    ]
+  },
+  "assignmentsYouConduct": {
+    "_comment": "fieldServiceMeetings as the phone of participant-elder-1 (Alan Elder) gets it: his weekly Saturday meeting, a one-off he conducts, his weekly Wednesday meeting with this date cancelled, and a Saturday changed so that Carl Elder conducts it. The phone of participant-elder-3 (Carl Elder), in the same group, gets the same items with youConduct true on the last one only.",
+    "participantId": "participant-elder-1",
+    "otherParticipantId": "participant-elder-3",
+    "fieldServiceMeetings": [
+      {
+        "key": "fsm-arr-sat-1|2027-01-16",
+        "date": "2027-01-16",
+        "status": "scheduled",
+        "groupName": "Group 1",
+        "startTime": "08:30",
+        "locationLabel": "Kingdom Hall",
+        "conductorName": "Alan Elder",
+        "youConduct": true,
+        "zoomUrl": null,
+        "locationNotes": null,
+        "type": "midweek",
+        "noticeTarget": "fsm:fsm-arr-sat-1:2027-01-16"
+      },
+      {
+        "key": "fsm-one-1",
+        "date": "2027-01-19",
+        "status": "scheduled",
+        "groupName": "Group 1",
+        "startTime": "08:30",
+        "locationLabel": "Kingdom Hall",
+        "conductorName": "Alan Elder",
+        "youConduct": true,
+        "zoomUrl": null,
+        "locationNotes": null,
+        "type": "midweek",
+        "noticeTarget": "fsm:fsm-one-1:2027-01-19"
+      },
+      {
+        "key": "fsm-arr-wed-1|2027-01-20",
+        "date": "2027-01-20",
+        "status": "cancelled",
+        "groupName": "Group 1",
+        "startTime": "08:30",
+        "locationLabel": "Kingdom Hall",
+        "conductorName": "Alan Elder",
+        "youConduct": true,
+        "zoomUrl": null,
+        "locationNotes": null,
+        "type": "midweek",
+        "noticeTarget": null
+      },
+      {
+        "key": "fsm-arr-sat-1|2027-01-23",
+        "date": "2027-01-23",
+        "status": "scheduled",
+        "groupName": "Group 1",
+        "startTime": "08:30",
+        "locationLabel": "Kingdom Hall",
+        "conductorName": "Carl Elder",
+        "youConduct": false,
+        "zoomUrl": null,
+        "locationNotes": null,
+        "type": "midweek",
+        "noticeTarget": null
+      }
+    ]
+  },
+  "restoreChangedDate": {
+    "_comment": "Restoring a cancelled date whose stored change also moved it (detailsChanged true) keeps the change: status goes back to scheduled. The conductor is rechecked.",
+    "request": {
+      "overrideId": "fsm-ovr-2",
+      "rowVersion": 3,
+      "status": "scheduled"
+    },
+    "responseStatus": "scheduled"
+  },
+  "fieldServiceFlag": {
+    "_comment": "GET /clm-mobile/v1/field-service adds the same flag.",
+    "canManageFieldServiceMeetings": true
+  },
+  "wholeCongregation": {
+    "_comment": "A meeting for the whole congregation is stored and sent with groupId 0 and groupName \"Whole congregation\" (weekly meetings, dated changes and one-offs alike). Only accounts with canManageAllGroups (Coordinator, Service Overseer, Secretary) may create, change, move to or from, cancel or remove one (403 group_forbidden otherwise); a Group Overseer's bundle still lists them so he sees them, read-only. The bundle's groups list holds real groups only; clients add the \"Whole congregation\" choice when canManageAllGroups is true. Apps before 0.47.0 reject groupId 0, so the bundle leaves every groupId 0 arrangement and meeting out unless the request has wholeCongregation=1 (new clients always send it). GET /assignments fieldServiceMeetings lists whole-congregation meetings for every linked publisher, with their own group's, in date and time order within the same overviewMaxMeetings cap. Combining or deleting groups never touches groupId 0 rows. A group's meeting may be moved to the whole congregation (and back) by a manager allowed both sides.",
+    "bundleQuery": {
+      "from": "2027-01-11",
+      "to": "2027-01-24",
+      "wholeCongregation": "1"
+    },
+    "saveArrangementCreate": {
+      "request": {
+        "groupId": 0,
+        "weekday": 7,
+        "startTime": "09:30",
+        "locationLabel": "Kingdom Hall",
+        "conductorRotation": [
+          "participant-elder-1",
+          "participant-servant-2",
+          "participant-elder-3"
+        ]
+      },
+      "response": {
+        "id": "<uuid>",
+        "rowVersion": 1,
+        "groupId": 0,
+        "groupName": "Whole congregation",
+        "weekday": 7,
+        "startTime": "09:30",
+        "locationLabel": "Kingdom Hall",
+        "conductorParticipantId": null,
+        "conductorName": null,
+        "conductorRotation": [
+          {
+            "participantId": "participant-elder-1",
+            "name": "Alan Elder"
+          },
+          {
+            "participantId": "participant-servant-2",
+            "name": "Ben Servant"
+          },
+          {
+            "participantId": "participant-elder-3",
+            "name": "Carl Elder"
+          }
+        ],
+        "rotationStartDate": "2027-01-17",
+        "zoomUrl": null,
+        "locationNotes": null,
+        "type": "midweek",
+        "repeat": "weekly",
+        "monthWeek": null
+      }
+    },
+    "forbiddenForGroupOverseer": {
+      "status": 403,
+      "code": "group_forbidden"
+    }
+  },
+  "rotation": {
+    "_comment": "A weekly meeting has either one conductor (conductorParticipantId) or a rotation (conductorRotation: 2 to 12 different eligible brothers in order), never both. Every arrangement in a response carries conductorRotation (a list of {participantId, name}, empty when there is none; name null if the brother can no longer be read) and rotationStartDate (the date the first brother conducts, null with no rotation). Saving conductorRotation as a non-empty list sets it and clears conductorParticipantId; saving conductorParticipantId (a brother, or null) clears the rotation, so an older app that picks one conductor replaces the rotation; sending both non-empty, fewer than 2, more than 12, or a brother twice is 400 rotation_invalid. Saving conductorRotation as an empty list or null clears it. rotationStartDate is optional on a save that sends conductorRotation: absent, it is the meeting's next date on or after the congregation's today; when given it must fall on the meeting's weekday (400 invalid_weekday). Sent without conductorRotation it is 400 rotation_invalid. Each brother is checked on save to be an active elder or ministerial servant who is a member on rotationStartDate, or on the meeting's next date when rotationStartDate is already past (409 conductor_not_eligible naming no one); being away is not checked for a rotation. The rotation follows the calendar strictly: the brother for a date is conductorRotation[((weeks between rotationStartDate and the date) mod n + n) mod n], so a cancelled week still uses up that brother's turn. Dates before rotationStartDate have no rotation brother (conductorParticipantId null). When the weekday changes, rotationStartDate moves to the new weekday's next meeting (today's date counts only before its start time, site time) and the list is turned so the brother who was due at the next meeting stays next. The same happens when a save changes conductorRotation but sends the stored rotationStartDate and that date is already past: rotationStartDate becomes the next meeting and the new list is turned to start at the brother who was due then, or, if he was removed, at the first brother after him in the old order who remains. A save with a different rotationStartDate or the same list keeps the request as sent. Every meeting in a bundle carries conductorFromRotation (true when the conductor shown comes from the rotation: a weekly date with no stored change of its own, or one only cancelled) and conductorAway (true when the meeting's conductor is away on that date by the Service Schedule's whole-week away reading; before plugin 0.1.312 only for a conductor from the rotation). An away brother is never replaced automatically: the managing screens show the date as \"conductor away\" and the manager changes that one date (a dated change naming another conductor, which is then not from the rotation). A dated change of a rotating meeting starts from the rotation's brother for that date, so detailsChanged compares against him. In GET /assignments, a date whose conductor is away shows conductorName null. A brother named in any rotation counts as history for deleting him (participant_has_history).",
+    "saveArrangementRotation": {
+      "request": {
+        "id": "fsm-arr-sat-1",
+        "rowVersion": 3,
+        "conductorRotation": [
+          "participant-elder-1",
+          "participant-servant-2"
+        ],
+        "rotationStartDate": "2027-01-16"
+      },
+      "responseConductorParticipantId": null,
+      "responseRotationStartDate": "2027-01-16"
+    },
+    "meetings": [
+      {
+        "key": "fsm-arr-sat-1|2027-01-16",
+        "arrangementId": "fsm-arr-sat-1",
+        "overrideId": null,
+        "rowVersion": null,
+        "date": "2027-01-16",
+        "status": "scheduled",
+        "changed": false,
+        "detailsChanged": false,
+        "groupId": 1,
+        "groupName": "Group 1",
+        "startTime": "08:30",
+        "locationLabel": "Kingdom Hall",
+        "conductorParticipantId": "participant-elder-1",
+        "conductorName": "Alan Elder",
+        "conductorFromRotation": true,
+        "conductorAway": false,
+        "zoomUrl": null,
+        "locationNotes": null,
+        "type": "midweek",
+        "repeat": "weekly",
+        "started": false
+      },
+      {
+        "key": "fsm-arr-sat-1|2027-01-23",
+        "arrangementId": "fsm-arr-sat-1",
+        "overrideId": null,
+        "rowVersion": null,
+        "date": "2027-01-23",
+        "status": "scheduled",
+        "changed": false,
+        "detailsChanged": false,
+        "groupId": 1,
+        "groupName": "Group 1",
+        "startTime": "08:30",
+        "locationLabel": "Kingdom Hall",
+        "conductorParticipantId": "participant-servant-2",
+        "conductorName": "Ben Servant",
+        "conductorFromRotation": true,
+        "conductorAway": true,
+        "zoomUrl": null,
+        "locationNotes": null,
+        "type": "midweek",
+        "repeat": "weekly",
+        "started": false
+      },
+      {
+        "key": "fsm-arr-sat-1|2027-01-30",
+        "arrangementId": "fsm-arr-sat-1",
+        "overrideId": null,
+        "rowVersion": null,
+        "date": "2027-01-30",
+        "status": "scheduled",
+        "changed": false,
+        "detailsChanged": false,
+        "groupId": 1,
+        "groupName": "Group 1",
+        "startTime": "08:30",
+        "locationLabel": "Kingdom Hall",
+        "conductorParticipantId": "participant-elder-1",
+        "conductorName": "Alan Elder",
+        "conductorFromRotation": true,
+        "conductorAway": false,
+        "zoomUrl": null,
+        "locationNotes": null,
+        "type": "midweek",
+        "repeat": "weekly",
+        "started": false
+      }
+    ],
+    "assignmentsAwayDate": {
+      "key": "fsm-arr-sat-1|2027-01-23",
+      "date": "2027-01-23",
+      "status": "scheduled",
+      "groupName": "Group 1",
+      "startTime": "08:30",
+      "locationLabel": "Kingdom Hall",
+      "conductorName": null,
+      "youConduct": false,
+      "zoomUrl": null,
+      "locationNotes": null,
+      "type": "midweek",
+      "noticeTarget": null
+    }
+  },
+  "types": {
+    "_comment": "Since plugin 0.1.219. Every arrangement, meeting and Overview item carries type. Existing rows are midweek. A save without type creates midweek and keeps the stored type on a change; new clients send type only when it is not midweek (create) or when it changed. A repeating meeting's type lives on the meeting and its stored dates always have the same type: a different type on one date is 400 invalid_request; a one-off has its own type, which may be changed. Cart Witnessing has no conductor and no rotation and is for a real group, and these rules follow the stored type when a save has no type key: a save that names a conductor, a rotation or a first turn is 409 conductor_not_eligible, groupId 0 is 403 group_forbidden; changing a meeting to cart_witnessing clears its conductor and rotation and the conductors of its stored dates, and is 403 group_forbidden while one of its dates from today on is for the whole congregation. Types are never hidden from older apps.",
+    "labels": {
+      "midweek": "Midweek",
+      "cart_witnessing": "Cart Witnessing",
+      "afternoon_witnessing": "Afternoon Witnessing"
+    },
+    "default": "midweek",
+    "saveCartCreate": {
+      "request": {
+        "groupId": 1,
+        "weekday": 6,
+        "startTime": "09:00",
+        "locationLabel": "Main Road shops",
+        "type": "cart_witnessing"
+      },
+      "response": {
+        "id": "<uuid>",
+        "rowVersion": 1,
+        "groupId": 1,
+        "groupName": "Group 1",
+        "weekday": 6,
+        "startTime": "09:00",
+        "locationLabel": "Main Road shops",
+        "conductorParticipantId": null,
+        "conductorName": null,
+        "conductorRotation": [],
+        "rotationStartDate": null,
+        "zoomUrl": null,
+        "locationNotes": null,
+        "type": "cart_witnessing",
+        "repeat": "weekly",
+        "monthWeek": null
+      }
+    },
+    "cartWithConductor": {
+      "request": {
+        "groupId": 1,
+        "weekday": 6,
+        "startTime": "09:00",
+        "locationLabel": "Main Road shops",
+        "type": "cart_witnessing",
+        "conductorParticipantId": "participant-elder-1"
+      },
+      "status": 409,
+      "code": "conductor_not_eligible"
+    },
+    "cartWholeCongregation": {
+      "request": {
+        "groupId": 0,
+        "weekday": 6,
+        "startTime": "09:00",
+        "locationLabel": "Main Road shops",
+        "type": "cart_witnessing"
+      },
+      "status": 403,
+      "code": "group_forbidden"
+    },
+    "cartWithWholeCongregationDate": {
+      "_comment": "fsm-arr-sat-1 (Group 1, midweek) has a stored date from today on with groupId 0.",
+      "request": {
+        "id": "fsm-arr-sat-1",
+        "rowVersion": 1,
+        "type": "cart_witnessing"
+      },
+      "status": 403,
+      "code": "group_forbidden",
+      "message": "A date of this meeting is for the whole congregation. Change that date first."
+    },
+    "addOneOffCart": {
+      "request": {
+        "date": "2027-01-21",
+        "groupId": 1,
+        "startTime": "10:00",
+        "locationLabel": "Main Road shops",
+        "type": "cart_witnessing"
+      },
+      "responseType": "cart_witnessing",
+      "responseRepeat": "once"
+    },
+    "dateOfRepeatingMeeting": {
+      "request": {
+        "arrangementId": "fsm-arr-sat-1",
+        "date": "2027-01-16",
+        "type": "cart_witnessing"
+      },
+      "status": 400,
+      "code": "invalid_request"
+    },
+    "assignmentsCart": {
+      "key": "fsm-arr-cart-1|2027-01-16",
+      "date": "2027-01-16",
+      "status": "scheduled",
+      "groupName": "Group 1",
+      "startTime": "09:00",
+      "locationLabel": "Main Road shops",
+      "conductorName": null,
+      "youConduct": false,
+      "zoomUrl": null,
+      "locationNotes": null,
+      "type": "cart_witnessing",
+      "noticeTarget": null
+    },
+    "startTimeInput": {
+      "accepted": {
+        "8:30": "08:30",
+        "08:30": "08:30",
+        "8.30": "08:30",
+        "8h30": "08:30",
+        "830": "08:30",
+        "0830": "08:30",
+        "23.59": "23:59"
+      },
+      "refused": [
+        "24:00",
+        "8:60",
+        "7",
+        "8:3",
+        "12345",
+        "abc",
+        ""
+      ]
+    }
+  },
+  "olderApps": {
+    "_comment": "Since plugin 0.1.219. What installed apps before 0.59.0 (0.57.5 to 0.58.1) send, word for word, and what they get. They send only the keys that changed and none of type, repeat and monthWeek, so the server reads the stored type: a stored Cart Witnessing meeting keeps its rules. stored: a weekly Cart Witnessing meeting fsm-arr-cart-1 (Group 1, Saturday 09:00, Main Road shops, rowVersion 1) and a monthly meeting fsm-arr-month-1 with one stored cancelled date.",
+    "bundleQuery": {
+      "from": "2027-01-11",
+      "to": "2027-02-21",
+      "wholeCongregation": "1"
+    },
+    "bundleHolds": {
+      "arrangementIds": [
+        "fsm-arr-sat-1",
+        "fsm-arr-cart-1"
+      ],
+      "noMeetingOf": [
+        "fsm-arr-month-1"
+      ]
+    },
+    "create": {
+      "request": {
+        "groupId": 1,
+        "weekday": 3,
+        "startTime": "09:30",
+        "locationLabel": "Kingdom Hall"
+      },
+      "responseType": "midweek",
+      "responseRepeat": "weekly",
+      "responseMonthWeek": null
+    },
+    "cartSetConductor": {
+      "request": {
+        "id": "fsm-arr-cart-1",
+        "rowVersion": 1,
+        "conductorParticipantId": "participant-elder-1"
+      },
+      "status": 409,
+      "code": "conductor_not_eligible"
+    },
+    "cartSetRotation": {
+      "request": {
+        "id": "fsm-arr-cart-1",
+        "rowVersion": 1,
+        "conductorRotation": [
+          "participant-elder-1",
+          "participant-servant-2"
+        ]
+      },
+      "status": 409,
+      "code": "conductor_not_eligible"
+    },
+    "cartNoConductor": {
+      "request": {
+        "id": "fsm-arr-cart-1",
+        "rowVersion": 1,
+        "conductorParticipantId": null
+      },
+      "responseType": "cart_witnessing",
+      "responseRepeat": "weekly"
+    },
+    "cartEmptyRotation": {
+      "request": {
+        "id": "fsm-arr-cart-1",
+        "rowVersion": 1,
+        "conductorRotation": []
+      },
+      "responseType": "cart_witnessing",
+      "responseRepeat": "weekly"
+    },
+    "cartWholeCongregation": {
+      "request": {
+        "id": "fsm-arr-cart-1",
+        "rowVersion": 1,
+        "groupId": 0
+      },
+      "status": 403,
+      "code": "group_forbidden"
+    },
+    "cartTime": {
+      "request": {
+        "id": "fsm-arr-cart-1",
+        "rowVersion": 1,
+        "startTime": "09:30"
+      },
+      "responseType": "cart_witnessing",
+      "responseRepeat": "weekly"
+    },
+    "cartWeekday": {
+      "request": {
+        "id": "fsm-arr-cart-1",
+        "rowVersion": 1,
+        "weekday": 5
+      },
+      "responseType": "cart_witnessing",
+      "responseRepeat": "weekly"
+    },
+    "cartCancelDate": {
+      "request": {
+        "arrangementId": "fsm-arr-cart-1",
+        "date": "2027-01-16",
+        "status": "cancelled"
+      },
+      "responseType": "cart_witnessing",
+      "responseRepeat": "weekly"
+    },
+    "cartDateConductor": {
+      "request": {
+        "arrangementId": "fsm-arr-cart-1",
+        "date": "2027-01-16",
+        "conductorParticipantId": "participant-elder-1"
+      },
+      "status": 409,
+      "code": "conductor_not_eligible"
+    },
+    "becameMonthly": {
+      "_comment": "The app still lists fsm-arr-sat-1 as every Saturday at rowVersion 1; it is now the first Saturday of the month at rowVersion 2.",
+      "edit": {
+        "request": {
+          "id": "fsm-arr-sat-1",
+          "rowVersion": 1,
+          "startTime": "08:45"
+        },
+        "status": 409,
+        "code": "stale_row"
+      },
+      "retire": {
+        "request": {
+          "rowVersion": 1
+        },
+        "status": 409,
+        "code": "stale_row"
+      },
+      "cancelOtherSaturday": {
+        "request": {
+          "arrangementId": "fsm-arr-sat-1",
+          "date": "2027-01-16",
+          "status": "cancelled"
+        },
+        "status": 400,
+        "code": "invalid_weekday"
+      },
+      "cancelFirstSaturday": {
+        "request": {
+          "arrangementId": "fsm-arr-sat-1",
+          "date": "2027-02-06",
+          "status": "cancelled"
+        },
+        "responseRepeat": "monthly"
+      }
+    }
+  },
+  "monthly": {
+    "_comment": "Since plugin 0.1.219. repeat is weekly (default) or monthly; a monthly meeting is held once a month on the monthWeek-th weekday (1 first to 4 fourth, 5 last); weekday stays 1 to 7. A save without repeat creates a weekly meeting and keeps the stored repeat on a change; monthWeek is required for monthly and must be null or absent for weekly (400 invalid_request). The bundle lists monthly arrangements and their meetings (generated dates and stored changes) only when the request has monthly=1, because apps before 0.59.0 read every arrangement as weekly; new clients always send it. GET /assignments lists monthly dates for everyone. A date that is not an occurrence is 400 invalid_weekday, for both repeats. Dates are found by whole months, never by adding a month to a date: day = 1 + ((weekday - weekday of the 1st + 7) mod 7) + 7 * (monthWeek - 1), or for last: days in month - ((weekday of the last day - weekday + 7) mod 7). The rotation works as for weekly meetings, one brother per occurrence: the brother for a date is conductorRotation[(months from rotationStartDate's month to the date's month) mod n], months counted as 12 * year + month; a cancelled occurrence still uses its turn; an away brother is not replaced; no brother before rotationStartDate (index null below). rotationStartDate defaults to the next occurrence on or after today and must be an occurrence (400 invalid_weekday). Changing weekday, repeat or monthWeek moves rotationStartDate to the next meeting and turns the list so the brother due next stays next. A new weekday removes the meeting's stored dates from today on; a change of repeat or monthWeek on the same weekday removes only the stored dates that are no longer dates of the meeting, so a cancelled or changed date that still fits stays cancelled or changed. Meetings carry repeat: once (one-off), weekly or monthly.",
+    "monthWeekLabels": {
+      "1": "First",
+      "2": "Second",
+      "3": "Third",
+      "4": "Fourth",
+      "5": "Last"
+    },
+    "bundleQuery": {
+      "from": "2027-01-11",
+      "to": "2027-02-21",
+      "wholeCongregation": "1",
+      "monthly": "1"
+    },
+    "saveArrangementCreate": {
+      "request": {
+        "groupId": 0,
+        "weekday": 6,
+        "startTime": "14:00",
+        "locationLabel": "Kingdom Hall",
+        "type": "afternoon_witnessing",
+        "repeat": "monthly",
+        "monthWeek": 1,
+        "conductorRotation": [
+          "participant-elder-1",
+          "participant-servant-2",
+          "participant-elder-3"
+        ]
+      },
+      "response": {
+        "id": "<uuid>",
+        "rowVersion": 1,
+        "groupId": 0,
+        "groupName": "Whole congregation",
+        "weekday": 6,
+        "startTime": "14:00",
+        "locationLabel": "Kingdom Hall",
+        "conductorParticipantId": null,
+        "conductorName": null,
+        "conductorRotation": [
+          {
+            "participantId": "participant-elder-1",
+            "name": "Alan Elder"
+          },
+          {
+            "participantId": "participant-servant-2",
+            "name": "Ben Servant"
+          },
+          {
+            "participantId": "participant-elder-3",
+            "name": "Carl Elder"
+          }
+        ],
+        "rotationStartDate": "2027-02-06",
+        "zoomUrl": null,
+        "locationNotes": null,
+        "type": "afternoon_witnessing",
+        "repeat": "monthly",
+        "monthWeek": 1
+      }
+    },
+    "meeting": {
+      "key": "fsm-arr-month-1|2027-02-06",
+      "arrangementId": "fsm-arr-month-1",
+      "overrideId": null,
+      "rowVersion": null,
+      "date": "2027-02-06",
+      "status": "scheduled",
+      "changed": false,
+      "detailsChanged": false,
+      "groupId": 0,
+      "groupName": "Whole congregation",
+      "startTime": "14:00",
+      "locationLabel": "Kingdom Hall",
+      "conductorParticipantId": "participant-elder-1",
+      "conductorName": "Alan Elder",
+      "conductorFromRotation": true,
+      "conductorAway": false,
+      "zoomUrl": null,
+      "locationNotes": null,
+      "type": "afternoon_witnessing",
+      "repeat": "monthly",
+      "started": false
+    },
+    "occurrences": [
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "from": "2026-12-01",
+        "to": "2027-03-31",
+        "dates": [
+          "2026-12-05",
+          "2027-01-02",
+          "2027-02-06",
+          "2027-03-06"
+        ]
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 5,
+        "from": "2026-12-01",
+        "to": "2027-03-31",
+        "dates": [
+          "2026-12-26",
+          "2027-01-30",
+          "2027-02-27",
+          "2027-03-27"
+        ]
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 7,
+        "monthWeek": 4,
+        "from": "2027-01-01",
+        "to": "2027-04-30",
+        "dates": [
+          "2027-01-24",
+          "2027-02-28",
+          "2027-03-28",
+          "2027-04-25"
+        ]
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 5,
+        "monthWeek": 5,
+        "from": "2027-01-01",
+        "to": "2027-06-30",
+        "dates": [
+          "2027-01-29",
+          "2027-02-26",
+          "2027-03-26",
+          "2027-04-30",
+          "2027-05-28",
+          "2027-06-25"
+        ]
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 3,
+        "monthWeek": 2,
+        "from": "2026-12-01",
+        "to": "2027-03-31",
+        "dates": [
+          "2026-12-09",
+          "2027-01-13",
+          "2027-02-10",
+          "2027-03-10"
+        ]
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "from": "2027-01-11",
+        "to": "2027-02-21",
+        "dates": [
+          "2027-02-06"
+        ]
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 4,
+        "from": "2027-01-01",
+        "to": "2027-01-31",
+        "dates": [
+          "2027-01-23"
+        ]
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 5,
+        "from": "2027-01-01",
+        "to": "2027-01-31",
+        "dates": [
+          "2027-01-30"
+        ]
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 2,
+        "monthWeek": 5,
+        "from": "2028-02-01",
+        "to": "2028-02-29",
+        "dates": [
+          "2028-02-29"
+        ]
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 1,
+        "monthWeek": 5,
+        "from": "2028-02-01",
+        "to": "2028-02-29",
+        "dates": [
+          "2028-02-28"
+        ]
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 4,
+        "monthWeek": 5,
+        "from": "2027-01-30",
+        "to": "2027-03-31",
+        "dates": [
+          "2027-02-25",
+          "2027-03-25"
+        ]
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "from": "2026-12-06",
+        "to": "2026-12-31",
+        "dates": []
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "from": "2026-12-06",
+        "to": "2027-01-31",
+        "dates": [
+          "2027-01-02"
+        ]
+      },
+      {
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": null,
+        "from": "2027-01-11",
+        "to": "2027-01-31",
+        "dates": [
+          "2027-01-16",
+          "2027-01-23",
+          "2027-01-30"
+        ]
+      }
+    ],
+    "turns": [
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "rotationStartDate": "2027-02-06",
+        "brothers": 3,
+        "date": "2027-01-02",
+        "index": null
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "rotationStartDate": "2027-02-06",
+        "brothers": 3,
+        "date": "2027-02-06",
+        "index": 0
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "rotationStartDate": "2027-02-06",
+        "brothers": 3,
+        "date": "2027-03-06",
+        "index": 1
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "rotationStartDate": "2027-02-06",
+        "brothers": 3,
+        "date": "2027-04-03",
+        "index": 2
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "rotationStartDate": "2027-02-06",
+        "brothers": 3,
+        "date": "2027-05-01",
+        "index": 0
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "rotationStartDate": "2026-11-07",
+        "brothers": 3,
+        "date": "2026-12-05",
+        "index": 1
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "rotationStartDate": "2026-11-07",
+        "brothers": 3,
+        "date": "2027-01-02",
+        "index": 2
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "rotationStartDate": "2026-11-07",
+        "brothers": 3,
+        "date": "2027-02-06",
+        "index": 0
+      },
+      {
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": null,
+        "rotationStartDate": "2027-01-16",
+        "brothers": 2,
+        "date": "2027-01-30",
+        "index": 0
+      }
+    ],
+    "numbers": [
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "start": "2027-02-06",
+        "date": "2027-02-20",
+        "number": 0
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "start": "2027-02-06",
+        "date": "2027-03-05",
+        "number": 0
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "start": "2027-02-06",
+        "date": "2027-03-06",
+        "number": 1
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "start": "2027-02-06",
+        "date": "2027-01-31",
+        "number": -1
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "start": "2027-02-10",
+        "date": "2027-03-06",
+        "number": 0
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "start": "2027-02-10",
+        "date": "2027-04-03",
+        "number": 1
+      }
+    ],
+    "next": [
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "from": "2026-12-06",
+        "date": "2027-01-02"
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "from": "2027-02-06",
+        "date": "2027-02-06"
+      },
+      {
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 5,
+        "from": "2027-01-31",
+        "date": "2027-02-27"
+      }
+    ],
+    "firstTurnDefault": {
+      "today": "2027-01-11",
+      "repeat": "monthly",
+      "weekday": 6,
+      "monthWeek": 1,
+      "rotationStartDate": "2027-02-06"
+    },
+    "notAnOccurrence": {
+      "request": {
+        "arrangementId": "fsm-arr-month-1",
+        "date": "2027-02-13",
+        "status": "cancelled"
+      },
+      "status": 400,
+      "code": "invalid_weekday"
+    },
+    "patternChangeKeepsFittingDates": {
+      "_comment": "A weekly Saturday meeting with stored dates 2027-01-16 (cancelled), 2027-02-06 (cancelled) and 2027-02-13 (another place) becomes the first Saturday of the month. today is 2027-01-11.",
+      "request": {
+        "id": "fsm-arr-sat-1",
+        "rowVersion": 1,
+        "repeat": "monthly",
+        "monthWeek": 1
+      },
+      "storedDatesAfter": [
+        "2027-02-06"
+      ],
+      "statusAfter": {
+        "2027-02-06": "cancelled"
+      }
+    }
+  },
+  "schedulePdf": {
+    "_comment": "Since plugin 0.1.219. One to three months of meetings as a PDF, from the phone (signed GET, existing field-service:read scope, the account's clm_manage_field_service read fresh, the shared per-phone PDF allowance, audited) and from the WordPress console (JSON with base64 pdf). It only looks forward: no date before the congregation's today is printed, because earlier dates would be invented from the meetings as they are now; a period that ends before today is 400 invalid_period. It lists what the caller's managing screen lists: the caller's active groups and the whole congregation, monthly meetings included; an account with no active group is refused like that screen (403 forbidden on the phone, 403 clm_group_scope_required in the console). Sections in types order, only those with a meeting. Zoom links and location notes are never printed.",
+    "query": {
+      "month": "1",
+      "year": "2027",
+      "months": "3"
+    },
+    "fileName": "clm-field-service-meetings-2027-01-to-2027-03.pdf",
+    "fileNameOneMonth": "clm-field-service-meetings-2027-01.pdf",
+    "fileNamePattern": "^clm-field-service-meetings-\\d{4}-\\d{2}(-to-\\d{4}-\\d{2})?\\.pdf$",
+    "monthCounts": [
+      1,
+      2,
+      3
+    ],
+    "startMonthsOffered": "this month and the next five",
+    "title": "Field service meetings · January 2027 – March 2027",
+    "fromLine": {
+      "today": "2027-01-20",
+      "text": "From 20 January 2027"
+    },
+    "sections": [
+      "Midweek",
+      "Cart Witnessing",
+      "Afternoon Witnessing"
+    ],
+    "emptyText": "No field service meetings in this period.",
+    "pastPeriod": {
+      "today": "2027-01-20",
+      "query": {
+        "month": "12",
+        "year": "2026",
+        "months": "1"
+      },
+      "status": 400,
+      "code": "invalid_period"
+    },
+    "browserResponseKeys": [
+      "fileName",
+      "mimeType",
+      "pdf"
+    ],
+    "errors": {
+      "invalid_period": 400,
+      "rate_limited": 429,
+      "forbidden": 403
+    }
+  },
+  "changeOverseer": {
+    "_comment": "Since plugin 0.1.312, app 0.86.0. The \"Change overseer\" button on a repeating meeting, and on each coming date: choose the date, then the brother. It is the saveDate route with nothing but the conductor, so the date keeps its time, place and details and follows its own row version. It never touches the repeating meeting or its rotation: before and after are the conductors of the same dates, and only the chosen date differs, so the brother who could not come loses that turn, nobody moves up, and his next turn is where it was. Cart Witnessing has no button. Every meeting of the managing list carries started: whether it has begun by the site's clock. Opened from the repeating meeting, the dates start at the first one that has not started (held: Saturday's meeting at 08:30, seen at 11:00); opened from one date, that date stays chosen.",
+    "request": {
+      "arrangementId": "fsm-arr-sat-1",
+      "date": "2027-01-23",
+      "conductorParticipantId": "participant-elder-3"
+    },
+    "requestStored": {
+      "overrideId": "fsm-ovr-1",
+      "rowVersion": 2,
+      "conductorParticipantId": "participant-elder-3"
+    },
+    "held": {
+      "now": "2027-01-16 11:00:00",
+      "started": {
+        "2027-01-16": true,
+        "2027-01-23": false
+      },
+      "firstOffered": "2027-01-23"
+    },
+    "order": {
+      "rotation": [
+        "participant-elder-1",
+        "participant-servant-2",
+        "participant-elder-6"
+      ],
+      "rotationStartDate": "2027-01-16",
+      "dates": [
+        "2027-01-16",
+        "2027-01-23",
+        "2027-01-30",
+        "2027-02-06",
+        "2027-02-13",
+        "2027-02-20"
+      ],
+      "before": [
+        "participant-elder-1",
+        "participant-servant-2",
+        "participant-elder-6",
+        "participant-elder-1",
+        "participant-servant-2",
+        "participant-elder-6"
+      ],
+      "after": [
+        "participant-elder-1",
+        "participant-elder-3",
+        "participant-elder-6",
+        "participant-elder-1",
+        "participant-servant-2",
+        "participant-elder-6"
+      ]
+    }
+  },
+  "cannotMakeIt": {
+    "_comment": "Since plugin 0.1.312. The brother who conducts a meeting tells those who plan every group's meetings that he can't make it, with the notice routes every other part uses (POST /assignment-notices with exactly target and reason, POST /assignment-notices/{id}/withdraw, and /handled; scopes unchanged). target is noticeTarget: fsm:{meeting}:{date}, with the repeating meeting's id, or a one-off's own. selfService.noticeTargets gives the last day he can send it (noticeMinDays before the meeting). The notice's kind is field_service: seen and handled with the existing field-service:write scope by an account that holds clm_manage_field_service for every active group (Coordinator, Service Overseer, Secretary), never by a Group Overseer's account. He stays the conductor until another brother is chosen for that date, which hides the notice. Apps before 0.86.0 leave out a kind and a target they do not know.",
+    "noticeTargets": {
+      "fsm:fsm-arr-sat-1:2027-01-16": {
+        "until": "2027-01-13"
+      }
+    },
+    "request": {
+      "target": "fsm:fsm-arr-sat-1:2027-01-16",
+      "reason": "Working that Saturday"
+    },
+    "publisherNotice": {
+      "kind": "field_service",
+      "target": "fsm:fsm-arr-sat-1:2027-01-16",
+      "date": "2027-01-16",
+      "participantName": "Alan Elder",
+      "part": "Field service meeting — Group 1, 08:30",
+      "role": "",
+      "reason": "Working that Saturday"
+    }
+  },
+  "groupTurns": {
+    "_comment": "Since plugin 0.1.334 (schema 1.0.93, app 0.98.0). A repeating Cart Witnessing meeting is for one group, or its groups take turns: 2 to 12 different active groups in order from groupTurnsStartDate. Turns are counted, not stored: a date that is held uses a turn; a date that is skipped moves the turn on to the next date, unless it was cancelled with turnMovesOn false (that group misses its turn). A date with no stored change is skipped by itself in a special week: an event overlaps its Monday-to-Sunday week and cancels the weekend meeting (Saturday and Sunday dates) or the midweek meeting (Monday to Friday). groupTurn.events names every event of the week, specialWeek says whether one of them cancels. groupId/groupName of a date is who goes: the chosen group, else turnGroupId, whose turn it is; on a skipped date the same, though nobody goes. A skipped date has status cancelled; one skipped by itself has no overrideId and changed false. The arrangement has groupId 0 and groupName “Groups take turns”; groupTurns is null on every other meeting, and so is groupTurn. groups lists only active groups, from the one due on startDate, and startDate is never before today: the stored first turn is rolled forward, so what happened in past weeks can never move the turns to come. Once today’s meeting has begun, startDate is the date after it and groups begins with the group due then (dates still begins with today), so a form that opens with them never gives today’s turn out again. dates holds the next 13 dates (6 for a monthly meeting) from today, skipped ones too, whatever from and to were asked. Sent only when the request asks groupTurns=1 (with wholeCongregation=1, and monthly=1 for monthly ones); without it these meetings and all their dates, also a date with a chosen group, are left out, because apps before 0.98.0 would show them as one group’s. groupTurnsSupported is true in every bundle that was asked with groupTurns=1, and now is the congregation’s time of day (HH:MM) when it was made: see formFirstTurn. Only an account with canManageAllGroups may change such a meeting or any date of it, whatever group the date shows; others see it with all its dates and every group’s name. A publisher’s Overview lists a date to the group in groupId only, a date skipped by hand as cancelled, and one skipped by itself not at all. Groups 1 to 4 are active here; today is 2027-01-11 as in bundle.",
+    "bundleQuery": {
+      "from": "2027-01-11",
+      "to": "2027-02-21",
+      "wholeCongregation": "1",
+      "monthly": "1",
+      "groupTurns": "1"
+    },
+    "now": "09:00",
+    "groupTurnsSupported": true,
+    "groupName": "Groups take turns",
+    "dateCounts": {
+      "weekly": 13,
+      "monthly": 6
+    },
+    "arrangement": {
+      "id": "fsm-arr-turns-1",
+      "rowVersion": 4,
+      "groupId": 0,
+      "groupName": "Groups take turns",
+      "weekday": 6,
+      "startTime": "09:00",
+      "locationLabel": "Main Road shops",
+      "conductorParticipantId": null,
+      "conductorName": null,
+      "conductorRotation": [],
+      "rotationStartDate": null,
+      "zoomUrl": null,
+      "locationNotes": null,
+      "type": "cart_witnessing",
+      "repeat": "weekly",
+      "monthWeek": null,
+      "groupTurns": {
+        "startDate": "2027-01-16",
+        "groups": [
+          {
+            "id": 2,
+            "name": "Group 2"
+          },
+          {
+            "id": 3,
+            "name": "Group 3"
+          },
+          {
+            "id": 4,
+            "name": "Group 4"
+          },
+          {
+            "id": 1,
+            "name": "Group 1"
+          }
+        ],
+        "dates": [
+          {
+            "key": "fsm-arr-turns-1|2027-01-16",
+            "arrangementId": "fsm-arr-turns-1",
+            "overrideId": null,
+            "rowVersion": null,
+            "date": "2027-01-16",
+            "status": "scheduled",
+            "changed": false,
+            "detailsChanged": false,
+            "groupId": 2,
+            "groupName": "Group 2",
+            "startTime": "09:00",
+            "locationLabel": "Main Road shops",
+            "conductorParticipantId": null,
+            "conductorName": null,
+            "conductorFromRotation": false,
+            "conductorAway": false,
+            "zoomUrl": null,
+            "locationNotes": null,
+            "type": "cart_witnessing",
+            "repeat": "weekly",
+            "started": false,
+            "groupTurn": {
+              "turnGroupId": 2,
+              "turnGroupName": "Group 2",
+              "chosen": false,
+              "skipped": "none",
+              "movesOn": false,
+              "specialWeek": false,
+              "events": []
+            }
+          },
+          {
+            "key": "fsm-arr-turns-1|2027-01-23",
+            "arrangementId": "fsm-arr-turns-1",
+            "overrideId": "fsm-turns-date-1",
+            "rowVersion": 1,
+            "date": "2027-01-23",
+            "status": "scheduled",
+            "changed": true,
+            "detailsChanged": true,
+            "groupId": 4,
+            "groupName": "Group 4",
+            "startTime": "09:00",
+            "locationLabel": "Main Road shops",
+            "conductorParticipantId": null,
+            "conductorName": null,
+            "conductorFromRotation": false,
+            "conductorAway": false,
+            "zoomUrl": null,
+            "locationNotes": null,
+            "type": "cart_witnessing",
+            "repeat": "weekly",
+            "started": false,
+            "groupTurn": {
+              "turnGroupId": 3,
+              "turnGroupName": "Group 3",
+              "chosen": true,
+              "skipped": "none",
+              "movesOn": false,
+              "specialWeek": false,
+              "events": []
+            }
+          },
+          {
+            "key": "fsm-arr-turns-1|2027-01-30",
+            "arrangementId": "fsm-arr-turns-1",
+            "overrideId": null,
+            "rowVersion": null,
+            "date": "2027-01-30",
+            "status": "scheduled",
+            "changed": false,
+            "detailsChanged": false,
+            "groupId": 4,
+            "groupName": "Group 4",
+            "startTime": "09:00",
+            "locationLabel": "Main Road shops",
+            "conductorParticipantId": null,
+            "conductorName": null,
+            "conductorFromRotation": false,
+            "conductorAway": false,
+            "zoomUrl": null,
+            "locationNotes": null,
+            "type": "cart_witnessing",
+            "repeat": "weekly",
+            "started": false,
+            "groupTurn": {
+              "turnGroupId": 4,
+              "turnGroupName": "Group 4",
+              "chosen": false,
+              "skipped": "none",
+              "movesOn": false,
+              "specialWeek": false,
+              "events": []
+            }
+          },
+          {
+            "key": "fsm-arr-turns-1|2027-02-06",
+            "arrangementId": "fsm-arr-turns-1",
+            "overrideId": null,
+            "rowVersion": null,
+            "date": "2027-02-06",
+            "status": "cancelled",
+            "changed": false,
+            "detailsChanged": false,
+            "groupId": 1,
+            "groupName": "Group 1",
+            "startTime": "09:00",
+            "locationLabel": "Main Road shops",
+            "conductorParticipantId": null,
+            "conductorName": null,
+            "conductorFromRotation": false,
+            "conductorAway": false,
+            "zoomUrl": null,
+            "locationNotes": null,
+            "type": "cart_witnessing",
+            "repeat": "weekly",
+            "started": false,
+            "groupTurn": {
+              "turnGroupId": 1,
+              "turnGroupName": "Group 1",
+              "chosen": false,
+              "skipped": "special_week",
+              "movesOn": true,
+              "specialWeek": true,
+              "events": [
+                {
+                  "type": "assembly",
+                  "label": "Assembly with Branch Representative"
+                }
+              ]
+            }
+          },
+          {
+            "key": "fsm-arr-turns-1|2027-02-13",
+            "arrangementId": "fsm-arr-turns-1",
+            "overrideId": null,
+            "rowVersion": null,
+            "date": "2027-02-13",
+            "status": "scheduled",
+            "changed": false,
+            "detailsChanged": false,
+            "groupId": 1,
+            "groupName": "Group 1",
+            "startTime": "09:00",
+            "locationLabel": "Main Road shops",
+            "conductorParticipantId": null,
+            "conductorName": null,
+            "conductorFromRotation": false,
+            "conductorAway": false,
+            "zoomUrl": null,
+            "locationNotes": null,
+            "type": "cart_witnessing",
+            "repeat": "weekly",
+            "started": false,
+            "groupTurn": {
+              "turnGroupId": 1,
+              "turnGroupName": "Group 1",
+              "chosen": false,
+              "skipped": "none",
+              "movesOn": false,
+              "specialWeek": false,
+              "events": []
+            }
+          },
+          {
+            "key": "fsm-arr-turns-1|2027-02-20",
+            "arrangementId": "fsm-arr-turns-1",
+            "overrideId": "fsm-turns-date-2",
+            "rowVersion": 2,
+            "date": "2027-02-20",
+            "status": "cancelled",
+            "changed": true,
+            "detailsChanged": false,
+            "groupId": 2,
+            "groupName": "Group 2",
+            "startTime": "09:00",
+            "locationLabel": "Main Road shops",
+            "conductorParticipantId": null,
+            "conductorName": null,
+            "conductorFromRotation": false,
+            "conductorAway": false,
+            "zoomUrl": null,
+            "locationNotes": null,
+            "type": "cart_witnessing",
+            "repeat": "weekly",
+            "started": false,
+            "groupTurn": {
+              "turnGroupId": 2,
+              "turnGroupName": "Group 2",
+              "chosen": false,
+              "skipped": "cancelled",
+              "movesOn": true,
+              "specialWeek": false,
+              "events": []
+            }
+          },
+          {
+            "key": "fsm-arr-turns-1|2027-02-27",
+            "arrangementId": "fsm-arr-turns-1",
+            "overrideId": null,
+            "rowVersion": null,
+            "date": "2027-02-27",
+            "status": "scheduled",
+            "changed": false,
+            "detailsChanged": false,
+            "groupId": 2,
+            "groupName": "Group 2",
+            "startTime": "09:00",
+            "locationLabel": "Main Road shops",
+            "conductorParticipantId": null,
+            "conductorName": null,
+            "conductorFromRotation": false,
+            "conductorAway": false,
+            "zoomUrl": null,
+            "locationNotes": null,
+            "type": "cart_witnessing",
+            "repeat": "weekly",
+            "started": false,
+            "groupTurn": {
+              "turnGroupId": 2,
+              "turnGroupName": "Group 2",
+              "chosen": false,
+              "skipped": "none",
+              "movesOn": false,
+              "specialWeek": false,
+              "events": []
+            }
+          },
+          {
+            "key": "fsm-arr-turns-1|2027-03-06",
+            "arrangementId": "fsm-arr-turns-1",
+            "overrideId": null,
+            "rowVersion": null,
+            "date": "2027-03-06",
+            "status": "scheduled",
+            "changed": false,
+            "detailsChanged": false,
+            "groupId": 3,
+            "groupName": "Group 3",
+            "startTime": "09:00",
+            "locationLabel": "Main Road shops",
+            "conductorParticipantId": null,
+            "conductorName": null,
+            "conductorFromRotation": false,
+            "conductorAway": false,
+            "zoomUrl": null,
+            "locationNotes": null,
+            "type": "cart_witnessing",
+            "repeat": "weekly",
+            "started": false,
+            "groupTurn": {
+              "turnGroupId": 3,
+              "turnGroupName": "Group 3",
+              "chosen": false,
+              "skipped": "none",
+              "movesOn": false,
+              "specialWeek": false,
+              "events": [
+                {
+                  "type": "circuit-visit",
+                  "label": "Circuit Visit Week"
+                }
+              ]
+            }
+          },
+          {
+            "key": "fsm-arr-turns-1|2027-03-13",
+            "arrangementId": "fsm-arr-turns-1",
+            "overrideId": null,
+            "rowVersion": null,
+            "date": "2027-03-13",
+            "status": "scheduled",
+            "changed": false,
+            "detailsChanged": false,
+            "groupId": 4,
+            "groupName": "Group 4",
+            "startTime": "09:00",
+            "locationLabel": "Main Road shops",
+            "conductorParticipantId": null,
+            "conductorName": null,
+            "conductorFromRotation": false,
+            "conductorAway": false,
+            "zoomUrl": null,
+            "locationNotes": null,
+            "type": "cart_witnessing",
+            "repeat": "weekly",
+            "started": false,
+            "groupTurn": {
+              "turnGroupId": 4,
+              "turnGroupName": "Group 4",
+              "chosen": false,
+              "skipped": "none",
+              "movesOn": false,
+              "specialWeek": false,
+              "events": []
+            }
+          },
+          {
+            "key": "fsm-arr-turns-1|2027-03-20",
+            "arrangementId": "fsm-arr-turns-1",
+            "overrideId": null,
+            "rowVersion": null,
+            "date": "2027-03-20",
+            "status": "scheduled",
+            "changed": false,
+            "detailsChanged": false,
+            "groupId": 1,
+            "groupName": "Group 1",
+            "startTime": "09:00",
+            "locationLabel": "Main Road shops",
+            "conductorParticipantId": null,
+            "conductorName": null,
+            "conductorFromRotation": false,
+            "conductorAway": false,
+            "zoomUrl": null,
+            "locationNotes": null,
+            "type": "cart_witnessing",
+            "repeat": "weekly",
+            "started": false,
+            "groupTurn": {
+              "turnGroupId": 1,
+              "turnGroupName": "Group 1",
+              "chosen": false,
+              "skipped": "none",
+              "movesOn": false,
+              "specialWeek": false,
+              "events": []
+            }
+          },
+          {
+            "key": "fsm-arr-turns-1|2027-03-27",
+            "arrangementId": "fsm-arr-turns-1",
+            "overrideId": null,
+            "rowVersion": null,
+            "date": "2027-03-27",
+            "status": "scheduled",
+            "changed": false,
+            "detailsChanged": false,
+            "groupId": 2,
+            "groupName": "Group 2",
+            "startTime": "09:00",
+            "locationLabel": "Main Road shops",
+            "conductorParticipantId": null,
+            "conductorName": null,
+            "conductorFromRotation": false,
+            "conductorAway": false,
+            "zoomUrl": null,
+            "locationNotes": null,
+            "type": "cart_witnessing",
+            "repeat": "weekly",
+            "started": false,
+            "groupTurn": {
+              "turnGroupId": 2,
+              "turnGroupName": "Group 2",
+              "chosen": false,
+              "skipped": "none",
+              "movesOn": false,
+              "specialWeek": false,
+              "events": []
+            }
+          },
+          {
+            "key": "fsm-arr-turns-1|2027-04-03",
+            "arrangementId": "fsm-arr-turns-1",
+            "overrideId": null,
+            "rowVersion": null,
+            "date": "2027-04-03",
+            "status": "scheduled",
+            "changed": false,
+            "detailsChanged": false,
+            "groupId": 3,
+            "groupName": "Group 3",
+            "startTime": "09:00",
+            "locationLabel": "Main Road shops",
+            "conductorParticipantId": null,
+            "conductorName": null,
+            "conductorFromRotation": false,
+            "conductorAway": false,
+            "zoomUrl": null,
+            "locationNotes": null,
+            "type": "cart_witnessing",
+            "repeat": "weekly",
+            "started": false,
+            "groupTurn": {
+              "turnGroupId": 3,
+              "turnGroupName": "Group 3",
+              "chosen": false,
+              "skipped": "none",
+              "movesOn": false,
+              "specialWeek": false,
+              "events": []
+            }
+          },
+          {
+            "key": "fsm-arr-turns-1|2027-04-10",
+            "arrangementId": "fsm-arr-turns-1",
+            "overrideId": null,
+            "rowVersion": null,
+            "date": "2027-04-10",
+            "status": "scheduled",
+            "changed": false,
+            "detailsChanged": false,
+            "groupId": 4,
+            "groupName": "Group 4",
+            "startTime": "09:00",
+            "locationLabel": "Main Road shops",
+            "conductorParticipantId": null,
+            "conductorName": null,
+            "conductorFromRotation": false,
+            "conductorAway": false,
+            "zoomUrl": null,
+            "locationNotes": null,
+            "type": "cart_witnessing",
+            "repeat": "weekly",
+            "started": false,
+            "groupTurn": {
+              "turnGroupId": 4,
+              "turnGroupName": "Group 4",
+              "chosen": false,
+              "skipped": "none",
+              "movesOn": false,
+              "specialWeek": false,
+              "events": []
+            }
+          }
+        ]
+      }
+    },
+    "arrangementOnceBegun": {
+      "_comment": "The same meeting at 14:00 on Saturday 2027-01-16, once its first meeting has begun and Group 2 has gone: startDate and groups are those of the 23rd. dates still begins with the 16th.",
+      "today": "2027-01-16",
+      "now": "14:00",
+      "startDate": "2027-01-23",
+      "groups": [
+        3,
+        4,
+        1,
+        2
+      ],
+      "firstDate": "2027-01-16"
+    },
+    "meetingsInBundle": [
+      "fsm-arr-turns-1|2027-01-16",
+      "fsm-arr-turns-1|2027-01-23",
+      "fsm-arr-turns-1|2027-01-30",
+      "fsm-arr-turns-1|2027-02-06",
+      "fsm-arr-turns-1|2027-02-13",
+      "fsm-arr-turns-1|2027-02-20"
+    ],
+    "groupOverseer": {
+      "_comment": "The same bundle for an account that looks after Group 1 only: groups holds Group 1 and canManageAllGroups is false, the arrangement and its dates are unchanged, every group name filled in, and nothing of it can be changed.",
+      "canManageAllGroups": false,
+      "groups": [
+        {
+          "id": 1,
+          "name": "Group 1"
+        }
+      ],
+      "forbidden": {
+        "status": 403,
+        "code": "group_forbidden"
+      }
+    },
+    "requests": {
+      "create": {
+        "request": {
+          "groupId": 0,
+          "type": "cart_witnessing",
+          "weekday": 6,
+          "repeat": "weekly",
+          "startTime": "09:00",
+          "locationLabel": "Main Road shops",
+          "groupTurns": [
+            2,
+            3,
+            4,
+            1
+          ],
+          "groupTurnsStartDate": "2027-01-16"
+        }
+      },
+      "createWithoutStart": {
+        "_comment": "Switched on without a first turn: the meeting’s next date.",
+        "request": {
+          "type": "cart_witnessing",
+          "weekday": 6,
+          "startTime": "09:00",
+          "locationLabel": "Main Road shops",
+          "groupTurns": [
+            2,
+            3,
+            4,
+            1
+          ]
+        },
+        "responseStartDate": "2027-01-16"
+      },
+      "changeTimeOnly": {
+        "_comment": "The list is not sent, so it stays as it is.",
+        "request": {
+          "id": "fsm-arr-turns-1",
+          "rowVersion": 4,
+          "startTime": "08:30"
+        }
+      },
+      "reorder": {
+        "request": {
+          "id": "fsm-arr-turns-1",
+          "rowVersion": 4,
+          "groupTurns": [
+            3,
+            2,
+            4,
+            1
+          ],
+          "groupTurnsStartDate": "2027-01-16"
+        }
+      },
+      "reorderOnceBegun": {
+        "_comment": "At 14:00 on 2027-01-16, once Group 2 has gone, from a form that was opened in the morning: a first turn today whose meeting has begun is the next date instead, unless the list still begins with the group that went. A new meeting and one that starts to take turns are treated alike.",
+        "today": "2027-01-16",
+        "now": "14:00",
+        "cases": [
+          {
+            "groupTurns": [
+              3,
+              4,
+              1
+            ],
+            "groupTurnsStartDate": "2027-01-16",
+            "responseStartDate": "2027-01-23",
+            "responseGroups": [
+              3,
+              4,
+              1
+            ]
+          },
+          {
+            "groupTurns": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "groupTurnsStartDate": "2027-01-16",
+            "responseStartDate": "2027-01-23",
+            "responseGroups": [
+              1,
+              2,
+              3,
+              4
+            ]
+          },
+          {
+            "groupTurns": [
+              2,
+              4,
+              3,
+              1
+            ],
+            "groupTurnsStartDate": "2027-01-16",
+            "responseStartDate": "2027-01-23",
+            "responseGroups": [
+              4,
+              3,
+              1,
+              2
+            ]
+          },
+          {
+            "groupTurns": [
+              4,
+              3,
+              1,
+              2
+            ],
+            "groupTurnsStartDate": "2027-01-23",
+            "responseStartDate": "2027-01-23",
+            "responseGroups": [
+              4,
+              3,
+              1,
+              2
+            ]
+          }
+        ]
+      },
+      "reorderDaysLater": {
+        "_comment": "The same list saved after the day itself, from a form or page that was opened before 2027-01-16 and still sends that day as the first turn (the row version does not change when a turn is over). A list that begins with the groups that went last goes on after them: only Group 2 went by 2027-01-18, Group 2 and then Group 3 by 2027-01-25. Any other list starts at the next date as it was sent. So does a new meeting, and one whose groups start to take turns.",
+        "cases": [
+          {
+            "today": "2027-01-18",
+            "groupTurns": [
+              3,
+              4,
+              1
+            ],
+            "groupTurnsStartDate": "2027-01-16",
+            "responseStartDate": "2027-01-23",
+            "responseGroups": [
+              3,
+              4,
+              1
+            ]
+          },
+          {
+            "today": "2027-01-18",
+            "groupTurns": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "groupTurnsStartDate": "2027-01-16",
+            "responseStartDate": "2027-01-23",
+            "responseGroups": [
+              1,
+              2,
+              3,
+              4
+            ]
+          },
+          {
+            "today": "2027-01-18",
+            "groupTurns": [
+              2,
+              4,
+              3,
+              1
+            ],
+            "groupTurnsStartDate": "2027-01-16",
+            "responseStartDate": "2027-01-23",
+            "responseGroups": [
+              4,
+              3,
+              1,
+              2
+            ]
+          },
+          {
+            "today": "2027-01-25",
+            "groupTurns": [
+              2,
+              3,
+              1,
+              4
+            ],
+            "groupTurnsStartDate": "2027-01-16",
+            "responseStartDate": "2027-01-30",
+            "responseGroups": [
+              1,
+              4,
+              2,
+              3
+            ]
+          },
+          {
+            "today": "2027-01-25",
+            "groupTurns": [
+              3,
+              1,
+              4
+            ],
+            "groupTurnsStartDate": "2027-01-16",
+            "responseStartDate": "2027-01-30",
+            "responseGroups": [
+              1,
+              4,
+              3
+            ]
+          },
+          {
+            "today": "2027-01-25",
+            "groupTurns": [
+              2,
+              4,
+              3,
+              1
+            ],
+            "groupTurnsStartDate": "2027-01-16",
+            "responseStartDate": "2027-01-30",
+            "responseGroups": [
+              2,
+              4,
+              3,
+              1
+            ]
+          }
+        ]
+      },
+      "reorderWithoutStart": {
+        "request": {
+          "id": "fsm-arr-turns-1",
+          "rowVersion": 4,
+          "groupTurns": [
+            3,
+            2,
+            4,
+            1
+          ]
+        },
+        "status": 400,
+        "code": "invalid_request"
+      },
+      "turnOff": {
+        "request": {
+          "id": "fsm-arr-turns-1",
+          "rowVersion": 4,
+          "groupTurns": [],
+          "groupId": 2
+        }
+      },
+      "turnOffWithoutGroup": {
+        "request": {
+          "id": "fsm-arr-turns-1",
+          "rowVersion": 4,
+          "groupTurns": []
+        },
+        "status": 400,
+        "code": "invalid_request"
+      },
+      "withRealGroup": {
+        "_comment": "A list and one group contradict each other.",
+        "request": {
+          "id": "fsm-arr-turns-1",
+          "rowVersion": 4,
+          "groupTurns": [
+            2,
+            3,
+            4,
+            1
+          ],
+          "groupTurnsStartDate": "2027-01-16",
+          "groupId": 2
+        },
+        "status": 400,
+        "code": "invalid_request"
+      },
+      "tooFew": {
+        "request": {
+          "type": "cart_witnessing",
+          "weekday": 6,
+          "startTime": "09:00",
+          "locationLabel": "Main Road shops",
+          "groupTurns": [
+            2
+          ]
+        },
+        "status": 400,
+        "code": "invalid_request"
+      },
+      "twice": {
+        "request": {
+          "type": "cart_witnessing",
+          "weekday": 6,
+          "startTime": "09:00",
+          "locationLabel": "Main Road shops",
+          "groupTurns": [
+            2,
+            3,
+            2
+          ]
+        },
+        "status": 400,
+        "code": "invalid_request"
+      },
+      "otherType": {
+        "request": {
+          "type": "midweek",
+          "weekday": 6,
+          "startTime": "09:00",
+          "locationLabel": "Main Road shops",
+          "groupTurns": [
+            2,
+            3,
+            4,
+            1
+          ]
+        },
+        "status": 400,
+        "code": "invalid_request"
+      },
+      "wrongDay": {
+        "request": {
+          "type": "cart_witnessing",
+          "weekday": 6,
+          "startTime": "09:00",
+          "locationLabel": "Main Road shops",
+          "groupTurns": [
+            2,
+            3,
+            4,
+            1
+          ],
+          "groupTurnsStartDate": "2027-01-17"
+        },
+        "status": 400,
+        "code": "invalid_weekday"
+      },
+      "inactiveGroup": {
+        "status": 409,
+        "code": "group_inactive"
+      },
+      "skipMovesOn": {
+        "request": {
+          "arrangementId": "fsm-arr-turns-1",
+          "date": "2027-01-30",
+          "status": "cancelled",
+          "turnMovesOn": true,
+          "turnGroupId": 4
+        }
+      },
+      "skipMissesTurn": {
+        "request": {
+          "arrangementId": "fsm-arr-turns-1",
+          "date": "2027-01-30",
+          "status": "cancelled",
+          "turnMovesOn": false,
+          "turnGroupId": 4
+        }
+      },
+      "skipStoredDate": {
+        "request": {
+          "overrideId": "fsm-turns-date-1",
+          "rowVersion": 1,
+          "status": "cancelled",
+          "turnMovesOn": true,
+          "turnGroupId": 3
+        }
+      },
+      "skipDefault": {
+        "_comment": "Without turnMovesOn a new cancellation moves the turns on.",
+        "request": {
+          "arrangementId": "fsm-arr-turns-1",
+          "date": "2027-01-30",
+          "status": "cancelled"
+        },
+        "responseMovesOn": true
+      },
+      "hold": {
+        "request": {
+          "arrangementId": "fsm-arr-turns-1",
+          "date": "2027-02-06",
+          "status": "scheduled",
+          "turnGroupId": 1
+        }
+      },
+      "undoSkipKeeping": {
+        "_comment": "In a special week, or when the date has changes of its own.",
+        "request": {
+          "overrideId": "fsm-turns-date-2",
+          "rowVersion": 2,
+          "status": "scheduled",
+          "turnGroupId": 2
+        }
+      },
+      "undoSkip": {
+        "_comment": "Otherwise the stored date is removed (removeDate).",
+        "path": "/clm-mobile/v1/field-service-meetings/dates/fsm-turns-date-2/delete",
+        "request": {
+          "rowVersion": 2,
+          "turnGroupId": 2
+        }
+      },
+      "chooseGroup": {
+        "request": {
+          "arrangementId": "fsm-arr-turns-1",
+          "date": "2027-01-30",
+          "groupId": 1
+        }
+      },
+      "whoeversTurn": {
+        "_comment": "Nothing of the date’s change is left, so it is no longer stored: a stored date is always held, also when an assembly is entered for its week later on. In a special week it stays stored (changed true).",
+        "request": {
+          "overrideId": "fsm-turns-date-1",
+          "rowVersion": 1,
+          "groupId": 0
+        },
+        "responseDetailsChanged": false,
+        "responseChanged": false
+      },
+      "turnMovesOnElsewhere": {
+        "_comment": "On an ordinary meeting’s date, a one-off, or without status cancelled.",
+        "status": 400,
+        "code": "invalid_request"
+      },
+      "turnSeenHasChanged": {
+        "_comment": "turnGroupId is the turnGroupId of the date as the person was shown it, not a chosen group. It is sent with every skip, hold and undo. When the date is by now another group’s turn (an earlier week was skipped or held, or an event was entered), or groups no longer take turns there, nothing is saved: clients load the list again and say so, as for any stale_row. The same answer comes when the meeting or its stored date is gone, when it is held on another day by now, or when its first turn was put off past the date. The date’s own rowVersion cannot tell, because the date itself did not change. Here 2027-01-30 is Group 4’s turn.",
+        "request": {
+          "arrangementId": "fsm-arr-turns-1",
+          "date": "2027-01-30",
+          "status": "cancelled",
+          "turnMovesOn": false,
+          "turnGroupId": 1
+        },
+        "status": 409,
+        "code": "stale_row"
+      },
+      "dateIsOver": {
+        "request": {
+          "arrangementId": "fsm-arr-turns-1",
+          "date": "2027-01-09",
+          "status": "cancelled"
+        },
+        "status": 400,
+        "code": "invalid_weekday",
+        "message": "That date is over. If its group should still get a turn, move the group to the top of the list on the repeating meeting."
+      },
+      "dateBeforeFirstTurn": {
+        "_comment": "With a first turn still ahead, on 2027-01-30. No client lists such a date, so only one with an older list asks for it.",
+        "request": {
+          "arrangementId": "fsm-arr-turns-1",
+          "date": "2027-01-16",
+          "status": "cancelled"
+        },
+        "status": 400,
+        "code": "invalid_weekday",
+        "message": "There is no meeting before the first turn."
+      },
+      "otherDay": {
+        "_comment": "Another day without the list: the group due next stays next. The first turn is the next date of the new day, from today on; only a first turn that is later than the meeting’s next date stays the earliest one (firstTurnAhead: with the stored first turn on 2027-03-06). A form shows the same date.",
+        "request": {
+          "id": "fsm-arr-turns-1",
+          "rowVersion": 4,
+          "weekday": 4
+        },
+        "responseStartDate": "2027-01-14",
+        "firstTurnAhead": {
+          "stored": "2027-03-06",
+          "responseStartDate": "2027-03-11"
+        }
+      }
+    },
+    "formFirstTurn": {
+      "_comment": "The first turn a form shows, and sends with a new or changed list, while nobody chose one (all on Saturday 2027-01-16). form is what the form has now; stored is the meeting it opened with, null for a new one; stored.todayStarted is started of that meeting’s date today in meetings, null when it has none. On the stored pattern (repeat, weekday, monthWeek) a stored first turn is shown as it is. Otherwise count from today, or from tomorrow when today is over: todayStarted decides, and without a date today the form’s startTime is not later than now (a form without a valid time, or a bundle without now, counts from today). It is the form’s first date from then on; when the stored first turn is later than the stored pattern’s first date from then on, it was chosen to be so, and the form’s first date on or after it is shown. The calendar offers no day before the day counted from.",
+      "today": "2027-01-16",
+      "cases": [
+        {
+          "name": "a new meeting before its time",
+          "now": "08:59",
+          "form": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "09:00"
+          },
+          "stored": null,
+          "shows": "2027-01-16"
+        },
+        {
+          "name": "a new meeting whose time today is past",
+          "now": "14:00",
+          "form": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "09:00"
+          },
+          "stored": null,
+          "shows": "2027-01-23"
+        },
+        {
+          "name": "a new meeting that begins this minute",
+          "now": "09:00",
+          "form": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "09:00"
+          },
+          "stored": null,
+          "shows": "2027-01-23"
+        },
+        {
+          "name": "a new meeting later today",
+          "now": "14:00",
+          "form": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "15:00"
+          },
+          "stored": null,
+          "shows": "2027-01-16"
+        },
+        {
+          "name": "a new meeting without a time yet",
+          "now": "14:00",
+          "form": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": ""
+          },
+          "stored": null,
+          "shows": "2027-01-16"
+        },
+        {
+          "name": "a new meeting tomorrow",
+          "now": "14:00",
+          "form": {
+            "repeat": "weekly",
+            "weekday": 7,
+            "monthWeek": null,
+            "startTime": "09:00"
+          },
+          "stored": null,
+          "shows": "2027-01-17"
+        },
+        {
+          "name": "a new monthly meeting on the third Saturday, over",
+          "now": "14:00",
+          "form": {
+            "repeat": "monthly",
+            "weekday": 6,
+            "monthWeek": 3,
+            "startTime": "09:00"
+          },
+          "stored": null,
+          "shows": "2027-02-20"
+        },
+        {
+          "name": "no time of day is known",
+          "now": null,
+          "form": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "09:00"
+          },
+          "stored": null,
+          "shows": "2027-01-16"
+        },
+        {
+          "name": "one group so far, today’s meeting is over",
+          "now": "14:00",
+          "form": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "09:00"
+          },
+          "stored": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "09:00",
+            "groupTurnsStartDate": null,
+            "todayStarted": true
+          },
+          "shows": "2027-01-23"
+        },
+        {
+          "name": "one group so far, today’s meeting was moved to later today",
+          "now": "14:00",
+          "form": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "09:00"
+          },
+          "stored": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "09:00",
+            "groupTurnsStartDate": null,
+            "todayStarted": false
+          },
+          "shows": "2027-01-16"
+        },
+        {
+          "name": "one group so far, held on Thursdays, moved to Saturday",
+          "now": "14:00",
+          "form": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "09:00"
+          },
+          "stored": {
+            "repeat": "weekly",
+            "weekday": 4,
+            "monthWeek": null,
+            "startTime": "09:00",
+            "groupTurnsStartDate": null,
+            "todayStarted": null
+          },
+          "shows": "2027-01-23"
+        },
+        {
+          "name": "turns on the stored pattern",
+          "now": "14:00",
+          "form": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "09:00"
+          },
+          "stored": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "09:00",
+            "groupTurnsStartDate": "2027-01-23",
+            "todayStarted": true
+          },
+          "shows": "2027-01-23"
+        },
+        {
+          "name": "turns, today’s is over, moved to Sunday",
+          "now": "14:00",
+          "form": {
+            "repeat": "weekly",
+            "weekday": 7,
+            "monthWeek": null,
+            "startTime": "09:00"
+          },
+          "stored": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "09:00",
+            "groupTurnsStartDate": "2027-01-23",
+            "todayStarted": true
+          },
+          "shows": "2027-01-17"
+        },
+        {
+          "name": "turns, today’s is still to come, moved to Sunday",
+          "now": "08:00",
+          "form": {
+            "repeat": "weekly",
+            "weekday": 7,
+            "monthWeek": null,
+            "startTime": "09:00"
+          },
+          "stored": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "09:00",
+            "groupTurnsStartDate": "2027-01-16",
+            "todayStarted": false
+          },
+          "shows": "2027-01-17"
+        },
+        {
+          "name": "turns that start later on, moved to Sunday",
+          "now": "14:00",
+          "form": {
+            "repeat": "weekly",
+            "weekday": 7,
+            "monthWeek": null,
+            "startTime": "09:00"
+          },
+          "stored": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "09:00",
+            "groupTurnsStartDate": "2027-03-06",
+            "todayStarted": null
+          },
+          "shows": "2027-03-07"
+        },
+        {
+          "name": "turns that start next week, moved to Sunday in the morning",
+          "now": "08:00",
+          "form": {
+            "repeat": "weekly",
+            "weekday": 7,
+            "monthWeek": null,
+            "startTime": "09:00"
+          },
+          "stored": {
+            "repeat": "weekly",
+            "weekday": 6,
+            "monthWeek": null,
+            "startTime": "09:00",
+            "groupTurnsStartDate": "2027-01-23",
+            "todayStarted": null
+          },
+          "shows": "2027-01-24"
+        }
+      ]
+    },
+    "skipHint": {
+      "_comment": "Under “goes next time instead” in the skip question: what becomes of the turn there. Look for the first later date in groupTurns.dates whose groupTurn.movesOn is false: that date takes the turn, whether it is held or not (a date with movesOn true never does). Not skipped: skipChosenNext when a group other than {group} was chosen for it, else nothing. Skipped: skipNextMisses. No such date: nothing. {date} is that date. Each case has the later dates only; group is the skipped date’s turnGroupId.",
+      "cases": [
+        {
+          "name": "the next date is held",
+          "group": 2,
+          "later": [
+            {
+              "groupId": 3,
+              "chosen": false,
+              "skipped": "none",
+              "movesOn": false
+            }
+          ],
+          "hint": null,
+          "on": null
+        },
+        {
+          "name": "another group was chosen",
+          "group": 2,
+          "later": [
+            {
+              "groupId": 4,
+              "chosen": true,
+              "skipped": "none",
+              "movesOn": false
+            }
+          ],
+          "hint": "skipChosenNext",
+          "on": 0
+        },
+        {
+          "name": "the group itself was chosen",
+          "group": 2,
+          "later": [
+            {
+              "groupId": 2,
+              "chosen": true,
+              "skipped": "none",
+              "movesOn": false
+            }
+          ],
+          "hint": null,
+          "on": null
+        },
+        {
+          "name": "an assembly week in between",
+          "group": 2,
+          "later": [
+            {
+              "groupId": 3,
+              "chosen": false,
+              "skipped": "special_week",
+              "movesOn": true
+            },
+            {
+              "groupId": 4,
+              "chosen": true,
+              "skipped": "none",
+              "movesOn": false
+            }
+          ],
+          "hint": "skipChosenNext",
+          "on": 1
+        },
+        {
+          "name": "the next date is skipped and misses its turn",
+          "group": 2,
+          "later": [
+            {
+              "groupId": 3,
+              "chosen": false,
+              "skipped": "cancelled",
+              "movesOn": false
+            },
+            {
+              "groupId": 4,
+              "chosen": true,
+              "skipped": "none",
+              "movesOn": false
+            }
+          ],
+          "hint": "skipNextMisses",
+          "on": 0
+        },
+        {
+          "name": "the next date is skipped and moves on",
+          "group": 2,
+          "later": [
+            {
+              "groupId": 3,
+              "chosen": false,
+              "skipped": "cancelled",
+              "movesOn": true
+            },
+            {
+              "groupId": 3,
+              "chosen": false,
+              "skipped": "none",
+              "movesOn": false
+            }
+          ],
+          "hint": null,
+          "on": null
+        },
+        {
+          "name": "nothing later is listed",
+          "group": 2,
+          "later": [],
+          "hint": null,
+          "on": null
+        }
+      ]
+    },
+    "buttons": {
+      "_comment": "What a date of a group-turns meeting offers someone with canManageAllGroups, on “Whose turn” and in the list of coming dates alike, in this order. “when” is read from top to bottom and the first that fits counts. change opens “Change this date”; skip asks wording.skipQuestion with the two choices and sends skipMovesOn/skipMissesTurn (skipStoredDate when overrideId is set); hold sends requests.hold; undoSkip sends undoSkipKeeping when specialWeek or detailsChanged is true, else undoSkip; back removes the stored date (the existing “Back to weekly”/“Back to monthly”). badge is what the date is marked with.",
+      "states": [
+        {
+          "when": "skipped is special_week",
+          "buttons": [
+            "hold"
+          ],
+          "badge": "skipped"
+        },
+        {
+          "when": "skipped is cancelled",
+          "buttons": [
+            "undoSkip"
+          ],
+          "badge": "skipped"
+        },
+        {
+          "when": "detailsChanged and not specialWeek",
+          "buttons": [
+            "change",
+            "skip",
+            "back"
+          ],
+          "badge": "changed"
+        },
+        {
+          "when": "detailsChanged and specialWeek",
+          "buttons": [
+            "change",
+            "skip"
+          ],
+          "badge": "changed"
+        },
+        {
+          "when": "anything else (also a stored date that changes nothing)",
+          "buttons": [
+            "change",
+            "skip"
+          ],
+          "badge": null
+        }
+      ]
+    },
+    "vectors": [
+      {
+        "name": "every week is held",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-01-02",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "from": "2027-01-02",
+        "to": "2027-03-06",
+        "stored": {},
+        "specialDates": [],
+        "dates": [
+          {
+            "date": "2027-01-02",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-09",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-16",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-23",
+            "turnGroupId": 1,
+            "groupId": 1,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-30",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-06",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-13",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-20",
+            "turnGroupId": 1,
+            "groupId": 1,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-27",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-03-06",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          }
+        ]
+      },
+      {
+        "name": "the assembly week is skipped by itself and the turns move on",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-01-02",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "from": "2027-01-02",
+        "to": "2027-03-06",
+        "stored": {},
+        "specialDates": [
+          "2027-02-06"
+        ],
+        "dates": [
+          {
+            "date": "2027-01-02",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-09",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-16",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-23",
+            "turnGroupId": 1,
+            "groupId": 1,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-30",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-06",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "special_week",
+            "movesOn": true
+          },
+          {
+            "date": "2027-02-13",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-20",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-27",
+            "turnGroupId": 1,
+            "groupId": 1,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-03-06",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          }
+        ]
+      },
+      {
+        "name": "a week skipped by hand moves the turns on",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-01-02",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "from": "2027-01-02",
+        "to": "2027-03-06",
+        "stored": {
+          "2027-01-16": {
+            "status": "cancelled",
+            "turnMovesOn": true
+          }
+        },
+        "specialDates": [
+          "2027-02-06"
+        ],
+        "dates": [
+          {
+            "date": "2027-01-02",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-09",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-16",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "cancelled",
+            "movesOn": true
+          },
+          {
+            "date": "2027-01-23",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-30",
+            "turnGroupId": 1,
+            "groupId": 1,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-06",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "special_week",
+            "movesOn": true
+          },
+          {
+            "date": "2027-02-13",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-20",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-27",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-03-06",
+            "turnGroupId": 1,
+            "groupId": 1,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          }
+        ]
+      },
+      {
+        "name": "a group that misses its turn leaves the later turns alone",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-01-02",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "from": "2027-01-02",
+        "to": "2027-03-06",
+        "stored": {
+          "2027-01-16": {
+            "status": "cancelled",
+            "turnMovesOn": false
+          }
+        },
+        "specialDates": [
+          "2027-02-06"
+        ],
+        "dates": [
+          {
+            "date": "2027-01-02",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-09",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-16",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "cancelled",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-23",
+            "turnGroupId": 1,
+            "groupId": 1,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-30",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-06",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "special_week",
+            "movesOn": true
+          },
+          {
+            "date": "2027-02-13",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-20",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-27",
+            "turnGroupId": 1,
+            "groupId": 1,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-03-06",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          }
+        ]
+      },
+      {
+        "name": "a group chosen for one date uses the turn of the group whose turn it was",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-01-02",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "from": "2027-01-02",
+        "to": "2027-03-06",
+        "stored": {
+          "2027-01-23": {
+            "status": "scheduled",
+            "groupId": 3
+          }
+        },
+        "specialDates": [
+          "2027-02-06"
+        ],
+        "dates": [
+          {
+            "date": "2027-01-02",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-09",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-16",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-23",
+            "turnGroupId": 1,
+            "groupId": 3,
+            "chosen": true,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-30",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-06",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "special_week",
+            "movesOn": true
+          },
+          {
+            "date": "2027-02-13",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-20",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-27",
+            "turnGroupId": 1,
+            "groupId": 1,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-03-06",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          }
+        ]
+      },
+      {
+        "name": "a changed time does not freeze the group when an earlier week is skipped",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-01-02",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "from": "2027-01-02",
+        "to": "2027-03-06",
+        "stored": {
+          "2027-01-09": {
+            "status": "cancelled",
+            "turnMovesOn": true
+          },
+          "2027-01-30": {
+            "status": "scheduled"
+          }
+        },
+        "specialDates": [
+          "2027-02-06"
+        ],
+        "dates": [
+          {
+            "date": "2027-01-02",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-09",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "cancelled",
+            "movesOn": true
+          },
+          {
+            "date": "2027-01-16",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-23",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-30",
+            "turnGroupId": 1,
+            "groupId": 1,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-06",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "special_week",
+            "movesOn": true
+          },
+          {
+            "date": "2027-02-13",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-20",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-27",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-03-06",
+            "turnGroupId": 1,
+            "groupId": 1,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          }
+        ]
+      },
+      {
+        "name": "a special week that is held anyway uses a turn",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-01-02",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "from": "2027-01-30",
+        "to": "2027-03-06",
+        "stored": {
+          "2027-02-06": {
+            "status": "scheduled"
+          }
+        },
+        "specialDates": [
+          "2027-02-06"
+        ],
+        "dates": [
+          {
+            "date": "2027-01-30",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-06",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-13",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-20",
+            "turnGroupId": 1,
+            "groupId": 1,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-27",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-03-06",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          }
+        ]
+      },
+      {
+        "name": "a chosen date that is then skipped: the group whose turn it was goes next time",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-01-02",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "from": "2027-01-16",
+        "to": "2027-02-13",
+        "stored": {
+          "2027-01-23": {
+            "status": "cancelled",
+            "groupId": 3,
+            "turnMovesOn": true
+          }
+        },
+        "specialDates": [],
+        "dates": [
+          {
+            "date": "2027-01-16",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-23",
+            "turnGroupId": 1,
+            "groupId": 3,
+            "chosen": true,
+            "skipped": "cancelled",
+            "movesOn": true
+          },
+          {
+            "date": "2027-01-30",
+            "turnGroupId": 1,
+            "groupId": 1,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-06",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-13",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          }
+        ]
+      },
+      {
+        "name": "skips before the asked range still count",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-01-02",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "from": "2027-02-01",
+        "to": "2027-03-31",
+        "stored": {
+          "2027-01-16": {
+            "status": "cancelled",
+            "turnMovesOn": true
+          }
+        },
+        "specialDates": [
+          "2027-02-06"
+        ],
+        "dates": [
+          {
+            "date": "2027-02-06",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "special_week",
+            "movesOn": true
+          },
+          {
+            "date": "2027-02-13",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-20",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-27",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-03-06",
+            "turnGroupId": 1,
+            "groupId": 1,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-03-13",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-03-20",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-03-27",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          }
+        ]
+      },
+      {
+        "name": "nothing before the first turn",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-01-16",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "from": "2027-01-02",
+        "to": "2027-01-30",
+        "stored": {},
+        "specialDates": [],
+        "dates": [
+          {
+            "date": "2027-01-16",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-23",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-30",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          }
+        ]
+      },
+      {
+        "name": "first Saturday of the month",
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "startDate": "2027-01-02",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "from": "2027-01-02",
+        "to": "2027-06-30",
+        "stored": {},
+        "specialDates": [
+          "2027-02-06"
+        ],
+        "dates": [
+          {
+            "date": "2027-01-02",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-02-06",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "special_week",
+            "movesOn": true
+          },
+          {
+            "date": "2027-03-06",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-04-03",
+            "turnGroupId": 4,
+            "groupId": 4,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-05-01",
+            "turnGroupId": 1,
+            "groupId": 1,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-06-05",
+            "turnGroupId": 2,
+            "groupId": 2,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          }
+        ]
+      },
+      {
+        "name": "one group left goes every time",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-01-02",
+        "groups": [
+          3
+        ],
+        "from": "2027-01-02",
+        "to": "2027-01-16",
+        "stored": {},
+        "specialDates": [],
+        "dates": [
+          {
+            "date": "2027-01-02",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-09",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          },
+          {
+            "date": "2027-01-16",
+            "turnGroupId": 3,
+            "groupId": 3,
+            "chosen": false,
+            "skipped": "none",
+            "movesOn": false
+          }
+        ]
+      }
+    ],
+    "rolled": [
+      {
+        "name": "on the day itself nothing has passed",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-01-02",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "today": "2027-01-02",
+        "stored": {},
+        "specialDates": [],
+        "rolled": {
+          "startDate": "2027-01-02",
+          "groups": [
+            2,
+            3,
+            4,
+            1
+          ]
+        }
+      },
+      {
+        "name": "the day after, the next group is first",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-01-02",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "today": "2027-01-03",
+        "stored": {},
+        "specialDates": [],
+        "rolled": {
+          "startDate": "2027-01-09",
+          "groups": [
+            3,
+            4,
+            1,
+            2
+          ]
+        }
+      },
+      {
+        "name": "a week skipped by hand is not a turn",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-01-02",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "today": "2027-01-20",
+        "stored": {
+          "2027-01-16": {
+            "status": "cancelled",
+            "turnMovesOn": true
+          }
+        },
+        "specialDates": [],
+        "rolled": {
+          "startDate": "2027-01-23",
+          "groups": [
+            4,
+            1,
+            2,
+            3
+          ]
+        }
+      },
+      {
+        "name": "after the assembly week",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-01-02",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "today": "2027-02-08",
+        "stored": {},
+        "specialDates": [
+          "2027-02-06"
+        ],
+        "rolled": {
+          "startDate": "2027-02-13",
+          "groups": [
+            3,
+            4,
+            1,
+            2
+          ]
+        }
+      },
+      {
+        "name": "a first turn still ahead stays",
+        "repeat": "weekly",
+        "weekday": 6,
+        "monthWeek": 0,
+        "startDate": "2027-03-06",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "today": "2027-01-20",
+        "stored": {},
+        "specialDates": [],
+        "rolled": {
+          "startDate": "2027-03-06",
+          "groups": [
+            2,
+            3,
+            4,
+            1
+          ]
+        }
+      },
+      {
+        "name": "monthly",
+        "repeat": "monthly",
+        "weekday": 6,
+        "monthWeek": 1,
+        "startDate": "2027-01-02",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "today": "2027-02-08",
+        "stored": {},
+        "specialDates": [
+          "2027-02-06"
+        ],
+        "rolled": {
+          "startDate": "2027-03-06",
+          "groups": [
+            3,
+            4,
+            1,
+            2
+          ]
+        }
+      }
+    ],
+    "combine": [
+      {
+        "name": "the old group is replaced",
+        "groups": [
+          2,
+          3,
+          4
+        ],
+        "source": 3,
+        "target": 1,
+        "result": [
+          2,
+          1,
+          4
+        ]
+      },
+      {
+        "name": "both were listed: the earlier place stays",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "source": 2,
+        "target": 1,
+        "result": [
+          1,
+          3,
+          4
+        ]
+      },
+      {
+        "name": "both were listed, the kept group first",
+        "groups": [
+          2,
+          3,
+          4,
+          1
+        ],
+        "source": 1,
+        "target": 2,
+        "result": [
+          2,
+          3,
+          4
+        ]
+      },
+      {
+        "name": "a list of one stays a list",
+        "groups": [
+          2,
+          3
+        ],
+        "source": 3,
+        "target": 2,
+        "result": [
+          2
+        ]
+      }
+    ],
+    "overview": {
+      "_comment": "What a publisher of each group gets on 11 January 2027 (14 days): Group 2 goes on 16 January; 23 January is Group 3’s turn but Group 4 was chosen.",
+      "group2": [
+        "2027-01-16"
+      ],
+      "group3": [],
+      "group4": [
+        "2027-01-23"
+      ],
+      "group1": []
+    },
+    "schedulePdf": {
+      "_comment": "In the PDF a held date has its group. A date whose turn moved on prints no group and this text in its place; one that misses its turn is printed like any cancelled date.",
+      "notHeld": "Not held",
+      "notHeldEvent": "Not held: {events}"
+    }
+  },
+  "wording": {
+    "_comment": "Since plugin 0.1.219. The text the WordPress console and the Android app both show for what this version adds or changes; each side's tests compare what it shows with these values, so the two cannot drift. Type labels are types.labels and the week-of-the-month labels are monthly.monthWeekLabels. Placeholders: {weekday} the day's name; {Position} a week-of-the-month label and {position} the same in lower case; {date} the date as that side writes dates; {repeat} weekly or monthly; {weeks} weeks or months (weeks below); {details} details.default, or details.cart for a Cart Witnessing meeting. A sentence about one repeating meeting says weekly for a weekly meeting and monthly for a monthly one. For a Cart Witnessing meeting restoreKeepsChangesCart is shown in place of restoreKeepsChanges. export.action differs because the action does: WordPress downloads the PDF, the phone shares it. tooMany is the server's own sentence for 409 too_many_arrangements. changeOverseer is the button and dialog of the same name (plugin 0.1.312): {name} the brother, and choiceAway and choiceNone stand for choice on a date whose brother is away, or that has nobody. explanationRotation is shown for a meeting whose brothers take turns, explanationOneOff for a one-off. awayBadge marks a date whose conductor is away.",
+    "fieldLabels": {
+      "type": "Type",
+      "repeats": "Repeats",
+      "monthWeek": "Week of the month",
+      "day": "Day",
+      "startTime": "Start time"
+    },
+    "repeats": {
+      "weekly": "Weekly",
+      "monthly": "Monthly"
+    },
+    "weeks": {
+      "weekly": "weeks",
+      "monthly": "months"
+    },
+    "details": {
+      "default": "time, place and conductor",
+      "cart": "time and place"
+    },
+    "repeatLabel": {
+      "weekly": "Every {weekday}",
+      "monthly": "{Position} {weekday} of the month"
+    },
+    "repeatingHeading": "Repeating meetings",
+    "emptySection": "None yet.",
+    "addRepeating": "Add a repeating meeting",
+    "editTitle": {
+      "weekly": "Edit weekly meeting",
+      "monthly": "Edit monthly meeting"
+    },
+    "added": {
+      "weekly": "Weekly meeting added.",
+      "monthly": "Monthly meeting added."
+    },
+    "saved": {
+      "weekly": "Weekly meeting saved.",
+      "monthly": "Monthly meeting saved."
+    },
+    "retired": {
+      "weekly": "Weekly meeting retired.",
+      "monthly": "Monthly meeting retired."
+    },
+    "retireQuestion": {
+      "weekly": "Retire this weekly meeting?",
+      "monthly": "Retire this monthly meeting?"
+    },
+    "retireExplanation": "It no longer takes place, and its changed or cancelled dates are removed too. One-off meetings stay.",
+    "rotationExplanation": {
+      "weekly": "One brother each week, in this order, following the calendar. A cancelled week still uses up that brother’s turn. A brother who is away is not replaced: use Change overseer for that date. If you change when the meeting repeats, the first turn moves to the next meeting and the brother due next stays next.",
+      "monthly": "One brother each month, in this order, following the calendar. A cancelled month still uses up that brother’s turn. A brother who is away is not replaced: use Change overseer for that date. If you change when the meeting repeats, the first turn moves to the next meeting and the brother due next stays next."
+    },
+    "rotationLine": {
+      "weekly": "First turn on {date}, then one each week in this order",
+      "monthly": "First turn on {date}, then one each month in this order"
+    },
+    "firstTurnProblem": {
+      "weekly": "The first turn must be on a {weekday}.",
+      "monthly": "The first turn must be on the {position} {weekday} of a month."
+    },
+    "missingWeek": "Choose the week of the month.",
+    "cartLine": "Cart Witnessing has no conductor. Only the group is chosen.",
+    "cartGroupProblem": "Cart Witnessing is for one group. Choose a group, not the whole congregation.",
+    "oneDate": "{date} only. Other {weeks} stay as they are.",
+    "oneDateRestore": "{date} only. It takes place again with what is chosen here; other {weeks} stay as they are.",
+    "backLabel": {
+      "weekly": "Back to weekly",
+      "monthly": "Back to monthly"
+    },
+    "backQuestion": "Back to the {repeat} meeting?",
+    "backExplanation": "This date goes back to the {repeat} meeting’s {details}. What was changed for it is removed.",
+    "backNotice": "Back to the {repeat} meeting.",
+    "restoreAsNow": "It takes place again as the {repeat} meeting does now, with its {details}.",
+    "restoreKeepsChanges": "It takes place again with the changes made for this date (its time, place, conductor or details). Its conductor is checked again.",
+    "restoreKeepsChangesCart": "It takes place again with the changes made for this date (its time, place or details).",
+    "tooMany": "The congregation already has the most field service meetings this can keep. Retire one first.",
+    "changeOverseer": {
+      "button": "Change overseer",
+      "title": "Change overseer",
+      "date": "Date",
+      "overseer": "New overseer",
+      "choice": "{date} — {name}",
+      "choiceAway": "{date} — {name} (away)",
+      "choiceNone": "{date} — nobody yet",
+      "current": "Now: {name}",
+      "currentAway": "Now: {name}, who is away that day",
+      "currentNone": "Now: nobody yet",
+      "explanation": "Only this date changes. The other dates stay the same.",
+      "explanationRotation": "Only this date changes. The order stays the same, and nobody else’s turn moves.",
+      "explanationOneOff": "Only the overseer changes. The time and place stay the same.",
+      "missing": "Choose a brother.",
+      "noDates": "This meeting has no dates to change in the next six weeks.",
+      "saved": "{name} takes the meeting on {date}."
+    },
+    "awayBadge": "Away — change overseer",
+    "export": {
+      "button": "Export PDF",
+      "title": "Export field service meetings (PDF)",
+      "starting": "Starting",
+      "months": "Months",
+      "monthChoices": [
+        "1 month",
+        "2 months",
+        "3 months"
+      ],
+      "explanation": "A PDF of the field service meetings in those months, under Midweek, Cart Witnessing and Afternoon Witnessing, with each date, time, group, place and conductor. Dates before today are left out. Zoom links and notes are left out. It lists the groups you look after and the whole congregation’s meetings.",
+      "action": {
+        "console": "Download PDF",
+        "android": "Share PDF"
+      }
+    },
+    "groupTurns": {
+      "_comment": "{group} the group whose turn it is; {goes} the group that goes; {chosen} a group chosen for a date; {events} the week’s events joined with a comma; {groups} the groups in order joined with a comma; {date} the date as that side writes dates; {week} week or month and {Week} the same with a capital. skipChosenNext and skipNextMisses are shown under the first choice as groupTurns.skipHint says. undoExplanationMisses replaces undoExplanation when movesOn is false. listProblem is said in the form, before anything is sent.",
+      "whoGoes": "Who goes",
+      "oneGroup": "One group",
+      "takeTurns": "Groups take turns",
+      "explanation": "One group each {week}, in this order. A {week} that an event such as an assembly cancels is skipped by itself. You can skip any other {week}, or hold a skipped one, under Whose turn.",
+      "order": "Order of the groups",
+      "addGroup": "Group to add",
+      "firstTurn": "First turn",
+      "firstTurnHelp": "The first group in the list goes on this date, or on the next one if that {week} is skipped. There is no meeting before it.",
+      "listProblem": "Choose 2 to 12 groups to take turns.",
+      "line": "Groups take turns: {groups}",
+      "next": "Next: {goes} on {date}",
+      "button": "Whose turn",
+      "title": "Whose turn",
+      "titleHelp": "Skipping or holding a {week} moves the turns after it. Changing one date does not.",
+      "none": "No turns yet. Choose the groups on the repeating meeting.",
+      "skippedMovesOn": "Skipped. {group} goes next time.",
+      "skippedMisses": "Skipped. {group} misses this turn.",
+      "skippedEvent": "Skipped: {events}. {group} goes next time.",
+      "skippedBadge": "Skipped",
+      "events": "This week: {events}",
+      "chosenNote": "It was {group}’s turn. {chosen} was chosen for this date.",
+      "skip": "Skip this {week}",
+      "skipQuestion": "Skip {date}?",
+      "skipWho": "What happens to the turn?",
+      "skipMoveOn": "{group} goes next time instead. Every later turn comes one {week} later.",
+      "skipMiss": "{group} misses this turn. The later turns stay as they are.",
+      "skipChosenNext": "{chosen} was chosen for {date}, so {group} would still not go then. Change that date too if you want {group} to go.",
+      "skipNextMisses": "{date} is skipped as well, so {group} would miss its turn then. Undo that skip first if you want {group} to go.",
+      "skipSeen": "Publishers in {goes} see it as cancelled.",
+      "skipDone": "{date} is skipped.",
+      "hold": "Hold it anyway",
+      "holdQuestion": "Hold the meeting on {date} anyway?",
+      "holdExplanation": "{goes} goes on this date. Every later turn comes one {week} earlier.",
+      "holdDone": "{goes} goes on {date}.",
+      "undo": "Undo skip",
+      "undoQuestion": "Hold the meeting on {date} after all?",
+      "undoExplanation": "{goes} goes on this date. Every later turn comes one {week} earlier.",
+      "undoExplanationMisses": "{goes} goes on this date. The later turns stay as they are.",
+      "groupForDate": "Group for this date",
+      "whoeversTurn": "Whoever’s turn it is ({group})",
+      "changeExplanation": "Only this date changes. The other turns stay as they are.",
+      "readOnly": "Groups take turns. Only the Coordinator, Service Overseer or Secretary can change it."
+    }
+  }
+}

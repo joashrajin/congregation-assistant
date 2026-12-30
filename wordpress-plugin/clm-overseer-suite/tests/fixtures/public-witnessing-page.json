@@ -1,0 +1,212 @@
+{
+  "bundle": {
+    "today": "2030-04-08",
+    "from": "2030-04-08",
+    "to": "2030-05-06",
+    "lastDate": "2030-07-07",
+    "maxPlaces": 20,
+    "locations": [
+      {
+        "id": "123e4567-e89b-42d3-a456-426614174004",
+        "name": "Market Hall",
+        "address": "",
+        "notes": null,
+        "active": true,
+        "rowVersion": 1
+      },
+      {
+        "id": "123e4567-e89b-42d3-a456-426614174001",
+        "name": "Station Square",
+        "address": "1 Rail Road",
+        "notes": "The key is at the kiosk.",
+        "active": true,
+        "rowVersion": 1
+      },
+      {
+        "id": "123e4567-e89b-42d3-a456-426614174016",
+        "name": "Old Library",
+        "address": "",
+        "notes": null,
+        "active": false,
+        "rowVersion": 2
+      }
+    ],
+    "weeklyShifts": [
+      {
+        "weekday": 3,
+        "cartMeeting": null,
+        "id": "123e4567-e89b-42d3-a456-426614174007",
+        "locationId": "123e4567-e89b-42d3-a456-426614174001",
+        "startTime": "09:30",
+        "endTime": "11:00",
+        "capacity": 2,
+        "groupId": null,
+        "groupName": null,
+        "notes": "Bring the banner.",
+        "rowVersion": 1
+      }
+    ],
+    "dates": [
+      {
+        "date": "2030-04-10",
+        "weekly": true,
+        "locationName": "Station Square",
+        "cancelled": false,
+        "started": false,
+        "freePlaces": 1,
+        "people": [
+          {
+            "participantId": "p-hannah",
+            "name": "Hannah Mercer",
+            "away": true
+          }
+        ],
+        "cartMeeting": null,
+        "id": "123e4567-e89b-42d3-a456-426614174007",
+        "locationId": "123e4567-e89b-42d3-a456-426614174001",
+        "startTime": "09:30",
+        "endTime": "11:00",
+        "capacity": 2,
+        "groupId": null,
+        "groupName": null,
+        "notes": "Bring the banner.",
+        "rowVersion": 1
+      },
+      {
+        "date": "2030-04-12",
+        "weekly": false,
+        "locationName": "Market Hall",
+        "cancelled": false,
+        "started": false,
+        "freePlaces": 0,
+        "people": [
+          {
+            "participantId": "p-daniel",
+            "name": "Daniel Osei",
+            "away": false
+          }
+        ],
+        "cartMeeting": null,
+        "id": "123e4567-e89b-42d3-a456-42661417400a",
+        "locationId": "123e4567-e89b-42d3-a456-426614174004",
+        "startTime": "14:00",
+        "endTime": "16:00",
+        "capacity": 1,
+        "groupId": 1,
+        "groupName": "North",
+        "notes": null,
+        "rowVersion": 1
+      },
+      {
+        "date": "2030-04-17",
+        "weekly": true,
+        "locationName": "Station Square",
+        "cancelled": false,
+        "started": false,
+        "freePlaces": 2,
+        "people": [],
+        "cartMeeting": null,
+        "id": "123e4567-e89b-42d3-a456-426614174007",
+        "locationId": "123e4567-e89b-42d3-a456-426614174001",
+        "startTime": "09:30",
+        "endTime": "11:00",
+        "capacity": 2,
+        "groupId": null,
+        "groupName": null,
+        "notes": "Bring the banner.",
+        "rowVersion": 1
+      },
+      {
+        "date": "2030-04-24",
+        "weekly": true,
+        "locationName": "Station Square",
+        "cancelled": true,
+        "started": false,
+        "freePlaces": 2,
+        "people": [],
+        "cartMeeting": null,
+        "id": "123e4567-e89b-42d3-a456-426614174007",
+        "locationId": "123e4567-e89b-42d3-a456-426614174001",
+        "startTime": "09:30",
+        "endTime": "11:00",
+        "capacity": 2,
+        "groupId": null,
+        "groupName": null,
+        "notes": "Bring the banner.",
+        "rowVersion": 1
+      },
+      {
+        "date": "2030-05-01",
+        "weekly": true,
+        "locationName": "Station Square",
+        "cancelled": false,
+        "started": false,
+        "freePlaces": 2,
+        "people": [],
+        "cartMeeting": null,
+        "id": "123e4567-e89b-42d3-a456-426614174007",
+        "locationId": "123e4567-e89b-42d3-a456-426614174001",
+        "startTime": "09:30",
+        "endTime": "11:00",
+        "capacity": 2,
+        "groupId": null,
+        "groupName": null,
+        "notes": "Bring the banner.",
+        "rowVersion": 1
+      }
+    ],
+    "people": [
+      {
+        "participantId": "p-miriam",
+        "name": "Miriam Khoury",
+        "groupId": 2,
+        "awayDates": []
+      },
+      {
+        "participantId": "p-hannah",
+        "name": "Hannah Mercer",
+        "groupId": 1,
+        "awayDates": [
+          "2030-04-10"
+        ]
+      },
+      {
+        "participantId": "p-daniel",
+        "name": "Daniel Osei",
+        "groupId": 1,
+        "awayDates": []
+      }
+    ],
+    "notApproved": [
+      {
+        "participantId": "p-oscar",
+        "name": "Oscar Lind",
+        "groupId": 2
+      },
+      {
+        "participantId": "p-luke",
+        "name": "Luke Pending",
+        "groupId": 1
+      }
+    ],
+    "groups": [
+      {
+        "id": 1,
+        "label": "North"
+      },
+      {
+        "id": 2,
+        "label": "South"
+      }
+    ]
+  },
+  "question": {
+    "saved": false,
+    "question": {
+      "token": "093f9b7c18183fd5e33b3d6396abd9b3e595f919",
+      "lines": [
+        "1 person is booked on this shift from now on. They keep their bookings and will be told the new time."
+      ]
+    }
+  }
+}

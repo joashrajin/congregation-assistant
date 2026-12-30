@@ -1,0 +1,112 @@
+{
+  "_comment": "GET/PUT /clm-mobile/v1/self-emergency-info (scope assignments:self, plugin 0.1.213+). Only the family's primary contact, or a member ticked can_report_for_family, may read or change the family's record from a phone (canEdit). Others in a family get hasFamily true, canEdit false, payload null and updatedAt null (hasRecord still says whether one exists). Someone in no family gets hasFamily false and cannot save (409 emergency_no_family): the phone never creates a family. A PUT sends the payload plus expectedUpdatedAt: the updatedAt the GET returned, or null when there was no record; a mismatch is 409 stale_row. Saving keeps a public-form record's consent evidence, so correction invitations still work afterwards.",
+  "response": {
+    "familyId": "family-1",
+    "familyName": "Moyo family",
+    "hasFamily": true,
+    "canEdit": true,
+    "hasRecord": true,
+    "payload": {
+      "contactName": "Ruth Moyo",
+      "contactPhone": "+27 82 000 0000",
+      "contactEmail": "ruth.moyo@example.com",
+      "currentAddress": {
+        "line1": "123 Main Street",
+        "line2": "Apt 4B",
+        "unit": "4B",
+        "suburb": "Central",
+        "city": "Johannesburg",
+        "province": "Gauteng",
+        "postalCode": "2000",
+        "country": "South Africa",
+        "latitude": -26.2041,
+        "longitude": 28.0473
+      },
+      "emergencyContactName": "Thabo Moyo",
+      "emergencyContactRelationship": "Brother",
+      "emergencyContactPhone": "082 111 1111",
+      "emergencyContactEmail": "thabo.moyo@example.com",
+      "emergencyAddress": {
+        "line1": "456 Oak Avenue",
+        "line2": null,
+        "unit": null,
+        "suburb": "Northcliff",
+        "city": "Johannesburg",
+        "province": "Gauteng",
+        "postalCode": "2195",
+        "country": "South Africa",
+        "latitude": -26.1367,
+        "longitude": 27.9625
+      },
+      "additionalNotes": "Key with neighbour at #121."
+    },
+    "updatedAt": "2026-03-30 10:00:00"
+  },
+  "responseNotPrimary": {
+    "familyId": "family-1",
+    "familyName": "Moyo family",
+    "hasFamily": true,
+    "canEdit": false,
+    "hasRecord": true,
+    "payload": null,
+    "updatedAt": null
+  },
+  "responseNoFamily": {
+    "familyId": null,
+    "familyName": null,
+    "hasFamily": false,
+    "canEdit": false,
+    "hasRecord": false,
+    "payload": null,
+    "updatedAt": null
+  },
+  "saveRequest": {
+    "contactName": "Ruth Moyo",
+    "contactPhone": "+27 82 000 0000",
+    "contactEmail": "ruth.moyo@example.com",
+    "currentAddress": {
+      "line1": "123 Main Street",
+      "line2": "Apt 4B",
+      "unit": "4B",
+      "suburb": "Central",
+      "city": "Johannesburg",
+      "province": "Gauteng",
+      "postalCode": "2000",
+      "country": "South Africa",
+      "latitude": -26.2041,
+      "longitude": 28.0473
+    },
+    "emergencyContactName": "Thabo Moyo",
+    "emergencyContactRelationship": "Brother",
+    "emergencyContactPhone": "082 111 1111",
+    "emergencyContactEmail": "thabo.moyo@example.com",
+    "emergencyAddress": {
+      "line1": "456 Oak Avenue",
+      "line2": null,
+      "unit": null,
+      "suburb": "Northcliff",
+      "city": "Johannesburg",
+      "province": "Gauteng",
+      "postalCode": "2195",
+      "country": "South Africa",
+      "latitude": -26.1367,
+      "longitude": 27.9625
+    },
+    "additionalNotes": "Key with neighbour at #121.",
+    "expectedUpdatedAt": "2026-03-30 10:00:00"
+  },
+  "errors": {
+    "emergency_not_primary": {
+      "status": 403,
+      "message": "Only your family's primary contact can change this. Ask them or your group overseer."
+    },
+    "emergency_no_family": {
+      "status": 409,
+      "message": "Ask your group overseer to add your family first."
+    },
+    "stale_row": {
+      "status": 409,
+      "message": "Someone else changed this. Refresh and try again."
+    }
+  }
+}

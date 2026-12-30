@@ -1,0 +1,264 @@
+{
+  "_comment": "Group overseers and assistant overseers on their ordinary publisher connection (plugin 0.1.226, app 0.63.0). No new scope: the field-service routes also accept assignments:self, and the server checks live group leadership (wp_clm_groups.primary_participant_id / assistant_participant_id) on every request. A leader may read his group's month, share its PDF, and fill in a report only for a publisher who has none saved for that month, and only for last month or this month (the months a publisher's own app may send); saved reports are read-only on his phone. Shared by the plugin (Mobile.php, Field_Service.php, PHP tests), the Android app (JsonCodec, AppViewModel, unit tests) and the iPhone/iPad web app (participant-web-core-v1.mjs, participant-web-app.mjs, node tests).",
+  "routes": {
+    "me": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/me"
+    },
+    "list": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/field-service",
+      "query": [
+        "month",
+        "year",
+        "groupId",
+        "includeInactive"
+      ]
+    },
+    "report": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/field-service/report",
+      "query": [
+        "month",
+        "year",
+        "groupId"
+      ]
+    },
+    "save": {
+      "method": "PUT",
+      "path": "/clm-mobile/v1/field-service"
+    },
+    "remind": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/field-service/remind"
+    }
+  },
+  "acceptedScopes": {
+    "list": [
+      "field-service:read",
+      "assignments:self"
+    ],
+    "report": [
+      "field-service:read",
+      "assignments:self"
+    ],
+    "save": [
+      "field-service:write",
+      "assignments:self"
+    ],
+    "remind": [
+      "field-service:write",
+      "assignments:self"
+    ]
+  },
+  "leaderRule": {
+    "roles": [
+      "overseer",
+      "assistant"
+    ],
+    "requires": [
+      "the device is a participant-mode (publisher) device holding assignments:self",
+      "the group is active, not deleted and not merged",
+      "the publisher is that group's primary_participant_id (overseer) or assistant_participant_id (assistant)",
+      "the publisher is active, has not left (leave_date empty or today or later in the site's time zone) and belongs to that group",
+      "the publisher is an elder or a ministerial servant"
+    ],
+    "checkedOn": "every request, live; nothing is stored on the device or the pairing"
+  },
+  "meLeader": {
+    "deviceId": "dev-philip",
+    "mode": "participant",
+    "scopes": [
+      "schedule:read",
+      "assignments:self"
+    ],
+    "participant": {
+      "participantId": "p-philip",
+      "displayName": "Philip Palmer"
+    },
+    "groupLeader": {
+      "groups": [
+        {
+          "id": 3,
+          "label": "Group 2",
+          "role": "overseer"
+        }
+      ],
+      "canReadReports": true,
+      "canEnterMissingReports": true
+    }
+  },
+  "meNotLeader": {
+    "deviceId": "dev-ruth",
+    "mode": "participant",
+    "scopes": [
+      "schedule:read",
+      "assignments:self"
+    ],
+    "participant": {
+      "participantId": "p-ruth",
+      "displayName": "Ruth Moyo"
+    }
+  },
+  "meNotLeaderNote": "groupLeader is absent (never null, never an empty object) when the publisher leads no group, and always absent on administrator devices. Older plugins never send it. Clients treat a missing or malformed groupLeader as 'leads no group'.",
+  "leaderList": {
+    "month": 11,
+    "year": 2026,
+    "groups": [
+      {
+        "id": 3,
+        "label": "Group 2"
+      }
+    ],
+    "ownParticipantId": "p-philip",
+    "ownGroupId": 3,
+    "canManageFieldServiceMeetings": false,
+    "groupLeaderAccess": true,
+    "reports": [
+      {
+        "id": "r-thandi",
+        "participantId": "p-thandi",
+        "groupId": 3,
+        "participant": {
+          "firstName": "Thandi",
+          "lastName": "Dlamini"
+        },
+        "pioneerStatus": "none",
+        "participantActive": true,
+        "month": 11,
+        "year": 2026,
+        "ministry": true,
+        "bibleStudies": 1,
+        "hours": null,
+        "creditHours": null,
+        "pioneerAux": false,
+        "remarks": null,
+        "submittedBy": "self",
+        "createdAt": "2026-12-01 08:10:00",
+        "updatedAt": "2026-12-01 08:10:00",
+        "canEdit": false
+      },
+      {
+        "id": null,
+        "participantId": "p-sipho",
+        "groupId": 3,
+        "participant": {
+          "firstName": "Sipho",
+          "lastName": "Zulu"
+        },
+        "pioneerStatus": "none",
+        "participantActive": true,
+        "month": 11,
+        "year": 2026,
+        "ministry": false,
+        "bibleStudies": 0,
+        "hours": null,
+        "creditHours": null,
+        "pioneerAux": false,
+        "remarks": null,
+        "submittedBy": null,
+        "createdAt": null,
+        "updatedAt": null,
+        "canEdit": true,
+        "canRemind": true
+      }
+    ]
+  },
+  "listNotes": [
+    "creditHours is on every row since schema 1.0.86 (null for none), beside the hours and never part of them. A client shows the credit box only on rows that carry the key, and only then sends creditHours with an item. An item without the key keeps the credit hours the saved report holds. On the leader path credit hours from a publisher who is not a regular pioneer, special pioneer or field missionary are refused (400 credit_not_reported).",
+    "groupLeaderAccess is true only on the leader path; absent on the administrator path and from older plugins.",
+    "canEdit is on every row since plugin 0.1.226. On the leader path it is true only for a row with no saved report (id null) in an open month: last month or this month in the site's time zone, the months a publisher's own app may send. Every row of any other month has canEdit false, so a leader can read older months but not fill them in. On the administrator path it is always true (the existing rules still apply when saving). Clients read a missing canEdit as true.",
+    "canRemind (since plugin 0.1.333) is true on the rows POST /field-service/remind can remind: an active publisher who has not left, with no saved report in the month whose reports are due (last month in the site's time zone), never the device's own publisher. It is on both paths, and absent (never false) everywhere else and from older plugins: clients offer Remind only where it is true.",
+    "On the leader path groups lists only the groups he leads, groupId must be one of them, and canManageFieldServiceMeetings is false.",
+    "On the leader path, the remarks on his own row and on the rows of people he may report for from his own app follow GET /reports' rule: only remarks sent from an app are included; notes the secretary recorded on those reports are not sent (remarks null)."
+  ],
+  "leaderSave": {
+    "body": {
+      "month": 11,
+      "year": 2026,
+      "reports": [
+        {
+          "participantId": "p-sipho",
+          "ministry": true,
+          "bibleStudies": 0,
+          "hours": null,
+          "pioneerAux": false,
+          "remarks": ""
+        }
+      ]
+    },
+    "notes": [
+      "Same body as the administrator save. On the leader path the month must be last month or this month in the site's time zone, and every item must name a publisher in a group he leads who has no saved report for that month.",
+      "A leader's fill-in is stored with him as the sender (submitted_by_participant_id = the leader's participant id). The other leader's report alert names him ('Philip Palmer filled in Sipho Zulu's report for November 2026.'), except for his own report or one he may send from his own app (family, Report for someone else), which reads as an ordinary report sent. The publisher's own app shows a fill-in as sent by someone else, and WordPress as sent for the publisher.",
+      "A leader's fill-in carries no remarks: clients show no comments box on the rows he fills in and send remarks as an empty string, and the server refuses non-empty remarks on the leader path with 400 remarks_not_allowed. Anything he wants the secretary to know he tells the secretary directly.",
+      "clear is refused on the leader path (409 report_already_sent when a report exists, nothing to do otherwise). An item for a saved report whose values already match exactly is skipped without an error, as today; any other item for a saved report is refused with 409 report_already_sent. Clients send only rows the leader filled in."
+    ]
+  },
+  "leaderRemind": {
+    "body": {
+      "month": 11,
+      "year": 2026,
+      "participantIds": [
+        "p-sipho"
+      ]
+    },
+    "answer": {
+      "sent": 1,
+      "skipped": 0,
+      "rateLimited": 0,
+      "results": [
+        {
+          "participantId": "p-sipho",
+          "status": "sent"
+        }
+      ]
+    },
+    "statuses": [
+      "sent",
+      "rate_limited",
+      "no_app",
+      "already_reported",
+      "inactive",
+      "self"
+    ],
+    "notes": [
+      "Since plugin 0.1.333, app 0.97.0. Puts one Inbox item (kind report_reminder_nudge) in each publisher's own Inbox: 'Please send your field service report for November 2026.' It names nobody.",
+      "Only for the month whose reports are due; any other month is 409 report_month_closed. A publisher outside his groups, or one that does not exist, is 403 group_leader_outside_group and nobody is reminded.",
+      "rate_limited: somebody already reminded this publisher of this month in the last 24 hours. no_app: the publisher has no connected app or web app, so there is no Inbox to read it in; clients say so and never call it sent. A status a client does not know means that nothing was sent."
+    ]
+  },
+  "errors": {
+    "notLeader": {
+      "status": 403,
+      "code": "group_leader_required",
+      "when": "a publisher device that leads no active group, or an administrator device that matched only assignments:self"
+    },
+    "outsideGroups": {
+      "status": 403,
+      "code": "group_leader_outside_group",
+      "when": "groupId, or an item's publisher, is not in a group he leads"
+    },
+    "alreadySent": {
+      "status": 409,
+      "code": "report_already_sent",
+      "when": "an item names a publisher whose report for that month is already saved, or asks to clear one"
+    },
+    "monthClosed": {
+      "status": 409,
+      "code": "report_month_closed",
+      "when": "on the leader path, a fill-in for a month other than last month or this month in the site's time zone. Clients keep the typed rows and show the server's message."
+    },
+    "fillInRules": {
+      "status": 400,
+      "codes": [
+        "report_needs_ministry",
+        "hours_not_reported",
+        "remarks_not_allowed"
+      ],
+      "when": "a leader's fill-in breaks the rules a report sent from an app follows: Bible studies, hours or auxiliary pioneer without Shared in the ministry (report_needs_ministry); hours from a publisher who is not a pioneer and did not tick auxiliary pioneer (hours_not_reported). Any non-empty remarks (remarks_not_allowed). More than 744 hours gets the general 400 validation error. Clients show the server's message."
+    }
+  },
+  "errorNotes": [
+    "When WordPress cannot read group leadership (a database error), the field-service routes and GET /me answer 500 clm_internal_error, never 403 group_leader_required and never a /me without groupLeader. Clients treat it like any other failed request: they keep the group section and the typed rows they show, and offer to try again. Only 403 group_leader_required means he no longer leads a group."
+  ]
+}

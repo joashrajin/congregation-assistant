@@ -1,0 +1,293 @@
+{
+  "list": {
+    "today": "2030-04-08",
+    "to": "2030-05-06",
+    "lateNoticeHours": 48,
+    "shifts": [
+      {
+        "shiftId": "123e4567-e89b-42d3-a456-426614174007",
+        "date": "2030-04-10",
+        "startTime": "09:30",
+        "endTime": "11:00",
+        "locationName": "Station Square",
+        "locationAddress": "1 Rail Road",
+        "locationNotes": "The key is at the kiosk.",
+        "shiftNotes": "Bring the banner.",
+        "groupName": null,
+        "freePlaces": 0,
+        "booked": true,
+        "names": [
+          "Daniel Osei"
+        ],
+        "overlapsOwn": false,
+        "away": false,
+        "canBook": false,
+        "canCancel": true,
+        "lateToCancel": false
+      },
+      {
+        "shiftId": "123e4567-e89b-42d3-a456-42661417400a",
+        "date": "2030-04-10",
+        "startTime": "10:30",
+        "endTime": "12:00",
+        "locationName": "Market Hall",
+        "locationAddress": "",
+        "locationNotes": null,
+        "shiftNotes": null,
+        "groupName": "North",
+        "freePlaces": 1,
+        "booked": false,
+        "names": [],
+        "overlapsOwn": true,
+        "away": false,
+        "canBook": false,
+        "canCancel": false,
+        "lateToCancel": false
+      },
+      {
+        "shiftId": "123e4567-e89b-42d3-a456-42661417400d",
+        "date": "2030-04-12",
+        "startTime": "14:00",
+        "endTime": "16:00",
+        "locationName": "Market Hall",
+        "locationAddress": "",
+        "locationNotes": null,
+        "shiftNotes": null,
+        "groupName": null,
+        "freePlaces": 0,
+        "booked": false,
+        "names": [
+          "Daniel Osei"
+        ],
+        "overlapsOwn": false,
+        "away": false,
+        "canBook": false,
+        "canCancel": false,
+        "lateToCancel": false
+      },
+      {
+        "shiftId": "123e4567-e89b-42d3-a456-426614174007",
+        "date": "2030-04-17",
+        "startTime": "09:30",
+        "endTime": "11:00",
+        "locationName": "Station Square",
+        "locationAddress": "1 Rail Road",
+        "locationNotes": "The key is at the kiosk.",
+        "shiftNotes": "Bring the banner.",
+        "groupName": null,
+        "freePlaces": 2,
+        "booked": false,
+        "names": [],
+        "overlapsOwn": false,
+        "away": true,
+        "canBook": true,
+        "canCancel": false,
+        "lateToCancel": false
+      },
+      {
+        "shiftId": "123e4567-e89b-42d3-a456-42661417400a",
+        "date": "2030-04-17",
+        "startTime": "10:30",
+        "endTime": "12:00",
+        "locationName": "Market Hall",
+        "locationAddress": "",
+        "locationNotes": null,
+        "shiftNotes": null,
+        "groupName": "North",
+        "freePlaces": 1,
+        "booked": false,
+        "names": [],
+        "overlapsOwn": false,
+        "away": true,
+        "canBook": true,
+        "canCancel": false,
+        "lateToCancel": false
+      },
+      {
+        "shiftId": "123e4567-e89b-42d3-a456-426614174007",
+        "date": "2030-04-24",
+        "startTime": "09:30",
+        "endTime": "11:00",
+        "locationName": "Station Square",
+        "locationAddress": "1 Rail Road",
+        "locationNotes": "The key is at the kiosk.",
+        "shiftNotes": "Bring the banner.",
+        "groupName": null,
+        "freePlaces": 2,
+        "booked": false,
+        "names": [],
+        "overlapsOwn": false,
+        "away": false,
+        "canBook": true,
+        "canCancel": false,
+        "lateToCancel": false
+      },
+      {
+        "shiftId": "123e4567-e89b-42d3-a456-42661417400a",
+        "date": "2030-04-24",
+        "startTime": "10:30",
+        "endTime": "12:00",
+        "locationName": "Market Hall",
+        "locationAddress": "",
+        "locationNotes": null,
+        "shiftNotes": null,
+        "groupName": "North",
+        "freePlaces": 1,
+        "booked": false,
+        "names": [],
+        "overlapsOwn": false,
+        "away": false,
+        "canBook": true,
+        "canCancel": false,
+        "lateToCancel": false
+      },
+      {
+        "shiftId": "123e4567-e89b-42d3-a456-426614174007",
+        "date": "2030-05-01",
+        "startTime": "09:30",
+        "endTime": "11:00",
+        "locationName": "Station Square",
+        "locationAddress": "1 Rail Road",
+        "locationNotes": "The key is at the kiosk.",
+        "shiftNotes": "Bring the banner.",
+        "groupName": null,
+        "freePlaces": 2,
+        "booked": false,
+        "names": [],
+        "overlapsOwn": false,
+        "away": false,
+        "canBook": true,
+        "canCancel": false,
+        "lateToCancel": false
+      },
+      {
+        "shiftId": "123e4567-e89b-42d3-a456-42661417400a",
+        "date": "2030-05-01",
+        "startTime": "10:30",
+        "endTime": "12:00",
+        "locationName": "Market Hall",
+        "locationAddress": "",
+        "locationNotes": null,
+        "shiftNotes": null,
+        "groupName": "North",
+        "freePlaces": 1,
+        "booked": false,
+        "names": [],
+        "overlapsOwn": false,
+        "away": false,
+        "canBook": true,
+        "canCancel": false,
+        "lateToCancel": false
+      }
+    ]
+  },
+  "bookRequest": {
+    "date": "2030-04-10"
+  },
+  "awayRequest": {
+    "date": "2030-04-17",
+    "awayConfirmed": true
+  },
+  "booked": {
+    "shift": {
+      "shiftId": "123e4567-e89b-42d3-a456-426614174007",
+      "date": "2030-04-10",
+      "startTime": "09:30",
+      "endTime": "11:00",
+      "locationName": "Station Square",
+      "locationAddress": "1 Rail Road",
+      "locationNotes": "The key is at the kiosk.",
+      "shiftNotes": "Bring the banner.",
+      "groupName": null,
+      "freePlaces": 0,
+      "booked": true,
+      "names": [
+        "Daniel Osei"
+      ],
+      "overlapsOwn": false,
+      "away": false,
+      "canBook": false,
+      "canCancel": true,
+      "lateToCancel": false
+    }
+  },
+  "cancelled": {
+    "shift": {
+      "shiftId": "123e4567-e89b-42d3-a456-426614174007",
+      "date": "2030-04-10",
+      "startTime": "09:30",
+      "endTime": "11:00",
+      "locationName": "Station Square",
+      "locationAddress": "1 Rail Road",
+      "locationNotes": "The key is at the kiosk.",
+      "shiftNotes": "Bring the banner.",
+      "groupName": null,
+      "freePlaces": 1,
+      "booked": false,
+      "names": [
+        "Daniel Osei"
+      ],
+      "overlapsOwn": false,
+      "away": false,
+      "canBook": true,
+      "canCancel": false,
+      "lateToCancel": false
+    }
+  },
+  "gone": {
+    "shift": null
+  },
+  "witnessingShifts": [
+    {
+      "shiftId": "123e4567-e89b-42d3-a456-426614174007",
+      "date": "2030-04-10",
+      "startTime": "09:30",
+      "endTime": "11:00",
+      "locationName": "Station Square",
+      "locationAddress": "1 Rail Road",
+      "away": false
+    }
+  ],
+  "errors": [
+    {
+      "status": 409,
+      "code": "clm_public_witnessing_overlap",
+      "message": "You already have another shift at that time."
+    },
+    {
+      "status": 409,
+      "code": "clm_public_witnessing_full",
+      "message": "This shift is full. Someone else took the last place."
+    },
+    {
+      "status": 409,
+      "code": "clm_public_witnessing_away",
+      "message": "Your away dates include this day. You can still book the shift."
+    },
+    {
+      "status": 409,
+      "code": "clm_public_witnessing_group_only",
+      "message": "This shift is only for another field service group. Reload the shifts."
+    },
+    {
+      "status": 409,
+      "code": "clm_public_witnessing_unavailable",
+      "message": "This shift is not on that date. Reload the shifts."
+    },
+    {
+      "status": 409,
+      "code": "clm_public_witnessing_too_early",
+      "message": "Shifts can be booked up to 28 days ahead."
+    },
+    {
+      "status": 409,
+      "code": "clm_public_witnessing_started",
+      "message": "This shift has already started."
+    },
+    {
+      "status": 403,
+      "code": "clm_public_witnessing_not_approved",
+      "message": "You are not approved for public witnessing. Ask the Service Overseer."
+    }
+  ]
+}

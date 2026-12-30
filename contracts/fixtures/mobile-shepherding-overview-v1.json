@@ -1,0 +1,84 @@
+{
+  "_comment": "When each publisher was last visited (since plugin 0.1.323, app 0.91.0), read by the plugin (Shepherding_Calls::overview), the WordPress console (admin-app.js), the iPhone/iPad web app (participant-web-core-v1.mjs) and the Android app. A separate read, sent only when that view is opened, so the shepherding-calls answer stays as it is for older clients; an older plugin has no such route (404 rest_no_route), and clients then say that the plugin must be updated. Same people, scopes and fresh checks as GET /shepherding-calls (403 shepherding_forbidden, 401 mobile_auth_failed). publishers holds everyone in the congregation now (active and not left before today). A visit is a completed call with a date up to today and counts for every publisher it visited, however long ago. lastVisitDate null means that no visit is recorded: clients write exactly noRecordText, never that the publisher was never visited. due is true when the last visit was more than dueAfterMonths calendar months before today (not on the day itself), and also when lastVisitDate is null. visitPlanned is true for a call with the status planned from today on or with no date (Date TBD); plannedVisitDate is the first such date, or null when it has none. A publisher who would be due can be skipped for dueAfterMonths months by anyone who may read this list, for the whole congregation: then due is false and skippedUntil is the last day of the skip (due again by the same rule the day after); a completed call counts as always, and once it makes the skip needless skippedUntil is null again. skipUntil is the last day of a skip made today; a client that does not get it (an older plugin) shows no Skip button. An older client reads a skipped publisher simply as not due. Sorted: those due, then those skipped, then the rest; in each no record first, then the oldest last visit, then by surname. For an elder who is not the Coordinator, he and his Emergency family are left out (ownFamilyLeftOut true, also when he has no such record and only he is left out; clients then say ownFamilyText) and a call that visits any of them counts for nobody. countText is how clients count the list below. skip holds the skip of one publisher of that list: the requests for it and for its undoing (skippedUntil is the day the person was shown), what the answer (the whole overview again) then says about him, the new order and the words clients use. 404 not_found when the publisher is not in this caller's list, 409 stale_row when he is no longer due, is skipped until another day, or the day has changed; the same request again changes nothing and succeeds. Never notes, and never who went or who skipped.",
+  "routes": {
+    "overview": { "method": "GET", "path": "/clm-mobile/v1/shepherding-calls/overview", "scopes": ["schedule:read", "session:self"] },
+    "browserOverview": { "method": "GET", "path": "/clm/v1/shepherding-calls/overview" },
+    "skip": { "method": "PUT", "path": "/clm-mobile/v1/shepherding-calls/skips/{id}", "scopes": ["schedule:read", "session:self"], "bodyKeys": ["skip", "skippedUntil"] },
+    "browserSkip": { "method": "PUT", "path": "/clm/v1/shepherding-calls/skips/{id}", "bodyKeys": ["skip", "skippedUntil"] }
+  },
+  "noRecordText": "No visit recorded",
+  "ownFamilyText": "You and anyone in your emergency family are not listed.",
+  "countText": "3 of 4 due, including 2 with no visit recorded",
+  "skip": {
+    "publisherId": "participant-household-7",
+    "request": { "skip": true, "skippedUntil": "2028-01-11" },
+    "undoRequest": { "skip": false, "skippedUntil": "2028-01-11" },
+    "publisher": { "due": false, "skippedUntil": "2028-01-11" },
+    "order": ["participant-elder-1", "participant-household-9", "participant-household-7", "participant-household-8"],
+    "countText": "2 of 4 due, including 1 with no visit recorded; 1 skipped",
+    "buttonText": "Skip for 12 months",
+    "questionTitle": "Skip Sam Publisher for 12 months?",
+    "questionText": "Sam Publisher will not be due for a visit until 11 Jan 2028. All elders see this, and a visit before then still counts.",
+    "skippedText": "Skipped until 11 Jan 2028",
+    "undoText": "Undo skip",
+    "savedText": "Sam Publisher is skipped until 11 Jan 2028.",
+    "undoneText": "Sam Publisher is no longer skipped.",
+    "changedText": "Someone else changed this first. The list now shows the latest."
+  },
+  "overview": {
+    "today": "2027-01-11",
+    "dueAfterMonths": 12,
+    "ownFamilyLeftOut": false,
+    "skipUntil": "2028-01-11",
+    "publishers": [
+      {
+        "id": "participant-elder-1",
+        "displayName": "Alan Elder",
+        "firstName": "Alan",
+        "lastName": "Elder",
+        "groupName": "Group 1",
+        "lastVisitDate": null,
+        "due": true,
+        "skippedUntil": null,
+        "visitPlanned": false,
+        "plannedVisitDate": null
+      },
+      {
+        "id": "participant-household-7",
+        "displayName": "Sam Publisher",
+        "firstName": "Sam",
+        "lastName": "Publisher",
+        "groupName": "Group 1",
+        "lastVisitDate": null,
+        "due": true,
+        "skippedUntil": null,
+        "visitPlanned": true,
+        "plannedVisitDate": null
+      },
+      {
+        "id": "participant-household-9",
+        "displayName": "Dora Publisher",
+        "firstName": "Dora",
+        "lastName": "Publisher",
+        "groupName": "Group 1",
+        "lastVisitDate": "2026-01-10",
+        "due": true,
+        "skippedUntil": null,
+        "visitPlanned": true,
+        "plannedVisitDate": "2027-01-14"
+      },
+      {
+        "id": "participant-household-8",
+        "displayName": "Eve Publisher",
+        "firstName": "Eve",
+        "lastName": "Publisher",
+        "groupName": "Group 2",
+        "lastVisitDate": "2026-01-11",
+        "due": false,
+        "skippedUntil": null,
+        "visitPlanned": false,
+        "plannedVisitDate": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,1659 @@
+{
+  "description": "A regular pioneer's own day-by-day hours on connected devices (plugin 0.1.240, schema 1.0.72, Android 0.70.0), and an auxiliary pioneer's for the months they are approved (plugin 0.1.269, schema 1.0.73, Android 0.71.0; see the last part of this description). A current publisher whose record says Regular pioneer has the regular log: GET /me then carries pioneerHours true (the key is absent in every other case, never false or null), and GET /pioneer-hours answers one service year (1 September to 31 August). Everyone else who asks without auxiliary=1, a special pioneer, a field missionary and an auxiliary pioneer included, gets notEligible and nothing else. The log is the device's own publisher's only; no administrator, group leader or WordPress screen reads it. One entry per day: PUT replaces the day and DELETE removes it, both idempotent, and both answer the changed month with the service year's totals and today, the congregation's date at that moment. Clients take today from every answer (a page or screen left open overnight learns the new day from the next answer) and read GET /pioneer-hours again when the open view comes back to the foreground. The current and the previous service year are open, up to the congregation's today. Times are whole minutes; the apps show them as hours and minutes. Credit time is for an approved assignment: a day with creditMinutes above 0 carries creditKind, one of creditKinds (a closed list the server owns; GET /pioneer-hours sends it with its labels in display order), and a day without credit time carries creditKind null. PUT takes minutes, creditMinutes and note always, and creditKind when there is credit time (saveCreditRequest): without it the answer is refusals.creditKindRequired, an unknown one is refusals.invalidCreditKind, and with no credit time it must be null or left out (refusals.creditKindWithoutCredit). No per-kind totals are sent: the apps add up the entries they show. The credit time of all days of one calendar month together can be at most monthCreditLimitHours (55 hours, 3300 minutes), whatever the assignments; time in the ministry is not limited. GET /pioneer-hours carries monthCreditLimitHours next to monthGoalHours. A PUT that would bring the day's calendar month over it is refused with refusals.creditLimit and writes nothing: the server adds the credit time of the month's other days to the day's new creditMinutes. Less credit time than the day held, or the same, is never refused, also when the stored month is already over the limit. The day form shows wording.creditThisMonth with {used} the month's credit time as it would be after saving (the other days of the day's month plus the credit time typed), in the apps' own form; when that is over the limit it shows wording.creditLimit instead and Save is disabled, unless the credit time typed is not more than the day already held. creditLimitExamples are that rule worked out. An answer without monthCreditLimitHours (an older plugin) means no check in the app and no hint: the server decides. A kind an app does not know (a newer plugin) is shown as wording.unknownCreditKind. The server does the same for what it stores: a stored day with credit time and no kind, or a kind that plugin version does not know, is answered as other (never an error, never left out), so the pioneer can open it and choose the assignment. wording is what both apps show in the calendar, the table and the credit view; the server sends only the kind labels. In the day labels {day} is like Tuesday 8 December and the times are in the apps' own form (2 h 30 min). No new device scope: every route reuses assignments:self. The refusal bodies are the JSON WordPress really sends: the code carries the clm_ prefix (clients compare it with the prefix removed) and data.status repeats the HTTP status. The state behind the regular examples: today in the congregation's time zone, and storedEntries for the publisher of meEligible. AUXILIARY PIONEERS (plugin 0.1.269). A current publisher who is not a pioneer (pioneer status none) uses Pioneer hours in auxiliary mode when, in this or the previous service year, they have a month they are approved to auxiliary pioneer, or a month that still holds their own time in the ministry. A month is approved when it has an approved application, or when Continuous auxiliary pioneer is ticked on the record and the month is not before the month that service began (the month stored when the tick was set; for someone ticked by hand before this version, the month of the upgrade; never an earlier month). GET /me then carries pioneerHoursAuxiliary true (meAuxiliary; absent in every other case, never false or null) and never pioneerHours. A regular pioneer gets pioneerHours and never pioneerHoursAuxiliary. No new device scope. OLDER CLIENTS: an app or page from before 0.1.269 shows the regular log whenever it sees pioneerHours and cannot read the auxiliary answer (yearGoalHours null), so pioneerHours stays for regular pioneers only and GET /pioneer-hours gives the auxiliary answer only to a client that asks with the query parameter auxiliary=1 (exactly the text 1; routes.read.query, auxiliaryReadRequest). Without it someone who is not a regular pioneer gets notEligible, exactly as before 0.1.269 (olderClients.readWithoutAuxiliary). A regular pioneer always gets the regular answer (overview), the same bytes with or without the parameter. A new client sends auxiliary=1 only when GET /me said pioneerHoursAuxiliary. PUT and DELETE need no parameter: a client that never saw the entry never calls them. THE AUXILIARY ANSWER (auxiliaryOverview) has mode auxiliary (the key is absent for a regular pioneer; a client that meets a mode it does not know treats Pioneer hours as not available and shows no error), yearGoalHours null, monthGoalHours 30 (the default goal), monthGoalOptions [30, 15], allowCredit false, totalCreditMinutes 0, and no monthCreditLimitHours or creditKinds. serviceYears lists only the service years that have an approved or a read-only month, newest first; serviceYear defaults to the first of them and any other year is refusals.yearOutOfRange. All twelve months are sent, and each carries approved (always a boolean in auxiliary mode). An approved month carries approved true, its entries, minutes and goalHours (30, or 15 once chosen). A month that is not approved but holds the person's own time in the ministry (for example after the continuous tick was removed, or time kept from when they were a regular pioneer) is READ-ONLY: approved false, readOnly true, with its entries, minutes and goalHours (auxiliaryReadOnlyOverview). readOnly is only ever true and is left out of every other month. Every other month is approved false with minutes 0, entries empty and no readOnly or goalHours. totalMinutes adds the approved and the read-only months. Entries carry creditMinutes 0 and creditKind null always; a day that holds credit time only is not sent. WRITES in auxiliary mode: PUT /pioneer-hours/{date} is accepted only in an approved month (else refusals.monthNotApproved, also in a read-only month), with creditMinutes 0 and creditKind null or left out (else refusals.creditNotAllowed); a day with no time is refusals.emptyAuxiliary (the same code as refusals.empty, worded without credit hours). DELETE /pioneer-hours/{date} is accepted in an approved month (a day with no entry answers the unchanged month, as for a regular pioneer) and, in a month that is not approved, only for a day that holds the person's own time (auxiliaryReadOnlyDeleteRequest); any other day there is refusals.monthNotApproved, so a repeated delete in a read-only month is refused the second time, or answers refusals.notEligible when it removed the last thing that kept the person eligible. PUT /pioneer-hours/goal/{period} (period YYYY-MM, body exactly goalHours 30 or 15) is accepted only in an approved month (refusals.monthNotApproved otherwise, also in a read-only month); another number is refusals.invalidGoal, and a regular pioneer gets refusals.goalNotChangeable. The same goal again writes nothing. All three answer the changed month with the totals, like the regular answer, with the auxiliary month fields. Stored credit time (kept from when the person was a regular pioneer) is never changed in auxiliary mode: a save writes only the time in the ministry and the note, and a delete of a day that also holds credit time clears the time in the ministry and the note and keeps the credit. A person stays in auxiliary mode (pioneerHoursAuxiliary true) while they have an approved month or a read-only month in the two open service years; after that they are not eligible. auxiliaryWording is what both apps show for the two auxiliary cases the server also words. The state behind the auxiliary examples is auxiliaryState (publisher of meAuxiliary) and auxiliaryReadOnlyState (publisher of meAuxiliaryReadOnly), on the same today. Since schema 1.0.86 a special pioneer and a field missionary have the log too, for the whole service year and with credit time, but with NO goal: GET /me carries pioneerHoursTotals true (a key of its own, absent in every other case), and GET /pioneer-hours?totals=1 answers totalsOverview, with mode totals, null goals and no monthCreditLimitHours (the 55-hour limit goes with a regular pioneer's goal). Without totals=1 they still get notEligible, so an older app never meets an answer it cannot read. The writes need no extra parameter. In POST /pioneer-hours/carry-forward the optional separateCredit true comes from an app that reports credit hours in their own box: only the odd minutes of the time in the ministry are then left over, where an older app adds a regular pioneer's credit time first.",
+  "contractVersion": 1,
+  "today": "2026-12-13",
+  "timezone": "Africa/Johannesburg",
+  "scope": "assignments:self",
+  "routes": {
+    "me": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/me"
+    },
+    "read": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/pioneer-hours",
+      "query": [
+        "serviceYear",
+        "auxiliary",
+        "totals"
+      ]
+    },
+    "save": {
+      "method": "PUT",
+      "path": "/clm-mobile/v1/pioneer-hours/{date}",
+      "bodyKeys": [
+        "minutes",
+        "creditMinutes",
+        "creditKind",
+        "note"
+      ]
+    },
+    "delete": {
+      "method": "DELETE",
+      "path": "/clm-mobile/v1/pioneer-hours/{date}",
+      "bodyKeys": []
+    },
+    "carryForward": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/pioneer-hours/carry-forward",
+      "bodyKeys": [
+        "year",
+        "month",
+        "separateCredit"
+      ]
+    },
+    "saveGoal": {
+      "method": "PUT",
+      "path": "/clm-mobile/v1/pioneer-hours/goal/{period}",
+      "bodyKeys": [
+        "goalHours"
+      ]
+    }
+  },
+  "limits": {
+    "maxMinutes": 1440,
+    "noteMaxLength": 190,
+    "yearGoalHours": 600,
+    "monthGoalHours": 50,
+    "monthCreditLimitHours": 55,
+    "auxiliaryMonthGoalHours": 30,
+    "auxiliaryMonthGoalOptions": [
+      30,
+      15
+    ]
+  },
+  "creditKinds": [
+    {
+      "kind": "ldc",
+      "label": "LDC (construction or maintenance)"
+    },
+    {
+      "kind": "bethel",
+      "label": "Bethel service"
+    },
+    {
+      "kind": "assembly",
+      "label": "Assembly or convention work"
+    },
+    {
+      "kind": "school",
+      "label": "Theocratic school"
+    },
+    {
+      "kind": "hlc",
+      "label": "Hospital Liaison Committee"
+    },
+    {
+      "kind": "other",
+      "label": "Other approved assignment"
+    }
+  ],
+  "wording": {
+    "views": {
+      "calendar": "Calendar",
+      "table": "Table",
+      "credit": "Credit"
+    },
+    "assignment": "Assignment",
+    "chooseAssignment": "Choose the assignment for the credit hours.",
+    "creditHours": "Credit hours",
+    "creditEmpty": "No credit hours yet. Add them with a day\u2019s hours.",
+    "creditThisMonth": "Credit this month: {used} of 55 hours.",
+    "creditLimit": "Credit hours cannot be more than 55 hours in a month.",
+    "creditKinds": {
+      "ldc": "LDC (construction or maintenance)",
+      "bethel": "Bethel service",
+      "assembly": "Assembly or convention work",
+      "school": "Theocratic school",
+      "hlc": "Hospital Liaison Committee",
+      "other": "Other approved assignment"
+    },
+    "unknownCreditKind": "Other approved assignment",
+    "monthTotals": "Hours {hours} \u00b7 Credit {credit}",
+    "dayLabel": "{day}, {hours}",
+    "dayLabelCredit": "{day}, {hours}, credit {credit}",
+    "dayLabelCreditOnly": "{day}, credit {credit}",
+    "dayLabelEmpty": "{day}, no hours"
+  },
+  "creditLimitExamples": [
+    {
+      "case": "A day with no entry in December 2026 of storedEntries (180 minutes of credit on the 5th).",
+      "otherDaysCreditMinutes": 180,
+      "storedCreditMinutes": 0,
+      "creditMinutes": 120,
+      "monthCreditMinutesAfter": 300,
+      "allowed": true,
+      "hint": "Credit this month: 5 h of 55 hours."
+    },
+    {
+      "case": "No credit time typed: the hint shows what the month already holds.",
+      "otherDaysCreditMinutes": 180,
+      "storedCreditMinutes": 0,
+      "creditMinutes": 0,
+      "monthCreditMinutesAfter": 180,
+      "allowed": true,
+      "hint": "Credit this month: 3 h of 55 hours."
+    },
+    {
+      "case": "Exactly the limit is allowed.",
+      "otherDaysCreditMinutes": 2880,
+      "storedCreditMinutes": 0,
+      "creditMinutes": 420,
+      "monthCreditMinutesAfter": 3300,
+      "allowed": true,
+      "hint": "Credit this month: 55 h of 55 hours."
+    },
+    {
+      "case": "One minute over is refused.",
+      "otherDaysCreditMinutes": 2880,
+      "storedCreditMinutes": 0,
+      "creditMinutes": 421,
+      "monthCreditMinutesAfter": 3301,
+      "allowed": false,
+      "hint": "Credit hours cannot be more than 55 hours in a month."
+    },
+    {
+      "case": "Editing a day counts only the other days: the day's own stored credit time is replaced, not added.",
+      "otherDaysCreditMinutes": 2880,
+      "storedCreditMinutes": 420,
+      "creditMinutes": 420,
+      "monthCreditMinutesAfter": 3300,
+      "allowed": true,
+      "hint": "Credit this month: 55 h of 55 hours."
+    },
+    {
+      "case": "A month already over the limit: lowering the day's credit time is allowed.",
+      "otherDaysCreditMinutes": 3300,
+      "storedCreditMinutes": 600,
+      "creditMinutes": 300,
+      "monthCreditMinutesAfter": 3600,
+      "allowed": true,
+      "hint": "Credit this month: 60 h of 55 hours."
+    },
+    {
+      "case": "A month already over the limit: the same credit time (another note, other hours) is allowed.",
+      "otherDaysCreditMinutes": 3300,
+      "storedCreditMinutes": 600,
+      "creditMinutes": 600,
+      "monthCreditMinutesAfter": 3900,
+      "allowed": true,
+      "hint": "Credit this month: 65 h of 55 hours."
+    },
+    {
+      "case": "A month already over the limit: more credit time is refused.",
+      "otherDaysCreditMinutes": 3300,
+      "storedCreditMinutes": 600,
+      "creditMinutes": 601,
+      "monthCreditMinutesAfter": 3901,
+      "allowed": false,
+      "hint": "Credit hours cannot be more than 55 hours in a month."
+    },
+    {
+      "case": "Minutes are shown like every other time.",
+      "otherDaysCreditMinutes": 3000,
+      "storedCreditMinutes": 0,
+      "creditMinutes": 150,
+      "monthCreditMinutesAfter": 3150,
+      "allowed": true,
+      "hint": "Credit this month: 52 h 30 min of 55 hours."
+    }
+  ],
+  "meEligible": {
+    "deviceId": "7c2b9e40-51d3-4c8a-b0f6-3e1a9d27c5b4",
+    "mode": "participant",
+    "scopes": [
+      "schedule:read",
+      "assignments:self"
+    ],
+    "participant": {
+      "participantId": "p-ruth",
+      "displayName": "Ruth Moyo"
+    },
+    "pioneerHours": true
+  },
+  "meNotEligible": {
+    "deviceId": "7c2b9e40-51d3-4c8a-b0f6-3e1a9d27c5b4",
+    "mode": "participant",
+    "scopes": [
+      "schedule:read",
+      "assignments:self"
+    ],
+    "participant": {
+      "participantId": "p-publisher",
+      "displayName": "Anele Dube"
+    }
+  },
+  "meAuxiliary": {
+    "deviceId": "7c2b9e40-51d3-4c8a-b0f6-3e1a9d27c5b4",
+    "mode": "participant",
+    "scopes": [
+      "schedule:read",
+      "assignments:self"
+    ],
+    "participant": {
+      "participantId": "p-auxiliary",
+      "displayName": "Naomi Dlamini"
+    },
+    "pioneerHoursAuxiliary": true
+  },
+  "meAuxiliaryReadOnly": {
+    "deviceId": "7c2b9e40-51d3-4c8a-b0f6-3e1a9d27c5b4",
+    "mode": "participant",
+    "scopes": [
+      "schedule:read",
+      "assignments:self"
+    ],
+    "participant": {
+      "participantId": "p-stopped",
+      "displayName": "Lindiwe Khumalo"
+    },
+    "pioneerHoursAuxiliary": true
+  },
+  "meTotals": {
+    "deviceId": "7c2b9e40-51d3-4c8a-b0f6-3e1a9d27c5b4",
+    "mode": "participant",
+    "scopes": [
+      "schedule:read",
+      "assignments:self"
+    ],
+    "participant": {
+      "participantId": "p-special",
+      "displayName": "Lerato Mokoena"
+    },
+    "pioneerHoursTotals": true
+  },
+  "storedEntries": [
+    {
+      "date": "2025-09-06",
+      "minutes": 150,
+      "creditMinutes": 30,
+      "creditKind": "other",
+      "note": ""
+    },
+    {
+      "date": "2026-08-29",
+      "minutes": 360,
+      "creditMinutes": 0,
+      "creditKind": null,
+      "note": "Last Saturday of the service year"
+    },
+    {
+      "date": "2026-09-05",
+      "minutes": 240,
+      "creditMinutes": 0,
+      "creditKind": null,
+      "note": ""
+    },
+    {
+      "date": "2026-09-19",
+      "minutes": 180,
+      "creditMinutes": 60,
+      "creditKind": "assembly",
+      "note": "Assembly hall cleaning"
+    },
+    {
+      "date": "2026-10-03",
+      "minutes": 300,
+      "creditMinutes": 0,
+      "creditKind": null,
+      "note": ""
+    },
+    {
+      "date": "2026-11-07",
+      "minutes": 210,
+      "creditMinutes": 0,
+      "creditKind": null,
+      "note": "Letter writing with Zo\u00eb\u2019s group"
+    },
+    {
+      "date": "2026-12-02",
+      "minutes": 120,
+      "creditMinutes": 0,
+      "creditKind": null,
+      "note": ""
+    },
+    {
+      "date": "2026-12-05",
+      "minutes": 0,
+      "creditMinutes": 180,
+      "creditKind": "ldc",
+      "note": "Kingdom Hall maintenance"
+    }
+  ],
+  "overview": {
+    "contractVersion": 1,
+    "eligible": true,
+    "serviceYear": 2027,
+    "serviceYears": [
+      2027,
+      2026
+    ],
+    "yearGoalHours": 600,
+    "monthGoalHours": 50,
+    "monthCreditLimitHours": 55,
+    "creditKinds": [
+      {
+        "kind": "ldc",
+        "label": "LDC (construction or maintenance)"
+      },
+      {
+        "kind": "bethel",
+        "label": "Bethel service"
+      },
+      {
+        "kind": "assembly",
+        "label": "Assembly or convention work"
+      },
+      {
+        "kind": "school",
+        "label": "Theocratic school"
+      },
+      {
+        "kind": "hlc",
+        "label": "Hospital Liaison Committee"
+      },
+      {
+        "kind": "other",
+        "label": "Other approved assignment"
+      }
+    ],
+    "today": "2026-12-13",
+    "months": [
+      {
+        "year": 2026,
+        "month": 9,
+        "minutes": 420,
+        "creditMinutes": 60,
+        "entries": [
+          {
+            "date": "2026-09-05",
+            "minutes": 240,
+            "creditMinutes": 0,
+            "creditKind": null,
+            "note": ""
+          },
+          {
+            "date": "2026-09-19",
+            "minutes": 180,
+            "creditMinutes": 60,
+            "creditKind": "assembly",
+            "note": "Assembly hall cleaning"
+          }
+        ]
+      },
+      {
+        "year": 2026,
+        "month": 10,
+        "minutes": 300,
+        "creditMinutes": 0,
+        "entries": [
+          {
+            "date": "2026-10-03",
+            "minutes": 300,
+            "creditMinutes": 0,
+            "creditKind": null,
+            "note": ""
+          }
+        ]
+      },
+      {
+        "year": 2026,
+        "month": 11,
+        "minutes": 210,
+        "creditMinutes": 0,
+        "entries": [
+          {
+            "date": "2026-11-07",
+            "minutes": 210,
+            "creditMinutes": 0,
+            "creditKind": null,
+            "note": "Letter writing with Zo\u00eb\u2019s group"
+          }
+        ]
+      },
+      {
+        "year": 2026,
+        "month": 12,
+        "minutes": 120,
+        "creditMinutes": 180,
+        "entries": [
+          {
+            "date": "2026-12-02",
+            "minutes": 120,
+            "creditMinutes": 0,
+            "creditKind": null,
+            "note": ""
+          },
+          {
+            "date": "2026-12-05",
+            "minutes": 0,
+            "creditMinutes": 180,
+            "creditKind": "ldc",
+            "note": "Kingdom Hall maintenance"
+          }
+        ]
+      },
+      {
+        "year": 2027,
+        "month": 1,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2027,
+        "month": 2,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2027,
+        "month": 3,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2027,
+        "month": 4,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2027,
+        "month": 5,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2027,
+        "month": 6,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2027,
+        "month": 7,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2027,
+        "month": 8,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      }
+    ],
+    "totalMinutes": 1050,
+    "totalCreditMinutes": 240
+  },
+  "overviewPreviousYear": {
+    "contractVersion": 1,
+    "eligible": true,
+    "serviceYear": 2026,
+    "serviceYears": [
+      2027,
+      2026
+    ],
+    "yearGoalHours": 600,
+    "monthGoalHours": 50,
+    "monthCreditLimitHours": 55,
+    "creditKinds": [
+      {
+        "kind": "ldc",
+        "label": "LDC (construction or maintenance)"
+      },
+      {
+        "kind": "bethel",
+        "label": "Bethel service"
+      },
+      {
+        "kind": "assembly",
+        "label": "Assembly or convention work"
+      },
+      {
+        "kind": "school",
+        "label": "Theocratic school"
+      },
+      {
+        "kind": "hlc",
+        "label": "Hospital Liaison Committee"
+      },
+      {
+        "kind": "other",
+        "label": "Other approved assignment"
+      }
+    ],
+    "today": "2026-12-13",
+    "months": [
+      {
+        "year": 2025,
+        "month": 9,
+        "minutes": 150,
+        "creditMinutes": 30,
+        "entries": [
+          {
+            "date": "2025-09-06",
+            "minutes": 150,
+            "creditMinutes": 30,
+            "creditKind": "other",
+            "note": ""
+          }
+        ]
+      },
+      {
+        "year": 2025,
+        "month": 10,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2025,
+        "month": 11,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2025,
+        "month": 12,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2026,
+        "month": 1,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2026,
+        "month": 2,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2026,
+        "month": 3,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2026,
+        "month": 4,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2026,
+        "month": 5,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2026,
+        "month": 6,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2026,
+        "month": 7,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2026,
+        "month": 8,
+        "minutes": 360,
+        "creditMinutes": 0,
+        "entries": [
+          {
+            "date": "2026-08-29",
+            "minutes": 360,
+            "creditMinutes": 0,
+            "creditKind": null,
+            "note": "Last Saturday of the service year"
+          }
+        ]
+      }
+    ],
+    "totalMinutes": 510,
+    "totalCreditMinutes": 30
+  },
+  "notEligible": {
+    "contractVersion": 1,
+    "eligible": false
+  },
+  "saveRequest": {
+    "date": "2026-12-13",
+    "body": {
+      "minutes": 150,
+      "creditMinutes": 0,
+      "creditKind": null,
+      "note": "Cart witnessing"
+    }
+  },
+  "saveResponse": {
+    "contractVersion": 1,
+    "serviceYear": 2027,
+    "today": "2026-12-13",
+    "month": {
+      "year": 2026,
+      "month": 12,
+      "minutes": 270,
+      "creditMinutes": 180,
+      "entries": [
+        {
+          "date": "2026-12-02",
+          "minutes": 120,
+          "creditMinutes": 0,
+          "creditKind": null,
+          "note": ""
+        },
+        {
+          "date": "2026-12-05",
+          "minutes": 0,
+          "creditMinutes": 180,
+          "creditKind": "ldc",
+          "note": "Kingdom Hall maintenance"
+        },
+        {
+          "date": "2026-12-13",
+          "minutes": 150,
+          "creditMinutes": 0,
+          "creditKind": null,
+          "note": "Cart witnessing"
+        }
+      ]
+    },
+    "totalMinutes": 1200,
+    "totalCreditMinutes": 240
+  },
+  "saveCreditRequest": {
+    "date": "2026-12-12",
+    "body": {
+      "minutes": 60,
+      "creditMinutes": 120,
+      "creditKind": "ldc",
+      "note": "Kingdom Hall roof"
+    }
+  },
+  "saveCreditResponse": {
+    "contractVersion": 1,
+    "serviceYear": 2027,
+    "today": "2026-12-13",
+    "month": {
+      "year": 2026,
+      "month": 12,
+      "minutes": 180,
+      "creditMinutes": 300,
+      "entries": [
+        {
+          "date": "2026-12-02",
+          "minutes": 120,
+          "creditMinutes": 0,
+          "creditKind": null,
+          "note": ""
+        },
+        {
+          "date": "2026-12-05",
+          "minutes": 0,
+          "creditMinutes": 180,
+          "creditKind": "ldc",
+          "note": "Kingdom Hall maintenance"
+        },
+        {
+          "date": "2026-12-12",
+          "minutes": 60,
+          "creditMinutes": 120,
+          "creditKind": "ldc",
+          "note": "Kingdom Hall roof"
+        }
+      ]
+    },
+    "totalMinutes": 1110,
+    "totalCreditMinutes": 360
+  },
+  "deleteRequest": {
+    "date": "2026-12-02"
+  },
+  "deleteResponse": {
+    "contractVersion": 1,
+    "serviceYear": 2027,
+    "today": "2026-12-13",
+    "month": {
+      "year": 2026,
+      "month": 12,
+      "minutes": 0,
+      "creditMinutes": 180,
+      "entries": [
+        {
+          "date": "2026-12-05",
+          "minutes": 0,
+          "creditMinutes": 180,
+          "creditKind": "ldc",
+          "note": "Kingdom Hall maintenance"
+        }
+      ]
+    },
+    "totalMinutes": 930,
+    "totalCreditMinutes": 240
+  },
+  "olderClients": {
+    "description": "What an app or page from before plugin 0.1.269 meets. It never sends auxiliary=1 and reads only pioneerHours in GET /me. For the publishers of meAuxiliary and meAuxiliaryReadOnly GET /me has no pioneerHours key, so it shows no Pioneer hours entry; if it asked all the same, GET /pioneer-hours without auxiliary=1 answers readWithoutAuxiliary, the same bytes as notEligible. For the publisher of meEligible nothing changed: overview, with or without auxiliary=1.",
+    "readWithoutAuxiliary": {
+      "contractVersion": 1,
+      "eligible": false
+    }
+  },
+  "auxiliaryReadRequest": {
+    "query": {
+      "auxiliary": "1"
+    }
+  },
+  "auxiliaryState": {
+    "participantId": "p-auxiliary",
+    "pioneerStatus": "none",
+    "isContinuousAuxiliary": false,
+    "approvedMonths": [
+      "2026-12",
+      "2027-04"
+    ],
+    "goals": [
+      {
+        "period": "2026-12",
+        "goalHours": 15
+      }
+    ],
+    "storedEntries": [
+      {
+        "date": "2026-12-05",
+        "minutes": 360,
+        "creditMinutes": 0,
+        "creditKind": null,
+        "note": "Campaign Saturday"
+      }
+    ]
+  },
+  "auxiliaryOverview": {
+    "contractVersion": 1,
+    "eligible": true,
+    "mode": "auxiliary",
+    "serviceYear": 2027,
+    "serviceYears": [
+      2027
+    ],
+    "yearGoalHours": null,
+    "monthGoalHours": 30,
+    "monthGoalOptions": [
+      30,
+      15
+    ],
+    "allowCredit": false,
+    "today": "2026-12-13",
+    "months": [
+      {
+        "year": 2026,
+        "month": 9,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2026,
+        "month": 10,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2026,
+        "month": 11,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2026,
+        "month": 12,
+        "minutes": 360,
+        "creditMinutes": 0,
+        "entries": [
+          {
+            "date": "2026-12-05",
+            "minutes": 360,
+            "creditMinutes": 0,
+            "creditKind": null,
+            "note": "Campaign Saturday"
+          }
+        ],
+        "approved": true,
+        "goalHours": 15
+      },
+      {
+        "year": 2027,
+        "month": 1,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2027,
+        "month": 2,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2027,
+        "month": 3,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2027,
+        "month": 4,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": true,
+        "goalHours": 30
+      },
+      {
+        "year": 2027,
+        "month": 5,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2027,
+        "month": 6,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2027,
+        "month": 7,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2027,
+        "month": 8,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      }
+    ],
+    "totalMinutes": 360,
+    "totalCreditMinutes": 0
+  },
+  "auxiliarySaveRequest": {
+    "date": "2026-12-12",
+    "body": {
+      "minutes": 90,
+      "creditMinutes": 0,
+      "creditKind": null,
+      "note": "Letter writing"
+    }
+  },
+  "auxiliarySaveResponse": {
+    "contractVersion": 1,
+    "serviceYear": 2027,
+    "today": "2026-12-13",
+    "month": {
+      "year": 2026,
+      "month": 12,
+      "minutes": 450,
+      "creditMinutes": 0,
+      "entries": [
+        {
+          "date": "2026-12-05",
+          "minutes": 360,
+          "creditMinutes": 0,
+          "creditKind": null,
+          "note": "Campaign Saturday"
+        },
+        {
+          "date": "2026-12-12",
+          "minutes": 90,
+          "creditMinutes": 0,
+          "creditKind": null,
+          "note": "Letter writing"
+        }
+      ],
+      "approved": true,
+      "goalHours": 15
+    },
+    "totalMinutes": 450,
+    "totalCreditMinutes": 0
+  },
+  "auxiliaryDeleteRequest": {
+    "date": "2026-12-05"
+  },
+  "auxiliaryDeleteResponse": {
+    "contractVersion": 1,
+    "serviceYear": 2027,
+    "today": "2026-12-13",
+    "month": {
+      "year": 2026,
+      "month": 12,
+      "minutes": 0,
+      "creditMinutes": 0,
+      "entries": [],
+      "approved": true,
+      "goalHours": 15
+    },
+    "totalMinutes": 0,
+    "totalCreditMinutes": 0
+  },
+  "auxiliarySaveGoalRequest": {
+    "period": "2026-12",
+    "body": {
+      "goalHours": 30
+    }
+  },
+  "auxiliarySaveGoalResponse": {
+    "contractVersion": 1,
+    "serviceYear": 2027,
+    "today": "2026-12-13",
+    "month": {
+      "year": 2026,
+      "month": 12,
+      "minutes": 360,
+      "creditMinutes": 0,
+      "entries": [
+        {
+          "date": "2026-12-05",
+          "minutes": 360,
+          "creditMinutes": 0,
+          "creditKind": null,
+          "note": "Campaign Saturday"
+        }
+      ],
+      "approved": true,
+      "goalHours": 30
+    },
+    "totalMinutes": 360,
+    "totalCreditMinutes": 0
+  },
+  "auxiliaryReadOnlyState": {
+    "description": "Continuous auxiliary service was approved from November 2026 and the tick was removed on the record in December. November has its own approved application and stays approved; December is no longer approved but holds the person's own time, so it is read-only.",
+    "participantId": "p-stopped",
+    "pioneerStatus": "none",
+    "isContinuousAuxiliary": false,
+    "approvedMonths": [
+      "2026-11"
+    ],
+    "goals": [
+      {
+        "period": "2026-12",
+        "goalHours": 15
+      }
+    ],
+    "storedEntries": [
+      {
+        "date": "2026-11-07",
+        "minutes": 120,
+        "creditMinutes": 0,
+        "creditKind": null,
+        "note": ""
+      },
+      {
+        "date": "2026-12-05",
+        "minutes": 240,
+        "creditMinutes": 0,
+        "creditKind": null,
+        "note": "Cart witnessing"
+      }
+    ]
+  },
+  "auxiliaryReadOnlyOverview": {
+    "contractVersion": 1,
+    "eligible": true,
+    "mode": "auxiliary",
+    "serviceYear": 2027,
+    "serviceYears": [
+      2027
+    ],
+    "yearGoalHours": null,
+    "monthGoalHours": 30,
+    "monthGoalOptions": [
+      30,
+      15
+    ],
+    "allowCredit": false,
+    "today": "2026-12-13",
+    "months": [
+      {
+        "year": 2026,
+        "month": 9,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2026,
+        "month": 10,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2026,
+        "month": 11,
+        "minutes": 120,
+        "creditMinutes": 0,
+        "entries": [
+          {
+            "date": "2026-11-07",
+            "minutes": 120,
+            "creditMinutes": 0,
+            "creditKind": null,
+            "note": ""
+          }
+        ],
+        "approved": true,
+        "goalHours": 30
+      },
+      {
+        "year": 2026,
+        "month": 12,
+        "minutes": 240,
+        "creditMinutes": 0,
+        "entries": [
+          {
+            "date": "2026-12-05",
+            "minutes": 240,
+            "creditMinutes": 0,
+            "creditKind": null,
+            "note": "Cart witnessing"
+          }
+        ],
+        "approved": false,
+        "readOnly": true,
+        "goalHours": 15
+      },
+      {
+        "year": 2027,
+        "month": 1,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2027,
+        "month": 2,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2027,
+        "month": 3,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2027,
+        "month": 4,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2027,
+        "month": 5,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2027,
+        "month": 6,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2027,
+        "month": 7,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      },
+      {
+        "year": 2027,
+        "month": 8,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": [],
+        "approved": false
+      }
+    ],
+    "totalMinutes": 360,
+    "totalCreditMinutes": 0
+  },
+  "auxiliaryReadOnlyDeleteRequest": {
+    "date": "2026-12-05"
+  },
+  "auxiliaryReadOnlyDeleteResponse": {
+    "contractVersion": 1,
+    "serviceYear": 2027,
+    "today": "2026-12-13",
+    "month": {
+      "year": 2026,
+      "month": 12,
+      "minutes": 0,
+      "creditMinutes": 0,
+      "entries": [],
+      "approved": false
+    },
+    "totalMinutes": 120,
+    "totalCreditMinutes": 0
+  },
+  "auxiliaryReadOnlyRefused": [
+    {
+      "case": "A new day in the read-only month.",
+      "route": "save",
+      "date": "2026-12-06",
+      "body": {
+        "minutes": 60,
+        "creditMinutes": 0,
+        "creditKind": null,
+        "note": ""
+      },
+      "refusal": "monthNotApproved"
+    },
+    {
+      "case": "A change to the day the read-only month holds.",
+      "route": "save",
+      "date": "2026-12-05",
+      "body": {
+        "minutes": 300,
+        "creditMinutes": 0,
+        "creditKind": null,
+        "note": "Cart witnessing"
+      },
+      "refusal": "monthNotApproved"
+    },
+    {
+      "case": "The goal of the read-only month.",
+      "route": "saveGoal",
+      "period": "2026-12",
+      "body": {
+        "goalHours": 30
+      },
+      "refusal": "monthNotApproved"
+    },
+    {
+      "case": "A delete of a day with no entry in the read-only month.",
+      "route": "delete",
+      "date": "2026-12-06",
+      "refusal": "monthNotApproved"
+    }
+  ],
+  "auxiliaryWording": {
+    "emptyDay": "Enter the hours for this day.",
+    "readOnlyMonth": "You are no longer approved to auxiliary pioneer in this month. You can still read these hours and delete them."
+  },
+  "totalsReadRequest": {
+    "query": {
+      "totals": "1"
+    }
+  },
+  "totalsState": {
+    "participantId": "p-special",
+    "pioneerStatus": "special",
+    "storedEntries": [
+      {
+        "date": "2026-09-12",
+        "minutes": 600,
+        "creditMinutes": 0,
+        "creditKind": null,
+        "note": ""
+      },
+      {
+        "date": "2026-12-03",
+        "minutes": 330,
+        "creditMinutes": 0,
+        "creditKind": null,
+        "note": "Return visits"
+      },
+      {
+        "date": "2026-12-08",
+        "minutes": 60,
+        "creditMinutes": 480,
+        "creditKind": "bethel",
+        "note": ""
+      }
+    ]
+  },
+  "totalsOverview": {
+    "contractVersion": 1,
+    "eligible": true,
+    "mode": "totals",
+    "serviceYear": 2027,
+    "serviceYears": [
+      2027,
+      2026
+    ],
+    "yearGoalHours": null,
+    "monthGoalHours": null,
+    "allowCredit": true,
+    "creditKinds": [
+      {
+        "kind": "ldc",
+        "label": "LDC (construction or maintenance)"
+      },
+      {
+        "kind": "bethel",
+        "label": "Bethel service"
+      },
+      {
+        "kind": "assembly",
+        "label": "Assembly or convention work"
+      },
+      {
+        "kind": "school",
+        "label": "Theocratic school"
+      },
+      {
+        "kind": "hlc",
+        "label": "Hospital Liaison Committee"
+      },
+      {
+        "kind": "other",
+        "label": "Other approved assignment"
+      }
+    ],
+    "today": "2026-12-13",
+    "months": [
+      {
+        "year": 2026,
+        "month": 9,
+        "minutes": 600,
+        "creditMinutes": 0,
+        "entries": [
+          {
+            "date": "2026-09-12",
+            "minutes": 600,
+            "creditMinutes": 0,
+            "creditKind": null,
+            "note": ""
+          }
+        ]
+      },
+      {
+        "year": 2026,
+        "month": 10,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2026,
+        "month": 11,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2026,
+        "month": 12,
+        "minutes": 390,
+        "creditMinutes": 480,
+        "entries": [
+          {
+            "date": "2026-12-03",
+            "minutes": 330,
+            "creditMinutes": 0,
+            "creditKind": null,
+            "note": "Return visits"
+          },
+          {
+            "date": "2026-12-08",
+            "minutes": 60,
+            "creditMinutes": 480,
+            "creditKind": "bethel",
+            "note": ""
+          }
+        ]
+      },
+      {
+        "year": 2027,
+        "month": 1,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2027,
+        "month": 2,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2027,
+        "month": 3,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2027,
+        "month": 4,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2027,
+        "month": 5,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2027,
+        "month": 6,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2027,
+        "month": 7,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      },
+      {
+        "year": 2027,
+        "month": 8,
+        "minutes": 0,
+        "creditMinutes": 0,
+        "entries": []
+      }
+    ],
+    "totalMinutes": 990,
+    "totalCreditMinutes": 480
+  },
+  "carryForwardRequest": {
+    "body": {
+      "year": 2026,
+      "month": 11
+    }
+  },
+  "carryForwardResponse": {
+    "contractVersion": 1,
+    "serviceYear": 2027,
+    "today": "2026-12-13",
+    "month": {
+      "year": 2026,
+      "month": 12,
+      "minutes": 150,
+      "creditMinutes": 180,
+      "entries": [
+        {
+          "date": "2026-12-01",
+          "minutes": 30,
+          "creditMinutes": 0,
+          "creditKind": null,
+          "note": ""
+        },
+        {
+          "date": "2026-12-02",
+          "minutes": 120,
+          "creditMinutes": 0,
+          "creditKind": null,
+          "note": ""
+        },
+        {
+          "date": "2026-12-05",
+          "minutes": 0,
+          "creditMinutes": 180,
+          "creditKind": "ldc",
+          "note": "Kingdom Hall maintenance"
+        }
+      ]
+    },
+    "totalMinutes": 1050,
+    "totalCreditMinutes": 240,
+    "carriedMinutes": 30,
+    "targetDate": "2026-12-01"
+  },
+  "refusals": {
+    "notEligible": {
+      "status": 403,
+      "body": {
+        "code": "clm_pioneer_hours_forbidden",
+        "message": "Pioneer hours are for regular and special pioneers, field missionaries and approved auxiliary pioneers.",
+        "data": {
+          "status": 403
+        }
+      }
+    },
+    "monthNotApproved": {
+      "status": 403,
+      "body": {
+        "code": "clm_pioneer_hours_month_not_approved",
+        "message": "You can only enter hours for months you are approved to auxiliary pioneer.",
+        "data": {
+          "status": 403
+        }
+      }
+    },
+    "creditNotAllowed": {
+      "status": 400,
+      "body": {
+        "code": "clm_pioneer_hours_credit_not_allowed",
+        "message": "Auxiliary pioneers do not enter credit hours.",
+        "data": {
+          "status": 400
+        }
+      }
+    },
+    "goalNotChangeable": {
+      "status": 400,
+      "body": {
+        "code": "clm_pioneer_hours_goal_not_changeable",
+        "message": "Only auxiliary pioneers can choose between 15 and 30 hours.",
+        "data": {
+          "status": 400
+        }
+      }
+    },
+    "invalidGoal": {
+      "status": 400,
+      "body": {
+        "code": "clm_pioneer_hours_invalid_goal",
+        "message": "Choose a monthly goal of 15 or 30 hours.",
+        "data": {
+          "status": 400
+        }
+      }
+    },
+    "noPerson": {
+      "status": 403,
+      "body": {
+        "code": "clm_participant_required",
+        "message": "This device is not linked to a participant.",
+        "data": {
+          "status": 403
+        }
+      }
+    },
+    "futureDate": {
+      "status": 400,
+      "body": {
+        "code": "clm_pioneer_hours_future_date",
+        "message": "You cannot enter hours for a day that has not come yet.",
+        "data": {
+          "status": 400
+        }
+      }
+    },
+    "dateOutOfRange": {
+      "status": 400,
+      "body": {
+        "code": "clm_pioneer_hours_date_out_of_range",
+        "message": "Pioneer hours are kept for this service year and the last one only.",
+        "data": {
+          "status": 400
+        }
+      }
+    },
+    "yearOutOfRange": {
+      "status": 400,
+      "body": {
+        "code": "clm_pioneer_hours_year_out_of_range",
+        "message": "Pioneer hours are kept for this service year and the last one only.",
+        "data": {
+          "status": 400
+        }
+      }
+    },
+    "empty": {
+      "status": 400,
+      "body": {
+        "code": "clm_pioneer_hours_empty",
+        "message": "Enter the hours or the credit hours for this day.",
+        "data": {
+          "status": 400
+        }
+      }
+    },
+    "emptyAuxiliary": {
+      "status": 400,
+      "body": {
+        "code": "clm_pioneer_hours_empty",
+        "message": "Enter the hours for this day.",
+        "data": {
+          "status": 400
+        }
+      }
+    },
+    "noteTooLong": {
+      "status": 400,
+      "body": {
+        "code": "clm_pioneer_hours_note_too_long",
+        "message": "The note can be at most 190 characters.",
+        "data": {
+          "status": 400
+        }
+      }
+    },
+    "invalidMinutes": {
+      "status": 400,
+      "body": {
+        "code": "clm_invalid_request",
+        "message": "minutes must be between 0 and 1440.",
+        "data": {
+          "status": 400
+        }
+      }
+    },
+    "creditKindRequired": {
+      "status": 400,
+      "body": {
+        "code": "clm_pioneer_hours_credit_kind_required",
+        "message": "Choose the assignment for the credit hours.",
+        "data": {
+          "status": 400
+        }
+      }
+    },
+    "invalidCreditKind": {
+      "status": 400,
+      "body": {
+        "code": "clm_invalid_request",
+        "message": "creditKind is not a known assignment.",
+        "data": {
+          "status": 400
+        }
+      }
+    },
+    "creditKindWithoutCredit": {
+      "status": 400,
+      "body": {
+        "code": "clm_invalid_request",
+        "message": "creditKind must be left out when there are no credit hours.",
+        "data": {
+          "status": 400
+        }
+      }
+    },
+    "creditLimit": {
+      "status": 409,
+      "body": {
+        "code": "clm_pioneer_hours_credit_limit",
+        "message": "Credit hours cannot be more than 55 hours in a month.",
+        "data": {
+          "status": 409
+        }
+      }
+    },
+    "noLeftover": {
+      "status": 400,
+      "body": {
+        "code": "clm_pioneer_hours_no_leftover",
+        "message": "There are no leftover minutes to carry forward for this month.",
+        "data": {
+          "status": 400
+        }
+      }
+    },
+    "dayLimit": {
+      "status": 409,
+      "body": {
+        "code": "clm_pioneer_hours_day_limit",
+        "message": "Carrying these minutes forward would pass 24 hours on the 1st of the next month.",
+        "data": {
+          "status": 409
+        }
+      }
+    }
+  }
+}

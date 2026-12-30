@@ -1,0 +1,96 @@
+{
+  "list": {
+    "contractVersion": 1,
+    "today": "2030-04-10",
+    "timeZone": "Africa/Johannesburg",
+    "groupId": 1,
+    "cards": [
+      {
+        "assignmentId": "asg-10",
+        "territoryId": "terr-1",
+        "groupId": 1,
+        "number": 10,
+        "locality": "Oak Ridge",
+        "territoryType": "letter_writing",
+        "groupLabel": "Group 1",
+        "allocationPurpose": "field_service",
+        "dateAssigned": "2030-01-05",
+        "dueDate": "2030-05-05",
+        "daysOut": 95,
+        "isDueSoon": true,
+        "isOverdue": false,
+        "hasPreview": false
+      }
+    ],
+    "requests": [
+      {
+        "id": "req-1",
+        "territoryId": null,
+        "territoryNumber": null,
+        "territoryLocality": null,
+        "territoryType": null,
+        "groupId": 1,
+        "status": "open",
+        "note": "Near home",
+        "createdAt": "2030-04-09 08:00:00",
+        "updatedAt": "2030-04-09 08:00:00",
+        "resolvedAt": null,
+        "participantId": "p-pub1",
+        "requesterName": "Sam Publisher"
+      }
+    ]
+  },
+  "card": {
+    "territoryId": "terr-1",
+    "number": 10,
+    "locality": "Oak Ridge",
+    "territoryType": "letter_writing",
+    "allocationType": "service_group",
+    "allocationPurpose": "field_service",
+    "responsibleLabel": "Group 1",
+    "assignedDate": null,
+    "estimatedCompletionDate": null,
+    "hasPreview": false,
+    "mapCard": null,
+    "highlightedRoads": [],
+    "contractVersion": 1,
+    "assignmentId": "asg-10",
+    "dateAssigned": "2030-01-05",
+    "dueDate": "2030-05-05",
+    "daysOut": 95,
+    "isDueSoon": true,
+    "isOverdue": false
+  },
+  "returnRequestBody": { "dateCompleted": "2030-04-10" },
+  "returned": {
+    "assignment": {
+      "id": "asg-10",
+      "territoryId": "terr-1",
+      "groupId": 1,
+      "territoryNumber": 10,
+      "territoryLocality": "Oak Ridge",
+      "dateAssigned": "2030-01-05",
+      "dateCompleted": "2030-04-10"
+    }
+  },
+  "requestBody": { "note": "Near home" },
+  "requested": {
+    "request": {
+      "id": "req-1",
+      "territoryId": null,
+      "territoryNumber": null,
+      "territoryLocality": null,
+      "territoryType": null,
+      "groupId": 1,
+      "participantId": "p-pub1",
+      "status": "open",
+      "note": "Near home",
+      "createdAt": "2030-04-09 08:00:00",
+      "updatedAt": "2030-04-09 08:00:00",
+      "resolvedAt": null
+    }
+  },
+  "publishers": [
+    { "id": "p-pub1", "name": "Sam Publisher", "groupId": 1 }
+  ]
+}

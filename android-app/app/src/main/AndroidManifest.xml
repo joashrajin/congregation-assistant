@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- This notification worker is short-lived and never enters foreground
+         mode, so remove WorkManager's optional foreground-service capability. -->
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE"
+        tools:node="remove" />
+
+    <uses-feature
+        android:name="android.hardware.camera.any"
+        android:required="false" />
+
+    <application
+        android:allowBackup="false"
+        android:allowCrossUidActivitySwitchFromBelow="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/full_backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.CongregationAssistant"
+        android:usesCleartextTraffic="false"
+        tools:ignore="UnusedAttribute">
+
+        <!-- The window is edge-to-edge, so the keyboard never resizes it.
+             adjustResize stops Android panning the whole window up instead,
+             which pushed screens under the status bar; the screens end their
+             own content where the keyboard begins. -->
+        <activity
+            android:name=".MainActivity"
+            android:allowTaskReparenting="false"
+            android:exported="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Connect links. Each congregation's site is on its own domain, so
+                 verified App Links cannot cover them. The site's connect page
+                 opens this only through an intent: link that names this
+                 package, so no other app claiming the scheme receives the code.
+                 The app shows the website and waits for a tap before it pairs.
+                 verify_distributable_apk.py pins this filter exactly. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="connect"
+                    android:scheme="congregation-assistant" />
+            </intent-filter>
+        </activity>
+
+        <!-- Serves one staged report PDF (cache/shared-reports) to the share sheet.
+             Not exported: access is granted per Intent with a temporary read permission. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.reportfiles"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/report_file_paths" />
+        </provider>
+
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            tools:node="remove" />
+
+        <!-- adb-triggered WorkManager diagnostics are not a production feature. -->
+        <receiver
+            android:name="androidx.work.impl.diagnostics.DiagnosticsReceiver"
+            tools:node="remove" />
+
+        <!-- Hears the push library inside this app: a push address from Google,
+             and a push, which says only which kind of notice it is. The library's
+             own receiver is the exported one, and only Google Play services holds
+             the permission it asks for. -->
+        <receiver
+            android:name=".notifications.push.PushEventReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.NEW_ENDPOINT" />
+                <action android:name="org.unifiedpush.android.connector.MESSAGE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- These protected, infrequent system broadcasts re-base the
+             duration-backed WorkManager chain onto the new wall clock. -->
+        <receiver
+            android:name=".notifications.ParticipantNotificationClockChangeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

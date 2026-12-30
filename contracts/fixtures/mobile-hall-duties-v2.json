@@ -1,0 +1,115 @@
+{
+  "_comment": "Hall cleaning and gardening contract (plugin 0.1.200, app 0.42.0), shared by the plugin (Hall_Duties.php, Mobile.php, Mobile_Routes.php, Hall_Rota_Link.php), the Android app (MobileApiClient, JsonCodec) and the iPhone/iPad web app (participant-web-core-v1.mjs, participant-web-app.mjs, admin-web-app.mjs). Every signed route uses the existing schedule:read / session:self scopes; the server rechecks the Coordinator or cleaning-coordinator right on every change. A duty is held by one of our groups or by another congregation at the hall: another congregation's week keeps groupId null and shared true, with that congregation's own label, so apps before 0.42.0 still show its name; congregationId says which one. A save sends a group id, {\"congregationId\": n} or null; \"shared\" from an older app is accepted only when it leaves the week with the congregation that has it, or when exactly one other congregation is listed. Keys and formats here must match what each side sends and reads.",
+  "routes": {
+    "plan": { "method": "GET", "path": "/clm-mobile/v1/hall-duties", "queryKeys": ["from", "weeks"] },
+    "save": {
+      "method": "PUT",
+      "path": "/clm-mobile/v1/hall-duties",
+      "bodyKeys": ["weeks"],
+      "weekKeys": ["weekStart", "cleaning", "gardening"]
+    },
+    "fill": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/hall-duties/fill",
+      "bodyKeys": ["from", "weeks", "duties", "pattern"]
+    },
+    "rotaPdf": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/hall-duties/rota-pdf",
+      "queryKeys": ["from", "weeks"],
+      "fileNamePattern": "^clm-hall-rota-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{1,2}-weeks?\\.pdf$"
+    },
+    "view": { "method": "POST", "path": "/clm-mobile/v1/hall-rota", "bodyKeys": ["key"] }
+  },
+  "limits": {
+    "maxWeeks": 60,
+    "maxCongregations": 4,
+    "maxPattern": 10,
+    "nameMaxChars": 120
+  },
+  "today": "2026-10-14",
+  "ownCongregation": "Riverside Demo Congregation",
+  "plan": {
+    "canEdit": true,
+    "ownGroupId": 1,
+    "from": "2026-10-12",
+    "thisWeek": "2026-10-12",
+    "weeks": [
+      {
+        "weekStart": "2026-10-12",
+        "cleaning": { "groupId": 1, "shared": false, "label": "Group 1", "congregationId": null },
+        "gardening": { "groupId": null, "shared": true, "label": "Lakeside Demo Congregation", "congregationId": 1 }
+      },
+      {
+        "weekStart": "2026-10-19",
+        "cleaning": { "groupId": null, "shared": true, "label": "Hillview Demo Congregation", "congregationId": 2 },
+        "gardening": { "groupId": null, "shared": true, "label": "Hillview Demo Congregation", "congregationId": 2 }
+      },
+      {
+        "weekStart": "2026-10-26",
+        "cleaning": { "groupId": 3, "shared": false, "label": "Old group", "congregationId": null },
+        "gardening": null
+      },
+      {
+        "weekStart": "2026-11-02",
+        "cleaning": null,
+        "gardening": null
+      }
+    ],
+    "groups": [
+      { "id": 1, "label": "Group 1" },
+      { "id": 2, "label": "Group 2" }
+    ],
+    "congregations": [
+      { "id": 1, "name": "Lakeside Demo Congregation" },
+      { "id": 2, "name": "Hillview Demo Congregation" }
+    ],
+    "sharedCongregation": "Another congregation (update the app)"
+  },
+  "stored": [
+    { "weekStart": "2026-10-12", "duty": "cleaning", "groupId": 1, "congregationId": null },
+    { "weekStart": "2026-10-12", "duty": "gardening", "groupId": null, "congregationId": 1 },
+    { "weekStart": "2026-10-19", "duty": "cleaning", "groupId": null, "congregationId": 2 },
+    { "weekStart": "2026-10-19", "duty": "gardening", "groupId": null, "congregationId": 2 },
+    { "weekStart": "2026-10-26", "duty": "cleaning", "groupId": 3, "congregationId": null }
+  ],
+  "save": {
+    "weeks": [
+      { "weekStart": "2026-11-02", "cleaning": 2, "gardening": { "congregationId": 2 } },
+      { "weekStart": "2026-10-26", "cleaning": 3, "gardening": null }
+    ]
+  },
+  "legacy": {
+    "_comment": "What an app before 0.42.0 may send as \"shared\", with the hall's congregations as in plan.congregations (two listed).",
+    "keepsTheCongregation": { "weeks": [{ "weekStart": "2026-10-12", "cleaning": 1, "gardening": "shared" }] },
+    "refused": {
+      "request": { "weeks": [{ "weekStart": "2026-11-02", "cleaning": "shared", "gardening": null }] },
+      "status": 409,
+      "code": "clm_app_update_required"
+    }
+  },
+  "fill": {
+    "request": {
+      "from": "2026-10-26",
+      "weeks": 4,
+      "duties": ["cleaning", "gardening"],
+      "pattern": [2, { "congregationId": 1 }]
+    },
+    "filled": 7
+  },
+  "view": {
+    "request": { "key": "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE" },
+    "response": {
+      "congregation": "Riverside Demo Congregation",
+      "congregations": ["Riverside Demo Congregation", "Lakeside Demo Congregation", "Hillview Demo Congregation"],
+      "from": "2026-10-12",
+      "thisWeek": "2026-10-12",
+      "weeks": [
+        { "weekStart": "2026-10-12", "cleaning": "Riverside Demo Congregation", "gardening": "Lakeside Demo Congregation" },
+        { "weekStart": "2026-10-19", "cleaning": "Hillview Demo Congregation", "gardening": "Hillview Demo Congregation" },
+        { "weekStart": "2026-10-26", "cleaning": "Riverside Demo Congregation", "gardening": null },
+        { "weekStart": "2026-11-02", "cleaning": null, "gardening": null }
+      ]
+    }
+  }
+}

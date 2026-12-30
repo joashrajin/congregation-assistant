@@ -1,0 +1,67 @@
+version: 2
+
+updates:
+  # The root package.json holds only the WordPress plugin's JavaScript checks
+  # (eslint, tsc, vitest).
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      plugin-js-tooling:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # The types follow the Node release line CI and the clm-ci image run, 24
+      # (see the engines field in package.json); move both together by hand.
+      - dependency-name: "@types/node"
+        update-types:
+          - version-update:semver-major
+    open-pull-requests-limit: 3
+
+  # Dependabot changes version numbers but cannot run Gradle, so it leaves
+  # android-app/gradle/verification-metadata.xml as it was. Every Android check
+  # on one of these pull requests therefore stops with "Dependency verification
+  # failed" until someone runs android-app/scripts/update-dependency-verification.sh
+  # on the branch, reads the diff and pushes it. That is deliberate: a person
+  # decides which new files the build trusts. See android-app/DISTRIBUTION.md,
+  # "Pinned build dependencies".
+  - package-ecosystem: gradle
+    directory: /android-app
+    schedule:
+      interval: monthly
+    groups:
+      android-mobile-dependencies:
+        patterns:
+          - "*"
+    ignore:
+      # The fragment constraint in app/build.gradle.kts stays on 1.8.x on
+      # purpose: 1.9.x also moves androidx.tracing underneath Compose. Move
+      # it by hand, with the comment there.
+      - dependency-name: "androidx.fragment:fragment"
+        versions:
+          - ">= 1.9.0"
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: composer
+    directory: /wordpress-plugin/clm-overseer-suite
+    schedule:
+      interval: monthly
+    groups:
+      mobile-backend-dependencies:
+        patterns:
+          - "*"
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      workflow-actions:
+        patterns:
+          - "*"
+    open-pull-requests-limit: 3

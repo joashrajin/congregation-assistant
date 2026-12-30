@@ -1,0 +1,128 @@
+{
+  "_comment": "Personal notification inbox for connected participant devices and linked administrator devices (since plugin 0.1.224, app 0.62.0). Reuses assignments:self for signed requests and uses a per-device opaque token in POST /inbox/version for unsigned background polling.",
+  "routes": {
+    "list": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/inbox",
+      "scope": "assignments:self"
+    },
+    "markRead": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/inbox/{notificationId}/read",
+      "scope": "assignments:self",
+      "bodyKeys": []
+    },
+    "markAllRead": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/inbox/read-all",
+      "scope": "assignments:self",
+      "bodyKeys": []
+    },
+    "version": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/inbox/version",
+      "auth": "public",
+      "bodyKeys": ["token"]
+    }
+  },
+  "inbox": {
+    "items": [
+      {
+        "id": "notif-report-1",
+        "kind": "report_submitted",
+        "category": "field_service_report",
+        "title": "Field service report",
+        "body": "Jane Smith sent her report for November 2026.",
+        "targetTab": "field_service",
+        "occurrenceDate": null,
+        "previousDate": null,
+        "month": 11,
+        "year": 2026,
+        "createdAt": "2026-12-01T08:15:00Z",
+        "readAt": null
+      },
+      {
+        "id": "notif-assigned-1",
+        "kind": "assignment_assigned",
+        "category": "midweek_part",
+        "title": "New assignment",
+        "body": "Bible Reading on Thu 10 Dec 2026.",
+        "targetTab": "assignments",
+        "occurrenceDate": "2026-12-10",
+        "previousDate": null,
+        "month": null,
+        "year": null,
+        "createdAt": "2026-12-01T09:00:00Z",
+        "readAt": null
+      },
+      {
+        "id": "notif-moved-1",
+        "kind": "assignment_moved",
+        "category": "public_talk",
+        "title": "Assignment moved",
+        "body": "Public talk speaker (No. 12 — Living in Peace) moved from Sun 13 Dec 2026 to Sun 20 Dec 2026.",
+        "targetTab": "assignments",
+        "occurrenceDate": "2026-12-20",
+        "previousDate": "2026-12-13",
+        "month": null,
+        "year": null,
+        "createdAt": "2026-12-01T10:30:00Z",
+        "readAt": null
+      },
+      {
+        "id": "notif-removed-1",
+        "kind": "assignment_removed",
+        "category": "away_talk",
+        "title": "Assignment removed",
+        "body": "You are no longer assigned to Away talk at Westbrook (No. 8 — Seek Peace) on Sun 27 Dec 2026.",
+        "targetTab": "assignments",
+        "occurrenceDate": "2026-12-27",
+        "previousDate": null,
+        "month": null,
+        "year": null,
+        "createdAt": "2026-11-30T14:20:00Z",
+        "readAt": "2026-11-30T16:00:00Z"
+      }
+    ],
+    "unreadCount": 3,
+    "version": "9f86d081884c7d659a2feaa0c55ad015",
+    "versionToken": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "requestNotices": {
+    "_comment": "What the people who can answer a request get (since plugin 0.1.297): 'publisher_request' when a publisher can't do a part (the category is the part's own) and 'territory_request' when a territory card was asked for. The id has 64 characters. The app opens More > Requests, or the Card requests in Territories; targetTab stays 'assignments' for apps from before these kinds. An unread item is gone from the next answer once the request is answered or withdrawn.",
+    "items": [
+      {
+        "id": "0123456789abcdef0123456789abcde-0123456789abcdef0123456789abcdef",
+        "kind": "publisher_request",
+        "category": "midweek_part",
+        "title": "A publisher can’t do a part",
+        "body": "Ada Example can’t do Bible Reading (Student) on Thu 24 Jan 2030.",
+        "targetTab": "assignments",
+        "occurrenceDate": "2030-01-24",
+        "previousDate": null,
+        "month": null,
+        "year": null,
+        "createdAt": "2030-01-07T08:00:00Z",
+        "readAt": null
+      },
+      {
+        "id": "fedcba9876543210fedcba987654321-0123456789abcdef0123456789abcdef",
+        "kind": "territory_request",
+        "category": "territory",
+        "title": "Territory card request",
+        "body": "Group 1 asked for Territory 11 (Oak Ridge).",
+        "targetTab": "assignments",
+        "occurrenceDate": null,
+        "previousDate": null,
+        "month": null,
+        "year": null,
+        "createdAt": "2030-01-07T08:00:00Z",
+        "readAt": null
+      }
+    ],
+    "unreadCount": 2
+  },
+  "versionResponse": {
+    "version": "9f86d081884c7d659a2feaa0c55ad015"
+  }
+}

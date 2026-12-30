@@ -1,0 +1,422 @@
+{
+  "_comment": "Connect links, shared by the plugin (Mobile.php, admin-app.js, connect-link.js) and the Android app (PairingPayloadParser, JsonCodec). Keys and formats here must match what each side sends and reads. Since plugin 0.1.230 (app 0.64.0) the Coordinator's or Secretary's phone can also make a one-time code for the iPhone/iPad web app through the same route (webRequest -> createdWeb), and the overview says whether the site offers them (overviewSince0_1_230). Plugin 0.1.230 also combines the two kinds of connection: the maker picks the person and the device, and WordPress decides whether the code or link is for an administrator (a publisher linked to a Coordinator, Secretary or Service Overseer account, or to a Group Overseer who coordinates public talks) or a publisher (everyone else). See combined*.",
+  "server": "https://example.test/wp-json/clm-mobile/v1",
+  "code": "L0MuPH8fwzOUTnF3-wh_HUNN2RRLdv4a6M11M5f7kqA",
+  "link": "https://example.test/clm/connect/#c=L0MuPH8fwzOUTnF3-wh_HUNN2RRLdv4a6M11M5f7kqA&r=%2Fwp-json%2Fclm-mobile%2Fv1",
+  "appLink": "congregation-assistant://connect?server=https%3A%2F%2Fexample.test%2Fwp-json%2Fclm-mobile%2Fv1&code=L0MuPH8fwzOUTnF3-wh_HUNN2RRLdv4a6M11M5f7kqA",
+  "created": {
+    "id": "0f7c1b2a-5d4e-4c3b-9a8f-7e6d5c4b3a21",
+    "url": "https://example.test/clm/connect/#c=L0MuPH8fwzOUTnF3-wh_HUNN2RRLdv4a6M11M5f7kqA&r=%2Fwp-json%2Fclm-mobile%2Fv1",
+    "expiresAt": "2030-01-02 12:00:00",
+    "participantName": "Jordan Ellis"
+  },
+  "overview": {
+    "people": [
+      {
+        "id": "participant-1",
+        "displayName": "Jordan Ellis",
+        "groupLabel": "Group 1"
+      },
+      {
+        "id": "participant-2",
+        "displayName": "Alex Mokoena",
+        "groupLabel": "Group 2"
+      }
+    ],
+    "links": [
+      {
+        "id": "0f7c1b2a-5d4e-4c3b-9a8f-7e6d5c4b3a21",
+        "participantId": "participant-1",
+        "participantName": "Jordan Ellis",
+        "groupLabel": "Group 1",
+        "createdByName": "Sam Secretary",
+        "createdAt": "2030-01-01 12:00:00",
+        "expiresAt": "2030-01-02 12:00:00",
+        "usedAt": null,
+        "revokedAt": null,
+        "revokedByName": null,
+        "status": "waiting"
+      },
+      {
+        "id": "link-used",
+        "participantId": "participant-2",
+        "participantName": "Alex Mokoena",
+        "groupLabel": "Group 2",
+        "createdByName": "Chris Coordinator",
+        "createdAt": "2030-01-01 09:00:00",
+        "expiresAt": "2030-01-02 09:00:00",
+        "usedAt": "2030-01-01 09:20:00",
+        "revokedAt": null,
+        "revokedByName": null,
+        "status": "used"
+      },
+      {
+        "id": "link-revoked",
+        "participantId": "participant-2",
+        "participantName": "Alex Mokoena",
+        "groupLabel": "Group 2",
+        "createdByName": "Sam Secretary",
+        "createdAt": "2030-01-01 08:00:00",
+        "expiresAt": "2030-01-02 08:00:00",
+        "usedAt": null,
+        "revokedAt": "2030-01-01 08:05:00",
+        "revokedByName": "Chris Coordinator",
+        "status": "revoked"
+      },
+      {
+        "id": "link-expired",
+        "participantId": "participant-1",
+        "participantName": "Jordan Ellis",
+        "groupLabel": "Group 1",
+        "createdByName": null,
+        "createdAt": "2029-12-31 07:00:00",
+        "expiresAt": "2030-01-01 07:00:00",
+        "usedAt": null,
+        "revokedAt": null,
+        "revokedByName": null,
+        "status": "expired"
+      }
+    ]
+  },
+  "webRequest": {
+    "participantId": "participant-1",
+    "clientType": "web"
+  },
+  "createdWeb": {
+    "id": "6b1d9e2f-3c4a-4b5d-8e6f-7a8b9c0d1e2f",
+    "clientType": "web",
+    "kind": "publisher",
+    "code": "7KQ4M9X2B6TD",
+    "appUrl": "https://example.test/clm/app/",
+    "expiresAt": "2030-01-02 12:00:00",
+    "participantName": "Jordan Ellis"
+  },
+  "iphoneShareText": "Open the address below in Safari on your iPhone or iPad. Tap Share, then Add to Home Screen. Open Cong. Assistant from your Home Screen and enter the code. Or copy this message, press and hold in the code box and tap Paste.\n\nWeb app address: https://example.test/clm/app/\nConnection code: 7KQ4-M9X2-B6TD\n\nIt works once and expires in 24 hours.",
+  "iphoneShareTextFromAndroid": "Open the address below in Safari on your iPhone or iPad. Tap Share, then Add to Home Screen. Open Cong. Assistant from your Home Screen and enter the code. Or copy this message, press and hold in the code box and tap Paste.\n\nWeb app address: https://example.test/clm/app/\nOne-time code: 7KQ4-M9X2-B6TD\n\nIt works once and expires in 24 hours.",
+  "onboardingCopy": {
+    "webCodeLabel": "Connection code",
+    "webCodeFieldPrefix": "Connection code:",
+    "legacyWebCodeFieldPrefix": "One-time code:",
+    "adminModeLabel": "Administrator",
+    "adminConnectionHeading": "Administrator connection",
+    "participantModeLabel": "Participant",
+    "participantConnectionHeading": "Participant connection",
+    "webCodeHowTo": "Open the address below in Safari on your iPhone or iPad. Tap Share, then Add to Home Screen. Open Cong. Assistant from your Home Screen and enter the code. Or copy this message, press and hold in the code box and tap Paste.",
+    "webCodeAddressLabel": "Web app address",
+    "webCodeExpiryText": "It works once and expires in 24 hours.",
+    "unpairedPrompt": "Enter the connection code from your administrator.",
+    "recovery": {
+      "refreshNotRotated": "The congregation server could not refresh this device's secure connection right now. Wait a moment, then try again.",
+      "provisionalDamaged": "The saved connection setup on this device could not be finished safely. Reset the saved connection below, then ask an administrator to check connected devices in WordPress and give you a new connection code."
+    },
+    "forbiddenTerms": [
+      "unsafe clock lease",
+      "rotate the secure connection",
+      "43-character code"
+    ]
+  },
+  "overviewSince0_1_230": {
+    "people": [
+      {
+        "id": "participant-1",
+        "displayName": "Jordan Ellis",
+        "groupLabel": "Group 1"
+      },
+      {
+        "id": "participant-2",
+        "displayName": "Alex Mokoena",
+        "groupLabel": "Group 2"
+      }
+    ],
+    "links": [
+      {
+        "id": "0f7c1b2a-5d4e-4c3b-9a8f-7e6d5c4b3a21",
+        "participantId": "participant-1",
+        "participantName": "Jordan Ellis",
+        "groupLabel": "Group 1",
+        "createdByName": "Sam Secretary",
+        "createdAt": "2030-01-01 12:00:00",
+        "expiresAt": "2030-01-02 12:00:00",
+        "usedAt": null,
+        "revokedAt": null,
+        "revokedByName": null,
+        "status": "waiting",
+        "clientType": "android"
+      },
+      {
+        "id": "code-waiting",
+        "participantId": "participant-2",
+        "participantName": "Alex Mokoena",
+        "groupLabel": "Group 2",
+        "createdByName": "Sam Secretary",
+        "createdAt": "2030-01-01 11:00:00",
+        "expiresAt": "2030-01-02 11:00:00",
+        "usedAt": null,
+        "revokedAt": null,
+        "revokedByName": null,
+        "status": "waiting",
+        "clientType": "web"
+      },
+      {
+        "id": "link-used",
+        "participantId": "participant-2",
+        "participantName": "Alex Mokoena",
+        "groupLabel": "Group 2",
+        "createdByName": "Chris Coordinator",
+        "createdAt": "2030-01-01 09:00:00",
+        "expiresAt": "2030-01-02 09:00:00",
+        "usedAt": "2030-01-01 09:20:00",
+        "revokedAt": null,
+        "revokedByName": null,
+        "status": "used",
+        "clientType": "android"
+      },
+      {
+        "id": "link-revoked",
+        "participantId": "participant-2",
+        "participantName": "Alex Mokoena",
+        "groupLabel": "Group 2",
+        "createdByName": "Sam Secretary",
+        "createdAt": "2030-01-01 08:00:00",
+        "expiresAt": "2030-01-02 08:00:00",
+        "usedAt": null,
+        "revokedAt": "2030-01-01 08:05:00",
+        "revokedByName": "Chris Coordinator",
+        "status": "revoked",
+        "clientType": "android"
+      },
+      {
+        "id": "link-expired",
+        "participantId": "participant-1",
+        "participantName": "Jordan Ellis",
+        "groupLabel": "Group 1",
+        "createdByName": null,
+        "createdAt": "2029-12-31 07:00:00",
+        "expiresAt": "2030-01-01 07:00:00",
+        "usedAt": null,
+        "revokedAt": null,
+        "revokedByName": null,
+        "status": "expired",
+        "clientType": "android"
+      }
+    ],
+    "webCodes": true
+  },
+  "notes": [
+    "POST /clm-mobile/v1/connect-links takes {participantId} or {participantId, clientType}; clientType is 'android' (an Android connect link) or, since plugin 0.1.230, 'web' (a one-time code for the iPhone/iPad web app). A body without clientType is an app before 0.64.0: a publisher gets the link in exactly created's four keys, and an administrator is refused (combined.refusals.olderAppForAdministrator, 426). With clientType the answer also says the kind: createdPublisherLink or createdAdminLink for 'android', createdWeb or createdAdminWeb for 'web' (see combined). WordPress's own POST /clm/v1/mobile/connect-links takes {participantId, clientType: 'android'} and answers the same way; a page from before 0.1.230 sends {participantId} and is answered as an older app is. Only the Coordinator's or Secretary's administrator phone may call the phone route, as for links (403 forbidden otherwise); no scope is added.",
+    "A publisher's web code is an ordinary participant pairing grant for the web app (client_type web, the web participant scopes; an administrator's is an administrator grant, see combined), counted, listed and revoked with the connect links, and it works once until it expires 24 hours later. code is the 12-character Crockford code (no I, L, O or U); clients show it as XXXX-XXXX-XXXX. appUrl is the site's web app address (Participant_Web_App::app_url()); clients refuse an appUrl on another site than the one the phone is connected to, and revoke the code.",
+    "When the site cannot serve the web app (no HTTPS canonical address or plain permalinks) the overview says webCodes false and a web request gets 409 participant_web_configuration_required. Older plugins send neither webCodes nor clientType: clients read a missing webCodes as false and a missing clientType as android, and never send clientType to such a plugin.",
+    "iphoneShareText is exactly what WordPress and the administrator web app share or copy for createdWeb: its code line says 'Connection code:' (onboardingCopy.webCodeFieldPrefix). iphoneShareTextFromAndroid is exactly what the Android app shares or copies: the same message, but its code line keeps the older words 'One-time code:' (onboardingCopy.legacyWebCodeFieldPrefix). The app and each site's plugin are updated separately, and the web app of plugin 0.1.299 and older finds a code in a pasted message only after 'One-time code:'. Android may change to 'Connection code:' only once every site runs a plugin whose web app reads both. The newer web app reads both when the message is pasted into its code box, and no other line of either message contains 'connection code:' or 'one-time code:'."
+  ],
+  "combined": {
+    "_comment": "The combined flow (plugin 0.1.230, app 0.64.0). A new app sends clientType ('android' or 'web') on every create once the overview carries the webCodes key (any 0.1.230 plugin); with an older plugin it sends the old {participantId} body and offers neither iPhone/iPad codes nor administrator links. The server decides the kind from the person; clients only show it.",
+    "overviewAsSecretary": {
+      "people": [
+        {
+          "id": "participant-1",
+          "displayName": "Jordan Ellis",
+          "groupLabel": "Group 1",
+          "kind": "publisher",
+          "available": true
+        },
+        {
+          "id": "participant-2",
+          "displayName": "Alex Mokoena",
+          "groupLabel": "Group 2",
+          "kind": "publisher",
+          "available": true
+        },
+        {
+          "id": "participant-3",
+          "displayName": "Sam Secretary",
+          "groupLabel": "Group 1",
+          "kind": "administrator",
+          "roleLabel": "Secretary",
+          "available": true
+        },
+        {
+          "id": "participant-4",
+          "displayName": "Chris Coordinator",
+          "groupLabel": "Group 2",
+          "kind": "administrator",
+          "roleLabel": "Coordinator",
+          "available": false,
+          "reason": "Only the Coordinator can connect another administrator's app."
+        }
+      ],
+      "links": [
+        {
+          "id": "admin-link-waiting",
+          "participantId": "participant-3",
+          "participantName": "Sam Secretary",
+          "groupLabel": "Group 1",
+          "createdByName": "Sam Secretary",
+          "createdAt": "2030-01-01 12:30:00",
+          "expiresAt": "2030-01-02 12:30:00",
+          "usedAt": null,
+          "revokedAt": null,
+          "revokedByName": null,
+          "status": "waiting",
+          "clientType": "android",
+          "kind": "administrator",
+          "roleLabel": "Secretary"
+        },
+        {
+          "id": "0f7c1b2a-5d4e-4c3b-9a8f-7e6d5c4b3a21",
+          "participantId": "participant-1",
+          "participantName": "Jordan Ellis",
+          "groupLabel": "Group 1",
+          "createdByName": "Sam Secretary",
+          "createdAt": "2030-01-01 12:00:00",
+          "expiresAt": "2030-01-02 12:00:00",
+          "usedAt": null,
+          "revokedAt": null,
+          "revokedByName": null,
+          "status": "waiting",
+          "clientType": "android",
+          "kind": "publisher"
+        },
+        {
+          "id": "code-waiting",
+          "participantId": "participant-2",
+          "participantName": "Alex Mokoena",
+          "groupLabel": "Group 2",
+          "createdByName": "Sam Secretary",
+          "createdAt": "2030-01-01 11:00:00",
+          "expiresAt": "2030-01-02 11:00:00",
+          "usedAt": null,
+          "revokedAt": null,
+          "revokedByName": null,
+          "status": "waiting",
+          "clientType": "web",
+          "kind": "publisher"
+        },
+        {
+          "id": "link-used",
+          "participantId": "participant-2",
+          "participantName": "Alex Mokoena",
+          "groupLabel": "Group 2",
+          "createdByName": "Chris Coordinator",
+          "createdAt": "2030-01-01 09:00:00",
+          "expiresAt": "2030-01-02 09:00:00",
+          "usedAt": "2030-01-01 09:20:00",
+          "revokedAt": null,
+          "revokedByName": null,
+          "status": "used",
+          "clientType": "android",
+          "kind": "publisher"
+        },
+        {
+          "id": "link-revoked",
+          "participantId": "participant-2",
+          "participantName": "Alex Mokoena",
+          "groupLabel": "Group 2",
+          "createdByName": "Sam Secretary",
+          "createdAt": "2030-01-01 08:00:00",
+          "expiresAt": "2030-01-02 08:00:00",
+          "usedAt": null,
+          "revokedAt": "2030-01-01 08:05:00",
+          "revokedByName": "Chris Coordinator",
+          "status": "revoked",
+          "clientType": "android",
+          "kind": "publisher"
+        },
+        {
+          "id": "link-expired",
+          "participantId": "participant-1",
+          "participantName": "Jordan Ellis",
+          "groupLabel": "Group 1",
+          "createdByName": null,
+          "createdAt": "2029-12-31 07:00:00",
+          "expiresAt": "2030-01-01 07:00:00",
+          "usedAt": null,
+          "revokedAt": null,
+          "revokedByName": null,
+          "status": "expired",
+          "clientType": "android",
+          "kind": "publisher"
+        }
+      ],
+      "webCodes": true
+    },
+    "overviewAsSecretaryNote": "Seen from the Secretary's phone: Sam Secretary (himself) is available as an administrator; Chris Coordinator is an administrator but unavailable, because only an exact Coordinator may make an administrator code or link for another person. From the Coordinator's phone every person is available. kind, roleLabel (administrator only), available and reason (only when unavailable) are on every person; kind and roleLabel (administrator only) on every row. Older apps ignore these keys.",
+    "elderAsServiceOverseer": {
+      "id": "participant-1",
+      "displayName": "Jordan Ellis",
+      "groupLabel": "Group 1",
+      "kind": "publisher",
+      "available": false,
+      "reason": "Only the Coordinator or the Secretary can connect an elder's app, because it opens shepherding notes."
+    },
+    "publisherLinkRequest": {
+      "participantId": "participant-1",
+      "clientType": "android"
+    },
+    "createdPublisherLink": {
+      "id": "0f7c1b2a-5d4e-4c3b-9a8f-7e6d5c4b3a21",
+      "url": "https://example.test/clm/connect/#c=L0MuPH8fwzOUTnF3-wh_HUNN2RRLdv4a6M11M5f7kqA&r=%2Fwp-json%2Fclm-mobile%2Fv1",
+      "expiresAt": "2030-01-02 12:00:00",
+      "participantName": "Jordan Ellis",
+      "clientType": "android",
+      "kind": "publisher"
+    },
+    "adminLinkRequest": {
+      "participantId": "participant-3",
+      "clientType": "android"
+    },
+    "adminCode": "Xq7vB2nP9sLk4TzR8wYc1mHd6fJg3eUa5oNi0QbVtCs",
+    "createdAdminLink": {
+      "id": "3c2b1a09-8f7e-4d6c-9b5a-4e3d2c1b0a99",
+      "url": "https://example.test/clm/connect/#c=Xq7vB2nP9sLk4TzR8wYc1mHd6fJg3eUa5oNi0QbVtCs&r=%2Fwp-json%2Fclm-mobile%2Fv1&m=a",
+      "expiresAt": "2030-01-02 12:30:00",
+      "participantName": "Sam Secretary",
+      "clientType": "android",
+      "kind": "administrator",
+      "roleLabel": "Secretary"
+    },
+    "adminAppLink": "congregation-assistant://connect?server=https%3A%2F%2Fexample.test%2Fwp-json%2Fclm-mobile%2Fv1&code=Xq7vB2nP9sLk4TzR8wYc1mHd6fJg3eUa5oNi0QbVtCs&mode=admin",
+    "adminWebRequest": {
+      "participantId": "participant-3",
+      "clientType": "web"
+    },
+    "createdAdminWeb": {
+      "id": "5e4d3c2b-1a09-4f8e-8d7c-6b5a4e3d2c1b",
+      "clientType": "web",
+      "kind": "administrator",
+      "roleLabel": "Secretary",
+      "code": "4HJ8K2MP7QRT",
+      "appUrl": "https://example.test/clm/app/",
+      "expiresAt": "2030-01-02 12:30:00",
+      "participantName": "Sam Secretary"
+    },
+    "adminShareText": "Open the address below in Safari on your iPhone or iPad. Tap Share, then Add to Home Screen. Open Cong. Assistant from your Home Screen and enter the code. Or copy this message, press and hold in the code box and tap Paste.\n\nWeb app address: https://example.test/clm/app/\nConnection code: 4HJ8-K2MP-7QRT\n\nIt works once and expires in 24 hours.",
+    "adminShareTextFromAndroid": "Open the address below in Safari on your iPhone or iPad. Tap Share, then Add to Home Screen. Open Cong. Assistant from your Home Screen and enter the code. Or copy this message, press and hold in the code box and tap Paste.\n\nWeb app address: https://example.test/clm/app/\nOne-time code: 4HJ8-K2MP-7QRT\n\nIt works once and expires in 24 hours.",
+    "refusals": {
+      "olderAppForAdministrator": {
+        "status": 426,
+        "code": "administrator_needs_new_app",
+        "when": "a body without clientType (an app before 0.64.0) names a person whose kind is administrator; nothing is created"
+      },
+      "anotherAdministrator": {
+        "status": 403,
+        "code": "connect_administrator_forbidden",
+        "when": "a maker who is not an exact Coordinator names another person whose kind is administrator; nothing is created"
+      },
+      "publisherOpensMore": {
+        "status": 403,
+        "code": "forbidden",
+        "reasons": {
+          "elder": "Only the Coordinator or the Secretary can connect an elder's app, because it opens shepherding notes.",
+          "household": "Only the Coordinator or the Secretary can connect the app of a family's contact, because it opens the family's emergency details."
+        },
+        "when": "since plugin 0.1.333, a maker names a publisher whose own app opens more than the maker's role does: an elder (anyone but the Coordinator and the Secretary), or a family's contact or whoever may report for the family (a maker without the emergency permissions); nothing is created. The people list gives such a publisher available false with the same reason. forbidden is the code apps and pages from before 0.1.333 already explain."
+      }
+    },
+    "notes": [
+      "kind is decided only by WordPress: administrator when the publisher is linked (User_Links) to an account whose congregation role is Coordinator, Secretary or Service Overseer and admin_pairing_plan() accepts it; publisher otherwise (including old Group Overseer accounts, unless he holds a valid Public Talk Coordinator duty, which makes him an administrator with the role label Group Overseer).",
+      "An administrator grant carries that account's administrator scopes, plus the publisher's own scopes through the link, exactly as WordPress's administrator codes do.",
+      "An administrator Android link adds m=a to the connect page fragment; the connect page passes mode=admin in the app link; the Android app (0.64.0+) pairs in administrator mode. Without m=a a link is a publisher link, as before.",
+      "The iPhone/iPad web app tries publisher, then administrator, with the same code, so a web code needs no marker; adminShareText has the same format as iphoneShareText, and adminShareTextFromAndroid as iphoneShareTextFromAndroid."
+    ]
+  }
+}

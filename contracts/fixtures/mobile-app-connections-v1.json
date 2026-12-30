@@ -1,0 +1,107 @@
+{
+  "_comment": "App connections on an administrator phone (More > Connect, since plugin 0.1.188): the devices its account may manage on WordPress's Mobile App page, and Disconnect. Shared by the plugin (Mobile::device_connections, Mobile::device_revoke_connection, Mobile::manageable_devices) and the Android app (JsonCodec.appConnections). No new scope: schedule:read, or session:self for a territory-only phone; Mobile refuses participant devices and checks the account as WordPress does.",
+  "routes": {
+    "list": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/devices",
+      "scopes": ["schedule:read", "session:self"]
+    },
+    "revoke": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/devices/{deviceId}/revoke",
+      "scopes": ["schedule:read", "session:self"],
+      "bodyKeys": []
+    }
+  },
+  "connections": {
+    "contractVersion": 1,
+    "devices": [
+      {
+        "id": "device-this-phone",
+        "mode": "admin",
+        "platform": "android",
+        "deviceName": "Pixel 8",
+        "participantName": "Chris Coordinator",
+        "ownerName": "Chris Coordinator",
+        "pairedByName": null,
+        "lastSeenAt": "2030-01-09 08:15:00",
+        "connectionStatus": "connected",
+        "thisDevice": true
+      },
+      {
+        "id": "device-secretary-ipad",
+        "mode": "admin",
+        "platform": "web",
+        "deviceName": "iPad",
+        "participantName": null,
+        "ownerName": "Sam Secretary",
+        "pairedByName": "Chris Coordinator",
+        "lastSeenAt": "2030-01-08 19:02:00",
+        "connectionStatus": "connected",
+        "thisDevice": false
+      },
+      {
+        "id": "device-jordan",
+        "mode": "participant",
+        "platform": "android",
+        "deviceName": "Galaxy A15",
+        "participantName": "Jordan Ellis",
+        "ownerName": null,
+        "pairedByName": null,
+        "lastSeenAt": null,
+        "connectionStatus": "inactive",
+        "thisDevice": false
+      },
+      {
+        "id": "device-alex-web",
+        "mode": "participant",
+        "platform": "web",
+        "deviceName": "iPhone",
+        "participantName": "Alex Mokoena",
+        "ownerName": null,
+        "pairedByName": null,
+        "lastSeenAt": "2029-12-20 10:00:00",
+        "connectionStatus": "revoked",
+        "thisDevice": false
+      },
+      {
+        "id": "device-old",
+        "mode": "participant",
+        "platform": "android",
+        "deviceName": "",
+        "participantName": "Jordan Ellis",
+        "ownerName": null,
+        "pairedByName": null,
+        "lastSeenAt": "2029-01-02 10:00:00",
+        "connectionStatus": "expired",
+        "thisDevice": false
+      }
+    ]
+  },
+  "statuses": ["connected", "inactive", "expired", "revoked"],
+  "limits": {
+    "devices": 500
+  },
+  "errors": {
+    "notAnAdministratorPhone": {
+      "status": 403,
+      "code": "clm_forbidden"
+    },
+    "notYoursToManage": {
+      "status": 403,
+      "code": "clm_forbidden"
+    },
+    "unknownDevice": {
+      "status": 404,
+      "code": "clm_not_found"
+    },
+    "thisPhone": {
+      "status": 409,
+      "code": "clm_current_device"
+    },
+    "olderPlugin": {
+      "status": 404,
+      "code": "rest_no_route"
+    }
+  }
+}

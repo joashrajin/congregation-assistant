@@ -1,0 +1,82 @@
+<?xml version="1.0"?>
+<ruleset name="Congregation Assistant">
+  <description>Security-oriented WordPress plugin coding standard.</description>
+  <file>clm-overseer-suite.php</file>
+  <file>src</file>
+  <file>includes</file>
+  <file>templates</file>
+  <file>uninstall.php</file>
+  <file>bin/wp-boundary-upgrade-smoke-test.php</file>
+  <file>bin/wp-assignment-ownership-upgrade-fixture.php</file>
+  <file>bin/wp-what-would-you-say-upgrade-fixture.php</file>
+  <file>bin/wp-smoke-test.php</file>
+  <file>bin/wp-unassigned-territory-concurrency-smoke-test.php</file>
+  <file>bin/wp-mobile-pairing-matrix-smoke-test.php</file>
+  <file>bin/wp-upgrade-rehearsal-check.php</file>
+  <file>bin/wp-territory-delete-and-compact.php</file>
+  <file>bin/wp-demo-site-seed.php</file>
+  <exclude-pattern>vendor/*</exclude-pattern>
+  <arg name="basepath" value="."/>
+  <arg name="colors"/>
+  <arg value="sp"/>
+  <config name="testVersion" value="8.2-"/>
+  <config name="minimum_wp_version" value="6.9"/>
+  <rule ref="WordPress-Core"/>
+  <rule ref="WordPress-Extra"/>
+  <rule ref="WordPress-Docs"/>
+  <rule ref="PHPCompatibilityWP"/>
+  <rule ref="WordPress.WP.Capabilities">
+    <properties>
+      <property name="custom_capabilities" type="array">
+        <element value="clm_access_console"/>
+        <element value="clm_view_group_members"/>
+        <element value="clm_manage_group_members"/>
+        <element value="clm_export_group_data"/>
+        <element value="clm_export_emergency"/>
+        <element value="clm_manage_meeting_program"/>
+        <element value="clm_manage_support_roster"/>
+        <element value="clm_manage_public_talks"/>
+        <element value="clm_manage_territories"/>
+        <element value="clm_manage_service_schedule"/>
+        <element value="clm_manage_shepherding"/>
+        <element value="clm_manage_security"/>
+        <element value="clm_access"/>
+        <element value="clm_view_dashboard"/>
+        <element value="clm_manage_access"/>
+        <element value="clm_manage_participants"/>
+        <element value="clm_manage_schedule"/>
+        <element value="clm_manage_support"/>
+        <element value="clm_manage_field_service"/>
+        <element value="clm_view_groups"/>
+        <element value="clm_manage_groups"/>
+        <element value="clm_view_territory"/>
+        <element value="clm_manage_territory"/>
+        <element value="clm_view_talks"/>
+        <element value="clm_manage_talks"/>
+        <element value="clm_view_analysis"/>
+        <element value="clm_manage_settings"/>
+        <element value="clm_manage_integrations"/>
+        <element value="clm_view_emergency"/>
+        <element value="clm_manage_emergency"/>
+        <element value="clm_export_sensitive"/>
+        <element value="clm_manage_backups"/>
+        <element value="clm_view_audit"/>
+        <element value="clm_manage_privacy"/>
+      </property>
+    </properties>
+  </rule>
+  <rule ref="WordPress.WP.GlobalVariablesOverride.Prohibited">
+    <!-- This runtime smoke test deliberately replaces WordPress's role globals
+         to verify that every fresh request repairs an externally supplied,
+         stale role policy before exposing plugin services. -->
+    <exclude-pattern>bin/wp-smoke-test.php</exclude-pattern>
+  </rule>
+  <rule ref="WordPress.Files.FileName">
+    <exclude-pattern>src/*</exclude-pattern>
+    <exclude-pattern>includes/*</exclude-pattern>
+    <exclude-pattern>bin/wp-territory-delete-and-compact.php</exclude-pattern>
+  </rule>
+  <rule ref="Generic.Files.OneObjectStructurePerFile">
+    <exclude-pattern>bin/wp-territory-delete-and-compact.php</exclude-pattern>
+  </rule>
+</ruleset>

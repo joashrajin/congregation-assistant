@@ -1,0 +1,18 @@
+Congregation Assistant uses the following open-source runtime libraries:
+
+AndroidX, Jetpack Compose, and CameraX
+Kotlin and kotlinx.coroutines
+ZXing Core 3.5.4
+UnifiedPush embedded FCM distributor 3.1.0
+
+These components are available under the Apache License, Version 2.0. The full
+license follows below.
+
+Source information:
+https://cs.android.com/androidx/platform/frameworks/support
+https://github.com/JetBrains/kotlin
+https://github.com/Kotlin/kotlinx.coroutines
+https://github.com/zxing/zxing
+https://codeberg.org/UnifiedPush/android-embedded_fcm_distributor
+
+The build also uses the Android SDK and Gradle under their respective terms.

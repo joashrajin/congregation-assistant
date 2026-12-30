@@ -1,0 +1,190 @@
+{
+  "_comment": "The notice board on the mobile API (plugin 0.1.306, Android 0.81.0). Read by AnnouncementsTest.php, participant-web-core-v1.test.mjs and NoticeBoardContractTest.kt.",
+  "routes": {
+    "list": {
+      "_comment": "board=1 (exactly the text 1) gives the whole board. Without it an app from before the notice board gets olderApps: at most 10 messages of at most 500 characters, because such an app refuses its whole list otherwise.",
+      "method": "GET",
+      "path": "/clm-mobile/v1/messages",
+      "query": { "board": "1" }
+    },
+    "post": {
+      "_comment": "The files travel in the same request: when one is refused, nothing is posted. With a file, body may be empty; see documentOnly.",
+      "method": "POST",
+      "path": "/clm-mobile/v1/messages",
+      "query": { "board": "1" },
+      "status": 201,
+      "bodyKeys": ["body", "title", "category", "isPinned", "expiryDays", "isStanding", "audienceType", "audienceGroupId", "attachments"]
+    },
+    "change": {
+      "_comment": "Without expiryDays the notice keeps its end date. revision is the one the list gave for the notice that was changed (since plugin 0.1.318): when the notice says something else by now, the change is refused. isPinned only when the box was changed. body may be empty while the notice has a file; see documentOnly.",
+      "method": "PATCH",
+      "path": "/clm-mobile/v1/messages/{id}",
+      "bodyKeys": ["title", "body", "category", "isPinned", "expiryDays", "isStanding", "audienceType", "audienceGroupId", "revision"]
+    },
+    "pin": { "method": "POST", "path": "/clm-mobile/v1/messages/{id}/pin", "bodyKeys": ["pinned"] },
+    "turnOff": { "method": "POST", "path": "/clm-mobile/v1/messages/{id}/turn-off", "query": { "board": "1" } },
+    "addFile": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/messages/{id}/attachments",
+      "status": 201,
+      "bodyKeys": ["fileName", "mimeType", "contentBase64", "revision"]
+    },
+    "removeFile": {
+      "_comment": "The last file of a notice without text stays; see documentOnly.lastFile.",
+      "method": "DELETE",
+      "path": "/clm-mobile/v1/messages/{id}/attachments/{mediaId}"
+    },
+    "file": { "method": "GET", "path": "/clm-mobile/v1/messages/{id}/attachments/{mediaId}" },
+    "version": {
+      "_comment": "Unsigned, and the same value for every phone, so a check never spends a one-use credential. It changes with any notice, also one this phone may not see.",
+      "method": "GET",
+      "path": "/clm-mobile/v1/messages/version"
+    }
+  },
+  "limits": {
+    "messages": 50,
+    "titleChars": 120,
+    "bodyChars": 4000,
+    "files": 3,
+    "fileNameChars": 200,
+    "fileBytes": 8388608,
+    "filesTotalBytes": 11534336,
+    "fileTypes": ["application/pdf", "image/jpeg", "image/png", "image/webp"],
+    "categories": ["general", "letters", "accounts", "schedules", "field_service"],
+    "audienceTypes": ["all", "elders", "ministerial_servants", "pioneers", "group"],
+    "olderAppMessages": 10,
+    "olderAppMessageChars": 500
+  },
+  "postRequest": {
+    "title": "Letter from the branch",
+    "body": "Please read the letter.\nIt is about the convention.",
+    "category": "letters",
+    "isPinned": true,
+    "isStanding": false,
+    "expiryDays": 14,
+    "audienceType": "elders",
+    "audienceGroupId": null
+  },
+  "sender": {
+    "messages": [
+      {
+        "id": "notice-1",
+        "body": "Please read the letter.\nIt is about the convention.",
+        "authorName": "Sam Secretary",
+        "createdAt": "2030-01-10 09:00:00",
+        "expiresAt": "2030-01-24 09:00:00",
+        "mine": true,
+        "title": "Letter from the branch",
+        "category": "letters",
+        "isPinned": true,
+        "isStanding": false,
+        "audienceType": "elders",
+        "audienceGroupId": null,
+        "audienceLabel": "Elders",
+        "updatedAt": "2030-01-10 09:00:00",
+        "attachments": [
+          { "id": "file-1", "fileName": "Letter.pdf", "mimeType": "application/pdf", "byteSize": 24576 }
+        ],
+        "revision": "11111111111111111111111111111111"
+      },
+      {
+        "id": "notice-2",
+        "body": "Cleaning is at 9:00.",
+        "authorName": "Sam Secretary",
+        "createdAt": "2030-01-09 09:00:00",
+        "expiresAt": "9999-12-31 23:59:59",
+        "mine": true,
+        "title": "Group 3",
+        "category": "general",
+        "isPinned": false,
+        "isStanding": true,
+        "audienceType": "group",
+        "audienceGroupId": 4,
+        "audienceLabel": "Group 3",
+        "updatedAt": "2030-01-09 09:00:00",
+        "attachments": [],
+        "revision": "22222222222222222222222222222222"
+      }
+    ],
+    "canSend": true,
+    "version": "0123456789abcdef0123456789abcdef",
+    "canApprove": true,
+    "textOptional": true,
+    "groups": [{ "id": 4, "label": "Group 3" }],
+    "attachmentsEnabled": true,
+    "attachmentsSetupMessage": "",
+    "attachmentMaxBytes": 8388608,
+    "attachmentMaxTotalBytes": 11534336,
+    "maxAttachments": 3,
+    "acceptedAttachmentTypes": ["application/pdf", "image/jpeg", "image/png", "image/webp"]
+  },
+  "publisherKeys": ["messages", "canSend", "version"],
+  "elderKeys": ["messages", "canSend", "version", "canPropose", "textOptional"],
+  "documentOnly": {
+    "_comment": "A notice that is only a title and a file (since plugin 0.1.330, Android 0.95.0). textOptional: true in the list, for who writes notices, says that the plugin takes one: body is then empty and at least one file goes with it, or is on the notice already. An older plugin has no such key and refuses an empty body. An app from before this refuses its whole list for one notice without a text, so body is never empty in an answer: it holds words that nobody wrote, and noText: true says so. An app that knows noText shows and edits no text for such a notice, and never these words. Without noText the body is the notice's own text. Sent back as body, these words count as no text.",
+    "postRequest": {
+      "title": "Announcements for January",
+      "body": "",
+      "category": "letters",
+      "isPinned": false,
+      "isStanding": false,
+      "expiryDays": 31,
+      "audienceType": "all",
+      "audienceGroupId": null,
+      "attachments": [{ "fileName": "Announcements.pdf", "mimeType": "application/pdf", "contentBase64": "JVBERi0xLjcKJSVFT0Y=" }]
+    },
+    "message": {
+      "id": "notice-3",
+      "body": "See the attached file.",
+      "noText": true,
+      "authorName": "Sam Secretary",
+      "createdAt": "2030-01-10 10:00:00",
+      "expiresAt": "2030-02-10 10:00:00",
+      "mine": true,
+      "title": "Announcements for January",
+      "category": "letters",
+      "isPinned": false,
+      "isStanding": false,
+      "audienceType": "all",
+      "audienceGroupId": null,
+      "audienceLabel": "All publishers",
+      "updatedAt": "2030-01-10 10:00:00",
+      "attachments": [{ "id": "file-3", "fileName": "Announcements.pdf", "mimeType": "application/pdf", "byteSize": 14 }],
+      "revision": "33333333333333333333333333333333-aaaaaaaa"
+    },
+    "olderAppBody": "Announcements for January (Update the app to open its file.)",
+    "noTextAndNoFile": { "status": 400, "code": "clm_message_required" },
+    "lastFile": {
+      "_comment": "The answer to removing the only file of a notice without a text. The new file is added first, or a text is written.",
+      "status": 409,
+      "code": "clm_file_required"
+    }
+  },
+  "staleChange": {
+    "_comment": "The answer to a change, or a file, for a notice that was changed after its revision was read.",
+    "status": 409,
+    "code": "clm_stale_row"
+  },
+  "olderApps": {
+    "messages": [
+      {
+        "id": "notice-1",
+        "body": "There is a notice for the elders. (Update the app to read it.)",
+        "authorName": "Sam Secretary",
+        "createdAt": "2030-01-10 09:00:00",
+        "expiresAt": "2030-01-24 09:00:00",
+        "mine": true
+      },
+      {
+        "id": "notice-2",
+        "body": "Group 3: Cleaning is at 9:00.",
+        "authorName": "Sam Secretary",
+        "createdAt": "2030-01-09 09:00:00",
+        "expiresAt": "9999-12-31 23:59:59",
+        "mine": true
+      }
+    ],
+    "canSend": true,
+    "version": "0123456789abcdef0123456789abcdef"
+  }
+}

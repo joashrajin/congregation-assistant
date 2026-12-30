@@ -1,0 +1,167 @@
+package za.org.congregationassistant.ui.screens
+
+import java.time.LocalDate
+import java.util.Locale
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import za.org.congregationassistant.data.AssignmentCategory
+import za.org.congregationassistant.data.AwayDates
+import za.org.congregationassistant.data.OwnNotice
+import za.org.congregationassistant.data.ScheduleTerminology
+
+class AwayDatesAndNoticesTest {
+    private lateinit var originalLocale: Locale
+
+    @Before
+    fun englishDates() {
+        originalLocale = Locale.getDefault()
+        Locale.setDefault(Locale.UK)
+    }
+
+    @After
+    fun restoreLocale() = Locale.setDefault(originalLocale)
+
+    private val dates = AwayDates(
+        today = "2030-01-07",
+        periods = emptyList(),
+        canAdd = true,
+        maxLengthDays = 366,
+        latestStart = "2032-01-07",
+        noteMaxLength = 200,
+    )
+
+    private fun problem(
+        start: String?,
+        end: String?,
+        days: String = "both",
+        note: String = "",
+        from: AwayDates = dates,
+    ) = awayDateFormProblem(start?.let(LocalDate::parse), end?.let(LocalDate::parse), days, note, from)
+
+    @Test
+    fun `the form refuses what WordPress would refuse and nothing more`() {
+        assertNull(problem("2030-01-07", "2030-01-07"))
+        // A whole year (366 days) is the longest.
+        assertNull(problem("2030-01-07", "2031-01-07"))
+        assertNull(problem("2032-01-07", "2032-01-08", "weekend", "x".repeat(200)))
+        assertEquals("Choose the first day you’ll be away.", problem(null, "2030-01-08"))
+        assertEquals("Choose the last day you’ll be away.", problem("2030-01-08", null))
+        assertEquals("Away dates can’t start in the past.", problem("2030-01-06", "2030-01-08"))
+        assertEquals("Away dates in the app can start at most two years ahead.", problem("2032-01-08", "2032-01-09"))
+        assertEquals("The last day can’t be before the first day.", problem("2030-01-09", "2030-01-08"))
+        assertTrue(problem("2030-01-07", "2031-01-08")!!.startsWith("Away dates in the app can cover at most a year."))
+        assertEquals("Choose which meetings you’ll miss.", problem("2030-01-08", "2030-01-09", "thursday"))
+        assertEquals("The note can be at most 200 characters.", problem("2030-01-08", "2030-01-09", "both", "x".repeat(201)))
+        // Emoji count once, as WordPress counts characters.
+        assertNull(problem("2030-01-08", "2030-01-09", "both", "🙂".repeat(200)))
+        assertEquals(
+            "You have too many away dates saved. Ask the secretary to remove old ones.",
+            problem("2030-01-08", "2030-01-09", from = dates.copy(canAdd = false)),
+        )
+    }
+
+    @Test
+    fun `away dates read as a range in the congregation's own meeting names`() {
+        assertEquals("Mon 7 Jan 2030", awayRangeLabel("2030-01-07", "2030-01-07"))
+        assertEquals("Mon 7 Jan – Sun 13 Jan 2030", awayRangeLabel("2030-01-07", "2030-01-13"))
+        assertEquals("Tue 31 Dec 2030 – Thu 2 Jan 2031", awayRangeLabel("2030-12-31", "2031-01-02"))
+        val terminology = ScheduleTerminology(midweekMeetingLabel = "Thursday meeting", weekendMeetingLabel = "Sunday meeting")
+        assertEquals("Both meetings", awayDaysLabel("both", terminology))
+        assertEquals("Thursday meeting only", awayDaysLabel("midweek", terminology))
+        assertEquals("Sunday meeting only", awayDaysLabel("weekend", terminology))
+    }
+
+    @Test
+    fun `a notice is possible until its last day, more than two days before the part`() {
+        val until = LocalDate.parse("2030-01-07")
+        assertTrue(noticeStillPossible(until, LocalDate.parse("2030-01-06")))
+        assertTrue(noticeStillPossible(until, until))
+        assertFalse(noticeStillPossible(until, LocalDate.parse("2030-01-08")))
+    }
+
+    @Test
+    fun `a notice can be taken back until a week before the part, as WordPress counts it`() {
+        val notice = OwnNotice(id = "n-1", target = "talk:t-1:chairman", date = "2030-01-20", seen = false)
+        assertEquals(LocalDate.parse("2030-01-13"), noticeTakeBackUntil(notice))
+        assertTrue(noticeCanBeTakenBack(notice, LocalDate.parse("2030-01-07")))
+        // Exactly 7 days away it still can; 6 days away it can't.
+        assertTrue(noticeCanBeTakenBack(notice, LocalDate.parse("2030-01-13")))
+        assertFalse(noticeCanBeTakenBack(notice, LocalDate.parse("2030-01-14")))
+        assertFalse(noticeCanBeTakenBack(notice, LocalDate.parse("2030-01-20")))
+        // Once someone who schedules it has seen it, or without the congregation's date, it can't.
+        assertFalse(noticeCanBeTakenBack(notice.copy(seen = true), LocalDate.parse("2030-01-07")))
+        assertFalse(noticeCanBeTakenBack(notice, null))
+
+        // WordPress's own last day wins over the app's count.
+        val counted = notice.copy(withdrawUntil = "2030-01-10")
+        assertEquals(LocalDate.parse("2030-01-10"), noticeTakeBackUntil(counted))
+        assertTrue(noticeCanBeTakenBack(counted, LocalDate.parse("2030-01-10")))
+        assertFalse(noticeCanBeTakenBack(counted, LocalDate.parse("2030-01-11")))
+        // A last day the app can't read leaves its own count; a part's date it can't read, no way back.
+        assertEquals(LocalDate.parse("2030-01-13"), noticeTakeBackUntil(notice.copy(withdrawUntil = "Monday")))
+        assertNull(noticeTakeBackUntil(notice.copy(date = "Sunday")))
+        assertFalse(noticeCanBeTakenBack(notice.copy(date = "Sunday"), LocalDate.parse("2030-01-07")))
+    }
+
+    @Test
+    fun `the card and the send dialog say until when a notice can be taken back`() {
+        val notice = OwnNotice(id = "n-1", target = "service:v-1", date = "2030-01-20", seen = false)
+        val sent = "You said you can’t do this part. Those who schedule it can see that; " +
+            "it stays yours until they give it to someone else."
+        assertEquals(
+            "$sent You can take it back here until Sunday, 13 January 2030.",
+            openNoticeText(notice, AssignmentCategory.SERVICE, LocalDate.parse("2030-01-13")),
+        )
+        assertEquals(
+            "$sent It’s less than a week away now. If you can do it after all, please tell whoever schedules it " +
+                "(usually the coordinator, the secretary and the service overseer) directly.",
+            openNoticeText(notice, AssignmentCategory.SERVICE, LocalDate.parse("2030-01-14")),
+        )
+        // Without the congregation's date the card doesn't guess how close the part is.
+        assertEquals(sent, openNoticeText(notice, AssignmentCategory.SERVICE, null))
+        assertEquals(
+            "$sent You can take it back here until Thursday, 10 January 2030.",
+            openNoticeText(notice.copy(withdrawUntil = "2030-01-10"), AssignmentCategory.SERVICE, LocalDate.parse("2030-01-07")),
+        )
+
+        // Sending: a part at least a week away can be taken back; a closer one only before it's sent.
+        val part = LocalDate.parse("2030-01-20")
+        assertEquals("You can take it back in the app until Sunday, 13 January 2030.", noticeTakeBackHint(part, LocalDate.parse("2030-01-13")))
+        assertEquals(
+            "It’s less than a week away, so once it’s sent you can’t take it back in the app.",
+            noticeTakeBackHint(part, LocalDate.parse("2030-01-14")),
+        )
+        assertEquals(
+            "It’s less than a week away, so once it’s sent you can’t take it back in the app.",
+            noticeTakeBackHint(part, LocalDate.parse("2030-01-17")),
+        )
+    }
+
+    @Test
+    fun `each kind of part names everyone who usually schedules it`() {
+        // WordPress shows the notice and its reason to every role that schedules the kind of part.
+        assertEquals("the coordinator and the secretary", noticeSchedulers(AssignmentCategory.MIDWEEK))
+        assertEquals("the coordinator", noticeSchedulers(AssignmentCategory.SUPPORT))
+        assertEquals(
+            "the coordinator, the secretary and the service overseer",
+            noticeSchedulers(AssignmentCategory.SERVICE),
+        )
+        assertEquals("the coordinator and the public talk coordinator", noticeSchedulers(AssignmentCategory.PUBLIC_TALK))
+        val terminology = ScheduleTerminology(weekendMeetingLabel = "Sunday meeting", publicTalkLabel = "Public talk")
+        assertEquals("Sunday meeting — Public talk", publisherNoticeKindLabel("public_talk", terminology))
+        assertEquals("Support team", publisherNoticeKindLabel("support", terminology))
+    }
+
+    @Test
+    fun `the notice a part needs is worded from WordPress's minimum`() {
+        assertEquals("more than 2 days’ notice", noticeLeadTime(3))
+        assertEquals("more than 1 day’s notice", noticeLeadTime(2))
+        assertEquals("more than 6 days’ notice", noticeLeadTime(7))
+        assertEquals("notice before the day", noticeLeadTime(1))
+    }
+}

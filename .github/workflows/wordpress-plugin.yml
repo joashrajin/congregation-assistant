@@ -1,0 +1,453 @@
+name: WordPress plugin quality and release
+
+# Pushes run only on main, so a branch that also has a pull request is not
+# checked twice. Ordinary runs use PHP 8.2 and 8.5. Everything except a push
+# to main (every pull request, a plugin-v* or v* tag, and workflow_dispatch)
+# also builds the ZIP and runs the smoke and upgrade jobs; tags and
+# workflow_dispatch restore PHP 8.3 and 8.4.
+#
+# A push to main does not build the release ZIP. For the deployable ZIP of a
+# merged commit, push a plugin-vX.Y.Z tag on it (its upgrade rehearsal starts
+# from the previous release tag) or use Run workflow on main.
+on:
+  pull_request:
+    paths:
+      - 'wordpress-plugin/clm-overseer-suite/**'
+      - 'contracts/**'
+      - '.github/workflows/wordpress-plugin.yml'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'eslint.config.mjs'
+      - 'tsconfig.wordpress-tests.json'
+      - 'vitest.wordpress.config.ts'
+  push:
+    branches:
+      - main
+    tags:
+      - plugin-v*
+      - v*
+    paths:
+      - 'wordpress-plugin/clm-overseer-suite/**'
+      - 'contracts/**'
+      - '.github/workflows/wordpress-plugin.yml'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'eslint.config.mjs'
+      - 'tsconfig.wordpress-tests.json'
+      - 'vitest.wordpress.config.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wordpress-plugin-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  php-quality:
+    name: PHP ${{ matrix.php }} quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && '["8.2","8.3","8.4","8.5"]' || '["8.2","8.5"]') }}
+    defaults:
+      run:
+        working-directory: wordpress-plugin/clm-overseer-suite
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          extensions: fileinfo, iconv, json, mbstring, openssl, simplexml, zip
+          tools: composer:v2
+
+      - name: Get Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-php${{ matrix.php }}-${{ hashFiles('wordpress-plugin/clm-overseer-suite/composer.lock') }}
+          restore-keys: |
+            composer-${{ runner.os }}-php${{ matrix.php }}-
+            composer-${{ runner.os }}-
+
+      - name: Validate Composer files
+        run: composer validate --strict
+
+      - name: Install locked dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress --no-plugins --no-scripts
+
+      - name: Register locked coding standards without Composer plugins
+        run: >-
+          vendor/bin/phpcs --config-set installed_paths
+          "$(pwd)/vendor/wp-coding-standards/wpcs,$(pwd)/vendor/phpcompatibility/php-compatibility,$(pwd)/vendor/phpcompatibility/phpcompatibility-paragonie,$(pwd)/vendor/phpcompatibility/phpcompatibility-wp,$(pwd)/vendor/phpcsstandards/phpcsextra,$(pwd)/vendor/phpcsstandards/phpcsutils"
+
+      - name: Audit Composer dependencies
+        run: composer audit --no-interaction
+
+      - name: Lint PHP syntax
+        run: bash bin/php-lint.sh
+
+      - name: Check WordPress Coding Standards
+        run: composer lint
+
+      - name: Run PHPStan
+        run: composer analyse
+
+      - name: Run PHPUnit
+        run: composer test
+
+  javascript:
+    name: JavaScript checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install locked JavaScript dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Check JavaScript syntax
+        run: |
+          for file in \
+            wordpress-plugin/clm-overseer-suite/assets/*.js \
+            wordpress-plugin/clm-overseer-suite/assets/*.mjs \
+            wordpress-plugin/clm-overseer-suite/tests/*.node-test.mjs; do
+            node --check "$file"
+          done
+
+      - name: Run plugin Node.js behavior tests
+        run: node --test wordpress-plugin/clm-overseer-suite/tests/*.node-test.mjs
+
+      - name: Run ESLint for plugin JavaScript and tests
+        run: >-
+          ./node_modules/.bin/eslint
+          wordpress-plugin/clm-overseer-suite/assets
+          wordpress-plugin/clm-overseer-suite/tests
+          vitest.wordpress.config.ts
+
+      - name: Type-check plugin JavaScript tests
+        run: ./node_modules/.bin/tsc --noEmit --project tsconfig.wordpress-tests.json
+
+      - name: Run all plugin Vitest behavior tests
+        run: npm run test:wordpress-js
+
+  package:
+    name: Reproducible production ZIP
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+    needs: [php-quality, javascript]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: '8.4'
+          coverage: none
+          extensions: fileinfo, iconv, json, mbstring, openssl, simplexml, zip
+          tools: composer:v2
+
+      # No Composer cache in this job. The ZIP ships the runtime packages, and
+      # composer.lock has no dist checksums for them, so a cache that another
+      # job or branch wrote could put unverified code into the release archive.
+      # Each build downloads its packages itself.
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install locked JavaScript dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install archive tools
+        run: sudo apt-get update && sudo apt-get install --yes rsync zip
+
+      - name: Build and inspect production archive
+        run: wordpress-plugin/clm-overseer-suite/bin/build-zip.sh
+
+      - name: Verify reproducible archive bytes
+        run: |
+          first_hash="$(sha256sum wordpress-plugin/dist/clm-overseer-suite.zip | cut -d ' ' -f 1)"
+          wordpress-plugin/clm-overseer-suite/bin/build-zip.sh
+          second_hash="$(sha256sum wordpress-plugin/dist/clm-overseer-suite.zip | cut -d ' ' -f 1)"
+          test "$first_hash" = "$second_hash"
+
+      - name: Upload audited plugin archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clm-overseer-suite
+          path: wordpress-plugin/dist/clm-overseer-suite.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  wordpress-smoke:
+    name: WordPress ${{ matrix.wordpress }} / PHP ${{ matrix.php }} / MySQL 8 smoke
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - wordpress: '6.9.4'
+            php: '8.2'
+            sha256: db610ad9f549e0abb5af3e3d5c6729c58d874439654cdf0afea425b2ea895f35
+          - wordpress: '7.0.1'
+            php: '8.5'
+            sha256: dc10592da9b580c7525632850e0cced371b13081853ac29afe93b5d5bb00db98
+    services:
+      mysql:
+        image: mysql:8.0.42@sha256:63823b8e2cbe4ae0c558155e02d00beba56130fbc3d147efccbdb328ae2dbb9e
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: clm_wordpress_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --host=127.0.0.1 --user=root --password=root --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    env:
+      WP_PATH: /tmp/clm-wordpress
+      WP_VERSION: ${{ matrix.wordpress }}
+      WP_CORE_SHA256: ${{ matrix.sha256 }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download production archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: clm-overseer-suite
+          path: wordpress-plugin/dist
+
+      - name: Set up PHP and pinned WP-CLI
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          extensions: fileinfo, iconv, json, mbstring, mysqli, openssl, simplexml, zip
+          tools: wp-cli:2.12.0
+
+      - name: Install checksummed WordPress core
+        run: |
+          archive="$(mktemp)"
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --location --silent --show-error \
+            --output "$archive" \
+            "https://wordpress.org/wordpress-${WP_VERSION}.tar.gz"
+          printf '%s  %s\n' "$WP_CORE_SHA256" "$archive" | sha256sum --check
+          mkdir -p "$WP_PATH"
+          tar --extract --gzip --file "$archive" --directory "$WP_PATH" \
+            --strip-components=1 --no-same-owner --no-same-permissions
+          test -f "$WP_PATH/wp-settings.php"
+          wp core verify-checksums --version="$WP_VERSION" --path="$WP_PATH"
+
+      - name: Configure disposable WordPress site
+        run: |
+          wp config create \
+            --path="$WP_PATH" \
+            --dbname=clm_wordpress_test \
+            --dbuser=root \
+            --dbpass=root \
+            --dbhost=127.0.0.1:3306
+          wp config set CLM_DATA_KEY 'base64:ERERERERERERERERERERERERERERERERERERERERERE=' --path="$WP_PATH"
+          wp config set CLM_TOKEN_KEY 'base64:IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=' --path="$WP_PATH"
+          wp core install \
+            --path="$WP_PATH" \
+            --url=https://clm.test \
+            --title='Congregation Assistant plugin smoke test' \
+            --admin_user=clm-admin \
+            --admin_password='CI-only-strong-password-2026!' \
+            --admin_email=ci@example.test \
+            --skip-email
+          wp rewrite structure '/%postname%/' --hard --path="$WP_PATH"
+
+      - name: Install and activate production ZIP
+        run: |
+          mkdir -p "$WP_PATH/wp-content/plugins"
+          unzip -q wordpress-plugin/dist/clm-overseer-suite.zip -d "$WP_PATH/wp-content/plugins"
+          wp plugin activate clm-overseer-suite --path="$WP_PATH" --user=clm-admin
+
+      - name: Verify schema, REST routes, and cron registration
+        run: wp eval-file wordpress-plugin/clm-overseer-suite/bin/wp-smoke-test.php --path="$WP_PATH" --user=clm-admin
+
+      - name: Verify populated schema 1.0.29 boundary upgrade
+        run: wp eval-file wordpress-plugin/clm-overseer-suite/bin/wp-boundary-upgrade-smoke-test.php --path="$WP_PATH" --user=clm-admin
+
+      - name: Verify unassigned territory concurrency at READ COMMITTED
+        run: wp eval-file wordpress-plugin/clm-overseer-suite/bin/wp-unassigned-territory-concurrency-smoke-test.php --path="$WP_PATH" --user=clm-admin
+
+      - name: Verify every administrator role can pair a phone and read back its scopes
+        run: wp eval-file wordpress-plugin/clm-overseer-suite/bin/wp-mobile-pairing-matrix-smoke-test.php --path="$WP_PATH" --user=clm-admin
+
+  upgrade-rehearsal:
+    name: Upgrade rehearsal on ${{ matrix.engine }}
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Production runs MariaDB, so the engine that actually applies the
+          # migration must be exercised and not only the MySQL the smoke job uses.
+          - engine: 'MariaDB 10.11'
+            image: 'mariadb:10.11.14@sha256:dbe56e20372fc6d6b8e0e396866ba89c4c7f128c38c4f59aaa54d957db95790c'
+            wordpress: '6.9.4'
+            php: '8.2'
+            sha256: db610ad9f549e0abb5af3e3d5c6729c58d874439654cdf0afea425b2ea895f35
+          - engine: 'MySQL 8.0'
+            image: 'mysql:8.0.42@sha256:63823b8e2cbe4ae0c558155e02d00beba56130fbc3d147efccbdb328ae2dbb9e'
+            wordpress: '7.0.1'
+            php: '8.5'
+            sha256: dc10592da9b580c7525632850e0cced371b13081853ac29afe93b5d5bb00db98
+    services:
+      database:
+        image: ${{ matrix.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: clm_wordpress_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --host=127.0.0.1 --user=root --password=root --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    env:
+      WP_PATH: /tmp/clm-wordpress
+      BASE_PATH: /tmp/clm-base
+      WP_VERSION: ${{ matrix.wordpress }}
+      WP_CORE_SHA256: ${{ matrix.sha256 }}
+      PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      PUSH_BEFORE_SHA: ${{ github.event.before }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Download production archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: clm-overseer-suite
+          path: wordpress-plugin/dist
+
+      - name: Set up PHP and pinned WP-CLI
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          extensions: fileinfo, iconv, json, mbstring, mysqli, openssl, simplexml, zip
+          tools: wp-cli:2.12.0
+
+      # A release tag rehearses the upgrade from the release before it, which is
+      # what a live site runs, not from the commit just before the tag.
+      - name: Resolve the revision to upgrade from
+        run: |
+          if [ -n "$PR_BASE_SHA" ]; then
+            base="$PR_BASE_SHA"
+          elif [ "$GITHUB_REF_TYPE" = 'tag' ] \
+            && previous="$(git describe --tags --abbrev=0 --match 'plugin-v*' --match 'v*' HEAD^ 2>/dev/null)"; then
+            base="$(git rev-parse "${previous}^{commit}")"
+            printf 'Previous release tag: %s\n' "$previous"
+          elif [ -n "$PUSH_BEFORE_SHA" ] && git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
+            base="$PUSH_BEFORE_SHA"
+          else
+            base="$(git rev-parse HEAD~1)"
+          fi
+          git worktree add --detach "$BASE_PATH" "$base"
+          test -f "$BASE_PATH/wordpress-plugin/clm-overseer-suite/clm-overseer-suite.php"
+          printf 'Rehearsing an upgrade from %s\n' "$base"
+
+      - name: Install checksummed WordPress core
+        run: |
+          archive="$(mktemp)"
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --location --silent --show-error \
+            --output "$archive" \
+            "https://wordpress.org/wordpress-${WP_VERSION}.tar.gz"
+          printf '%s  %s\n' "$WP_CORE_SHA256" "$archive" | sha256sum --check
+          mkdir -p "$WP_PATH"
+          tar --extract --gzip --file "$archive" --directory "$WP_PATH" \
+            --strip-components=1 --no-same-owner --no-same-permissions
+          wp core verify-checksums --version="$WP_VERSION" --path="$WP_PATH"
+
+      - name: Configure disposable WordPress site
+        run: |
+          wp config create \
+            --path="$WP_PATH" \
+            --dbname=clm_wordpress_test \
+            --dbuser=root \
+            --dbpass=root \
+            --dbhost=127.0.0.1:3306
+          wp config set CLM_DATA_KEY 'base64:ERERERERERERERERERERERERERERERERERERERERERE=' --path="$WP_PATH"
+          wp config set CLM_TOKEN_KEY 'base64:IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=' --path="$WP_PATH"
+          wp core install \
+            --path="$WP_PATH" \
+            --url=https://clm.test \
+            --title='Congregation Assistant upgrade rehearsal' \
+            --admin_user=clm-admin \
+            --admin_password='CI-only-strong-password-2026!' \
+            --admin_email=ci@example.test \
+            --skip-email
+          wp rewrite structure '/%postname%/' --hard --path="$WP_PATH"
+
+      - name: Create every table at the base revision's schema
+        run: |
+          mkdir -p "$WP_PATH/wp-content/plugins"
+          cp -R "$BASE_PATH/wordpress-plugin/clm-overseer-suite" "$WP_PATH/wp-content/plugins/clm-overseer-suite"
+          wp plugin activate clm-overseer-suite --path="$WP_PATH" --user=clm-admin
+          base_schema="$(wp option get clm_overseer_suite_db_version --path="$WP_PATH" --skip-plugins=clm-overseer-suite)"
+          test -n "$base_schema"
+          printf 'CLM_REHEARSAL_BASE_SCHEMA=%s\n' "$base_schema" >> "$GITHUB_ENV"
+          printf 'Base installation reports schema %s\n' "$base_schema"
+
+      - name: Seed populated historical assignment ownership fixtures
+        run: wp eval-file wordpress-plugin/clm-overseer-suite/bin/wp-assignment-ownership-upgrade-fixture.php --path="$WP_PATH" --user=clm-admin
+
+      - name: Seed What Would You Say migration fixtures
+        run: wp eval-file wordpress-plugin/clm-overseer-suite/bin/wp-what-would-you-say-upgrade-fixture.php --path="$WP_PATH" --user=clm-admin
+
+      - name: Replace the plugin with the candidate build
+        run: |
+          rm -rf "$WP_PATH/wp-content/plugins/clm-overseer-suite"
+          unzip -q wordpress-plugin/dist/clm-overseer-suite.zip -d "$WP_PATH/wp-content/plugins"
+
+      # Every table already exists in the base revision's shape, so a column or
+      # index change that dbDelta cannot apply to an existing table fails here
+      # instead of on a live site. Security-sensitive data backfills additionally
+      # use explicit populated fixtures seeded before the package replacement.
+      - name: Verify the upgrade applies to the existing schema
+        run: wp eval-file wordpress-plugin/clm-overseer-suite/bin/wp-upgrade-rehearsal-check.php --path="$WP_PATH" --user=clm-admin
+
+      - name: Report remaining schema drift
+        run: wp clm schema-check --path="$WP_PATH" --user=clm-admin
+
+      - name: Verify unassigned territory concurrency at READ COMMITTED
+        run: wp eval-file wordpress-plugin/clm-overseer-suite/bin/wp-unassigned-territory-concurrency-smoke-test.php --path="$WP_PATH" --user=clm-admin

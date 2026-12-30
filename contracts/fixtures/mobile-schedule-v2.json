@@ -1,0 +1,412 @@
+{
+  "contractVersion": 2,
+  "congregationName": "Riverside Congregation",
+  "from": "2030-01-01",
+  "to": "2030-01-31",
+  "today": "2030-01-09",
+  "timezone": "Africa/Johannesburg",
+  "canManagePublicTalks": true,
+  "canExportPublicTalks": true,
+  "terminology": {
+    "midweekMeetingDay": "thursday",
+    "midweekMeetingDayLabel": "Thursday",
+    "midweekMeetingLabel": "Thursday meeting",
+    "weekendMeetingDay": "saturday",
+    "weekendMeetingDayLabel": "Saturday",
+    "weekendMeetingLabel": "Saturday meeting",
+    "publicTalkLabel": "Public talk"
+  },
+  "supportRoles": {
+    "hallAttendant": {
+      "label": "Welcome attendant",
+      "enabled": true,
+      "meetingScope": "both"
+    }
+  },
+  "serviceKinds": {
+    "cart_group": {
+      "label": "Literature cart group",
+      "enabled": true
+    },
+    "weekday_group_lead": {
+      "label": "Weekday field service host",
+      "enabled": true
+    },
+    "first_week_afternoon_lead": {
+      "label": "First-week afternoon host",
+      "enabled": false
+    }
+  },
+  "weeks": [
+    {
+      "id": "week-fixture-1",
+      "weekDate": "JANUARY 7-13",
+      "bibleReading": "Genesis 1-2",
+      "nominalMeetingDate": "2030-01-10",
+      "meetingDate": "2030-01-08",
+      "weekendDate": "2030-01-12",
+      "sundayDate": "2030-01-12",
+      "cancelled": false,
+      "midweekCancelled": false,
+      "weekendCancelled": false,
+      "circuitVisit": true,
+      "rescheduled": true,
+      "scheduleMonth": "2030-01",
+      "archived": false,
+      "readOnly": false,
+      "canEdit": true,
+      "canClear": true,
+      "actionReasonCode": null,
+      "actionReason": null,
+      "rowVersion": "31dc93246dc4050e919f5eddef9be4ef708f97cbcf61449289282e0542223953",
+      "parts": [
+        {
+          "id": "part-chairman",
+          "section": "treasures",
+          "partNumber": 0,
+          "title": "Chairman",
+        "duration": null,
+        "partType": "chairman",
+        "requiresAssistant": false,
+        "delegated": false,
+        "songNumber": null,
+          "startTimeOverride": null,
+          "assignments": [
+            {
+              "id": "assignment-chairman",
+              "role": "chairman",
+              "participantId": "participant-chairman",
+              "displayName": "Alex Example"
+            }
+          ],
+          "assignmentSlots": [
+            {
+              "role": "chairman",
+              "assignment": {
+                "id": "assignment-chairman",
+                "role": "chairman",
+                "participantId": "participant-chairman",
+                "displayName": "Alex Example"
+              },
+              "canChange": true,
+              "canClear": true,
+              "actionReasonCode": null,
+              "actionReason": null
+            }
+          ]
+        },
+        {
+          "id": "part-opening-comments",
+          "section": "treasures",
+          "partNumber": 1,
+          "title": "Opening comments",
+        "duration": 1,
+        "partType": "openingComments",
+        "requiresAssistant": false,
+        "delegated": false,
+        "songNumber": null,
+          "startTimeOverride": null,
+          "assignments": [
+            {
+              "id": "assignment-opening-chairman",
+              "role": "chairman",
+              "participantId": "participant-chairman",
+              "displayName": "Alex Example"
+            }
+          ],
+          "assignmentSlots": [
+            {
+              "role": "chairman",
+              "assignment": {
+                "id": "assignment-opening-chairman",
+                "role": "chairman",
+                "participantId": "participant-chairman",
+                "displayName": "Alex Example"
+              },
+              "canChange": false,
+              "canClear": false,
+              "actionReasonCode": "derived_assignment",
+              "actionReason": "This assignment follows the meeting chairman automatically."
+            }
+          ]
+        },
+        {
+          "id": "part-what-would-you-say",
+          "section": "ministry",
+          "partNumber": 6,
+          "title": "What Would You Say?",
+          "duration": 6,
+          "partType": "whatWouldYouSay",
+          "requiresAssistant": false,
+          "delegated": false,
+          "songNumber": null,
+          "startTimeOverride": null,
+          "assignments": [
+            {
+              "id": "assignment-what-would-you-say",
+              "role": "speaker",
+              "participantId": "participant-chairman",
+              "displayName": "Alex Example"
+            }
+          ],
+          "assignmentSlots": [
+            {
+              "role": "speaker",
+              "assignment": {
+                "id": "assignment-what-would-you-say",
+                "role": "speaker",
+                "participantId": "participant-chairman",
+                "displayName": "Alex Example"
+              },
+              "canChange": true,
+              "canClear": true,
+              "actionReasonCode": null,
+              "actionReason": null
+            }
+          ]
+        },
+        {
+          "id": "part-middle-song",
+          "section": "living",
+          "partNumber": 8,
+          "title": "Song 45",
+        "duration": 5,
+        "partType": "song",
+        "requiresAssistant": false,
+        "delegated": false,
+        "songNumber": 45,
+          "startTimeOverride": null,
+          "assignments": [],
+          "assignmentSlots": []
+        },
+        {
+          "id": "part-demonstration",
+          "section": "living",
+          "partNumber": 7,
+          "title": "Start a Conversation",
+        "duration": 4,
+        "partType": "conversation",
+        "requiresAssistant": true,
+        "delegated": false,
+        "songNumber": null,
+          "startTimeOverride": null,
+          "assignments": [
+            {
+              "id": "assignment-student",
+              "role": "student",
+              "participantId": "participant-student",
+              "displayName": "Casey Example"
+            }
+          ],
+          "assignmentSlots": [
+            {
+              "role": "student",
+              "assignment": {
+                "id": "assignment-student",
+                "role": "student",
+                "participantId": "participant-student",
+                "displayName": "Casey Example"
+              },
+              "canChange": true,
+              "canClear": true,
+              "actionReasonCode": null,
+              "actionReason": null
+            },
+            {
+              "role": "assistant",
+              "assignment": null,
+              "canChange": true,
+              "canClear": false,
+              "actionReasonCode": null,
+              "actionReason": null
+            }
+          ]
+        },
+        {
+          "id": "part-concluding-comments",
+          "section": "living",
+          "partNumber": 9,
+          "title": "Concluding Comments",
+          "duration": 3,
+          "partType": "concludingComments",
+          "requiresAssistant": false,
+          "delegated": false,
+          "songNumber": null,
+          "startTimeOverride": "20:05",
+          "assignments": [
+            {
+              "id": "assignment-concluding-chairman",
+              "role": "chairman",
+              "participantId": "participant-chairman",
+              "displayName": "Alex Example"
+            }
+          ],
+          "assignmentSlots": [
+            {
+              "role": "chairman",
+              "assignment": {
+                "id": "assignment-concluding-chairman",
+                "role": "chairman",
+                "participantId": "participant-chairman",
+                "displayName": "Alex Example"
+              },
+              "canChange": false,
+              "canClear": false,
+              "actionReasonCode": "derived_assignment",
+              "actionReason": "This assignment follows the meeting chairman automatically."
+            }
+          ],
+          "circuitVisitRole": "concludingComments"
+        },
+        {
+          "id": "part-circuit-service-talk",
+          "section": "living",
+          "partNumber": 10,
+          "title": "Service Talk — title TBD",
+          "duration": 30,
+          "partType": "talk",
+          "requiresAssistant": false,
+          "delegated": false,
+          "songNumber": null,
+          "startTimeOverride": null,
+          "assignments": [],
+          "assignmentSlots": [],
+          "externalSpeakerName": "Morgan Example",
+          "circuitVisitRole": "serviceTalk"
+        },
+        {
+          "id": "part-closing-song",
+          "section": "living",
+          "partNumber": 11,
+          "title": "Song TBD and Prayer",
+          "duration": 5,
+          "partType": "song",
+          "requiresAssistant": false,
+          "delegated": false,
+          "songNumber": null,
+          "startTimeOverride": null,
+          "assignments": [],
+          "assignmentSlots": [],
+          "circuitVisitRole": "closingSong"
+        },
+        {
+          "id": "part-closing-prayer",
+          "section": "living",
+          "partNumber": 12,
+          "title": "Closing Prayer",
+          "duration": null,
+          "partType": "prayer",
+          "requiresAssistant": false,
+          "delegated": false,
+          "songNumber": null,
+          "startTimeOverride": null,
+          "assignments": [
+            {
+              "id": "assignment-closing-prayer",
+              "role": "prayer",
+              "participantId": "participant-prayer",
+              "displayName": "Samuel Example"
+            }
+          ],
+          "assignmentSlots": [
+            {
+              "role": "prayer",
+              "assignment": {
+                "id": "assignment-closing-prayer",
+                "role": "prayer",
+                "participantId": "participant-prayer",
+                "displayName": "Samuel Example"
+              },
+              "canChange": true,
+              "canClear": true,
+              "actionReasonCode": null,
+              "actionReason": null
+            }
+          ],
+          "circuitVisitRole": "closingPrayer"
+        }
+      ],
+      "supportAssignments": [
+        {
+          "id": "support-fixture-1",
+          "role": "hallAttendant",
+          "roleLabel": "Welcome attendant",
+          "meetingScope": "both",
+          "roleEnabled": true,
+          "participantId": "participant-support",
+          "displayName": "Jordan Example"
+        }
+      ],
+      "supportPolicy": {
+        "canEdit": true,
+        "canClear": true,
+        "actionReasonCode": null,
+        "actionReason": null
+      },
+      "supportCopy": {
+        "sections": [
+          {
+            "key": "security",
+            "label": "Security",
+            "message": "*Riverside Congregation*\n*Support assignments — week of JANUARY 7-13*\nMeeting dates: January 9, 2030 and January 13, 2030\n\n*SECURITY*\n- Welcome attendant: Jordan Example",
+            "assigned": 1,
+            "total": 1
+          },
+          {
+            "key": "sound",
+            "label": "Microphones & Sound",
+            "message": "*Riverside Congregation*\n*Support assignments — week of JANUARY 7-13*\nMeeting dates: January 9, 2030 and January 13, 2030\n\n*MICROPHONES & SOUND*\n- Sound operator 1: UNASSIGNED\n\nREVIEW REQUIRED: Complete UNASSIGNED roles before sharing.",
+            "assigned": 0,
+            "total": 1
+          }
+        ],
+        "message": "*Riverside Congregation*\n*Support assignments — week of JANUARY 7-13*\nMeeting dates: January 9, 2030 and January 13, 2030\n\n*SECURITY*\n- Welcome attendant: Jordan Example\n\n*MICROPHONES & SOUND*\n- Sound operator 1: UNASSIGNED\n\nREVIEW REQUIRED: Complete UNASSIGNED roles before sharing.",
+        "assigned": 1,
+        "total": 2,
+        "complete": false
+      }
+    }
+  ],
+  "serviceAssignments": [
+    {
+      "id": "service-fixture-1",
+      "kind": "weekday_group_lead",
+      "kindLabel": "Weekday field service host",
+      "kindEnabled": true,
+      "slotKey": "2030-W02",
+      "date": "2030-01-07",
+      "groupId": 1,
+      "groupLabel": "Group One",
+      "participantId": "participant-service",
+      "participantName": "Morgan Example",
+      "version": 3,
+      "needsReview": false,
+      "ownerMonth": "2030-01",
+      "ownerArchived": false,
+      "expectedToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "readOnly": false,
+      "canEdit": true,
+      "canClear": true,
+      "actionReasonCode": null,
+      "actionReason": null
+    }
+  ],
+  "publicTalks": [
+    {
+      "id": "talk-fixture-1",
+      "date": "2030-01-12",
+      "talkNumber": 12,
+      "title": "A Hope for the Future",
+      "speakerName": "Taylor Example",
+      "isLocal": true,
+      "speakerParticipantId": "participant-speaker",
+      "chairmanParticipantId": "participant-weekend-chairman",
+      "chairmanName": "Riley Example",
+      "watchtowerReaderParticipantId": "participant-reader",
+      "watchtowerReaderName": "Jamie Example",
+      "songNumber": 32,
+      "status": "planned",
+      "rowVersion": 4
+    }
+  ]
+}

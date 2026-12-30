@@ -1,0 +1,1038 @@
+{
+  "_comment": "GET /schedule of a two-classroom congregation, for an administrator's phone. An app that knows auxiliary classrooms sends classrooms=1 and gets `schedule`. Any other request gets the same answer with `olderAppParts` as the week's parts: no empty auxiliary slot, and a filled one read-only with the room beside the name, because older apps show no room and save without one, which means the main hall. `counselorAssignments` is GET /assignments of the same week for the auxiliary classroom's counselor, Jordan Example. `studentAssignments` is the same for Riley Example, the student in that classroom: his entry and his overview item have `studyPoint`, what the workbook prints for him to work on (from schema 1.0.87; optional, left out for an assistant, for every other part and where the workbook prints none; GET /schedule never has it). Shared by the plugin (Mobile::schedule_response and Mobile::self_assignments), the Android app and the web apps.",
+  "routes": {
+    "schedule": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/schedule",
+      "queryKeys": [
+        "from",
+        "to",
+        "classrooms",
+        "slips",
+        "meetings",
+        "drafts"
+      ],
+      "classroomsQuery": {
+        "key": "classrooms",
+        "value": "1"
+      },
+      "slipsQuery": {
+        "key": "slips",
+        "value": "1"
+      },
+      "meetingsQuery": {
+        "key": "meetings",
+        "value": "1"
+      },
+      "draftsQuery": {
+        "key": "drafts",
+        "value": "1"
+      },
+      "_comment": "Only the exact value 1 adds the auxiliary classrooms' slots, or the S-89 slips (studentSlips), or says that the app knows a week in which only one meeting is cancelled (since schema 1.0.85) or names that wait to be published (since schema 1.0.89, see mobile-schedule-drafts-v1.json); anything else, or no key, is an older app."
+    },
+    "candidates": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/parts/{partId}/candidates",
+      "queryKeys": [
+        "role",
+        "classroom",
+        "includeSameWeekConflicts"
+      ],
+      "_comment": "No classroom means the main hall."
+    },
+    "swap": {
+      "method": "PUT",
+      "path": "/clm-mobile/v1/assignment-slots",
+      "bodyKeys": [
+        "meetingPartId",
+        "role",
+        "classroom",
+        "participantId",
+        "expectedAssignmentId",
+        "expectedParticipantId",
+        "allowSameWeekConflict",
+        "sameWeekConflictToken"
+      ],
+      "_comment": "No classroom means the main hall and never touches an auxiliary slot."
+    }
+  },
+  "schedule": {
+    "contractVersion": 2,
+    "congregationName": "Riverside Congregation",
+    "classroomCount": 2,
+    "from": "2030-01-01",
+    "to": "2030-01-31",
+    "today": "2030-01-09",
+    "timezone": "Africa/Johannesburg",
+    "terminology": {
+      "midweekMeetingDay": "thursday",
+      "midweekMeetingDayLabel": "Thursday",
+      "midweekMeetingLabel": "Thursday meeting",
+      "weekendMeetingDay": "sunday",
+      "weekendMeetingDayLabel": "Sunday",
+      "weekendMeetingLabel": "Sunday meeting",
+      "publicTalkLabel": "Public talk"
+    },
+    "supportRoles": {
+      "hallAttendant": {
+        "label": "Hall attendant",
+        "enabled": true,
+        "meetingScope": "both"
+      },
+      "platform": {
+        "label": "Platform",
+        "enabled": true,
+        "meetingScope": "weekend"
+      }
+    },
+    "serviceKinds": {
+      "cart_group": {
+        "label": "Cart group",
+        "enabled": true
+      },
+      "weekday_group_lead": {
+        "label": "Weekday group lead",
+        "enabled": true
+      },
+      "first_week_afternoon_lead": {
+        "label": "First-week afternoon lead",
+        "enabled": true
+      }
+    },
+    "canManagePublicTalks": false,
+    "canExportPublicTalks": false,
+    "weeks": [
+      {
+        "id": "week-fixture-1",
+        "weekDate": "JANUARY 10",
+        "bibleReading": "Genesis 1-2",
+        "nominalMeetingDate": "2030-01-10",
+        "meetingDate": "2030-01-10",
+        "weekendDate": "2030-01-13",
+        "sundayDate": "2030-01-13",
+        "cancelled": false,
+        "midweekCancelled": false,
+        "weekendCancelled": false,
+        "circuitVisit": false,
+        "rescheduled": false,
+        "scheduleMonth": "2030-01",
+        "archived": false,
+        "readOnly": false,
+        "canEdit": true,
+        "canClear": true,
+        "actionReasonCode": null,
+        "actionReason": null,
+        "rowVersion": "f4d5a5c0b3e9812a1d53a1c3a6fc306e0dc70b554025e9a20a3b527faae9017c",
+        "parts": [
+          {
+            "id": "part-chairman",
+            "section": "treasures",
+            "partNumber": 0,
+            "title": "Chairman",
+            "duration": null,
+            "partType": "chairman",
+            "requiresAssistant": false,
+            "delegated": false,
+            "songNumber": null,
+            "startTimeOverride": null,
+            "assignments": [
+              {
+                "id": "assignment-counselor",
+                "role": "counselor",
+                "classroom": "aux_1",
+                "participantId": "participant-counselor",
+                "displayName": "Jordan Example"
+              },
+              {
+                "id": "assignment-chairman",
+                "role": "chairman",
+                "classroom": "main",
+                "participantId": "participant-chairman",
+                "displayName": "Alex Example"
+              }
+            ],
+            "assignmentSlots": [
+              {
+                "role": "chairman",
+                "classroom": "main",
+                "assignment": {
+                  "id": "assignment-chairman",
+                  "role": "chairman",
+                  "classroom": "main",
+                  "participantId": "participant-chairman",
+                  "displayName": "Alex Example"
+                },
+                "canChange": true,
+                "canClear": true,
+                "actionReasonCode": null,
+                "actionReason": null
+              },
+              {
+                "role": "counselor",
+                "classroom": "aux_1",
+                "assignment": {
+                  "id": "assignment-counselor",
+                  "role": "counselor",
+                  "classroom": "aux_1",
+                  "participantId": "participant-counselor",
+                  "displayName": "Jordan Example"
+                },
+                "canChange": true,
+                "canClear": true,
+                "actionReasonCode": null,
+                "actionReason": null
+              }
+            ]
+          },
+          {
+            "id": "part-bible-reading",
+            "section": "treasures",
+            "partNumber": 3,
+            "title": "Bible Reading",
+            "duration": 4,
+            "partType": "bibleReading",
+            "requiresAssistant": false,
+            "delegated": false,
+            "songNumber": null,
+            "startTimeOverride": null,
+            "assignments": [
+              {
+                "id": "assignment-reading",
+                "role": "student",
+                "classroom": "main",
+                "participantId": "participant-self",
+                "displayName": "Thandi Test"
+              }
+            ],
+            "assignmentSlots": [
+              {
+                "role": "student",
+                "classroom": "main",
+                "assignment": {
+                  "id": "assignment-reading",
+                  "role": "student",
+                  "classroom": "main",
+                  "participantId": "participant-self",
+                  "displayName": "Thandi Test"
+                },
+                "canChange": true,
+                "canClear": true,
+                "actionReasonCode": null,
+                "actionReason": null
+              },
+              {
+                "role": "student",
+                "classroom": "aux_1",
+                "assignment": null,
+                "canChange": true,
+                "canClear": false,
+                "actionReasonCode": null,
+                "actionReason": null
+              }
+            ]
+          },
+          {
+            "id": "part-ministry-talk",
+            "section": "ministry",
+            "partNumber": 4,
+            "title": "Talk",
+            "duration": 4,
+            "partType": "talk",
+            "requiresAssistant": false,
+            "delegated": false,
+            "songNumber": null,
+            "startTimeOverride": null,
+            "assignments": [
+              {
+                "id": "assignment-talk-aux-1",
+                "role": "speaker",
+                "classroom": "aux_1",
+                "participantId": "participant-riley",
+                "displayName": "Riley Example"
+              },
+              {
+                "id": "assignment-talk",
+                "role": "speaker",
+                "classroom": "main",
+                "participantId": "participant-student",
+                "displayName": "Casey Example"
+              }
+            ],
+            "assignmentSlots": [
+              {
+                "role": "speaker",
+                "classroom": "main",
+                "assignment": {
+                  "id": "assignment-talk",
+                  "role": "speaker",
+                  "classroom": "main",
+                  "participantId": "participant-student",
+                  "displayName": "Casey Example"
+                },
+                "canChange": true,
+                "canClear": true,
+                "actionReasonCode": null,
+                "actionReason": null
+              },
+              {
+                "role": "speaker",
+                "classroom": "aux_1",
+                "assignment": {
+                  "id": "assignment-talk-aux-1",
+                  "role": "speaker",
+                  "classroom": "aux_1",
+                  "participantId": "participant-riley",
+                  "displayName": "Riley Example"
+                },
+                "canChange": true,
+                "canClear": true,
+                "actionReasonCode": null,
+                "actionReason": null
+              }
+            ]
+          },
+          {
+            "id": "part-demonstration",
+            "section": "ministry",
+            "partNumber": 5,
+            "title": "Starting a Conversation",
+            "duration": 3,
+            "partType": "conversation",
+            "requiresAssistant": true,
+            "delegated": false,
+            "songNumber": null,
+            "startTimeOverride": null,
+            "assignments": [
+              {
+                "id": "assignment-demo-aux-2",
+                "role": "student",
+                "classroom": "aux_2",
+                "participantId": "participant-morgan",
+                "displayName": "Morgan Example"
+              }
+            ],
+            "assignmentSlots": [
+              {
+                "role": "student",
+                "classroom": "main",
+                "assignment": null,
+                "canChange": true,
+                "canClear": false,
+                "actionReasonCode": null,
+                "actionReason": null
+              },
+              {
+                "role": "assistant",
+                "classroom": "main",
+                "assignment": null,
+                "canChange": true,
+                "canClear": false,
+                "actionReasonCode": null,
+                "actionReason": null
+              },
+              {
+                "role": "student",
+                "classroom": "aux_1",
+                "assignment": null,
+                "canChange": true,
+                "canClear": false,
+                "actionReasonCode": null,
+                "actionReason": null
+              },
+              {
+                "role": "assistant",
+                "classroom": "aux_1",
+                "assignment": null,
+                "canChange": true,
+                "canClear": false,
+                "actionReasonCode": null,
+                "actionReason": null
+              },
+              {
+                "role": "student",
+                "classroom": "aux_2",
+                "assignment": {
+                  "id": "assignment-demo-aux-2",
+                  "role": "student",
+                  "classroom": "aux_2",
+                  "participantId": "participant-morgan",
+                  "displayName": "Morgan Example"
+                },
+                "canChange": false,
+                "canClear": true,
+                "actionReasonCode": "assignment_read_only",
+                "actionReason": "This is no longer part of the schedule. The name can only be cleared."
+              }
+            ]
+          },
+          {
+            "id": "part-living",
+            "section": "living",
+            "partNumber": 7,
+            "title": "Local Needs",
+            "duration": 15,
+            "partType": "discussion",
+            "requiresAssistant": false,
+            "delegated": false,
+            "songNumber": null,
+            "startTimeOverride": null,
+            "assignments": [],
+            "assignmentSlots": [
+              {
+                "role": "speaker",
+                "classroom": "main",
+                "assignment": null,
+                "canChange": true,
+                "canClear": false,
+                "actionReasonCode": null,
+                "actionReason": null
+              }
+            ]
+          }
+        ],
+        "supportAssignments": [],
+        "supportPolicy": {
+          "canEdit": false,
+          "canClear": false,
+          "actionReasonCode": "device_read_only",
+          "actionReason": "This connected device has view-only access to support assignments."
+        },
+        "supportCopy": null,
+        "studentSlips": [
+          {
+            "weekId": "week-fixture-1",
+            "partId": "part-bible-reading",
+            "partNumber": 3,
+            "title": "Bible Reading",
+            "classroom": "main",
+            "classroomLabel": "Main hall",
+            "studentName": "Sis Thandi Test",
+            "assistantName": null,
+            "month": 1,
+            "year": 2030,
+            "message": "OUR CHRISTIAN LIFE AND MINISTRY MEETING ASSIGNMENT (S-89)\nCongregation: Riverside Congregation\nName: Sis Thandi Test\nDate: Thursday, 10 Jan 2030\nAssignment: Part 3: Bible Reading (4 min.)\nTo be given in: Main hall\nNote: Please refer to your Life and Ministry Meeting Workbook for the material relevant to your assignment.",
+            "fingerprint": "f23bc8d9f178c14697ff90e9201d3639"
+          },
+          {
+            "weekId": "week-fixture-1",
+            "partId": "part-ministry-talk",
+            "partNumber": 4,
+            "title": "Talk",
+            "classroom": "main",
+            "classroomLabel": "Main hall",
+            "studentName": "Sis Casey Example",
+            "assistantName": null,
+            "month": 1,
+            "year": 2030,
+            "message": "OUR CHRISTIAN LIFE AND MINISTRY MEETING ASSIGNMENT (S-89)\nCongregation: Riverside Congregation\nName: Sis Casey Example\nDate: Thursday, 10 Jan 2030\nAssignment: Part 4: Talk (4 min.)\nTo be given in: Main hall\nNote: Please refer to your Life and Ministry Meeting Workbook for the material relevant to your assignment.",
+            "fingerprint": "374d2f77b77b321b1acb964188b5aede"
+          },
+          {
+            "weekId": "week-fixture-1",
+            "partId": "part-ministry-talk",
+            "partNumber": 4,
+            "title": "Talk",
+            "classroom": "aux_1",
+            "classroomLabel": "Auxiliary classroom 1",
+            "studentName": "Sis Riley Example",
+            "assistantName": null,
+            "month": 1,
+            "year": 2030,
+            "message": "OUR CHRISTIAN LIFE AND MINISTRY MEETING ASSIGNMENT (S-89)\nCongregation: Riverside Congregation\nName: Sis Riley Example\nDate: Thursday, 10 Jan 2030\nAssignment: Part 4: Talk (4 min.)\nTo be given in: Auxiliary classroom 1\nNote: Please refer to your Life and Ministry Meeting Workbook for the material relevant to your assignment.",
+            "fingerprint": "445e2e72e7bc0b51bbf14c3a877cc821"
+          }
+        ]
+      }
+    ],
+    "serviceAssignments": [],
+    "publicTalks": [],
+    "weekends": [],
+    "unpublishedMonths": {
+      "midweek": [],
+      "support": [],
+      "service": [],
+      "publicTalks": []
+    },
+    "drafts": [
+      {
+        "kind": "midweek",
+        "month": "2029-12",
+        "published": true,
+        "publishedAt": null,
+        "waiting": 0,
+        "people": 0,
+        "firstDate": null,
+        "daysLeft": null,
+        "urgent": false
+      },
+      {
+        "kind": "midweek",
+        "month": "2030-01",
+        "published": true,
+        "publishedAt": "2029-12-20 09:15:00",
+        "waiting": 0,
+        "people": 0,
+        "firstDate": null,
+        "daysLeft": null,
+        "urgent": false
+      }
+    ],
+    "canManagePublicTalkProgramme": false,
+    "canManageFieldServiceMeetings": false,
+    "canManageShepherding": false,
+    "canManageGroupVisits": false,
+    "specialEvents": [],
+    "canManageSpecialEvents": false,
+    "publisherNotices": []
+  },
+  "olderAppParts": [
+    {
+      "id": "part-chairman",
+      "section": "treasures",
+      "partNumber": 0,
+      "title": "Chairman",
+      "duration": null,
+      "partType": "chairman",
+      "requiresAssistant": false,
+      "delegated": false,
+      "songNumber": null,
+      "startTimeOverride": null,
+      "assignments": [
+        {
+          "id": "assignment-counselor",
+          "role": "counselor",
+          "classroom": "aux_1",
+          "participantId": "participant-counselor",
+          "displayName": "Jordan Example (Auxiliary classroom 1)"
+        },
+        {
+          "id": "assignment-chairman",
+          "role": "chairman",
+          "classroom": "main",
+          "participantId": "participant-chairman",
+          "displayName": "Alex Example"
+        }
+      ],
+      "assignmentSlots": [
+        {
+          "role": "chairman",
+          "classroom": "main",
+          "assignment": {
+            "id": "assignment-chairman",
+            "role": "chairman",
+            "classroom": "main",
+            "participantId": "participant-chairman",
+            "displayName": "Alex Example"
+          },
+          "canChange": true,
+          "canClear": true,
+          "actionReasonCode": null,
+          "actionReason": null
+        },
+        {
+          "role": "counselor",
+          "classroom": "aux_1",
+          "assignment": {
+            "id": "assignment-counselor",
+            "role": "counselor",
+            "classroom": "aux_1",
+            "participantId": "participant-counselor",
+            "displayName": "Jordan Example (Auxiliary classroom 1)"
+          },
+          "canChange": false,
+          "canClear": false,
+          "actionReasonCode": "assignment_read_only",
+          "actionReason": "This assignment is in Auxiliary classroom 1. Update the app, or reload the page, to change it."
+        }
+      ]
+    },
+    {
+      "id": "part-bible-reading",
+      "section": "treasures",
+      "partNumber": 3,
+      "title": "Bible Reading",
+      "duration": 4,
+      "partType": "bibleReading",
+      "requiresAssistant": false,
+      "delegated": false,
+      "songNumber": null,
+      "startTimeOverride": null,
+      "assignments": [
+        {
+          "id": "assignment-reading",
+          "role": "student",
+          "classroom": "main",
+          "participantId": "participant-self",
+          "displayName": "Thandi Test"
+        }
+      ],
+      "assignmentSlots": [
+        {
+          "role": "student",
+          "classroom": "main",
+          "assignment": {
+            "id": "assignment-reading",
+            "role": "student",
+            "classroom": "main",
+            "participantId": "participant-self",
+            "displayName": "Thandi Test"
+          },
+          "canChange": true,
+          "canClear": true,
+          "actionReasonCode": null,
+          "actionReason": null
+        }
+      ]
+    },
+    {
+      "id": "part-ministry-talk",
+      "section": "ministry",
+      "partNumber": 4,
+      "title": "Talk",
+      "duration": 4,
+      "partType": "talk",
+      "requiresAssistant": false,
+      "delegated": false,
+      "songNumber": null,
+      "startTimeOverride": null,
+      "assignments": [
+        {
+          "id": "assignment-talk-aux-1",
+          "role": "speaker",
+          "classroom": "aux_1",
+          "participantId": "participant-riley",
+          "displayName": "Riley Example (Auxiliary classroom 1)"
+        },
+        {
+          "id": "assignment-talk",
+          "role": "speaker",
+          "classroom": "main",
+          "participantId": "participant-student",
+          "displayName": "Casey Example"
+        }
+      ],
+      "assignmentSlots": [
+        {
+          "role": "speaker",
+          "classroom": "main",
+          "assignment": {
+            "id": "assignment-talk",
+            "role": "speaker",
+            "classroom": "main",
+            "participantId": "participant-student",
+            "displayName": "Casey Example"
+          },
+          "canChange": true,
+          "canClear": true,
+          "actionReasonCode": null,
+          "actionReason": null
+        },
+        {
+          "role": "speaker",
+          "classroom": "aux_1",
+          "assignment": {
+            "id": "assignment-talk-aux-1",
+            "role": "speaker",
+            "classroom": "aux_1",
+            "participantId": "participant-riley",
+            "displayName": "Riley Example (Auxiliary classroom 1)"
+          },
+          "canChange": false,
+          "canClear": false,
+          "actionReasonCode": "assignment_read_only",
+          "actionReason": "This assignment is in Auxiliary classroom 1. Update the app, or reload the page, to change it."
+        }
+      ]
+    },
+    {
+      "id": "part-demonstration",
+      "section": "ministry",
+      "partNumber": 5,
+      "title": "Starting a Conversation",
+      "duration": 3,
+      "partType": "conversation",
+      "requiresAssistant": true,
+      "delegated": false,
+      "songNumber": null,
+      "startTimeOverride": null,
+      "assignments": [
+        {
+          "id": "assignment-demo-aux-2",
+          "role": "student",
+          "classroom": "aux_2",
+          "participantId": "participant-morgan",
+          "displayName": "Morgan Example (Auxiliary classroom 2)"
+        }
+      ],
+      "assignmentSlots": [
+        {
+          "role": "student",
+          "classroom": "main",
+          "assignment": null,
+          "canChange": true,
+          "canClear": false,
+          "actionReasonCode": null,
+          "actionReason": null
+        },
+        {
+          "role": "assistant",
+          "classroom": "main",
+          "assignment": null,
+          "canChange": true,
+          "canClear": false,
+          "actionReasonCode": null,
+          "actionReason": null
+        },
+        {
+          "role": "student",
+          "classroom": "aux_2",
+          "assignment": {
+            "id": "assignment-demo-aux-2",
+            "role": "student",
+            "classroom": "aux_2",
+            "participantId": "participant-morgan",
+            "displayName": "Morgan Example (Auxiliary classroom 2)"
+          },
+          "canChange": false,
+          "canClear": false,
+          "actionReasonCode": "assignment_read_only",
+          "actionReason": "This saved assignment cannot be changed from the app."
+        }
+      ]
+    },
+    {
+      "id": "part-living",
+      "section": "living",
+      "partNumber": 7,
+      "title": "Local Needs",
+      "duration": 15,
+      "partType": "discussion",
+      "requiresAssistant": false,
+      "delegated": false,
+      "songNumber": null,
+      "startTimeOverride": null,
+      "assignments": [],
+      "assignmentSlots": [
+        {
+          "role": "speaker",
+          "classroom": "main",
+          "assignment": null,
+          "canChange": true,
+          "canClear": false,
+          "actionReasonCode": null,
+          "actionReason": null
+        }
+      ]
+    }
+  ],
+  "counselorAssignments": {
+    "contractVersion": 2,
+    "from": "2030-01-01",
+    "to": "2030-01-31",
+    "terminology": {
+      "midweekMeetingDay": "thursday",
+      "midweekMeetingDayLabel": "Thursday",
+      "midweekMeetingLabel": "Thursday meeting",
+      "weekendMeetingDay": "sunday",
+      "weekendMeetingDayLabel": "Sunday",
+      "weekendMeetingLabel": "Sunday meeting",
+      "publicTalkLabel": "Public talk"
+    },
+    "supportRoles": {
+      "hallAttendant": {
+        "label": "Hall attendant",
+        "enabled": true,
+        "meetingScope": "both"
+      },
+      "parkingAttendant1": {
+        "label": "Parking attendant 1",
+        "enabled": true,
+        "meetingScope": "both"
+      },
+      "parkingAttendant2": {
+        "label": "Parking attendant 2",
+        "enabled": true,
+        "meetingScope": "both"
+      },
+      "rovingMicLeft": {
+        "label": "Roving microphone — left",
+        "enabled": true,
+        "meetingScope": "both"
+      },
+      "rovingMicRight": {
+        "label": "Roving microphone — right",
+        "enabled": true,
+        "meetingScope": "both"
+      },
+      "platform": {
+        "label": "Platform",
+        "enabled": true,
+        "meetingScope": "both"
+      },
+      "soundControl1": {
+        "label": "Sound operator 1",
+        "enabled": true,
+        "meetingScope": "both"
+      },
+      "soundControl2": {
+        "label": "Sound operator 2",
+        "enabled": true,
+        "meetingScope": "both"
+      }
+    },
+    "serviceKinds": {
+      "cart_group": {
+        "label": "Cart group",
+        "enabled": true
+      },
+      "weekday_group_lead": {
+        "label": "Weekday group lead",
+        "enabled": true
+      },
+      "first_week_afternoon_lead": {
+        "label": "First-week afternoon lead",
+        "enabled": true
+      }
+    },
+    "assignments": [
+      {
+        "weekId": "week-fixture-1",
+        "weekDate": "JANUARY 10",
+        "nominalMeetingDate": "2030-01-10",
+        "meetingDate": "2030-01-10",
+        "cancelled": false,
+        "circuitVisit": false,
+        "rescheduled": false,
+        "partId": "part-chairman",
+        "section": "treasures",
+        "partNumber": 0,
+        "title": "Auxiliary Classroom Counselor",
+        "role": "counselor",
+        "roleLabel": "Auxiliary Classroom Counselor",
+        "classroom": "aux_1",
+        "classroomLabel": "Auxiliary classroom 1",
+        "assignmentId": "assignment-counselor"
+      }
+    ],
+    "supportAssignments": [],
+    "serviceAssignments": [],
+    "publicTalkAssignments": [],
+    "awayTalkAssignments": [],
+    "overview": {
+      "contractVersion": 1,
+      "generatedAt": "2030-01-09T08:30:00+02:00",
+      "timezone": "Africa/Johannesburg",
+      "from": "2030-01-01",
+      "to": "2030-01-31",
+      "today": "2030-01-09",
+      "weekStart": "2030-01-07",
+      "weekEnd": "2030-01-13",
+      "revision": "227acd456cace1a27aa59496dd1e3351a3ab2b6146ea3f280bdb6583cd7990ed",
+      "counts": {
+        "today": 0,
+        "restOfWeek": 1,
+        "thisWeek": 1,
+        "upcoming": 0,
+        "past": 0,
+        "cancelled": 0,
+        "needsReview": 0,
+        "total": 1
+      },
+      "items": [
+        {
+          "id": "meeting:assignment-counselor",
+          "occurrenceDate": "2030-01-10",
+          "type": "meeting_part",
+          "title": "Auxiliary Classroom Counselor",
+          "role": "counselor",
+          "roleLabel": "Auxiliary Classroom Counselor",
+          "status": "active",
+          "contextLabel": "Thursday meeting · Auxiliary classroom 1",
+          "rescheduled": false,
+          "circuitVisit": false,
+          "previousDate": null,
+          "bucket": "thisWeek",
+          "revision": "d2c123d43bff00fa47ece49531a0f47a2f9a068d4685704276f92eb3845d5f47"
+        }
+      ]
+    },
+    "nextPublicTalk": null,
+    "fieldServiceMeetings": [],
+    "shepherdingVisits": [],
+    "groupVisits": [],
+    "specialEvents": [],
+    "witnessingShifts": [],
+    "selfService": {
+      "today": "2030-01-09",
+      "awayDates": true,
+      "noticeMinDays": 3,
+      "reasonMaxLength": 200,
+      "noticeTargets": {
+        "meeting:assignment-counselor": {
+          "until": "2030-01-07"
+        }
+      },
+      "notices": [],
+      "publicTalkOutlines": {
+        "enabled": false,
+        "approved": false
+      }
+    }
+  },
+  "studentAssignments": {
+    "contractVersion": 2,
+    "from": "2030-01-01",
+    "to": "2030-01-31",
+    "terminology": {
+      "midweekMeetingDay": "thursday",
+      "midweekMeetingDayLabel": "Thursday",
+      "midweekMeetingLabel": "Thursday meeting",
+      "weekendMeetingDay": "sunday",
+      "weekendMeetingDayLabel": "Sunday",
+      "weekendMeetingLabel": "Sunday meeting",
+      "publicTalkLabel": "Public talk"
+    },
+    "supportRoles": {
+      "hallAttendant": {
+        "label": "Hall attendant",
+        "enabled": true,
+        "meetingScope": "both"
+      },
+      "parkingAttendant1": {
+        "label": "Parking attendant 1",
+        "enabled": true,
+        "meetingScope": "both"
+      },
+      "parkingAttendant2": {
+        "label": "Parking attendant 2",
+        "enabled": true,
+        "meetingScope": "both"
+      },
+      "rovingMicLeft": {
+        "label": "Roving microphone — left",
+        "enabled": true,
+        "meetingScope": "both"
+      },
+      "rovingMicRight": {
+        "label": "Roving microphone — right",
+        "enabled": true,
+        "meetingScope": "both"
+      },
+      "platform": {
+        "label": "Platform",
+        "enabled": true,
+        "meetingScope": "both"
+      },
+      "soundControl1": {
+        "label": "Sound operator 1",
+        "enabled": true,
+        "meetingScope": "both"
+      },
+      "soundControl2": {
+        "label": "Sound operator 2",
+        "enabled": true,
+        "meetingScope": "both"
+      }
+    },
+    "serviceKinds": {
+      "cart_group": {
+        "label": "Cart group",
+        "enabled": true
+      },
+      "weekday_group_lead": {
+        "label": "Weekday group lead",
+        "enabled": true
+      },
+      "first_week_afternoon_lead": {
+        "label": "First-week afternoon lead",
+        "enabled": true
+      }
+    },
+    "assignments": [
+      {
+        "weekId": "week-fixture-1",
+        "weekDate": "JANUARY 10",
+        "nominalMeetingDate": "2030-01-10",
+        "meetingDate": "2030-01-10",
+        "cancelled": false,
+        "circuitVisit": false,
+        "rescheduled": false,
+        "partId": "part-ministry-talk",
+        "section": "ministry",
+        "partNumber": 4,
+        "title": "Talk",
+        "role": "speaker",
+        "roleLabel": "Speaker",
+        "classroom": "aux_1",
+        "classroomLabel": "Auxiliary classroom 1",
+        "assignmentId": "assignment-talk-aux-1",
+        "studyPoint": "th study 7"
+      }
+    ],
+    "supportAssignments": [],
+    "serviceAssignments": [],
+    "publicTalkAssignments": [],
+    "awayTalkAssignments": [],
+    "overview": {
+      "contractVersion": 1,
+      "generatedAt": "2030-01-09T08:30:00+02:00",
+      "timezone": "Africa/Johannesburg",
+      "from": "2030-01-01",
+      "to": "2030-01-31",
+      "today": "2030-01-09",
+      "weekStart": "2030-01-07",
+      "weekEnd": "2030-01-13",
+      "revision": "c47850cb543b656bd05c53894330dd7552ef6a270f751ddc0ccd26c02ebc2c51",
+      "counts": {
+        "today": 0,
+        "restOfWeek": 1,
+        "thisWeek": 1,
+        "upcoming": 0,
+        "past": 0,
+        "cancelled": 0,
+        "needsReview": 0,
+        "total": 1
+      },
+      "items": [
+        {
+          "id": "meeting:assignment-talk-aux-1",
+          "occurrenceDate": "2030-01-10",
+          "type": "meeting_part",
+          "title": "Talk",
+          "role": "speaker",
+          "roleLabel": "Speaker",
+          "status": "active",
+          "contextLabel": "Thursday meeting · Auxiliary classroom 1",
+          "rescheduled": false,
+          "circuitVisit": false,
+          "previousDate": null,
+          "bucket": "thisWeek",
+          "revision": "053a3776b582fead422578be9d5e48bfdf98c8bfc4a244f3e95d904208c26c1e",
+          "studyPoint": "th study 7"
+        }
+      ]
+    },
+    "nextPublicTalk": null,
+    "fieldServiceMeetings": [],
+    "shepherdingVisits": [],
+    "groupVisits": [],
+    "specialEvents": [],
+    "witnessingShifts": [],
+    "selfService": {
+      "today": "2030-01-09",
+      "awayDates": true,
+      "noticeMinDays": 3,
+      "reasonMaxLength": 200,
+      "noticeTargets": {
+        "meeting:assignment-talk-aux-1": {
+          "until": "2030-01-07"
+        }
+      },
+      "notices": [],
+      "publicTalkOutlines": {
+        "enabled": false,
+        "approved": false
+      }
+    }
+  }
+}

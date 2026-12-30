@@ -1,0 +1,403 @@
+name: Android app quality
+
+# Pushes run only on main, so a branch that also has a pull request is not
+# checked twice. The unit tests, lint and release-equivalent build run on
+# every trigger, a push to main included: they catch two pull requests that
+# merge cleanly but break together (pinned test counts, version codes), and
+# their run on main saves the Gradle cache that pull requests restore. The
+# emulator jobs run on everything except a push to main (every pull request,
+# an android-v* or v* tag, and workflow_dispatch). The signed distributable
+# stays a manual run from main.
+on:
+  pull_request:
+    paths:
+      - 'android-app/**'
+      - 'contracts/**'
+      - '.github/workflows/android-app.yml'
+      - 'wordpress-plugin/clm-overseer-suite/docs/MOBILE-API.md'
+      - 'wordpress-plugin/clm-overseer-suite/includes/Mobile.php'
+      - 'wordpress-plugin/clm-overseer-suite/includes/Rest/Mobile_Routes.php'
+      - 'wordpress-plugin/clm-overseer-suite/includes/Schedule_Export.php'
+      - 'wordpress-plugin/clm-overseer-suite/includes/Domain/**'
+      - 'wordpress-plugin/clm-overseer-suite/tests/MobileBackendTest.php'
+  push:
+    branches:
+      - main
+    tags:
+      - android-v*
+      - v*
+    paths:
+      - 'android-app/**'
+      - 'contracts/**'
+      - '.github/workflows/android-app.yml'
+      - 'wordpress-plugin/clm-overseer-suite/docs/MOBILE-API.md'
+      - 'wordpress-plugin/clm-overseer-suite/includes/Mobile.php'
+      - 'wordpress-plugin/clm-overseer-suite/includes/Rest/Mobile_Routes.php'
+      - 'wordpress-plugin/clm-overseer-suite/includes/Schedule_Export.php'
+      - 'wordpress-plugin/clm-overseer-suite/includes/Domain/**'
+      - 'wordpress-plugin/clm-overseer-suite/tests/MobileBackendTest.php'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-app-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  wrapper-validation:
+    name: Validate Gradle wrapper integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate Gradle wrapper checksums
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+  quality:
+    name: Tests and unsigned release-equivalent verification
+    needs: wrapper-validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            android-app/*.gradle.kts
+            android-app/app/*.gradle.kts
+            android-app/gradle/verification-metadata.xml
+            android-app/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Install pinned Android SDK platform
+        run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
+
+      - name: Test the distributable policy verifier
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
+      - name: Run tests, lint, and release-equivalent shrinking
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebugAndroidTest lintDebug verifyVerificationApk bundleVerification
+
+      - name: Confirm lint has no findings
+        run: bash scripts/assert_no_lint_findings.sh app/build/reports/lint-results-debug.sarif
+
+      - name: Confirm release packaging fails closed without protected signing
+        run: |
+          if ./gradlew --no-daemon requireProtectedReleaseSigning > build/release-gate.txt 2>&1; then
+            echo 'Protected release gate unexpectedly accepted an unsigned build.'
+            exit 1
+          fi
+          grep 'Release packaging is protected' build/release-gate.txt
+
+  accessibility:
+    name: Large-text and accessibility instrumentation
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+    needs: wrapper-validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            android-app/*.gradle.kts
+            android-app/app/*.gradle.kts
+            android-app/gradle/verification-metadata.xml
+            android-app/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Install pinned Android compile platform
+        run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The API 31 emulator needs ~7.4 GB free to create its userdata
+      # partition, more than hosted runners now leave. Drop preinstalled
+      # toolchains this job never uses.
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      - name: Run accessibility tests on Android 12
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 31
+          arch: x86_64
+          profile: pixel_4
+          working-directory: android-app
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: |
+            python3 scripts/assert_instrumentation_results.py --clear-stale-results app/build/outputs/androidTest-results/connected/debug
+            ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
+            python3 scripts/assert_instrumentation_results.py --mode api31 app/build/outputs/androidTest-results/connected/debug
+
+  credential-boundary:
+    name: Android 15 credential-boundary instrumentation
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+    needs: wrapper-validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            android-app/*.gradle.kts
+            android-app/app/*.gradle.kts
+            android-app/gradle/verification-metadata.xml
+            android-app/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Install pinned Android compile platform
+        run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Exercise every credential-boundary test on Android 15
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_4
+          working-directory: android-app
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: |
+            python3 scripts/assert_instrumentation_results.py --clear-stale-results app/build/outputs/androidTest-results/connected/debug
+            ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
+            python3 scripts/assert_instrumentation_results.py --mode api35 app/build/outputs/androidTest-results/connected/debug
+
+  target-os-launch:
+    name: Android 17 target-OS instrumentation and launch smoke
+    needs: wrapper-validation
+    runs-on: ubuntu-latest
+    # The API 37 preview system image loses framework services (package,
+    # settings, input) even on an idle emulator on hosted runners, so this job
+    # reports without blocking until the image stabilizes. The API 31 and 35
+    # emulator jobs remain blocking.
+    continue-on-error: true
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            android-app/*.gradle.kts
+            android-app/app/*.gradle.kts
+            android-app/gradle/verification-metadata.xml
+            android-app/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Install pinned Android compile platform
+        run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Compile before the emulator starts so the preview image is not starved
+      # of CPU while Gradle builds; the emulator step then only installs and runs.
+      - name: Build app and instrumentation APKs
+        run: ./gradlew --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest
+
+      - name: Exercise the full test matrix and launch the app on the target OS
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: '37.0'
+          target: google_apis
+          arch: x86_64
+          profile: pixel_4
+          ram-size: 4096M
+          working-directory: android-app
+          # The action's built-in animation toggle runs straight after
+          # sys.boot_completed, before the preview image's services settle
+          # ("Failure calling service input"); do it after the readiness wait.
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: |
+            bash scripts/wait_for_device_services.sh
+            adb shell settings put global window_animation_scale 0.0
+            adb shell settings put global transition_animation_scale 0.0
+            adb shell settings put global animator_duration_scale 0.0
+            python3 scripts/assert_instrumentation_results.py --clear-stale-results app/build/outputs/androidTest-results/connected/debug
+            ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
+            python3 scripts/assert_instrumentation_results.py --mode api37 app/build/outputs/androidTest-results/connected/debug
+            bash scripts/wait_for_device_services.sh
+            bash scripts/run_target_os_launch_smoke.sh
+
+  distributable:
+    name: Protected signed administrator distributable
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: [quality, accessibility, credential-boundary, target-os-launch]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: android-production
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No Gradle cache in this job. A cache is shared with every other job and
+      # branch that can write one, and this job signs with the release key, so
+      # it downloads its dependencies itself and checks each against
+      # gradle/verification-metadata.xml.
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Install pinned Android SDK platform
+        run: sdkmanager 'platforms;android-37.1' 'build-tools;36.0.0'
+
+      # Tests and lint run code from test and lint dependencies. They finish,
+      # with no Gradle daemon left behind, before the keystore is written and
+      # before any step names a signing secret.
+      - name: Run script tests, unit tests and release lint without signing secrets
+        env:
+          LC_ALL: C
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_*.py'
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest lintRelease
+          bash scripts/assert_no_lint_findings.sh app/build/reports/lint-results-release.sarif
+
+      - name: Materialize protected signing key
+        env:
+          CA_ANDROID_KEYSTORE_BASE64: ${{ secrets.CA_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$CA_ANDROID_KEYSTORE_BASE64" ]; then
+            echo 'The protected Android keystore secret is unavailable.'
+            exit 1
+          fi
+          install -d -m 700 "$RUNNER_TEMP/congregation-assistant-signing"
+          printf '%s' "$CA_ANDROID_KEYSTORE_BASE64" \
+            | base64 --decode \
+            > "$RUNNER_TEMP/congregation-assistant-signing/release.jks"
+          chmod 600 "$RUNNER_TEMP/congregation-assistant-signing/release.jks"
+          test -s "$RUNNER_TEMP/congregation-assistant-signing/release.jks"
+          echo "CA_ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/congregation-assistant-signing/release.jks" >> "$GITHUB_ENV"
+
+      # The expected signing certificate is the committed public digest in
+      # scripts/release-signing-certificate.sha256, not a secret stored beside
+      # the key. Gradle refuses a keystore whose certificate differs, and the
+      # verifier checks the signed APK and the signed AAB against the same pin.
+      # The AAB goes to Google Play, so it gets the APK's full policy check.
+      - name: Build, verify and bundle the signed APK and AAB
+        env:
+          LC_ALL: C
+          CA_ANDROID_REQUIRE_SIGNING: 'true'
+          CA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.CA_ANDROID_KEYSTORE_PASSWORD }}
+          CA_ANDROID_KEY_ALIAS: ${{ secrets.CA_ANDROID_KEY_ALIAS }}
+          CA_ANDROID_KEY_PASSWORD: ${{ secrets.CA_ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace \
+            verifyReleaseApk verifyReleaseBundle bundleRelease
+
+      - name: Delete the materialized signing key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/congregation-assistant-signing"
+
+      - name: Prepare immutable distribution artifact
+        run: |
+          install -d -m 700 build/distributable
+          install -m 600 app/build/outputs/apk/release/app-release.apk \
+            build/distributable/congregation-assistant-admin.apk
+          install -m 600 app/build/outputs/bundle/release/app-release.aab \
+            build/distributable/congregation-assistant-admin.aab
+          install -m 600 app/build/outputs/mapping/release/mapping.txt \
+            build/distributable/mapping.txt
+          (
+            cd build/distributable
+            sha256sum congregation-assistant-admin.apk \
+              congregation-assistant-admin.aab \
+              mapping.txt > SHA256SUMS
+          )
+
+      - name: Upload protected distributable
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: congregation-assistant-admin-${{ github.sha }}
+          path: android-app/build/distributable/
+          if-no-files-found: error
+          retention-days: 14

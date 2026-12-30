@@ -1,0 +1,308 @@
+{
+  "_comment": "Territory servant phone contract, shared by the plugin (Mobile.php, Mobile_Routes.php, Territories.php), the Android app (MobileApiClient, JsonCodec) and the iPhone/iPad web app (participant-web-core-v1.mjs, participant-web-app.mjs, admin-web-app.mjs). Every route uses the existing schedule:read / session:self scopes; the server rechecks the territory servant tick on every request. Keys and formats here must match what each side sends and reads.",
+  "routes": {
+    "state": { "method": "GET", "path": "/clm-mobile/v1/territory-servant" },
+    "card": { "method": "GET", "path": "/clm-mobile/v1/territory-servant/cards/{territoryId}" },
+    "preview": { "method": "GET", "path": "/clm-mobile/v1/territory-servant/cards/{territoryId}/preview" },
+    "issue": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/territory-servant/cards/{territoryId}/issue",
+      "bodyKeys": ["assigneeType", "circuitOverseerName", "participantId", "dateAssigned"]
+    },
+    "return": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/territory-servant/cards/{territoryId}/return",
+      "bodyKeys": ["dateCompleted"]
+    },
+    "approve": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/territory-servant/requests/{requestId}/approve",
+      "bodyKeys": ["assigneeType", "circuitOverseerName", "participantId", "dateAssigned", "territoryId"]
+    },
+    "decline": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/territory-servant/requests/{requestId}/decline",
+      "bodyKeys": []
+    },
+    "record": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/territory-servant/record",
+      "queryKeys": ["serviceYear"],
+      "fileNamePattern": "^clm-s13-service-year-[0-9]{4}\\.pdf$"
+    }
+  },
+  "notServant": {
+    "contractVersion": 1,
+    "isTerritoryServant": false
+  },
+  "servant": {
+    "contractVersion": 1,
+    "isTerritoryServant": true,
+    "today": "2030-01-01",
+    "currentServiceYear": 2030,
+    "recordServiceYears": [2030, 2029, 2028, 2027, 2026, 2025],
+    "timeZone": "Africa/Johannesburg",
+    "portfolio": {
+      "contractVersion": 1,
+      "congregationName": "Riverside Demo Congregation",
+      "accessMode": "all",
+      "groups": [
+        { "id": 1, "label": "Group 1" },
+        { "id": 2, "label": "Group 2" }
+      ],
+      "cards": [
+        {
+          "territoryId": "terr-1",
+          "number": 1,
+          "locality": "Hollybank",
+          "territoryType": "house_to_house",
+          "allocationType": "service_group",
+          "allocationPurpose": "field_service",
+          "responsibleLabel": "Group 1",
+          "assignedDate": "2029-09-01",
+          "estimatedCompletionDate": null,
+          "hasPreview": true
+        },
+        {
+          "territoryId": "terr-2",
+          "number": 2,
+          "locality": "Westbrook",
+          "territoryType": "house_to_house",
+          "allocationType": "service_group",
+          "allocationPurpose": "field_service",
+          "responsibleLabel": "Group 2",
+          "assignedDate": "2029-09-01",
+          "estimatedCompletionDate": "2030-03-01",
+          "hasPreview": false
+        },
+        {
+          "territoryId": "terr-3",
+          "number": 3,
+          "locality": "Knoll",
+          "territoryType": "business",
+          "allocationType": "service_group",
+          "allocationPurpose": "field_service",
+          "responsibleLabel": "Group 2",
+          "assignedDate": null,
+          "estimatedCompletionDate": null,
+          "hasPreview": false
+        },
+        {
+          "territoryId": "terr-4",
+          "number": 4,
+          "locality": "Greenway",
+          "territoryType": "house_to_house",
+          "allocationType": "unassigned",
+          "allocationPurpose": "field_service",
+          "responsibleLabel": "Unassigned",
+          "assignedDate": null,
+          "estimatedCompletionDate": null,
+          "hasPreview": false
+        }
+      ]
+    },
+    "cardStates": [
+      {
+        "territoryId": "terr-1",
+        "groupId": 1,
+        "issuable": false,
+        "holder": { "type": "group", "name": "Group 1", "since": "2029-11-02", "isYou": false }
+      },
+      {
+        "territoryId": "terr-2",
+        "groupId": 2,
+        "issuable": false,
+        "holder": { "type": "circuit_overseer", "name": "Brother Visiting", "since": "2029-12-15", "isYou": false }
+      },
+      {
+        "territoryId": "terr-3",
+        "groupId": 2,
+        "issuable": true,
+        "holder": null
+      },
+      {
+        "territoryId": "terr-4",
+        "groupId": null,
+        "issuable": false,
+        "holder": null
+      }
+    ],
+    "requests": [
+      {
+        "id": "req-1",
+        "territoryId": null,
+        "territoryNumber": null,
+        "territoryLocality": null,
+        "territoryType": null,
+        "groupId": 2,
+        "status": "open",
+        "note": "Need a card for Saturday\nNorth side please",
+        "createdAt": "2029-12-30 08:00:00",
+        "updatedAt": "2029-12-30 08:00:00",
+        "resolvedAt": null
+      },
+      {
+        "id": "req-2",
+        "territoryId": "terr-3",
+        "territoryNumber": 3,
+        "territoryLocality": "Knoll",
+        "territoryType": "business",
+        "groupId": 2,
+        "status": "open",
+        "note": null,
+        "createdAt": "2029-12-31 09:30:00",
+        "updatedAt": "2029-12-31 09:30:00",
+        "resolvedAt": null
+      },
+      {
+        "id": "req-3",
+        "territoryId": "terr-1",
+        "territoryNumber": 1,
+        "territoryLocality": "Hollybank",
+        "territoryType": "house_to_house",
+        "groupId": 1,
+        "status": "declined",
+        "note": null,
+        "createdAt": "2029-12-18 07:00:00",
+        "updatedAt": "2029-12-20 10:00:00",
+        "resolvedAt": "2029-12-20 10:00:00"
+      }
+    ]
+  },
+  "card": {
+    "territoryId": "terr-1",
+    "number": 1,
+    "locality": "Hollybank",
+    "territoryType": "house_to_house",
+    "allocationType": "service_group",
+    "allocationPurpose": "field_service",
+    "responsibleLabel": "Group 1",
+    "assignedDate": "2029-09-01",
+    "estimatedCompletionDate": null,
+    "hasPreview": true,
+    "mapCard": {
+      "revision": "3f1a2b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708",
+      "byteSize": 182044,
+      "width": 1600,
+      "height": 800,
+      "capturedAt": "2029-09-01 10:00:00"
+    },
+    "highlightedRoads": ["Old Main Road", "Knoll Falls Road"]
+  },
+  "issueGroupRequest": {
+    "assigneeType": "group",
+    "dateAssigned": "2030-01-01"
+  },
+  "issueCircuitOverseerRequest": {
+    "assigneeType": "circuit_overseer",
+    "circuitOverseerName": "Brother Visiting",
+    "dateAssigned": "2030-01-01"
+  },
+  "issueResponse": {
+    "assignment": {
+      "id": "asg-9",
+      "territoryId": "terr-3",
+      "groupId": 2,
+      "allocationPurpose": "field_service",
+      "territoryNumber": 3,
+      "territoryLocality": "Knoll",
+      "territoryType": "business",
+      "assigneeType": "group",
+      "overseerUserId": null,
+      "overseerName": "Group 2",
+      "serviceYear": "2030",
+      "dateAssigned": "2030-01-01",
+      "dateCompleted": null,
+      "createdAt": "2030-01-01 12:00:00",
+      "updatedAt": "2030-01-01 12:00:00"
+    }
+  },
+  "returnRequest": {
+    "dateCompleted": "2030-01-01"
+  },
+  "returnResponse": {
+    "assignment": {
+      "id": "asg-1",
+      "territoryId": "terr-1",
+      "groupId": 1,
+      "allocationPurpose": "field_service",
+      "territoryNumber": 1,
+      "territoryLocality": "Hollybank",
+      "territoryType": "house_to_house",
+      "assigneeType": "group",
+      "overseerUserId": null,
+      "overseerName": "Group 1",
+      "serviceYear": "2030",
+      "dateAssigned": "2029-11-02",
+      "dateCompleted": "2030-01-01",
+      "createdAt": "2029-11-02 08:00:00",
+      "updatedAt": "2030-01-01 12:00:00"
+    }
+  },
+  "approveOpenEndedRequest": {
+    "assigneeType": "group",
+    "dateAssigned": "2030-01-01",
+    "territoryId": "terr-3"
+  },
+  "approveSpecificCardRequest": {
+    "assigneeType": "group",
+    "dateAssigned": "2030-01-01"
+  },
+  "approveResponse": {
+    "assignment": {
+      "id": "asg-10",
+      "territoryId": "terr-3",
+      "groupId": 2,
+      "allocationPurpose": "field_service",
+      "territoryNumber": 3,
+      "territoryLocality": "Knoll",
+      "territoryType": "business",
+      "assigneeType": "group",
+      "overseerUserId": null,
+      "overseerName": "Group 2",
+      "serviceYear": "2030",
+      "dateAssigned": "2030-01-01",
+      "dateCompleted": null,
+      "createdAt": "2030-01-01 12:00:00",
+      "updatedAt": "2030-01-01 12:00:00"
+    }
+  },
+  "declineResponse": {
+    "request": {
+      "id": "req-2",
+      "territoryId": "terr-3",
+      "territoryNumber": 3,
+      "territoryLocality": "Knoll",
+      "territoryType": "business",
+      "groupId": 2,
+      "status": "declined",
+      "note": null,
+      "createdAt": "2029-12-31 09:30:00",
+      "updatedAt": "2030-01-01 12:00:00",
+      "resolvedAt": "2030-01-01 12:00:00"
+    }
+  },
+  "recordQuery": {
+    "serviceYear": 2030
+  },
+  "recordFileName": "clm-s13-service-year-2030.pdf",
+  "limits": {
+    "_comment": "The server never sends more than 500 requests (413 too_many_territory_requests when more than 500 are open); clients reject more.",
+    "maxRequests": 500,
+    "maxCards": 500
+  },
+  "errors": {
+    "notServant": { "status": 403, "code": "territory_servant_required" },
+    "alreadyOut": { "status": 409, "code": "slot_conflict" },
+    "notIssued": { "status": 409, "code": "territory_not_issued" },
+    "requestNotOpen": { "status": 409, "code": "request_not_open" },
+    "cardRequired": { "status": 422, "code": "territory_required" },
+    "recordTooLarge": { "status": 413, "code": "record_too_large" },
+    "rateLimited": { "status": 429, "code": "rate_limited" },
+    "requestGroupMismatch": { "status": 409, "code": "request_group_mismatch" },
+    "badAssignmentDate": { "status": 422, "code": "invalid_assignment_date" },
+    "badCompletionDate": { "status": 422, "code": "invalid_completion_date" },
+    "namedOverseer": { "status": 422, "code": "overseer_in_wordpress" },
+    "tooManyRequests": { "status": 413, "code": "too_many_territory_requests" }
+  }
+}

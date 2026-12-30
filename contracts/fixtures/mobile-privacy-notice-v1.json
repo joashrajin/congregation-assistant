@@ -1,0 +1,41 @@
+{
+  "description": "Privacy notice on connected devices (plugin 0.1.239, Android 0.69.0). GET /me carries privacyNotice only while the notice is switched on, the device has a linked person, and that person has not yet acknowledged the current revision. The key is absent in every other case, never null. No new device scope. The refusal bodies are the JSON WordPress really sends: the code carries the clm_ prefix (clients compare it with the prefix removed, as for every other route) and data.status repeats the HTTP status. 409 clm_privacy_notice_changed is also the answer while the notice is switched off.",
+  "routes": {
+    "me": { "method": "GET", "path": "/clm-mobile/v1/me" },
+    "acknowledge": { "method": "POST", "path": "/clm-mobile/v1/privacy-notice/acknowledgement" }
+  },
+  "limits": {
+    "textMaxLength": 6000,
+    "buttonLabelMaxLength": 40,
+    "revisionMin": 1,
+    "revisionMax": 999999
+  },
+  "defaultButtonLabel": "I have read and understand",
+  "mePending": {
+    "deviceId": "0b6f3c1e-8d1a-4f0e-9a51-2f6f0c7f4a11",
+    "mode": "participant",
+    "scopes": ["schedule:read", "assignments:self"],
+    "participant": { "participantId": "5d0c1c2e-3b7a-4c55-8f3e-0a4d7e6b9c21", "displayName": "Jordan Ellis" },
+    "privacyNotice": {
+      "revision": 3,
+      "text": "How the congregation uses your information\n\nWe keep your name, contact details and assignments so that meetings and field service can be arranged. Only appointed brothers who need them can see them.\n\nTo opt out, or to ask what we hold about you, please speak to the secretary.",
+      "buttonLabel": "I have read and understand"
+    }
+  },
+  "meAcknowledged": {
+    "deviceId": "0b6f3c1e-8d1a-4f0e-9a51-2f6f0c7f4a11",
+    "mode": "participant",
+    "scopes": ["schedule:read", "assignments:self"],
+    "participant": { "participantId": "5d0c1c2e-3b7a-4c55-8f3e-0a4d7e6b9c21", "displayName": "Jordan Ellis" }
+  },
+  "acknowledgeRequest": { "revision": 3 },
+  "acknowledged": { "acknowledged": true, "revision": 3 },
+  "changedRefusal": {
+    "status": 409,
+    "body": { "code": "clm_privacy_notice_changed", "message": "The privacy notice has changed. Please read the new one.", "data": { "status": 409 } }
+  },
+  "noPersonRefusal": {
+    "status": 403,
+    "body": { "code": "clm_participant_required", "message": "This device is not linked to a participant.", "data": { "status": 403 } }
+  }
+}

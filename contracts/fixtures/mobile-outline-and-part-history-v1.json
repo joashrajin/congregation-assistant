@@ -1,0 +1,108 @@
+{
+	"about": "GET /public-talk-programme (outlines[].uses, repeatWeeks) and GET /parts/{id}/candidates (the last four keys) since plugin 0.1.316, with the words WordPress, the web app and Android show for them. The server's date is 2026-12-23.",
+	"programme": {
+		"repeatWeeks": 26,
+		"outlines": [
+			{
+				"id": "outline-12",
+				"number": 12,
+				"title": "God Respects Authority",
+				"active": true,
+				"uses": [
+					{ "talkId": "talk-planned", "date": "2027-03-07", "given": false, "speakerName": null },
+					{ "talkId": "talk-given", "date": "2026-10-04", "given": true, "speakerName": "Carlos Visitor" },
+					{ "talkId": "talk-older", "date": "2025-10-12", "given": true, "speakerName": null }
+				]
+			},
+			{ "id": "outline-18", "number": 18, "title": "Make Jehovah Your Stronghold", "active": true, "uses": [] },
+			{
+				"id": "outline-99",
+				"number": 99,
+				"title": "A Retired Outline",
+				"active": false,
+				"uses": [{ "talkId": "talk-retired", "date": "2026-12-27", "given": false, "speakerName": null }]
+			}
+		]
+	},
+	"outlineHistory": [
+		{ "number": 12, "talkId": null, "text": "Last given here 4 Oct 2026, planned here 7 Mar 2027" },
+		{ "number": 12, "talkId": "talk-planned", "text": "Last given here 4 Oct 2026" },
+		{ "number": 12, "talkId": "talk-given", "text": "Last given here 12 Oct 2025, planned here 7 Mar 2027" },
+		{ "number": 18, "talkId": null, "text": "No record of it here" },
+		{ "number": 99, "talkId": null, "text": "Planned here 27 Dec 2026" }
+	],
+	"repeatNotes": [
+		{
+			"number": 12,
+			"date": "2027-01-10",
+			"talkId": null,
+			"text": "Outline 12 is also planned here for 7 Mar 2027. That is less than 26 weeks from this talk. You can still save it."
+		},
+		{
+			"number": 12,
+			"date": "2027-04-03",
+			"talkId": "talk-planned",
+			"text": "Outline 12 was given here on 4 Oct 2026 by Carlos Visitor. That is less than 26 weeks from this talk. You can still save it."
+		},
+		{ "number": 12, "date": "2027-04-04", "talkId": "talk-planned", "text": null },
+		{ "number": 18, "date": "2027-01-10", "talkId": null, "text": null }
+	],
+	"candidates": {
+		"candidates": [
+			{
+				"id": "p-hannah",
+				"displayName": "Hannah Sister",
+				"workedPreviousWeek": false,
+				"sameWeekConflict": false,
+				"sameWeekConflictToken": null,
+				"lastAssignedForPartType": "2026-10-14",
+				"lastPairedWithCounterpartDate": "2026-11-18",
+				"counterpartPairCount": 2,
+				"counterpartName": "Sarah Sister"
+			},
+			{
+				"id": "p-miriam",
+				"displayName": "Miriam Sister",
+				"workedPreviousWeek": true,
+				"sameWeekConflict": false,
+				"sameWeekConflictToken": null,
+				"lastAssignedForPartType": "2026-11-18",
+				"lastPairedWithCounterpartDate": null,
+				"counterpartPairCount": 0,
+				"counterpartName": "Sarah Sister"
+			},
+			{
+				"id": "p-rachel",
+				"displayName": "Rachel Sister",
+				"workedPreviousWeek": false,
+				"sameWeekConflict": false,
+				"sameWeekConflictToken": null,
+				"lastAssignedForPartType": null,
+				"lastPairedWithCounterpartDate": "2026-07-08",
+				"counterpartPairCount": 1,
+				"counterpartName": null
+			},
+			{
+				"id": "p-lea",
+				"displayName": "Lea Sister",
+				"workedPreviousWeek": false,
+				"sameWeekConflict": false,
+				"sameWeekConflictToken": null,
+				"lastAssignedForPartType": null,
+				"lastPairedWithCounterpartDate": null,
+				"counterpartPairCount": 0,
+				"counterpartName": "Sarah Sister"
+			}
+		]
+	},
+	"candidateLines": {
+		"p-hannah": ["Last on this part: 14 Oct 2026", "With Sarah Sister: 2 times, last 18 Nov 2026"],
+		"p-miriam": ["Last on this part: 18 Nov 2026"],
+		"p-rachel": ["With the same partner: 8 Jul 2026"],
+		"p-lea": []
+	},
+	"candidateHelp": {
+		"withPartner": "The dates for “Last on this part” and for the same partner go back six months. No date: not in that time.",
+		"withoutPartner": "The dates for “Last on this part” go back six months. No date: not in that time."
+	}
+}

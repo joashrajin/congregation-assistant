@@ -1,0 +1,6 @@
+# Compile all of the app's own code when it is installed, so a cold start
+# after an install or an update does not run it interpreted. Play reads this
+# from the bundle; sideloaded builds get it through androidx.profileinstaller.
+# The libraries' own profiles are merged in by the Android Gradle plugin.
+HSPLza/org/congregationassistant/**;->**(**)**
+Lza/org/congregationassistant/**;

@@ -1,0 +1,342 @@
+{
+  "contractVersion": 2,
+  "congregationName": "Riverside Congregation",
+  "classroomCount": 1,
+  "from": "2030-01-01",
+  "to": "2030-01-31",
+  "today": "2030-01-09",
+  "timezone": "Africa/Johannesburg",
+  "terminology": {
+    "midweekMeetingDay": "thursday",
+    "midweekMeetingDayLabel": "Thursday",
+    "midweekMeetingLabel": "Thursday meeting",
+    "weekendMeetingDay": "sunday",
+    "weekendMeetingDayLabel": "Sunday",
+    "weekendMeetingLabel": "Sunday meeting",
+    "publicTalkLabel": "Public talk"
+  },
+  "supportRoles": {
+    "hallAttendant": {
+      "label": "Hall attendant",
+      "enabled": true,
+      "meetingScope": "both"
+    },
+    "platform": {
+      "label": "Platform",
+      "enabled": true,
+      "meetingScope": "weekend"
+    }
+  },
+  "serviceKinds": {
+    "cart_group": {
+      "label": "Cart group",
+      "enabled": true
+    },
+    "weekday_group_lead": {
+      "label": "Weekday group lead",
+      "enabled": true
+    },
+    "first_week_afternoon_lead": {
+      "label": "First-week afternoon lead",
+      "enabled": true
+    }
+  },
+  "canManagePublicTalks": false,
+  "canExportPublicTalks": false,
+  "weeks": [
+    {
+      "id": "week-fixture-1",
+      "weekDate": "JANUARY 10",
+      "bibleReading": "Genesis 1-2",
+      "nominalMeetingDate": "2030-01-10",
+      "meetingDate": "2030-01-10",
+      "weekendDate": "2030-01-13",
+      "sundayDate": "2030-01-13",
+      "cancelled": false,
+      "midweekCancelled": false,
+      "weekendCancelled": false,
+      "circuitVisit": false,
+      "rescheduled": false,
+      "scheduleMonth": "2030-01",
+      "archived": false,
+      "readOnly": true,
+      "canEdit": false,
+      "canClear": false,
+      "actionReasonCode": "device_read_only",
+      "actionReason": "This connected device has view-only access to meeting assignments.",
+      "rowVersion": "08f8686e98079c35aa112224cf5cab59bbe987a86572d948dcbc4a4bfcce8e58",
+      "parts": [
+        {
+          "id": "part-chairman",
+          "section": "treasures",
+          "partNumber": 0,
+          "title": "Chairman",
+          "duration": null,
+          "partType": "chairman",
+          "requiresAssistant": false,
+          "delegated": false,
+          "songNumber": null,
+          "startTimeOverride": null,
+          "assignments": [
+            {
+              "id": "assignment-chairman",
+              "role": "chairman",
+              "classroom": "main",
+              "participantId": "participant-chairman",
+              "displayName": "Alex Example"
+            }
+          ],
+          "assignmentSlots": [
+            {
+              "role": "chairman",
+              "classroom": "main",
+              "assignment": {
+                "id": "assignment-chairman",
+                "role": "chairman",
+                "classroom": "main",
+                "participantId": "participant-chairman",
+                "displayName": "Alex Example"
+              },
+              "canChange": false,
+              "canClear": false,
+              "actionReasonCode": "device_read_only",
+              "actionReason": "This connected device has view-only access to meeting assignments."
+            }
+          ]
+        },
+        {
+          "id": "part-opening-comments",
+          "section": "treasures",
+          "partNumber": 1,
+          "title": "Opening Comments",
+          "duration": 1,
+          "partType": "openingComments",
+          "requiresAssistant": false,
+          "delegated": false,
+          "songNumber": null,
+          "startTimeOverride": null,
+          "assignments": [],
+          "assignmentSlots": []
+        },
+        {
+          "id": "part-bible-reading",
+          "section": "treasures",
+          "partNumber": 3,
+          "title": "Bible Reading",
+          "duration": 4,
+          "partType": "bibleReading",
+          "requiresAssistant": false,
+          "delegated": false,
+          "songNumber": null,
+          "startTimeOverride": null,
+          "assignments": [
+            {
+              "id": "assignment-reading",
+              "role": "student",
+              "classroom": "main",
+              "participantId": "participant-self",
+              "displayName": "Thandi Test"
+            }
+          ],
+          "assignmentSlots": [
+            {
+              "role": "student",
+              "classroom": "main",
+              "assignment": {
+                "id": "assignment-reading",
+                "role": "student",
+                "classroom": "main",
+                "participantId": "participant-self",
+                "displayName": "Thandi Test"
+              },
+              "canChange": false,
+              "canClear": false,
+              "actionReasonCode": "device_read_only",
+              "actionReason": "This connected device has view-only access to meeting assignments."
+            }
+          ]
+        },
+        {
+          "id": "part-demonstration",
+          "section": "ministry",
+          "partNumber": 4,
+          "title": "Starting a Conversation",
+          "duration": 3,
+          "partType": "conversation",
+          "requiresAssistant": true,
+          "delegated": false,
+          "songNumber": null,
+          "startTimeOverride": null,
+          "assignments": [
+            {
+              "id": "assignment-demo",
+              "role": "student",
+              "classroom": "main",
+              "participantId": "participant-student",
+              "displayName": "Casey Example"
+            }
+          ],
+          "assignmentSlots": [
+            {
+              "role": "student",
+              "classroom": "main",
+              "assignment": {
+                "id": "assignment-demo",
+                "role": "student",
+                "classroom": "main",
+                "participantId": "participant-student",
+                "displayName": "Casey Example"
+              },
+              "canChange": false,
+              "canClear": false,
+              "actionReasonCode": "device_read_only",
+              "actionReason": "This connected device has view-only access to meeting assignments."
+            },
+            {
+              "role": "assistant",
+              "classroom": "main",
+              "assignment": null,
+              "canChange": false,
+              "canClear": false,
+              "actionReasonCode": "device_read_only",
+              "actionReason": "This connected device has view-only access to meeting assignments."
+            }
+          ]
+        },
+        {
+          "id": "part-living",
+          "section": "living",
+          "partNumber": 7,
+          "title": "Local Needs",
+          "duration": 15,
+          "partType": "discussion",
+          "requiresAssistant": false,
+          "delegated": false,
+          "songNumber": null,
+          "startTimeOverride": "20:05",
+          "assignments": [],
+          "assignmentSlots": [
+            {
+              "role": "speaker",
+              "classroom": "main",
+              "assignment": null,
+              "canChange": false,
+              "canClear": false,
+              "actionReasonCode": "device_read_only",
+              "actionReason": "This connected device has view-only access to meeting assignments."
+            }
+          ]
+        }
+      ],
+      "supportAssignments": [
+        {
+          "id": "support-fixture-1",
+          "role": "hallAttendant",
+          "roleLabel": "Hall attendant",
+          "meetingScope": "both",
+          "roleEnabled": true,
+          "participantId": "participant-support",
+          "displayName": "Jordan Example"
+        },
+        {
+          "id": "support-fixture-2",
+          "role": "platform",
+          "roleLabel": "Platform",
+          "meetingScope": "weekend",
+          "roleEnabled": true,
+          "participantId": "participant-self",
+          "displayName": "Thandi Test"
+        }
+      ],
+      "supportPolicy": {
+        "canEdit": false,
+        "canClear": false,
+        "actionReasonCode": "device_read_only",
+        "actionReason": "This connected device has view-only access to support assignments."
+      },
+      "supportCopy": null
+    }
+  ],
+  "serviceAssignments": [
+    {
+      "id": "service-fixture-1",
+      "kind": "weekday_group_lead",
+      "kindLabel": "Weekday group lead",
+      "kindEnabled": true,
+      "slotKey": "2030-W02",
+      "date": "2030-01-08",
+      "groupId": 1,
+      "groupLabel": "Group One",
+      "participantId": "participant-self",
+      "participantName": "Thandi Test",
+      "version": 3,
+      "needsReview": false,
+      "ownerMonth": "2030-01",
+      "ownerArchived": false,
+      "expectedToken": null,
+      "readOnly": true,
+      "canEdit": false,
+      "canClear": false,
+      "actionReasonCode": "device_read_only",
+      "actionReason": "This connected device has view-only access to the service schedule."
+    },
+    {
+      "id": "service-fixture-2",
+      "kind": "cart_group",
+      "kindLabel": "Cart group",
+      "kindEnabled": true,
+      "slotKey": "2030-01-12",
+      "date": "2030-01-12",
+      "groupId": 2,
+      "groupLabel": "Group Two",
+      "participantId": null,
+      "participantName": null,
+      "version": 1,
+      "needsReview": false,
+      "ownerMonth": "2030-01",
+      "ownerArchived": false,
+      "expectedToken": null,
+      "readOnly": true,
+      "canEdit": false,
+      "canClear": false,
+      "actionReasonCode": "device_read_only",
+      "actionReason": "This connected device has view-only access to the service schedule."
+    }
+  ],
+  "publicTalks": [
+    {
+      "id": "talk-fixture-1",
+      "date": "2030-01-13",
+      "talkNumber": 12,
+      "title": "A Hope for the Future",
+      "speakerName": "Taylor Visitor",
+      "isLocal": false,
+      "speakerParticipantId": null,
+      "chairmanParticipantId": "participant-weekend-chairman",
+      "chairmanName": "Riley Example",
+      "watchtowerReaderParticipantId": "participant-self",
+      "watchtowerReaderName": "Thandi Test",
+      "songNumber": 32,
+      "status": "planned",
+      "rowVersion": 4,
+      "hospitality": {
+        "canOffer": true,
+        "arranged": false,
+        "mine": false
+      }
+    }
+  ],
+  "weekends": [],
+  "unpublishedMonths": {
+    "midweek": [],
+    "support": [],
+    "service": [],
+    "publicTalks": []
+  },
+  "canManagePublicTalkProgramme": false,
+  "canManageFieldServiceMeetings": false,
+  "canManageShepherding": false,
+  "canManageGroupVisits": false,
+  "specialEvents": [],
+  "canManageSpecialEvents": false
+}

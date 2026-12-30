@@ -1,0 +1,116 @@
+{
+  "_comment": "Edge cases for GET /clm-mobile/v1/inbox (plugin 0.1.224, app 0.62.0). The server clips title to 120 and body to 480 Unicode code points (ellipsis included) and sends targetTab 'assignments' for any stored value it does not know, so notif-plain and notif-at-limit are what it can send. The other items are what an older or newer server, or a damaged row, could send. 'expected' records the client behaviour for them: a kind, category or target the app does not know still shows, as a plain 'Update' that opens the Overview (the web app since plugin 0.1.297, which left it out before; Android since 0.62.0), and only text that is too long is left out. The web core and Android JsonCodec tests read this fixture.",
+  "serverLimits": {
+    "title": 120,
+    "body": 480
+  },
+  "clientLimits": {
+    "title": 120,
+    "body": 500
+  },
+  "inbox": {
+    "items": [
+      {
+        "id": "notif-plain",
+        "kind": "assignment_assigned",
+        "category": "midweek_part",
+        "title": "New assignment",
+        "body": "Bible Reading on Thu 10 Dec 2026.",
+        "targetTab": "assignments",
+        "occurrenceDate": "2026-12-10",
+        "previousDate": null,
+        "month": null,
+        "year": null,
+        "createdAt": "2026-12-01T09:00:00Z",
+        "readAt": null
+      },
+      {
+        "id": "notif-at-limit",
+        "kind": "assignment_removed",
+        "category": "midweek_part",
+        "title": "New assignment — Reunión de servicio del campo, Grupo Ñandú (Afternoon Witnessing) New assignment — Reunión de servicio…",
+        "body": "You are no longer assigned to Lección de la Biblia — Ñandú café 📖 Lección de la Biblia — Ñandú café 📖 Lección de la Biblia — Ñandú café 📖 Lección de la Biblia — Ñandú café 📖 Lección de la Biblia — Ñandú café 📖 Lección de la Biblia — Ñandú café 📖 Lección de la Biblia — Ñandú café 📖 Lección de la Biblia — Ñandú café 📖 Lección de la Biblia — Ñandú café 📖 Lección de la Biblia — Ñandú café 📖 Lección de la Biblia — Ñandú café 📖 Lección de la Biblia — Ñandú café 📖 Lección de la Bib…",
+        "targetTab": "assignments",
+        "occurrenceDate": "2026-12-10",
+        "previousDate": null,
+        "month": null,
+        "year": null,
+        "createdAt": "2026-12-01T08:59:00Z",
+        "readAt": null
+      },
+      {
+        "id": "notif-body-too-long",
+        "kind": "assignment_removed",
+        "category": "midweek_part",
+        "title": "Assignment removed",
+        "body": "You are no longer assigned to Bible Reading part with a very long imported title Bible Reading part with a very long imported title Bible Reading part with a very long imported title Bible Reading part with a very long imported title Bible Reading part with a very long imported title Bible Reading part with a very long imported title Bible Reading part with a very long imported title Bible Reading part with a very long imported title Bible Reading part with a very long imported title Bible Reading part with a very .",
+        "targetTab": "assignments",
+        "occurrenceDate": "2026-12-10",
+        "previousDate": null,
+        "month": null,
+        "year": null,
+        "createdAt": "2026-12-01T08:58:00Z",
+        "readAt": null
+      },
+      {
+        "id": "notif-target-null",
+        "kind": "assignment_assigned",
+        "category": "midweek_part",
+        "title": "New assignment",
+        "body": "Bible Reading on Thu 10 Dec 2026.",
+        "targetTab": null,
+        "occurrenceDate": "2026-12-10",
+        "previousDate": null,
+        "month": null,
+        "year": null,
+        "createdAt": "2026-12-01T08:57:00Z",
+        "readAt": null
+      },
+      {
+        "id": "notif-target-unknown",
+        "kind": "assignment_assigned",
+        "category": "midweek_part",
+        "title": "New assignment",
+        "body": "Bible Reading on Thu 10 Dec 2026.",
+        "targetTab": "territories",
+        "occurrenceDate": "2026-12-10",
+        "previousDate": null,
+        "month": null,
+        "year": null,
+        "createdAt": "2026-12-01T08:56:00Z",
+        "readAt": null
+      },
+      {
+        "id": "notif-kind-unknown",
+        "kind": "hall_duty_assigned",
+        "category": "hall_duty",
+        "title": "Hall cleaning",
+        "body": "Your group cleans the hall on Sat 12 Dec 2026.",
+        "targetTab": "assignments",
+        "occurrenceDate": "2026-12-10",
+        "previousDate": null,
+        "month": null,
+        "year": null,
+        "createdAt": "2026-12-01T08:55:00Z",
+        "readAt": null
+      }
+    ],
+    "unreadCount": 6,
+    "version": "4e07408562bedb8b60ce05c1decfe3ad",
+    "versionToken": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+  },
+  "expected": {
+    "alwaysShownIds": [
+      "notif-plain",
+      "notif-at-limit",
+      "notif-target-null",
+      "notif-target-unknown",
+      "notif-kind-unknown"
+    ],
+    "mayBeSkippedIds": [
+      "notif-body-too-long"
+    ],
+    "fallbackCategoryLabel": "Update",
+    "targetTabFallback": "assignments"
+  }
+}

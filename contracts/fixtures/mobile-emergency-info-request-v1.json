@@ -1,0 +1,29 @@
+{
+  "_comment": "The request to look at the family's emergency information (plugin 0.1.336, Android 0.99.0). GET /me carries emergencyInfoRequest only while the request is on, the device's publisher is their family's primary contact or may send the family's reports, and the family has not saved or confirmed its record since requestedAt. It is left out otherwise, never null; the apps treat a missing, null or malformed value as no request. The card on the Overview opens the person's own emergency information (GET /self-emergency-info). There they save it, or send POST /self-emergency-info/confirm (scope assignments:self) with the updatedAt they were shown: 409 stale_row when the record changed since, 409 emergency_record_missing when there is none, 409 emergency_no_family, 403 emergency_not_primary. The answer's updatedAt is the record's new version, which the next save must send as expectedUpdatedAt. inboxItem is the one notification each asked person gets for a revision; it is marked read once the family has answered or the request is switched off. Times are UTC 'YYYY-MM-DD HH:MM:SS'.",
+  "me": {
+    "emergencyInfoRequest": {
+      "revision": 2,
+      "message": "Please review or enter your family emergency contact details.",
+      "requestedAt": "2030-01-07 08:00:00",
+      "familyId": "6f1c2a6e-3b0d-4c55-9a51-0d2f6f7a1001",
+      "familyName": "Example family",
+      "hasRecord": true
+    }
+  },
+  "routes": {
+    "confirm": { "method": "POST", "path": "/clm-mobile/v1/self-emergency-info/confirm", "bodyKeys": ["expectedUpdatedAt"] }
+  },
+  "confirmRequest": { "expectedUpdatedAt": "2029-06-30 10:00:00" },
+  "confirmResponse": {
+    "confirmed": true,
+    "familyId": "6f1c2a6e-3b0d-4c55-9a51-0d2f6f7a1001",
+    "updatedAt": "2030-01-07 09:12:44"
+  },
+  "inboxItem": {
+    "kind": "emergency_info_request",
+    "category": "emergency",
+    "title": "Update family emergency details",
+    "body": "Please review or enter your family emergency contact details.",
+    "targetTab": "assignments"
+  }
+}

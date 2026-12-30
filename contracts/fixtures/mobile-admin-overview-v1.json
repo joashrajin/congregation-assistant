@@ -1,0 +1,64 @@
+{
+  "_comment": "The numbers behind 'Needs you' and the More rows on an administrator's phone or web app. Numbers and dates only: no names, no IDs. The route adds no scope: the signature needs one of these two, which every administrator device has, and WordPress then decides per block by the account's current role. Open requests, open parts and map card requests are not here; they come from GET /schedule and GET /territory-servant.",
+  "route": {
+    "method": "GET",
+    "path": "/clm-mobile/v1/overview/admin",
+    "scopes": ["schedule:read", "session:self"],
+    "devices": "administrator devices only, Android and web"
+  },
+  "keys": {
+    "answer": ["contractVersion", "today", "reports", "attendance", "notices"],
+    "always": ["contractVersion", "today"],
+    "reports": ["month", "year", "received", "expected"],
+    "attendance": ["toEnter", "latestDate", "latestWeekStart"],
+    "notices": ["showing"],
+    "noticesForWhoApproves": ["showing", "waiting"]
+  },
+  "rules": {
+    "missingBlock": "A block that is not in the answer is not allowed for this account, or could not be read just now. It is never zero: hide the row, or say that some numbers could not be loaded when this account should have it.",
+    "today": "The congregation's date.",
+    "reports": "The month whose reports are due: last month, from the 1st. 'expected' is the active publishers of the account's own groups who belong to that month, 'received' those of them with a saved report, as 'x of y' on the Field service screen. Missing is expected minus received. 'expected' is 0 when there is nobody to report.",
+    "attendance": "'toEnter' is the meetings from the 1st of last month to yesterday that have no attendance, or only one of its two counts, and are not marked as not held. A count online without one in person is always one of them, a count in person without one online only where people were counted online in the 56 days up to that meeting ('onlineExpected'); a total without the two counts is entered. A kind of meeting (midweek or weekend) counts only while its attendance is kept here, which is when its latest saved attendance is from the last 6 months, and only from the week of its first saved attendance on. So a month that has not been entered at all is still asked for, a congregation that keeps no attendance here is asked for nothing, and one that counts only the weekend meeting is not asked for the midweek one. 'latestDate' is the date of the latest of those meetings and 'latestWeekStart' the Monday of its week, which the Attendance screen opens; both are null when toEnter is 0.",
+    "notices": "The notices this person sees on the Notice board now, pinned ones and ones already opened included. 'waiting' is the elders' notices and changes that wait for approval: only in the answer of the Coordinator and Secretary, who approve them, also when it is 0 (since plugin 0.1.322)."
+  },
+  "administrator": {
+    "contractVersion": 1,
+    "today": "2030-01-08",
+    "reports": { "month": 12, "year": 2029, "received": 61, "expected": 79 },
+    "attendance": { "toEnter": 1, "latestDate": "2030-01-06", "latestWeekStart": "2029-12-31" },
+    "notices": { "showing": 3, "waiting": 1 }
+  },
+  "nothingToDo": {
+    "contractVersion": 1,
+    "today": "2030-01-08",
+    "reports": { "month": 12, "year": 2029, "received": 79, "expected": 79 },
+    "attendance": { "toEnter": 0, "latestDate": null, "latestWeekStart": null },
+    "notices": { "showing": 0, "waiting": 0 }
+  },
+  "groupOverseer": {
+    "contractVersion": 1,
+    "today": "2030-01-08",
+    "reports": { "month": 12, "year": 2029, "received": 9, "expected": 12 },
+    "notices": { "showing": 2 }
+  },
+  "neitherReportsNorAttendance": {
+    "contractVersion": 1,
+    "today": "2030-01-08",
+    "notices": { "showing": 2 }
+  },
+  "nothingReadable": {
+    "contractVersion": 1,
+    "today": "2030-01-08"
+  },
+  "errors": {
+    "publisherDevice": {
+      "status": 403,
+      "code": "clm_mobile_scope_forbidden",
+      "message": "This device is not allowed to perform that action."
+    },
+    "olderPlugin": {
+      "status": 404,
+      "code": "rest_no_route"
+    }
+  }
+}

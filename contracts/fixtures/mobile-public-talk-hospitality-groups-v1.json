@@ -1,0 +1,84 @@
+{
+  "_comment": "Hospitality limited to groups (since plugin 0.1.192). A visiting talk may name the groups whose publishers may offer (public_talks.hospitality_group_ids: ascending group ids joined by commas). Only active groups count; with none left anyone may offer, and the state has no groups key. A state lists the talk's active groups as {id, label} in display order, for every device. An offer made before the groups were named stays (talk-group-two: Ben of Group 1 offered first). Editors get the active groups as hospitalityGroupChoices (GET /schedule, managers only) and each talk's stored hospitalityGroupIds (managers only); they preselect the stored ids that are still choices. Shared by the plugin's PHP tests (Public_Talk_Hospitality::states, Public_Talks), the Android app (JsonCodec publicTalkHospitality and publicTalk) and the iPhone/iPad web apps (parsePublicTalkHospitality, normalizeTalk).",
+  "today": "2030-04-10",
+  "groups": [
+    { "id": 3, "label": "Old Group 3", "active": 0, "deleted_at": null },
+    { "id": 1, "label": "Group 1", "active": 1, "deleted_at": null },
+    { "id": 2, "label": "Group 2", "active": 1, "deleted_at": null }
+  ],
+  "participants": [
+    { "id": "participant-ben", "group_id": 1 },
+    { "id": "participant-cara", "group_id": 2 },
+    { "id": "participant-dan", "group_id": null }
+  ],
+  "talks": [
+    { "id": "talk-group-two", "date": "2030-04-14", "isLocal": false, "status": "planned", "hospitality_group_ids": "2" },
+    { "id": "talk-any-group", "date": "2030-04-21", "isLocal": false, "status": "planned", "hospitality_group_ids": "" },
+    { "id": "talk-retired-group", "date": "2030-04-28", "isLocal": false, "status": "planned", "hospitality_group_ids": "3" },
+    { "id": "talk-two-groups", "date": "2030-05-05", "isLocal": false, "status": "planned", "hospitality_group_ids": "1,2,3" }
+  ],
+  "hosts": [
+    { "talk_id": "talk-group-two", "participant_id": "participant-ben", "first_name": "Ben", "last_name": "Early" }
+  ],
+  "views": {
+    "groupOnePublisher": {
+      "participantId": "participant-ben",
+      "manager": false,
+      "states": {
+        "talk-group-two": { "canOffer": false, "arranged": true, "mine": true, "groups": [{ "id": 2, "label": "Group 2" }] },
+        "talk-any-group": { "canOffer": true, "arranged": false, "mine": false },
+        "talk-retired-group": { "canOffer": true, "arranged": false, "mine": false },
+        "talk-two-groups": { "canOffer": true, "arranged": false, "mine": false, "groups": [{ "id": 1, "label": "Group 1" }, { "id": 2, "label": "Group 2" }] }
+      }
+    },
+    "groupTwoPublisher": {
+      "participantId": "participant-cara",
+      "manager": false,
+      "states": {
+        "talk-group-two": { "canOffer": true, "arranged": true, "mine": false, "groups": [{ "id": 2, "label": "Group 2" }] },
+        "talk-any-group": { "canOffer": true, "arranged": false, "mine": false },
+        "talk-retired-group": { "canOffer": true, "arranged": false, "mine": false },
+        "talk-two-groups": { "canOffer": true, "arranged": false, "mine": false, "groups": [{ "id": 1, "label": "Group 1" }, { "id": 2, "label": "Group 2" }] }
+      }
+    },
+    "publisherWithoutAGroup": {
+      "participantId": "participant-dan",
+      "manager": false,
+      "states": {
+        "talk-group-two": { "canOffer": false, "arranged": true, "mine": false, "groups": [{ "id": 2, "label": "Group 2" }] },
+        "talk-any-group": { "canOffer": true, "arranged": false, "mine": false },
+        "talk-retired-group": { "canOffer": true, "arranged": false, "mine": false },
+        "talk-two-groups": { "canOffer": false, "arranged": false, "mine": false, "groups": [{ "id": 1, "label": "Group 1" }, { "id": 2, "label": "Group 2" }] }
+      }
+    },
+    "manager": {
+      "participantId": null,
+      "manager": true,
+      "states": {
+        "talk-group-two": { "canOffer": false, "arranged": true, "mine": false, "hostName": "Ben Early", "groups": [{ "id": 2, "label": "Group 2" }] },
+        "talk-any-group": { "canOffer": false, "arranged": false, "mine": false, "hostName": null },
+        "talk-retired-group": { "canOffer": false, "arranged": false, "mine": false, "hostName": null },
+        "talk-two-groups": { "canOffer": false, "arranged": false, "mine": false, "hostName": null, "groups": [{ "id": 1, "label": "Group 1" }, { "id": 2, "label": "Group 2" }] }
+      }
+    }
+  },
+  "editor": {
+    "hospitalityGroupChoices": [{ "id": 1, "label": "Group 1" }, { "id": 2, "label": "Group 2" }],
+    "talks": {
+      "talk-group-two": { "hospitalityGroupIds": [2], "preselected": [2] },
+      "talk-any-group": { "hospitalityGroupIds": [], "preselected": [] },
+      "talk-retired-group": { "hospitalityGroupIds": [3], "preselected": [] },
+      "talk-two-groups": { "hospitalityGroupIds": [1, 2, 3], "preselected": [1, 2] }
+    }
+  },
+  "errors": {
+    "notInTheGroups": {
+      "status": 403,
+      "code": "clm_hospitality_group_only",
+      "message": "Only publishers in Group 2 can offer hospitality for this speaker.",
+      "twoGroupsMessage": "Only publishers in Group 1 or Group 2 can offer hospitality for this speaker.",
+      "threeGroupsMessage": "Only publishers in Group 1, Group 2 or Group 4 can offer hospitality for this speaker."
+    },
+    "inactiveGroup": { "status": 400, "code": "clm_invalid_hospitality_groups" }
+  }
+}

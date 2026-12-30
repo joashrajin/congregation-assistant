@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- AAPT only links <adaptive-icon> resources from an anydpi-v26 folder,
+         so the qualifier is required even though minSdk is 29. -->
+    <issue id="ObsoleteSdkInt">
+        <ignore path="src/main/res/mipmap-anydpi-v26" />
+    </issue>
+
+    <!-- Version-staleness checks query Google Maven / Gradle services at lint
+         time, so the zero-findings CI gate would fail spontaneously whenever an
+         upstream release lands. Dependabot (.github/dependabot.yml) owns
+         dependency, AGP, and Gradle wrapper upgrades instead. -->
+    <issue id="GradleDependency" severity="ignore" />
+    <issue id="AndroidGradlePluginVersion" severity="ignore" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+</lint>

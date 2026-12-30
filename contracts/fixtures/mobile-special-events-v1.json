@@ -1,0 +1,253 @@
+{
+  "_comment": "Congregation special events and weeks (plugin 0.1.234, app 0.66.0), shared by the plugin (Events.php, Mobile.php, Mobile_Routes.php, Routes.php), the WordPress console (admin-app.js), the Android app (MobileApiClient, JsonCodec) and the iPhone/iPad web app (participant-web-core-v1.mjs, participant-web-app.mjs, admin-web-app.mjs). All publishers receive public special events on GET /assignments (specialEvents) and GET /schedule (specialEvents): id, type, label, dates and (since schema 1.0.85) which meetings the event cancels, never notes. An event without a choice of its own follows the congregation's setting for its type; the bundle's cancellingTypes are the types that cancel both meetings by default, and an app sends cancelsMidweek and cancelsWeekend only to a server that sends cancellingTypes, because an older one refuses unknown keys. A circuit visit never cancels, so neither key is sent for it. Since schema 1.0.87 a circuit visit has its weekend programme too: publicTalkTitle, concludingTalkTitle (at most talkTitleMaxChars) and weekendClosingSongNumber, each null until it is known. An app sends these three only for a circuit visit and only to a server whose events carry them (weekendProgramme true in the bundle). Notes are never shown to publishers; in WordPress everyone who manages the meeting programme (the Coordinator and the Secretary) can read and edit them. Only an administrator device whose account is a Coordinator (holds clm_manage_shepherding and clm_manage_meeting_program) sees canManageSpecialEvents: true and may call /special-events routes. The bundle holds at most maxEvents events: upcoming ones first, then the most recent past ones. The errors are the codes these routes send, with their HTTP status. The Android app leaves out /special-events rows it cannot read (for example a type from a newer plugin), while the iPhone/iPad web app shows them read-only with Delete; edit those in WordPress.",
+  "routes": {
+    "bundle": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/special-events",
+      "scope": "schedule:read"
+    },
+    "create": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/special-events",
+      "scope": "schedule:read",
+      "bodyKeys": [
+        "type",
+        "label",
+        "startDate",
+        "endDate",
+        "notes",
+        "circuitOverseerName",
+        "serviceTalkTitle",
+        "closingSongNumber",
+        "cancelsMidweek",
+        "cancelsWeekend",
+        "publicTalkTitle",
+        "concludingTalkTitle",
+        "weekendClosingSongNumber"
+      ]
+    },
+    "update": {
+      "method": "PUT",
+      "path": "/clm-mobile/v1/special-events/{id}",
+      "scope": "schedule:read",
+      "bodyKeys": [
+        "type",
+        "label",
+        "startDate",
+        "endDate",
+        "notes",
+        "circuitOverseerName",
+        "serviceTalkTitle",
+        "closingSongNumber",
+        "cancelsMidweek",
+        "cancelsWeekend",
+        "publicTalkTitle",
+        "concludingTalkTitle",
+        "weekendClosingSongNumber"
+      ]
+    },
+    "remove": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/special-events/{id}/delete",
+      "scope": "schedule:read"
+    }
+  },
+  "types": {
+    "order": [
+      "assembly",
+      "convention",
+      "circuit-visit",
+      "memorial",
+      "branch-visit",
+      "other"
+    ],
+    "labels": {
+      "assembly": "Assembly",
+      "convention": "Convention",
+      "circuit-visit": "Circuit Overseer visit",
+      "memorial": "Memorial",
+      "branch-visit": "Special branch visit streaming",
+      "other": "Special event"
+    }
+  },
+  "limits": {
+    "maxEvents": 200,
+    "pastDays": 365,
+    "overviewDays": 180,
+    "overviewMaxEvents": 24,
+    "scheduleMaxEvents": 60,
+    "labelMaxChars": 190,
+    "notesMaxChars": 2000,
+    "circuitOverseerMaxChars": 190,
+    "serviceTalkMaxChars": 500,
+    "talkTitleMaxChars": 500,
+    "closingSongMax": 999
+  },
+  "scheduleFlags": {
+    "canManageSpecialEvents": true
+  },
+  "bundle": {
+    "today": "2027-01-11",
+    "events": [
+      {
+        "id": "event-circuit-1",
+        "type": "circuit-visit",
+        "label": "CO Visit — Br. Samuel Ndlovu",
+        "startDate": "2027-01-12",
+        "endDate": "2027-01-17",
+        "notes": "Arrange midweek hospitality",
+        "circuitOverseerName": "Samuel Ndlovu",
+        "serviceTalkTitle": "Walk Worthily of Your Calling",
+        "closingSongNumber": 120,
+        "publicTalkTitle": "Is There Life After Death?",
+        "concludingTalkTitle": null,
+        "weekendClosingSongNumber": 54,
+        "cancelsMidweek": false,
+        "cancelsWeekend": false,
+        "createdAt": "2026-12-01 09:00:00",
+        "updatedAt": null
+      },
+      {
+        "id": "event-branch-2",
+        "type": "branch-visit",
+        "label": "Special Branch Visit Streaming",
+        "startDate": "2027-02-07",
+        "endDate": "2027-02-07",
+        "notes": "Stream link shared by coordinator",
+        "circuitOverseerName": null,
+        "serviceTalkTitle": null,
+        "closingSongNumber": null,
+        "publicTalkTitle": null,
+        "concludingTalkTitle": null,
+        "weekendClosingSongNumber": null,
+        "cancelsMidweek": false,
+        "cancelsWeekend": false,
+        "createdAt": "2026-12-02 10:00:00",
+        "updatedAt": null
+      },
+      {
+        "id": "event-memorial-3",
+        "type": "memorial",
+        "label": "Memorial — 2027",
+        "startDate": "2027-03-22",
+        "endDate": "2027-03-22",
+        "notes": null,
+        "circuitOverseerName": null,
+        "serviceTalkTitle": null,
+        "closingSongNumber": null,
+        "publicTalkTitle": null,
+        "concludingTalkTitle": null,
+        "weekendClosingSongNumber": null,
+        "cancelsMidweek": false,
+        "cancelsWeekend": false,
+        "createdAt": "2026-12-03 11:00:00",
+        "updatedAt": null
+      },
+      {
+        "id": "event-assembly-4",
+        "type": "assembly",
+        "label": "Circuit Assembly with Branch Representative",
+        "startDate": "2026-11-14",
+        "endDate": "2026-11-14",
+        "notes": null,
+        "circuitOverseerName": null,
+        "serviceTalkTitle": null,
+        "closingSongNumber": null,
+        "publicTalkTitle": null,
+        "concludingTalkTitle": null,
+        "weekendClosingSongNumber": null,
+        "cancelsMidweek": false,
+        "cancelsWeekend": true,
+        "createdAt": "2026-10-01 08:00:00",
+        "updatedAt": null
+      }
+    ],
+    "cancellingTypes": ["assembly", "convention"],
+    "weekendProgramme": true
+  },
+  "assignments": {
+    "_comment": "Public projection for GET /assignments (specialEvents): upcoming within overviewDays, ordered by startDate, endDate, id. Never carries notes.",
+    "specialEvents": [
+      {
+        "id": "event-circuit-1",
+        "type": "circuit-visit",
+        "label": "CO Visit — Br. Samuel Ndlovu",
+        "startDate": "2027-01-12",
+        "endDate": "2027-01-17",
+        "cancelsMidweek": false,
+        "cancelsWeekend": false
+      },
+      {
+        "id": "event-branch-2",
+        "type": "branch-visit",
+        "label": "Special Branch Visit Streaming",
+        "startDate": "2027-02-07",
+        "endDate": "2027-02-07",
+        "cancelsMidweek": false,
+        "cancelsWeekend": false
+      },
+      {
+        "id": "event-memorial-3",
+        "type": "memorial",
+        "label": "Memorial — 2027",
+        "startDate": "2027-03-22",
+        "endDate": "2027-03-22",
+        "cancelsMidweek": false,
+        "cancelsWeekend": false
+      }
+    ]
+  },
+  "schedule": {
+    "_comment": "Public projection for GET /schedule (specialEvents): events overlapping the requested schedule range, without notes.",
+    "specialEvents": [
+      {
+        "id": "event-circuit-1",
+        "type": "circuit-visit",
+        "label": "CO Visit — Br. Samuel Ndlovu",
+        "startDate": "2027-01-12",
+        "endDate": "2027-01-17",
+        "cancelsMidweek": false,
+        "cancelsWeekend": false
+      }
+    ]
+  },
+  "create": {
+    "request": {
+      "type": "branch-visit",
+      "label": "Special branch visit streaming — Zone talk",
+      "startDate": "2027-02-07",
+      "endDate": "2027-02-07",
+      "notes": "Test stream 30 minutes prior",
+      "circuitOverseerName": null,
+      "serviceTalkTitle": null,
+      "closingSongNumber": null,
+      "cancelsMidweek": false,
+      "cancelsWeekend": true
+    }
+  },
+  "update": {
+    "request": {
+      "label": "Updated Memorial Title"
+    }
+  },
+  "talkNotice": {
+    "_comment": "Since plugin 0.1.323 the answer to create and update has a talkNotice, a sentence to show, only when a public talk is planned for a weekend meeting that the event cancels, or (since 0.1.325) for the weekend of a circuit visit when it is not the circuit overseer's own.",
+    "text": "A public talk is planned for Sunday 11 August 2030. The weekend meeting is cancelled, so move the talk to another date.",
+    "circuitVisitText": "A public talk is planned for Sunday 11 August 2030. The circuit overseer gives the talk that weekend, so move the planned talk to another date. Its chairman and reader move with it, so choose them again for the visit weekend."
+  },
+  "remove": {
+    "path": "/clm-mobile/v1/special-events/event-branch-2/delete",
+    "response": {
+      "success": true
+    }
+  },
+  "errors": {
+    "special_events_forbidden": 403,
+    "not_found": 404,
+    "invalid_request": 400,
+    "circuit_visit_week_span": 409,
+    "circuit_visit_week_conflict": 409,
+    "calendar_assignments_locked": 409,
+    "mobile_auth_failed": 401
+  }
+}

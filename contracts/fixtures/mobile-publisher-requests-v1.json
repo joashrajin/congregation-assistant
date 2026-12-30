@@ -1,0 +1,102 @@
+{
+  "_comment": "The Requests screen on an administrator phone (since plugin 0.1.188): publishers' \"can't do this part\" notices for the kinds of part the phone's account schedules. Shared by the plugin (Mobile::publisher_requests, Assignment_Notices::open_for and ::recently_handled_for) and the Android app (JsonCodec.publisherRequests). Gated like marking a notice handled: no new scope. Since plugin 0.1.312 there is a fifth kind, field_service: the brother who conducts a meeting for field service can't make it (cannotMakeIt in mobile-field-service-meetings-v1.json). Apps before 0.86.0 leave it out.",
+  "routes": {
+    "requests": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/assignment-notices",
+      "scope": "schedule:read"
+    },
+    "handled": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/assignment-notices/{noticeId}/handled",
+      "scope": "schedule:read",
+      "bodyKeys": []
+    }
+  },
+  "requests": {
+    "contractVersion": 1,
+    "kinds": ["midweek", "public_talk", "field_service"],
+    "handledDays": 14,
+    "publisherNotices": [
+      {
+        "id": "notice-open-1",
+        "kind": "midweek",
+        "target": "meeting:assignment-7",
+        "date": "2030-01-17",
+        "participantId": "participant-ada",
+        "participantName": "Ada Example",
+        "part": "Starting a conversation",
+        "role": "Student",
+        "reason": "Night shift",
+        "sentAt": "2030-01-07T09:00:00Z"
+      },
+      {
+        "id": "notice-open-2",
+        "kind": "public_talk",
+        "target": "talk:talk-12:watchtower_reader",
+        "date": "2030-01-27",
+        "participantId": "participant-ben",
+        "participantName": "Ben Example",
+        "part": "No. 12 Keep on the watch",
+        "role": "Watchtower reader",
+        "reason": "",
+        "sentAt": "2030-01-08T18:30:00Z"
+      },
+      {
+        "id": "notice-open-3",
+        "kind": "field_service",
+        "target": "fsm:fsm-arr-sat-1:2030-02-02",
+        "date": "2030-02-02",
+        "participantId": "participant-ben",
+        "participantName": "Ben Example",
+        "part": "Field service meeting — Group 1, 08:30",
+        "role": "",
+        "reason": "Working that Saturday",
+        "sentAt": "2030-01-09T07:20:00Z"
+      }
+    ],
+    "handledNotices": [
+      {
+        "id": "notice-handled-1",
+        "kind": "midweek",
+        "target": "meeting:assignment-3",
+        "date": "2030-01-10",
+        "participantId": "participant-cara",
+        "participantName": "Cara Example",
+        "part": "Bible reading",
+        "role": "Student",
+        "sentAt": "2030-01-05T07:15:00Z",
+        "handledAt": "2030-01-06T16:40:00Z",
+        "handledByName": "Chris Coordinator"
+      },
+      {
+        "id": "notice-handled-2",
+        "kind": "public_talk",
+        "target": "talk:talk-9:chairman",
+        "date": "2030-01-13",
+        "participantId": "participant-dan",
+        "participantName": "Dan Example",
+        "part": "",
+        "role": "",
+        "sentAt": "2030-01-02T10:00:00Z",
+        "handledAt": "2030-01-03T08:00:00Z",
+        "handledByName": null
+      }
+    ]
+  },
+  "limits": {
+    "handledDays": 14,
+    "handledNotices": 50,
+    "publisherNotices": 500
+  },
+  "errors": {
+    "notAScheduler": {
+      "status": 403,
+      "code": "clm_forbidden"
+    },
+    "olderPlugin": {
+      "status": 404,
+      "code": "rest_no_route"
+    }
+  }
+}

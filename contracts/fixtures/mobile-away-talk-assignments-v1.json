@@ -1,0 +1,146 @@
+{
+  "_comment": "Away public talks on the giving brother's own Overview (plugin 0.1.208, app 0.48.0), shared by the plugin (Public_Talk_Away::for_participant_between, Mobile::self_assignment_overview), the Android app (JsonCodec.ownAssignments, AssignmentOverview) and the iPhone/iPad web apps (participant-web-app.mjs, admin-web-app.mjs). No new device scope: GET /assignments keeps assignments:self. awayTalkAssignments lists the linked brother's own away talks in the requested range, soonest first, at most 200 (more fails the read, which leaves the list empty); the overseer's private notes are never read or sent. Absent before plugin 0.1.208: read as empty. Each also becomes one overview item: id away-talk:{id}, type public_talk, role away_speaker, roleLabel 'Away speaker · {destination}' ('Away speaker' without one), status active, contextLabel null. Title: 'No. {n} · {title}', 'Talk No. {n}', the title alone, or 'Away public talk'. Apps show it as 'Away public talk' with no Show in schedule (it is not on this congregation's schedule); older apps show it as a local public talk. The example is GET /assignments on 2030-01-07 (UTC) for from=2030-01-05, to=2030-04-30.",
+  "routes": {
+    "assignments": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/assignments",
+      "scope": "assignments:self",
+      "query": [
+        "from",
+        "to",
+        "undated",
+        "compact"
+      ]
+    }
+  },
+  "limits": {
+    "maxAwayTalks": 200,
+    "itemIdPrefix": "away-talk:",
+    "itemType": "public_talk",
+    "itemRole": "away_speaker",
+    "categoryLabel": "Away public talk"
+  },
+  "now": "2030-01-07 08:00:00",
+  "response": {
+    "contractVersion": 2,
+    "from": "2030-01-05",
+    "to": "2030-04-30",
+    "assignments": [],
+    "supportAssignments": [],
+    "serviceAssignments": [],
+    "publicTalkAssignments": [],
+    "awayTalkAssignments": [
+      {
+        "id": "away-talk-1",
+        "date": "2030-01-12",
+        "talkNumber": null,
+        "title": "",
+        "destination": "Westside"
+      },
+      {
+        "id": "away-talk-2",
+        "date": "2030-01-20",
+        "talkNumber": 42,
+        "title": "How Love Conquers Hatred",
+        "destination": "Hollybank"
+      },
+      {
+        "id": "away-talk-3",
+        "date": "2030-02-03",
+        "talkNumber": 7,
+        "title": "",
+        "destination": "Northside"
+      },
+      {
+        "id": "away-talk-4",
+        "date": "2030-02-17",
+        "talkNumber": null,
+        "title": "Special Talk for the Campaign",
+        "destination": "Riverside"
+      }
+    ],
+    "overview": {
+      "contractVersion": 1,
+      "generatedAt": "2030-01-07T08:00:00+00:00",
+      "timezone": "UTC",
+      "from": "2030-01-05",
+      "to": "2030-04-30",
+      "today": "2030-01-07",
+      "weekStart": "2030-01-07",
+      "weekEnd": "2030-01-13",
+      "revision": "2c954ad3ebcd663029d2c9c2784f55c32dcabaf78845f1099627c86367a32d4a",
+      "counts": {
+        "today": 0,
+        "restOfWeek": 1,
+        "thisWeek": 1,
+        "upcoming": 3,
+        "past": 0,
+        "cancelled": 0,
+        "needsReview": 0,
+        "total": 4
+      },
+      "items": [
+        {
+          "id": "away-talk:away-talk-1",
+          "occurrenceDate": "2030-01-12",
+          "type": "public_talk",
+          "title": "Away public talk",
+          "role": "away_speaker",
+          "roleLabel": "Away speaker · Westside",
+          "status": "active",
+          "contextLabel": null,
+          "rescheduled": false,
+          "circuitVisit": false,
+          "previousDate": null,
+          "bucket": "thisWeek",
+          "revision": "fce6932bddba5434df28d4f963b95495b311909dcd9970f46985f92e25476552"
+        },
+        {
+          "id": "away-talk:away-talk-2",
+          "occurrenceDate": "2030-01-20",
+          "type": "public_talk",
+          "title": "No. 42 · How Love Conquers Hatred",
+          "role": "away_speaker",
+          "roleLabel": "Away speaker · Hollybank",
+          "status": "active",
+          "contextLabel": null,
+          "rescheduled": false,
+          "circuitVisit": false,
+          "previousDate": null,
+          "bucket": "upcoming",
+          "revision": "2f775bfe3e002d98546f8f3ec330727b2c41faa82cb5c562de4be15b5495e102"
+        },
+        {
+          "id": "away-talk:away-talk-3",
+          "occurrenceDate": "2030-02-03",
+          "type": "public_talk",
+          "title": "Talk No. 7",
+          "role": "away_speaker",
+          "roleLabel": "Away speaker · Northside",
+          "status": "active",
+          "contextLabel": null,
+          "rescheduled": false,
+          "circuitVisit": false,
+          "previousDate": null,
+          "bucket": "upcoming",
+          "revision": "e89298c0c73e8a17df7e6b2638336fde8786e7b3eff1244da17f34fbb58820bf"
+        },
+        {
+          "id": "away-talk:away-talk-4",
+          "occurrenceDate": "2030-02-17",
+          "type": "public_talk",
+          "title": "Special Talk for the Campaign",
+          "role": "away_speaker",
+          "roleLabel": "Away speaker · Riverside",
+          "status": "active",
+          "contextLabel": null,
+          "rescheduled": false,
+          "circuitVisit": false,
+          "previousDate": null,
+          "bucket": "upcoming",
+          "revision": "149a6481b8279073daa104ca248fea3846a280302c81bbd2e4730846ba828210"
+        }
+      ]
+    }
+  }
+}

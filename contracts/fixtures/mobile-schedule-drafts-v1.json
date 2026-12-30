@@ -1,0 +1,138 @@
+{
+  "_comment": "Schedules that stay a draft until they are published (plugin 0.1.329, schema 1.0.89, Android 0.94.0). Four schedules, each published one month at a time: midweek, support (the support roster), service (the field service schedule) and publicTalks. In a month that is not published every name waits; what auto-fill chooses waits in a published month too. Publishers get no name that waits, no notice and no reminder. Whoever plans at least one of the four gets the names, marked. Read by ScheduleDraftsMobileTest.php, participant-web-core-v1.test.mjs and ScheduleDraftsContractTest.kt.",
+  "routes": {
+    "schedule": {
+      "_comment": "drafts=1 says that the app knows drafts. Without it the server adds words to the texts an older app shows (olderApps).",
+      "method": "GET",
+      "path": "/clm-mobile/v1/schedule?from=2030-01-01&to=2030-01-31&classrooms=1&slips=1&meetings=1&drafts=1",
+      "scopes": ["schedule:read"]
+    },
+    "drafts": {
+      "_comment": "Without kind and month: every coming month in which names wait, of the schedules this account plans. With both: that month, with the names (detail). Administrator devices only; 403 for a schedule the account does not plan.",
+      "method": "GET",
+      "path": "/clm-mobile/v1/schedule-drafts",
+      "scopes": ["schedule:read"]
+    },
+    "publish": {
+      "_comment": "expectedToken is the stateToken of the detail that was shown. 409 draft_changed when the draft changed since: show it again. 409 nothing_to_publish when somebody else published it. 409 month_archived. The answer is the detail afterwards, with told: how many people get a notice. withoutApp and offlineFollowUp are still those of before, so that whoever published can tell them. The write scope is the schedule's own: schedule:swap, support-roster:swap, service-schedule:swap or public-talks:swap.",
+      "method": "POST",
+      "path": "/clm-mobile/v1/schedule-drafts/publish",
+      "bodyKeys": ["kind", "month", "expectedToken"],
+      "scopes": {
+        "midweek": "schedule:swap",
+        "support": "support-roster:swap",
+        "service": "service-schedule:swap",
+        "publicTalks": "public-talks:swap"
+      }
+    }
+  },
+  "rules": {
+    "month": "A week belongs to the month of its Monday (scheduleMonth of a week). Only the service kind first_week_afternoon_lead belongs to the month of its own date. A public talk belongs to the month of the Monday of its week.",
+    "unpublishedMonths": "In GET /schedule, for everyone, never null: the months of each schedule in the range that are not published. An empty place in one says Not published yet; elsewhere Not assigned, as before. Not there in an older plugin: read it as empty.",
+    "drafts": "In GET /schedule, only for whoever plans at least one of the four: one summary for each month of the range and each schedule this account plans, also when nothing waits. Not there for others.",
+    "draft": "true on a midweek assignment, a support assignment, a service assignment or a weekend's conductor that waits, only for whoever plans a schedule. Left out when it does not wait.",
+    "draftRoles": "On a public talk: which of speaker, chairman, watchtowerReader and host wait. speaker stands for the talk itself: its number, title and song too. Left out when none waits. Whoever plans a schedule gets the names with it. Everyone else gets those names, ids, number, title and song empty and says Not published yet there; a talk of which nothing is published is not sent to them at all.",
+    "ownParts": "GET /assignments has published parts only, for everybody, also for whoever plans the schedule. nextPublicTalk is null while the congregation's next talk is not published; it never jumps to a later one.",
+    "problem": "left: no longer in the congregation on that date. away: away on that date. null otherwise. It does not stop publishing.",
+    "held": "false when that meeting is cancelled: nobody is told of it, and it does not count for firstDate.",
+    "people": "How many people Publish tells: who has a coming part among those names, each publisher once, and nobody for a cancelled meeting, a date that is over, a visiting speaker or a cart group. So it can be 0 while names wait. A regular Watchtower conductor whom one of those names replaces for a week hears of it too and counts; that name's context says 'In place of' and his name.",
+    "withoutApp": "How many of people have no phone or web app connected. They get no notice, so whoever publishes has to tell them; noApp marks their names, and '(no app)' in the context a conductor who is replaced. Publish answers told: people without them.",
+    "offlineFollowUp": "What to tell the people of withoutApp: one line for each part and person, soonest first. A regular Watchtower conductor who is replaced has a line of his own with the context 'no longer assigned'. Not there in an older plugin.",
+    "firstDate": "The first coming date with a name that waits, and daysLeft until it; null when all are over. urgent from 14 days before."
+  },
+  "unpublishedMonths": {
+    "midweek": ["2030-02"],
+    "support": ["2030-01", "2030-02"],
+    "service": [],
+    "publicTalks": ["2030-02"]
+  },
+  "drafts": [
+    { "kind": "midweek", "month": "2030-01", "published": true, "publishedAt": "2029-12-20 09:15:00", "waiting": 1, "people": 1, "firstDate": "2030-01-24", "daysLeft": 15, "urgent": false },
+    { "kind": "support", "month": "2030-01", "published": false, "publishedAt": null, "waiting": 2, "people": 2, "firstDate": "2030-01-10", "daysLeft": 1, "urgent": true },
+    { "kind": "service", "month": "2030-01", "published": true, "publishedAt": "2029-12-20 09:15:00", "waiting": 0, "people": 0, "firstDate": null, "daysLeft": null, "urgent": false },
+    { "kind": "publicTalks", "month": "2030-02", "published": false, "publishedAt": null, "waiting": 3, "people": 3, "firstDate": "2030-02-09", "daysLeft": 31, "urgent": false }
+  ],
+  "detail": {
+    "kind": "support",
+    "month": "2030-01",
+    "published": false,
+    "publishedAt": null,
+    "waiting": 2,
+    "people": 2,
+    "firstDate": "2030-01-10",
+    "daysLeft": 1,
+    "urgent": true,
+    "archived": false,
+    "stateToken": "6f1ed002ab5595859014ebf0951522d9f1a1c1b2d3e4f5061728394a5b6c7d8e",
+    "withoutApp": 1,
+    "offlineFollowUp": [
+      { "date": "2030-01-17", "participantId": "participant-away", "name": "Robin Example", "label": "Welcome attendant", "context": "" }
+    ],
+    "picks": [
+      { "date": "2030-01-10", "held": true, "participantId": "participant-support", "name": "Jordan Example", "label": "Welcome attendant", "context": "", "problem": null, "noApp": false },
+      { "date": "2030-01-17", "held": true, "participantId": "participant-away", "name": "Robin Example", "label": "Welcome attendant", "context": "", "problem": "away", "noApp": true }
+    ]
+  },
+  "talkPicks": [
+    { "date": "2030-02-09", "held": true, "participantId": null, "name": "Pat Visitor", "label": "Public talk", "context": "No. 12 — Example title", "problem": null, "noApp": false }
+  ],
+  "publish": {
+    "request": { "kind": "support", "month": "2030-01", "expectedToken": "6f1ed002ab5595859014ebf0951522d9f1a1c1b2d3e4f5061728394a5b6c7d8e" },
+    "response": {
+      "kind": "support",
+      "month": "2030-01",
+      "published": true,
+      "publishedAt": "2030-01-09 10:00:00",
+      "waiting": 0,
+      "people": 0,
+      "firstDate": null,
+      "daysLeft": null,
+      "urgent": false,
+      "archived": false,
+      "stateToken": "0b5595859014ebf0951522d9f1a1c1b2d3e4f5061728394a5b6c7d8e6f1ed002",
+      "withoutApp": 1,
+      "offlineFollowUp": [
+        { "date": "2030-01-17", "participantId": "participant-away", "name": "Robin Example", "label": "Welcome attendant", "context": "" }
+      ],
+      "picks": [],
+      "told": 1
+    }
+  },
+  "plannerMidweekAssignment": { "id": "assignment-draft", "role": "chairman", "classroom": "main", "participantId": "participant-chairman", "displayName": "Alex Example", "draft": true },
+  "plannerTalk": {
+    "_comment": "Auto-fill chose another speaker in a published month: the chairman and the reader stay as they are.",
+    "id": "talk-1", "date": "2030-01-19", "talkNumber": 12, "title": "Example title", "speakerName": "Sam Example", "speakerParticipantId": "participant-speaker", "chairmanName": "Alex Example", "chairmanParticipantId": "participant-chairman", "draftRoles": ["speaker"]
+  },
+  "publisherTalk": {
+    "_comment": "The same talk for everyone else.",
+    "id": "talk-1", "date": "2030-01-19", "talkNumber": null, "title": "", "speakerName": "", "speakerParticipantId": null, "chairmanName": "Alex Example", "chairmanParticipantId": "participant-chairman", "draftRoles": ["speaker"]
+  },
+  "olderApps": {
+    "_comment": "GET /schedule without drafts=1. For whoever plans a schedule a name that waits ends in this; for others the text under a week's date ends in the other when the midweek month is not published and the week has parts.",
+    "plannerNameSuffix": " (draft)",
+    "publisherWeekSuffix": " (names not published yet)"
+  },
+  "inbox": {
+    "_comment": "The reminder for whoever plans a schedule, 14, 7, 3 and 1 days before firstDate. It opens the Schedule. The category is the schedule's own: midweek_part, support_duty, field_service_meeting or public_talk.",
+    "id": "notification-draft",
+    "kind": "schedule_draft",
+    "category": "midweek_part",
+    "title": "A schedule is not published yet",
+    "body": "The midweek meeting schedule for January 2030 has 23 names that nobody else can see yet. The first is for Tuesday 15 January. Publish it in WordPress or in the newest version of the app when it is ready.",
+    "occurrenceDate": "2030-01-15",
+    "targetTab": "assignments",
+    "month": 1,
+    "year": 2030
+  },
+  "words": {
+    "_comment": "The same on WordPress, Android and the web app.",
+    "badge": "Draft",
+    "emptyUnpublished": "Not published yet",
+    "names": {
+      "midweek": "midweek schedule",
+      "support": "support roster",
+      "service": "field service schedule",
+      "publicTalks": "public talks"
+    }
+  }
+}

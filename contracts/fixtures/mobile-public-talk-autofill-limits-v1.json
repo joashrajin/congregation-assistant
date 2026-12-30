@@ -1,0 +1,9 @@
+{
+  "_comment": "Limits of public talk auto-fill (Public_Talk_Autofill), shared by the plugin's PHPUnit test and the Android unit tests so the phone's form refuses what WordPress refuses: the run is 1 to maxWeeks weekends, the repeat gap minRepeatWeeks to maxRepeatWeeks, and a start before the congregation's today is 400 autofill_past with pastMessage.",
+  "maxWeeks": 26,
+  "minRepeatWeeks": 4,
+  "maxRepeatWeeks": 104,
+  "errors": {
+    "autofill_past": { "status": 400, "message": "Auto-fill starts today or later." }
+  }
+}

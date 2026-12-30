@@ -1,0 +1,15 @@
+{
+  "contractVersion": 1,
+  "description": "The order of More's headings and rows, the same for every person in both apps. A phone lists only the rows its person may use, and a heading without a row is left out.",
+  "groups": [
+    { "title": "Meetings", "rows": ["Requests", "Public talks", "Attendance", "Special events"] },
+    { "title": "Field service", "rows": ["Reports", "Field service meetings", "Public witnessing"] },
+    { "title": "Congregation", "rows": ["Notice board", "Hall cleaning", "Shepherding"] },
+    {
+      "title": "For you",
+      "rows": ["My report", "Away dates", "Talk outlines", "Pioneer hours", "Auxiliary pioneer", "My territory cards", "Emergency info"]
+    },
+    { "title": "This app", "rows": ["Reminders", "Text size", "Connect phones", "Settings"] }
+  ],
+  "webOnlyRows": ["My territory cards"]
+}

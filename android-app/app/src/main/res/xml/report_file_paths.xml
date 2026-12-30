@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Only the staged report PDF folder; nothing else in the cache is shareable. -->
+    <cache-path
+        name="reports"
+        path="shared-reports/" />
+</paths>

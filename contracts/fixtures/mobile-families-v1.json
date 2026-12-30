@@ -1,0 +1,112 @@
+{
+  "_comment": "The Families tab on an administrator device (Android app and iPhone/iPad web app, plugin 0.1.336+). All routes are under /clm-mobile/v1 and use the existing emergency:read scope; no new scope. Every route needs the device's account to hold clm_manage_emergency for the group, checked live on every call (403 forbidden otherwise). Nothing here reads or returns an emergency record, an invitation or a deletion request: those stay under /emergency-families (mobile-emergency-management-v1.json). The list has the groups in the congregation's own order and the families of each group by name, with their members but without the notes, which only the detail returns (null when there are none). A member's current is false once the publisher is inactive or has left. create, update and delete follow the rules of the /emergency-families writes: all members are in the family's group, at most one primary contact, and letting a member send reports for someone they could not before also needs clm_manage_field_service for the group (403 group_forbidden otherwise). Leave notes out of an update to keep them. Deleting a family also deletes its emergency record and invitations. The publishers who can be members come from GET /emergency-participants. Times are UTC 'YYYY-MM-DD HH:MM:SS'. A plugin before 0.1.336 answers 404 rest_no_route.",
+  "routes": {
+    "families": { "method": "GET", "path": "/clm-mobile/v1/families" },
+    "familyCreate": { "method": "POST", "path": "/clm-mobile/v1/families", "bodyKeys": ["groupId", "name", "notes", "members"] },
+    "familyDetail": { "method": "GET", "path": "/clm-mobile/v1/families/{familyId}" },
+    "familyUpdate": { "method": "PATCH", "path": "/clm-mobile/v1/families/{familyId}", "bodyKeys": ["groupId", "name", "notes", "members"] },
+    "familyDelete": { "method": "POST", "path": "/clm-mobile/v1/families/{familyId}/delete", "bodyKeys": [] }
+  },
+  "families": {
+    "groups": [
+      { "id": 2, "label": "Group 2" },
+      { "id": 1, "label": "Group 1" }
+    ],
+    "families": [
+      {
+        "id": "6f1c2a6e-3b0d-4c55-9a51-0d2f6f7a1002",
+        "groupId": 2,
+        "groupLabel": "Group 2",
+        "name": "Sample family",
+        "memberCount": 1,
+        "members": [
+          {
+            "id": "c7b1f4d2-8e63-4a90-b2d7-1f3a5c7e3003",
+            "participantId": "a3d9e7c0-51f2-4b7e-8c11-5e0b9d4c2003",
+            "firstName": "Sam",
+            "lastName": "Sample",
+            "relationship": null,
+            "isPrimaryContact": false,
+            "canReportForFamily": false,
+            "current": false
+          }
+        ],
+        "createdAt": "2030-01-03 10:00:00",
+        "updatedAt": "2030-01-03 10:00:00"
+      },
+      {
+        "id": "6f1c2a6e-3b0d-4c55-9a51-0d2f6f7a1001",
+        "groupId": 1,
+        "groupLabel": "Group 1",
+        "name": "Example family",
+        "memberCount": 2,
+        "members": [
+          {
+            "id": "c7b1f4d2-8e63-4a90-b2d7-1f3a5c7e3001",
+            "participantId": "a3d9e7c0-51f2-4b7e-8c11-5e0b9d4c2001",
+            "firstName": "Alex",
+            "lastName": "Example",
+            "relationship": "Father",
+            "isPrimaryContact": true,
+            "canReportForFamily": true,
+            "current": true
+          },
+          {
+            "id": "c7b1f4d2-8e63-4a90-b2d7-1f3a5c7e3002",
+            "participantId": "a3d9e7c0-51f2-4b7e-8c11-5e0b9d4c2002",
+            "firstName": "Jordan",
+            "lastName": "Example",
+            "relationship": "Daughter",
+            "isPrimaryContact": false,
+            "canReportForFamily": false,
+            "current": true
+          }
+        ],
+        "createdAt": "2030-01-02 17:30:00",
+        "updatedAt": "2030-01-08 19:05:00"
+      }
+    ]
+  },
+  "familyDetail": {
+    "id": "6f1c2a6e-3b0d-4c55-9a51-0d2f6f7a1001",
+    "groupId": 1,
+    "groupLabel": "Group 1",
+    "name": "Example family",
+    "notes": "Blue gate, second house from the corner.",
+    "memberCount": 2,
+    "members": [
+      {
+        "id": "c7b1f4d2-8e63-4a90-b2d7-1f3a5c7e3001",
+        "participantId": "a3d9e7c0-51f2-4b7e-8c11-5e0b9d4c2001",
+        "firstName": "Alex",
+        "lastName": "Example",
+        "relationship": "Father",
+        "isPrimaryContact": true,
+        "canReportForFamily": true,
+        "current": true
+      },
+      {
+        "id": "c7b1f4d2-8e63-4a90-b2d7-1f3a5c7e3002",
+        "participantId": "a3d9e7c0-51f2-4b7e-8c11-5e0b9d4c2002",
+        "firstName": "Jordan",
+        "lastName": "Example",
+        "relationship": "Daughter",
+        "isPrimaryContact": false,
+        "canReportForFamily": false,
+        "current": true
+      }
+    ],
+    "createdAt": "2030-01-02 17:30:00",
+    "updatedAt": "2030-01-08 19:05:00"
+  },
+  "familyWriteRequest": {
+    "groupId": 1,
+    "name": "Example family",
+    "notes": "Blue gate, second house from the corner.",
+    "members": [
+      { "participantId": "a3d9e7c0-51f2-4b7e-8c11-5e0b9d4c2001", "relationship": "Father", "isPrimaryContact": true, "canReportForFamily": true },
+      { "participantId": "a3d9e7c0-51f2-4b7e-8c11-5e0b9d4c2002", "relationship": "Daughter", "isPrimaryContact": false, "canReportForFamily": false }
+    ]
+  },
+  "familyDelete": { "success": true }
+}

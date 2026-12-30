@@ -1,0 +1,32 @@
+{
+  "_comment": "A phone or web-app login as WordPress sends it from POST /pair and POST /token/refresh (Mobile::credential_response), shared by the plugin and the clients that read it: Android JsonCodec.credentials and the web app's validateSession and validateAdminSession. Since plugin 0.1.183 a login never expires on its own: refreshExpiresAt is always neverExpires, the last time a DATETIME column can hold, and every client must accept it as an ordinary timestamp. The access login still lasts 15 minutes. Keys and their order here match what the server sends; the tokens are examples.",
+  "server": "https://example.test/wp-json/clm-mobile/v1",
+  "neverExpires": "9999-12-31 23:59:59",
+  "android": {
+    "deviceId": "3f0c5a52-8f6e-4c4b-9d1e-6a2b7c9d0e11",
+    "mode": "participant",
+    "scopes": ["schedule:read", "assignments:self"],
+    "accessToken": "V-_nU3snGc3G2XuXjy8po7w_sl_30oHGgYqlrCSpBSI",
+    "accessExpiresAt": "2026-11-15 12:15:00",
+    "refreshToken": "kC551TucOV8Ci_up3oStY0AKyyJzqmAxwb2abw8AxDM",
+    "refreshExpiresAt": "9999-12-31 23:59:59"
+  },
+  "web": {
+    "deviceId": "8b1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+    "mode": "participant",
+    "scopes": ["session:self", "assignments:self"],
+    "accessToken": "7k7MS2WH1gaqqZ3NVZGdmqZXwCOeG2rvFsj_ck41D6o",
+    "accessExpiresAt": "2026-11-15 12:15:00",
+    "refreshToken": "ucEnHx36qxyooQkT_QIR2b7GJPz9A_OF36mNZwSXD_8",
+    "refreshExpiresAt": "9999-12-31 23:59:59"
+  },
+  "admin": {
+    "deviceId": "c4d5e6f7-0a1b-4c2d-9e3f-5a6b7c8d9e0f",
+    "mode": "admin",
+    "scopes": ["schedule:read", "schedule:candidates", "schedule:swap"],
+    "accessToken": "tdr_ONkDvARdTQQM3yzg83Z2TiKecKtySU2V-p_RksM",
+    "accessExpiresAt": "2026-11-15 12:15:00",
+    "refreshToken": "5yAcq-2w422HDZXEyw5E_WIVSPqyZYyoCaRt8dhRjrw",
+    "refreshExpiresAt": "9999-12-31 23:59:59"
+  }
+}

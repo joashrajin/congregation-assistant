@@ -1,0 +1,55 @@
+{
+    "description": "Push bodies made by Web_Push::encrypt_payload() for a key pair that exists only in this file. Each opens to its payload, and all have the same size.",
+    "keys": {
+        "privateKeyPkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgqdW-0sTqXKZXhXQGHYFd7aWBBCYQmealBF5rj02jytChRANCAAREXGExqbFmogknrkXvS8OQtMyKV1GVqKC_lH_dpf4dHu8fddMu2T4CVEUOb5YxwFa6R8kbM2k8Z-hyPePn_oWg",
+        "p256dh": "BERcYTGpsWaiCSeuRe9Lw5C0zIpXUZWooL-Uf92l_h0e7x910y7ZPgJURQ5vljHAVrpHyRszaTxn6HI94-f-haA",
+        "auth": "iRkEyc-iWSFzQ57T_KkrXA"
+    },
+    "pushes": [
+        {
+            "type": "message",
+            "payload": "{\"type\":\"message\",\"tag\":\"clm-message\",\"url\":\"/clm/app/\"}",
+            "body": "Hj864LpIfSTI3attO7VqWgAAEABBBCYIYY69ue2LoYEzYDVU1co70Z96tOo7axMXx_J4dic0botvb3InZEoQYntEUVwVq_23f_luXls6Vwda94XguhPklabebn9P-KwIPxsztg9UGuJGAl9xhn8hGbSjcp1KftY7ilxh-DJZRCdQkajW4onQ8neukkVaUwCsjs0C6vx1A8zkbEDeOWm7wYVF8_OerohBhaQe1mJaqDZLrFil3XiX5JectdIFJ7yP28FbE9Yq5gWKl57nVF5cTXPBIMdoA4HrtyJIFN3edJslj7HMbQc"
+        },
+        {
+            "type": "inbox",
+            "payload": "{\"type\":\"inbox\",\"tag\":\"clm-inbox\",\"url\":\"/clm/app/\"}",
+            "body": "2DEuESbhy08oAZ6dm8OSdQAAEABBBLPlwsp9t4IndJmNwm7uc6Y3mcksOJPDzKOEoD83QXSU9I9PKobmfOncKB5ZmS10BoTVAp5a2XvSXmJkMpQMn0CJGSwZ2XMv0-8IMEhU6SeopLVJ1-JBpsB4JL5nheHT0aDmTyRdCYTkoXf2kVBXqDTwEqGHwlsEPC9EltErPpwKpMpn7IqUuANl_m0pvmwodaLG6sDt8usJq68SSjw5Sf2fwUKo5VldPo_srEVD6sWBwcuWKPhfVq1WJfrYZsyy_badaixrQCr9grIiSt5KulA"
+        },
+        {
+            "type": "assignment",
+            "payload": "{\"type\":\"assignment\",\"tag\":\"clm-assignment\",\"url\":\"/clm/app/\"}",
+            "body": "kbFrw0Ia74atKz-4Ii3qkwAAEABBBB_N8JsysXevFEE1GN7X43YK_RRylje7-nlcJWpFPDBvBjqtCXDuAzqCLgbdC51oOhawTMrGj1tQqImLAh2mhOeXS99mqKfj1gKBIJXYDJCYR1x2q6ZXMvjj33E18gXWEotkNjXMbhUeeaRZCHYNW1NdsV1z1LIeCqH9LlBkyCpmG74WjNTs8UAz5tYW2k4Cu7k2I13dZHO3JyV3hpAiSVapnrh3RKlJIptyHeQcOJtmEDhtM6xIQOY3mPCFgvsgE4exYgbxUItPpeHPAku7Lgw"
+        },
+        {
+            "type": "report_reminder",
+            "payload": "{\"type\":\"report_reminder\",\"tag\":\"clm-report_reminder\",\"url\":\"/clm/app/\"}",
+            "body": "xLeyHyY1gN7Cg7nl2tplUwAAEABBBJoBWy8Yig5qTrujw_ZivvnbD_l7AD9MO9ZYbeIvu0n1sFXm_YLDt0dsl-NX14_4XOOkab71M8JCsWhzYWAM4lhaczqsHE4hU03kU8QEGy8OngsTBOKJreEz2AHwJCdiFNspW_IeCdSywXQ1JV912voPMfjNogPsx7vGk3sIISyw5eHcB7AQAeCMPcG3lFX-sKqfjsdpN5I37s2Dto5TLbv7npgRx5I1ojMRw8u-tGATfVR5WsW0a8pJ2WMQgaGpNJAkek-875P2E0jC4_5vptU"
+        },
+        {
+            "type": "test",
+            "payload": "{\"type\":\"test\",\"tag\":\"clm-test\",\"url\":\"/clm/app/\"}",
+            "body": "kDf9MoWOjEMVu_NwLAF1wwAAEABBBP66BMmX8WFn29Up8gP51U_E3wwW5sY251uwt3QlQilQc_-OIbodK3LVkO6m3eOZ_9IEVf2G-NyRMqmMuDI4NY387XhWjCn4hSmggnXicjELlgo-DdPGBWkdDJfau7SopWwVWtrnbCgD0D0kOoBBx8fI84rrz6Le4Bw9UU9Fb6EHhsuSqjw7BVi5GgkqJNbS-4lwNFfVdJJ7ybJjc9ziD4dMepsRFEGOn4t1QAQxz9ZU6Ede7xmpw3nb39jDxfyFFuBkoK5TivfWGP7OaiRfReo"
+        }
+    ],
+    "status": {
+        "vapidPublicKey": "BERcYTGpsWaiCSeuRe9Lw5C0zIpXUZWooL-Uf92l_h0e7x910y7ZPgJURQ5vljHAVrpHyRszaTxn6HI94-f-haA",
+        "subscribed": true,
+        "notifyMessages": true,
+        "notifyAssignments": true,
+        "notifyInbox": true,
+        "notifyReports": false,
+        "reportRemindersAvailable": true
+    },
+    "subscription": {
+        "endpoint": "https://fcm.googleapis.com/fcm/send/eExampleInstance:APA91bExampleAddressOfOnePhone_-0123456789",
+        "keys": {
+            "p256dh": "BERcYTGpsWaiCSeuRe9Lw5C0zIpXUZWooL-Uf92l_h0e7x910y7ZPgJURQ5vljHAVrpHyRszaTxn6HI94-f-haA",
+            "auth": "iRkEyc-iWSFzQ57T_KkrXA"
+        },
+        "notifyMessages": true,
+        "notifyAssignments": false,
+        "notifyInbox": true,
+        "notifyReports": true
+    }
+}

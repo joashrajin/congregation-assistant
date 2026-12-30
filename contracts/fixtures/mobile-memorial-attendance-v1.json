@@ -1,0 +1,87 @@
+{
+  "description": "Attendance and partakers at the Memorial (since schema 1.0.85), on Wednesday 24 March 2027, two days after the Memorial of 2027 in the congregation events. GET (query year) and PUT /clm-mobile/v1/attendance/memorial, for the people of /attendance and no new scope. The figures are never among a month's meetings, whose kinds stay midweek and weekend: an app from before this keeps reading every month. month: what GET and PUT /attendance add as `memorial` to the Memorial's own month, from the Monday of its week (since plugin 0.1.327): the year to open, and the date. Every other month, and that month before then, is without the key, and an app offers no Memorial there; so is a server that does not have this, or an attendant who may not enter it now. otherMonth: what plugins 0.1.323 to 0.1.326 added to any other month of the year; an app offers no Memorial for it either. canWritePartakers (since plugin 0.1.323) is true only for the Coordinator and the Secretary, on an administrator phone or in WordPress: nobody else enters the number of partakers, and an app that does not get the key takes it as false. elder: the answer for any other elder, with up to ten earlier years; the Coordinator's is the same with canWritePartakers true. attendant: the same for a hall attendant or sound operator, who only gets this and last week's Memorial, with a lock per count, no earlier years and no partakers. withoutDate: the Coordinator's answer for a year with nothing recorded and no Memorial in the events, so the date is chosen with the counts. attendantSave, partakersSave and coordinatorSave: request bodies; expected holds what was on the screen, and whoever may not enter the partakers sends that number unchanged (or leaves it out). previousTexts: how the apps write the earlier years of elder. savedText and clearedText: what the apps say after a save, the second when the answer has no count left. errors: the refusals with a text of their own. Read by the plugin's PHP tests, the Android JsonCodec tests and the iPhone/iPad web app's tests.",
+  "month": {"year": 2027, "date": "2027-03-22"},
+  "otherMonth": {"year": 2027, "date": null},
+  "elder": {
+    "today": "2027-03-24",
+    "year": 2027,
+    "date": "2027-03-22",
+    "dateFromEvent": true,
+    "inPersonAttendance": 131,
+    "onlineAttendance": null,
+    "attendance": 131,
+    "partakers": null,
+    "canWritePartakers": false,
+    "previous": [
+      {"year": 2026, "date": "2026-04-02", "inPersonAttendance": 128, "onlineAttendance": 21, "attendance": 149, "partakers": 2},
+      {"year": 2025, "date": "2025-04-12", "inPersonAttendance": 140, "onlineAttendance": null, "attendance": 140, "partakers": 0}
+    ]
+  },
+  "attendant": {
+    "today": "2027-03-24",
+    "year": 2027,
+    "date": "2027-03-22",
+    "dateFromEvent": true,
+    "inPersonAttendance": 131,
+    "onlineAttendance": null,
+    "attendance": 131,
+    "canWritePartakers": false,
+    "inPersonLocked": true,
+    "onlineLocked": false,
+    "previous": []
+  },
+  "withoutDate": {
+    "today": "2027-03-24",
+    "year": 2024,
+    "date": null,
+    "dateFromEvent": false,
+    "inPersonAttendance": null,
+    "onlineAttendance": null,
+    "attendance": null,
+    "partakers": null,
+    "canWritePartakers": true,
+    "previous": []
+  },
+  "attendantSave": {
+    "year": 2027,
+    "date": "2027-03-22",
+    "inPersonAttendance": 131,
+    "onlineAttendance": 17,
+    "partakers": null,
+    "expected": {"date": "2027-03-22", "inPersonAttendance": 131, "onlineAttendance": null, "partakers": null}
+  },
+  "partakersSave": {
+    "year": 2027,
+    "date": "2027-03-22",
+    "inPersonAttendance": 131,
+    "onlineAttendance": 17,
+    "partakers": 2,
+    "expected": {"date": "2027-03-22", "inPersonAttendance": 131, "onlineAttendance": null, "partakers": null}
+  },
+  "coordinatorSave": {
+    "year": 2024,
+    "date": "2024-03-24",
+    "inPersonAttendance": 125,
+    "onlineAttendance": 30,
+    "partakers": 1,
+    "expected": {"date": null, "inPersonAttendance": null, "onlineAttendance": null, "partakers": null}
+  },
+  "previousTexts": [
+    "Thursday, 2 April 2026: 149 (128 in person, 21 online), 2 partakers",
+    "Saturday, 12 April 2025: 140 (140 in person), 0 partakers"
+  ],
+  "savedText": "Memorial attendance saved.",
+  "clearedText": "Memorial attendance cleared.",
+  "errors": {
+    "memorial_date_required": 400,
+    "memorial_date_outside_year": 400,
+    "memorial_not_held_yet": 400,
+    "memorial_partakers_too_many": 400,
+    "memorial_partakers_forbidden": 403,
+    "memorial_attendance_too_low": 400,
+    "attendance_total_too_high": 400,
+    "attendance_changed": 409,
+    "attendance_locked": 403,
+    "attendance_outside_days": 403
+  }
+}

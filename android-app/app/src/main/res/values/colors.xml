@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Must stay in sync with the Compose palette in ui/theme/Color.kt. -->
+    <color name="brand_primary">#0E4C8A</color>
+    <color name="window_background">#F4F7FC</color>
+</resources>

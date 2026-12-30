@@ -1,0 +1,1005 @@
+{
+  "description": "Applications for auxiliary pioneer service, the digital S-205b (plugin 0.1.240, schema 1.0.72, Android 0.70.0). A publisher applies from their own connected device for one month, for themselves only: next month always, and this month while the congregation's date is the 1st to the 7th. Only a current, baptized publisher who is not a pioneer and not already a continuous auxiliary pioneer may apply; anyone else gets eligible false with a reason and no openMonths. One application per month can be open or approved, and a person can apply for the same month at most limits.maxPerMonth times, withdrawn and declined ones included (then 409 clm_auxiliary_pioneer_too_many, and GET /auxiliary-pioneer no longer offers that month). The Coordinator, the Secretary or the Service Overseer answers on an administrator device (exact role, checked on every call; 403 clm_auxiliary_pioneer_forbidden otherwise) or in WordPress, which uses the same three answers under /clm/v1. GET /me and GET /schedule carry canDecideAuxiliaryPioneer true only for such an account (absent otherwise, never false); GET /schedule then also carries auxiliaryPioneerOpenCount. The open list and that count hold only open applications for this month (the congregation's) or a later one: an application nobody answered is closed as withdrawn by the daily job once its month is over, and nobody is told. An approver never answers the application of the publisher linked to their own account (403 clm_auxiliary_pioneer_own_application, either way): such an open item carries own true (absent otherwise, see applicationsOwnItem), the clients show wording.ownApplication instead of the two buttons, and the count still includes it. Approving reads the applicant's record and the calendar again: 409 clm_auxiliary_pioneer_not_eligible when the person is no longer a current publisher, is not baptized or is now a pioneer (refusals.approveNotActive, approveNotBaptized, approveAlreadyPioneer), and 409 clm_auxiliary_pioneer_month_passed when the month applied for is over; Not approved stays possible in both cases, and already being a continuous auxiliary pioneer does not stop approving the month. An approved month is an approved auxiliary pioneer month: GET /reports marks that month auxiliaryApproved true and the staff lists (GET /field-service) mark the row the same way (the key is absent everywhere else), so the forms tick Auxiliary pioneer; no report is written. Approving an application that asked for continuous service ticks Continuous auxiliary pioneer on the record only once the approved month has begun, because the tick is per person and not per month. The answer then carries exactly one of two keys (neither for any other application): continuousPending true when the month is still to come (approveResponse: the daily job ticks the record on the first day of that month, if the record allows it then; the clients show wording.continuousPending with the applicant's name and the month), or continuousSet when the month is the current one (approveResponseContinuousSet: true, ticked now). continuousSet false means the tick is not on the record; after the checks above it is only seen when the same approval is sent again after the record changed (approveResponseContinuousNotSet). Those two examples are the same application had it been for December 2026, the current month. The applicant is told the answer, and approvers linked to a publisher are told an application is waiting, through the inbox (three new kinds, category auxiliary_pioneer, targetTab field_service). No new device scope: the publisher routes reuse assignments:self and the approver routes schedule:read. Sending the same application, withdrawal or answer twice is quiet. The refusal bodies are the JSON WordPress really sends: the code carries the clm_ prefix (clients compare it with the prefix removed) and data.status repeats the HTTP status. The server stamps createdAt and resolvedAt with the real clock; the examples show pinnedTimes there. wording is what both apps show; the server does not send it. The state behind the examples: today (firstWeekToday for formFirstWeek) in the congregation's time zone and storedApplications; each answer example starts from that state.",
+  "contractVersion": 1,
+  "today": "2026-12-13",
+  "firstWeekToday": "2026-12-05",
+  "timezone": "Africa/Johannesburg",
+  "scopes": {
+    "publisher": "assignments:self",
+    "approver": "schedule:read"
+  },
+  "routes": {
+    "form": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/auxiliary-pioneer"
+    },
+    "apply": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/auxiliary-pioneer",
+      "bodyKeys": [
+        "year",
+        "month",
+        "continuous",
+        "declared"
+      ],
+      "status": 201
+    },
+    "withdraw": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/auxiliary-pioneer/{id}/withdraw",
+      "bodyKeys": []
+    },
+    "applications": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/auxiliary-pioneer/applications"
+    },
+    "approve": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/auxiliary-pioneer/applications/{id}/approve",
+      "bodyKeys": []
+    },
+    "decline": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/auxiliary-pioneer/applications/{id}/decline",
+      "bodyKeys": []
+    }
+  },
+  "wordpressRoutes": {
+    "applications": {
+      "method": "GET",
+      "path": "/clm/v1/auxiliary-pioneer/applications"
+    },
+    "approve": {
+      "method": "POST",
+      "path": "/clm/v1/auxiliary-pioneer/applications/{id}/approve"
+    },
+    "decline": {
+      "method": "POST",
+      "path": "/clm/v1/auxiliary-pioneer/applications/{id}/decline"
+    }
+  },
+  "wordpressPageFlag": "canDecideAuxiliaryPioneer",
+  "limits": {
+    "currentMonthLastDay": 7,
+    "recentDays": 60,
+    "maxPerMonth": 3
+  },
+  "statuses": [
+    "open",
+    "approved",
+    "declined",
+    "withdrawn"
+  ],
+  "reasons": [
+    "not_active",
+    "not_baptized",
+    "already_pioneer",
+    "already_continuous"
+  ],
+  "wording": {
+    "title": "Application for auxiliary pioneer service",
+    "continuous": "I wish to serve continuously as an auxiliary pioneer until further notice",
+    "declaration": "I am of good moral standing and habits. I have made plans that will enable me to meet the hour requirement.",
+    "send": "Send",
+    "withdraw": "Withdraw",
+    "statuses": {
+      "open": "Waiting for approval",
+      "approved": "Approved",
+      "declined": "Not approved",
+      "withdrawn": "Withdrawn"
+    },
+    "approverSection": "Auxiliary pioneer applications",
+    "approve": "Approve",
+    "decline": "Not approved",
+    "continuousPending": "“Continuous auxiliary pioneer” will be ticked on {name}’s record when {month} starts.",
+    "ownApplication": "Another approver must answer your own application."
+  },
+  "applicant": {
+    "deviceId": "4f8d2a17-6c3b-4e9a-8b51-d07e3c9a1f62",
+    "mode": "participant",
+    "scopes": [
+      "schedule:read",
+      "assignments:self"
+    ],
+    "participantId": "p-anele",
+    "displayName": "Anele Dube"
+  },
+  "storedApplications": [
+    {
+      "id": "app-declined-nov",
+      "participantId": "p-anele",
+      "year": 2026,
+      "month": 11,
+      "continuous": false,
+      "status": "declined",
+      "createdAt": "2026-10-20 07:15:00",
+      "resolvedAt": "2026-10-22 16:40:00",
+      "resolvedBy": 991502
+    },
+    {
+      "id": "app-sipho-jan",
+      "participantId": "p-sipho",
+      "year": 2027,
+      "month": 1,
+      "continuous": false,
+      "status": "open",
+      "createdAt": "2026-12-12 15:20:00",
+      "resolvedAt": null,
+      "resolvedBy": null
+    }
+  ],
+  "pinnedTimes": {
+    "createdAt": "2026-12-13T06:31:00Z",
+    "resolvedAt": "2026-12-13T07:05:00Z"
+  },
+  "form": {
+    "contractVersion": 1,
+    "eligible": true,
+    "openMonths": [
+      {
+        "year": 2027,
+        "month": 1
+      }
+    ],
+    "applicantName": "Anele Dube",
+    "today": "2026-12-13",
+    "applications": [
+      {
+        "id": "app-declined-nov",
+        "year": 2026,
+        "month": 11,
+        "continuous": false,
+        "status": "declined",
+        "createdAt": "2026-10-20T07:15:00Z",
+        "resolvedAt": "2026-10-22T16:40:00Z"
+      }
+    ]
+  },
+  "formFirstWeek": {
+    "contractVersion": 1,
+    "eligible": true,
+    "openMonths": [
+      {
+        "year": 2026,
+        "month": 12
+      },
+      {
+        "year": 2027,
+        "month": 1
+      }
+    ],
+    "applicantName": "Anele Dube",
+    "today": "2026-12-05",
+    "applications": [
+      {
+        "id": "app-declined-nov",
+        "year": 2026,
+        "month": 11,
+        "continuous": false,
+        "status": "declined",
+        "createdAt": "2026-10-20T07:15:00Z",
+        "resolvedAt": "2026-10-22T16:40:00Z"
+      }
+    ]
+  },
+  "formNotEligible": {
+    "not_active": {
+      "contractVersion": 1,
+      "eligible": false,
+      "reason": "not_active",
+      "openMonths": [],
+      "applicantName": "Ivan Quiet",
+      "today": "2026-12-13",
+      "applications": []
+    },
+    "not_baptized": {
+      "contractVersion": 1,
+      "eligible": false,
+      "reason": "not_baptized",
+      "openMonths": [],
+      "applicantName": "Thabo Nkosi",
+      "today": "2026-12-13",
+      "applications": []
+    },
+    "already_pioneer": {
+      "contractVersion": 1,
+      "eligible": false,
+      "reason": "already_pioneer",
+      "openMonths": [],
+      "applicantName": "Ruth Moyo",
+      "today": "2026-12-13",
+      "applications": []
+    },
+    "already_continuous": {
+      "contractVersion": 1,
+      "eligible": false,
+      "reason": "already_continuous",
+      "openMonths": [],
+      "applicantName": "Naledi Khumalo",
+      "today": "2026-12-13",
+      "applications": []
+    }
+  },
+  "applyRequest": {
+    "year": 2027,
+    "month": 1,
+    "continuous": true,
+    "declared": true
+  },
+  "applyResponse": {
+    "contractVersion": 1,
+    "eligible": true,
+    "openMonths": [],
+    "applicantName": "Anele Dube",
+    "today": "2026-12-13",
+    "applications": [
+      {
+        "id": "123e4567-e89b-42d3-a456-426614174001",
+        "year": 2027,
+        "month": 1,
+        "continuous": true,
+        "status": "open",
+        "createdAt": "2026-12-13T06:31:00Z",
+        "resolvedAt": null
+      },
+      {
+        "id": "app-declined-nov",
+        "year": 2026,
+        "month": 11,
+        "continuous": false,
+        "status": "declined",
+        "createdAt": "2026-10-20T07:15:00Z",
+        "resolvedAt": "2026-10-22T16:40:00Z"
+      }
+    ],
+    "application": {
+      "id": "123e4567-e89b-42d3-a456-426614174001",
+      "year": 2027,
+      "month": 1,
+      "continuous": true,
+      "status": "open",
+      "createdAt": "2026-12-13T06:31:00Z",
+      "resolvedAt": null
+    }
+  },
+  "formWaiting": {
+    "contractVersion": 1,
+    "eligible": true,
+    "openMonths": [],
+    "applicantName": "Anele Dube",
+    "today": "2026-12-13",
+    "applications": [
+      {
+        "id": "123e4567-e89b-42d3-a456-426614174001",
+        "year": 2027,
+        "month": 1,
+        "continuous": true,
+        "status": "open",
+        "createdAt": "2026-12-13T06:31:00Z",
+        "resolvedAt": null
+      },
+      {
+        "id": "app-declined-nov",
+        "year": 2026,
+        "month": 11,
+        "continuous": false,
+        "status": "declined",
+        "createdAt": "2026-10-20T07:15:00Z",
+        "resolvedAt": "2026-10-22T16:40:00Z"
+      }
+    ]
+  },
+  "withdrawResponse": {
+    "contractVersion": 1,
+    "eligible": true,
+    "openMonths": [
+      {
+        "year": 2027,
+        "month": 1
+      }
+    ],
+    "applicantName": "Anele Dube",
+    "today": "2026-12-13",
+    "applications": [
+      {
+        "id": "123e4567-e89b-42d3-a456-426614174001",
+        "year": 2027,
+        "month": 1,
+        "continuous": true,
+        "status": "withdrawn",
+        "createdAt": "2026-12-13T06:31:00Z",
+        "resolvedAt": "2026-12-13T07:05:00Z"
+      },
+      {
+        "id": "app-declined-nov",
+        "year": 2026,
+        "month": 11,
+        "continuous": false,
+        "status": "declined",
+        "createdAt": "2026-10-20T07:15:00Z",
+        "resolvedAt": "2026-10-22T16:40:00Z"
+      }
+    ],
+    "application": {
+      "id": "123e4567-e89b-42d3-a456-426614174001",
+      "year": 2027,
+      "month": 1,
+      "continuous": true,
+      "status": "withdrawn",
+      "createdAt": "2026-12-13T06:31:00Z",
+      "resolvedAt": "2026-12-13T07:05:00Z"
+    }
+  },
+  "applications": {
+    "contractVersion": 1,
+    "recentDays": 60,
+    "open": [
+      {
+        "id": "app-sipho-jan",
+        "participantId": "p-sipho",
+        "displayName": "Sipho Zulu",
+        "groupName": "Group 1",
+        "year": 2027,
+        "month": 1,
+        "continuous": false,
+        "createdAt": "2026-12-12T15:20:00Z"
+      },
+      {
+        "id": "123e4567-e89b-42d3-a456-426614174001",
+        "participantId": "p-anele",
+        "displayName": "Anele Dube",
+        "groupName": "Group 2",
+        "year": 2027,
+        "month": 1,
+        "continuous": true,
+        "createdAt": "2026-12-13T06:31:00Z"
+      }
+    ],
+    "recent": [
+      {
+        "id": "app-declined-nov",
+        "participantId": "p-anele",
+        "displayName": "Anele Dube",
+        "groupName": "Group 2",
+        "year": 2026,
+        "month": 11,
+        "continuous": false,
+        "createdAt": "2026-10-20T07:15:00Z",
+        "status": "declined",
+        "resolvedAt": "2026-10-22T16:40:00Z",
+        "resolvedByName": "Sam Mokoena"
+      }
+    ]
+  },
+  "applicationsOwnItem": {
+    "id": "123e4567-e89b-42d3-a456-426614174001",
+    "participantId": "p-secretary",
+    "displayName": "Sam Mokoena",
+    "groupName": "Group 1",
+    "year": 2027,
+    "month": 1,
+    "continuous": true,
+    "createdAt": "2026-12-13T06:31:00Z",
+    "own": true
+  },
+  "approveResponse": {
+    "contractVersion": 1,
+    "recentDays": 60,
+    "open": [
+      {
+        "id": "app-sipho-jan",
+        "participantId": "p-sipho",
+        "displayName": "Sipho Zulu",
+        "groupName": "Group 1",
+        "year": 2027,
+        "month": 1,
+        "continuous": false,
+        "createdAt": "2026-12-12T15:20:00Z"
+      }
+    ],
+    "recent": [
+      {
+        "id": "123e4567-e89b-42d3-a456-426614174001",
+        "participantId": "p-anele",
+        "displayName": "Anele Dube",
+        "groupName": "Group 2",
+        "year": 2027,
+        "month": 1,
+        "continuous": true,
+        "createdAt": "2026-12-13T06:31:00Z",
+        "status": "approved",
+        "resolvedAt": "2026-12-13T07:05:00Z",
+        "resolvedByName": "Sam Mokoena"
+      },
+      {
+        "id": "app-declined-nov",
+        "participantId": "p-anele",
+        "displayName": "Anele Dube",
+        "groupName": "Group 2",
+        "year": 2026,
+        "month": 11,
+        "continuous": false,
+        "createdAt": "2026-10-20T07:15:00Z",
+        "status": "declined",
+        "resolvedAt": "2026-10-22T16:40:00Z",
+        "resolvedByName": "Sam Mokoena"
+      }
+    ],
+    "application": {
+      "id": "123e4567-e89b-42d3-a456-426614174001",
+      "participantId": "p-anele",
+      "displayName": "Anele Dube",
+      "groupName": "Group 2",
+      "year": 2027,
+      "month": 1,
+      "continuous": true,
+      "createdAt": "2026-12-13T06:31:00Z",
+      "status": "approved",
+      "resolvedAt": "2026-12-13T07:05:00Z",
+      "resolvedByName": "Sam Mokoena"
+    },
+    "continuousPending": true
+  },
+  "approveResponseOneMonth": {
+    "contractVersion": 1,
+    "recentDays": 60,
+    "open": [],
+    "recent": [
+      {
+        "id": "app-sipho-jan",
+        "participantId": "p-sipho",
+        "displayName": "Sipho Zulu",
+        "groupName": "Group 1",
+        "year": 2027,
+        "month": 1,
+        "continuous": false,
+        "createdAt": "2026-12-12T15:20:00Z",
+        "status": "approved",
+        "resolvedAt": "2026-12-13T07:05:00Z",
+        "resolvedByName": "Sam Mokoena"
+      },
+      {
+        "id": "app-declined-nov",
+        "participantId": "p-anele",
+        "displayName": "Anele Dube",
+        "groupName": "Group 2",
+        "year": 2026,
+        "month": 11,
+        "continuous": false,
+        "createdAt": "2026-10-20T07:15:00Z",
+        "status": "declined",
+        "resolvedAt": "2026-10-22T16:40:00Z",
+        "resolvedByName": "Sam Mokoena"
+      }
+    ],
+    "application": {
+      "id": "app-sipho-jan",
+      "participantId": "p-sipho",
+      "displayName": "Sipho Zulu",
+      "groupName": "Group 1",
+      "year": 2027,
+      "month": 1,
+      "continuous": false,
+      "createdAt": "2026-12-12T15:20:00Z",
+      "status": "approved",
+      "resolvedAt": "2026-12-13T07:05:00Z",
+      "resolvedByName": "Sam Mokoena"
+    }
+  },
+  "approveResponseContinuousSet": {
+    "contractVersion": 1,
+    "recentDays": 60,
+    "open": [
+      {
+        "id": "app-sipho-jan",
+        "participantId": "p-sipho",
+        "displayName": "Sipho Zulu",
+        "groupName": "Group 1",
+        "year": 2027,
+        "month": 1,
+        "continuous": false,
+        "createdAt": "2026-12-12T15:20:00Z"
+      }
+    ],
+    "recent": [
+      {
+        "id": "123e4567-e89b-42d3-a456-426614174001",
+        "participantId": "p-anele",
+        "displayName": "Anele Dube",
+        "groupName": "Group 2",
+        "year": 2026,
+        "month": 12,
+        "continuous": true,
+        "createdAt": "2026-12-13T06:31:00Z",
+        "status": "approved",
+        "resolvedAt": "2026-12-13T07:05:00Z",
+        "resolvedByName": "Sam Mokoena"
+      },
+      {
+        "id": "app-declined-nov",
+        "participantId": "p-anele",
+        "displayName": "Anele Dube",
+        "groupName": "Group 2",
+        "year": 2026,
+        "month": 11,
+        "continuous": false,
+        "createdAt": "2026-10-20T07:15:00Z",
+        "status": "declined",
+        "resolvedAt": "2026-10-22T16:40:00Z",
+        "resolvedByName": "Sam Mokoena"
+      }
+    ],
+    "application": {
+      "id": "123e4567-e89b-42d3-a456-426614174001",
+      "participantId": "p-anele",
+      "displayName": "Anele Dube",
+      "groupName": "Group 2",
+      "year": 2026,
+      "month": 12,
+      "continuous": true,
+      "createdAt": "2026-12-13T06:31:00Z",
+      "status": "approved",
+      "resolvedAt": "2026-12-13T07:05:00Z",
+      "resolvedByName": "Sam Mokoena"
+    },
+    "continuousSet": true
+  },
+  "approveResponseContinuousNotSet": {
+    "contractVersion": 1,
+    "recentDays": 60,
+    "open": [
+      {
+        "id": "app-sipho-jan",
+        "participantId": "p-sipho",
+        "displayName": "Sipho Zulu",
+        "groupName": "Group 1",
+        "year": 2027,
+        "month": 1,
+        "continuous": false,
+        "createdAt": "2026-12-12T15:20:00Z"
+      }
+    ],
+    "recent": [
+      {
+        "id": "123e4567-e89b-42d3-a456-426614174001",
+        "participantId": "p-anele",
+        "displayName": "Anele Dube",
+        "groupName": "Group 2",
+        "year": 2026,
+        "month": 12,
+        "continuous": true,
+        "createdAt": "2026-12-13T06:31:00Z",
+        "status": "approved",
+        "resolvedAt": "2026-12-13T07:05:00Z",
+        "resolvedByName": "Sam Mokoena"
+      },
+      {
+        "id": "app-declined-nov",
+        "participantId": "p-anele",
+        "displayName": "Anele Dube",
+        "groupName": "Group 2",
+        "year": 2026,
+        "month": 11,
+        "continuous": false,
+        "createdAt": "2026-10-20T07:15:00Z",
+        "status": "declined",
+        "resolvedAt": "2026-10-22T16:40:00Z",
+        "resolvedByName": "Sam Mokoena"
+      }
+    ],
+    "application": {
+      "id": "123e4567-e89b-42d3-a456-426614174001",
+      "participantId": "p-anele",
+      "displayName": "Anele Dube",
+      "groupName": "Group 2",
+      "year": 2026,
+      "month": 12,
+      "continuous": true,
+      "createdAt": "2026-12-13T06:31:00Z",
+      "status": "approved",
+      "resolvedAt": "2026-12-13T07:05:00Z",
+      "resolvedByName": "Sam Mokoena"
+    },
+    "continuousSet": false
+  },
+  "declineResponse": {
+    "contractVersion": 1,
+    "recentDays": 60,
+    "open": [
+      {
+        "id": "app-sipho-jan",
+        "participantId": "p-sipho",
+        "displayName": "Sipho Zulu",
+        "groupName": "Group 1",
+        "year": 2027,
+        "month": 1,
+        "continuous": false,
+        "createdAt": "2026-12-12T15:20:00Z"
+      }
+    ],
+    "recent": [
+      {
+        "id": "123e4567-e89b-42d3-a456-426614174001",
+        "participantId": "p-anele",
+        "displayName": "Anele Dube",
+        "groupName": "Group 2",
+        "year": 2027,
+        "month": 1,
+        "continuous": true,
+        "createdAt": "2026-12-13T06:31:00Z",
+        "status": "declined",
+        "resolvedAt": "2026-12-13T07:05:00Z",
+        "resolvedByName": "Themba Service"
+      },
+      {
+        "id": "app-declined-nov",
+        "participantId": "p-anele",
+        "displayName": "Anele Dube",
+        "groupName": "Group 2",
+        "year": 2026,
+        "month": 11,
+        "continuous": false,
+        "createdAt": "2026-10-20T07:15:00Z",
+        "status": "declined",
+        "resolvedAt": "2026-10-22T16:40:00Z",
+        "resolvedByName": "Sam Mokoena"
+      }
+    ],
+    "application": {
+      "id": "123e4567-e89b-42d3-a456-426614174001",
+      "participantId": "p-anele",
+      "displayName": "Anele Dube",
+      "groupName": "Group 2",
+      "year": 2027,
+      "month": 1,
+      "continuous": true,
+      "createdAt": "2026-12-13T06:31:00Z",
+      "status": "declined",
+      "resolvedAt": "2026-12-13T07:05:00Z",
+      "resolvedByName": "Themba Service"
+    }
+  },
+  "formApproved": {
+    "contractVersion": 1,
+    "eligible": true,
+    "openMonths": [],
+    "applicantName": "Anele Dube",
+    "today": "2026-12-13",
+    "applications": [
+      {
+        "id": "123e4567-e89b-42d3-a456-426614174001",
+        "year": 2027,
+        "month": 1,
+        "continuous": true,
+        "status": "approved",
+        "createdAt": "2026-12-13T06:31:00Z",
+        "resolvedAt": "2026-12-13T07:05:00Z"
+      },
+      {
+        "id": "app-declined-nov",
+        "year": 2026,
+        "month": 11,
+        "continuous": false,
+        "status": "declined",
+        "createdAt": "2026-10-20T07:15:00Z",
+        "resolvedAt": "2026-10-22T16:40:00Z"
+      }
+    ]
+  },
+  "formDeclined": {
+    "contractVersion": 1,
+    "eligible": true,
+    "openMonths": [
+      {
+        "year": 2027,
+        "month": 1
+      }
+    ],
+    "applicantName": "Anele Dube",
+    "today": "2026-12-13",
+    "applications": [
+      {
+        "id": "123e4567-e89b-42d3-a456-426614174001",
+        "year": 2027,
+        "month": 1,
+        "continuous": true,
+        "status": "declined",
+        "createdAt": "2026-12-13T06:31:00Z",
+        "resolvedAt": "2026-12-13T07:05:00Z"
+      },
+      {
+        "id": "app-declined-nov",
+        "year": 2026,
+        "month": 11,
+        "continuous": false,
+        "status": "declined",
+        "createdAt": "2026-10-20T07:15:00Z",
+        "resolvedAt": "2026-10-22T16:40:00Z"
+      }
+    ]
+  },
+  "meApprover": {
+    "deviceId": "b3a1c9d2-7e45-4f60-a1b8-5c2d9e7f0a34",
+    "mode": "admin",
+    "scopes": [
+      "schedule:read",
+      "schedule:candidates",
+      "schedule:swap",
+      "service-schedule:candidates",
+      "service-schedule:swap",
+      "field-service:read",
+      "field-service:write",
+      "attendance:read",
+      "attendance:write",
+      "participants:read",
+      "participants:write",
+      "emergency:read"
+    ],
+    "participant": {
+      "participantId": null,
+      "displayName": null
+    },
+    "canDecideAuxiliaryPioneer": true
+  },
+  "scheduleApprover": {
+    "canDecideAuxiliaryPioneer": true,
+    "auxiliaryPioneerOpenCount": 2
+  },
+  "reportsMonth": {
+    "month": 1,
+    "year": 2027,
+    "due": false,
+    "dueFrom": "2027-02-01",
+    "report": null,
+    "auxiliaryApproved": true
+  },
+  "fieldServiceRow": {
+    "id": null,
+    "participantId": "p-anele",
+    "groupId": 2,
+    "participant": {
+      "firstName": "Anele",
+      "lastName": "Dube"
+    },
+    "pioneerStatus": "none",
+    "participantActive": true,
+    "month": 1,
+    "year": 2027,
+    "ministry": false,
+    "bibleStudies": 0,
+    "hours": null,
+    "creditHours": null,
+    "pioneerAux": false,
+    "remarks": null,
+    "submittedBy": null,
+    "createdAt": null,
+    "updatedAt": null,
+    "auxiliaryApproved": true
+  },
+  "inbox": {
+    "waiting": {
+      "id": "notif-auxiliary-waiting",
+      "kind": "auxiliary_pioneer_application",
+      "category": "auxiliary_pioneer",
+      "title": "Auxiliary pioneer application",
+      "body": "Anele Dube applied to auxiliary pioneer in January 2027.",
+      "targetTab": "field_service",
+      "occurrenceDate": null,
+      "previousDate": null,
+      "month": 1,
+      "year": 2027,
+      "createdAt": "2026-12-13T06:31:00Z",
+      "readAt": null
+    },
+    "approved": {
+      "id": "notif-auxiliary-approved",
+      "kind": "auxiliary_pioneer_approved",
+      "category": "auxiliary_pioneer",
+      "title": "Auxiliary pioneer application approved",
+      "body": "Your application to auxiliary pioneer in January 2027 was approved.",
+      "targetTab": "field_service",
+      "occurrenceDate": null,
+      "previousDate": null,
+      "month": 1,
+      "year": 2027,
+      "createdAt": "2026-12-13T07:05:00Z",
+      "readAt": null
+    },
+    "declined": {
+      "id": "notif-auxiliary-declined",
+      "kind": "auxiliary_pioneer_declined",
+      "category": "auxiliary_pioneer",
+      "title": "Auxiliary pioneer application not approved",
+      "body": "Your application to auxiliary pioneer in January 2027 was not approved.",
+      "targetTab": "field_service",
+      "occurrenceDate": null,
+      "previousDate": null,
+      "month": 1,
+      "year": 2027,
+      "createdAt": "2026-12-13T07:05:00Z",
+      "readAt": null
+    }
+  },
+  "refusals": {
+    "forbidden": {
+      "status": 403,
+      "body": {
+        "code": "clm_auxiliary_pioneer_forbidden",
+        "message": "Only the Coordinator, Secretary or Service Overseer can answer auxiliary pioneer applications.",
+        "data": {
+          "status": 403
+        }
+      }
+    },
+    "ownApplication": {
+      "status": 403,
+      "body": {
+        "code": "clm_auxiliary_pioneer_own_application",
+        "message": "Another approver must answer your own application.",
+        "data": {
+          "status": 403
+        }
+      }
+    },
+    "noPerson": {
+      "status": 403,
+      "body": {
+        "code": "clm_participant_required",
+        "message": "This device is not linked to a participant.",
+        "data": {
+          "status": 403
+        }
+      }
+    },
+    "notEligibleNotBaptized": {
+      "status": 409,
+      "body": {
+        "code": "clm_auxiliary_pioneer_not_eligible",
+        "message": "Only baptized publishers can apply to auxiliary pioneer.",
+        "data": {
+          "status": 409
+        }
+      }
+    },
+    "notEligibleAlreadyPioneer": {
+      "status": 409,
+      "body": {
+        "code": "clm_auxiliary_pioneer_not_eligible",
+        "message": "You are already a pioneer, so you do not need to apply.",
+        "data": {
+          "status": 409
+        }
+      }
+    },
+    "notEligibleAlreadyContinuous": {
+      "status": 409,
+      "body": {
+        "code": "clm_auxiliary_pioneer_not_eligible",
+        "message": "You are already a continuous auxiliary pioneer, so you do not need to apply.",
+        "data": {
+          "status": 409
+        }
+      }
+    },
+    "monthClosed": {
+      "status": 409,
+      "body": {
+        "code": "clm_auxiliary_pioneer_month_closed",
+        "message": "You can apply for next month, or for this month during its first week.",
+        "data": {
+          "status": 409
+        }
+      }
+    },
+    "exists": {
+      "status": 409,
+      "body": {
+        "code": "clm_auxiliary_pioneer_exists",
+        "message": "You have already applied for this month.",
+        "data": {
+          "status": 409
+        }
+      }
+    },
+    "tooMany": {
+      "status": 409,
+      "body": {
+        "code": "clm_auxiliary_pioneer_too_many",
+        "message": "You have applied for this month too many times. Speak to the secretary.",
+        "data": {
+          "status": 409
+        }
+      }
+    },
+    "declarationRequired": {
+      "status": 400,
+      "body": {
+        "code": "clm_auxiliary_pioneer_declaration_required",
+        "message": "Tick the box to confirm the declaration.",
+        "data": {
+          "status": 400
+        }
+      }
+    },
+    "notFound": {
+      "status": 404,
+      "body": {
+        "code": "clm_not_found",
+        "message": "Application not found.",
+        "data": {
+          "status": 404
+        }
+      }
+    },
+    "withdrawAnswered": {
+      "status": 409,
+      "body": {
+        "code": "clm_auxiliary_pioneer_not_open",
+        "message": "This application has already been answered.",
+        "data": {
+          "status": 409
+        }
+      }
+    },
+    "notOpen": {
+      "status": 409,
+      "body": {
+        "code": "clm_auxiliary_pioneer_not_open",
+        "message": "This application is no longer waiting for an answer.",
+        "data": {
+          "status": 409
+        }
+      }
+    },
+    "approveNotActive": {
+      "status": 409,
+      "body": {
+        "code": "clm_auxiliary_pioneer_not_eligible",
+        "message": "This application cannot be approved: the person is no longer a current publisher.",
+        "data": {
+          "status": 409
+        }
+      }
+    },
+    "approveNotBaptized": {
+      "status": 409,
+      "body": {
+        "code": "clm_auxiliary_pioneer_not_eligible",
+        "message": "This application cannot be approved: the person is not a baptized publisher.",
+        "data": {
+          "status": 409
+        }
+      }
+    },
+    "approveAlreadyPioneer": {
+      "status": 409,
+      "body": {
+        "code": "clm_auxiliary_pioneer_not_eligible",
+        "message": "This application cannot be approved: the person is now a pioneer.",
+        "data": {
+          "status": 409
+        }
+      }
+    },
+    "monthPassed": {
+      "status": 409,
+      "body": {
+        "code": "clm_auxiliary_pioneer_month_passed",
+        "message": "This application cannot be approved: the month applied for is over.",
+        "data": {
+          "status": 409
+        }
+      }
+    },
+    "changed": {
+      "status": 409,
+      "body": {
+        "code": "clm_auxiliary_pioneer_changed",
+        "message": "The application changed while it was being answered.",
+        "data": {
+          "status": 409
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Congregation Assistant</string>
+    <string name="assignment_notification_channel_name">Assignment reminders</string>
+    <string name="assignment_notification_channel_description">Reminders about your upcoming congregation assignments</string>
+    <string name="assignment_seven_days_before_notification_title">Assignment in 7 days</string>
+    <string name="assignment_one_day_before_notification_title">Assignment tomorrow</string>
+    <string name="assignment_today_notification_title">Assignment today</string>
+    <string name="assignment_week_notification_title">Assignments this week</string>
+    <string name="assignment_upcoming_notification_title">Upcoming assignments</string>
+    <string name="assignment_public_notification_text">Open the app to view your reminder.</string>
+    <string name="assignment_summary_notification_title">Assignment reminders</string>
+    <string name="monthly_report_reminder_notification_title">Field service report</string>
+    <string name="monthly_report_reminder_notification_text">Open Field service to review or submit a monthly report.</string>
+    <string name="congregation_message_channel_name">Notice board</string>
+    <string name="congregation_message_channel_description">New notices on the notice board</string>
+    <string name="congregation_message_notification_title">Notice from %1$s</string>
+    <string name="congregation_message_elders_notification_text">New notice on the notice board. Open the app to read it.</string>
+    <string name="congregation_message_summary_title">Notice board</string>
+    <string name="congregation_message_public_notification_text">New notice on the notice board. Unlock to read it.</string>
+    <string name="inbox_notification_channel_name">Inbox updates</string>
+    <string name="inbox_notification_channel_description">Updates about your assignments and group field service reports</string>
+    <string name="inbox_summary_title">Inbox updates</string>
+    <string name="inbox_public_notification_text">New update in your inbox. Unlock to read it.</string>
+    <string name="push_message_notification_text">New notice on the notice board. Open the app to read it.</string>
+    <string name="push_inbox_notification_text">New update in your inbox. Open the app to read it.</string>
+    <string name="privacy_notice_title">Privacy notice</string>
+    <string name="privacy_notice_sending">Sending</string>
+    <string name="privacy_notice_try_again">Try again</string>
+    <string name="privacy_notice_disconnect">Disconnect this phone</string>
+    <string name="privacy_notice_out_of_date">This notice has changed, but the new one could not be loaded. Check your internet connection and try again.</string>
+    <plurals name="inbox_summary_text">
+        <item quantity="one">%1$d new inbox update</item>
+        <item quantity="other">%1$d new inbox updates</item>
+    </plurals>
+    <plurals name="assignment_seven_days_before_notification_text">
+        <item quantity="one">You have %1$d assignment in 7 days. Open Overview to review it.</item>
+        <item quantity="other">You have %1$d assignments in 7 days. Open Overview to review them.</item>
+    </plurals>
+    <plurals name="assignment_one_day_before_notification_text">
+        <item quantity="one">You have %1$d assignment tomorrow. Open Overview to review it.</item>
+        <item quantity="other">You have %1$d assignments tomorrow. Open Overview to review them.</item>
+    </plurals>
+    <plurals name="assignment_today_notification_text">
+        <item quantity="one">You have %1$d assignment today. Open Overview to review it.</item>
+        <item quantity="other">You have %1$d assignments today. Open Overview to review them.</item>
+    </plurals>
+    <plurals name="assignment_week_notification_text">
+        <item quantity="one">You have %1$d assignment this week. Open Overview to review it.</item>
+        <item quantity="other">You have %1$d assignments this week. Open Overview to review them.</item>
+    </plurals>
+    <plurals name="assignment_upcoming_notification_text">
+        <item quantity="one">You have %1$d upcoming assignment. Open Overview to review it.</item>
+        <item quantity="other">You have %1$d upcoming assignments. Open Overview to review them.</item>
+    </plurals>
+    <plurals name="assignment_summary_notification_text">
+        <item quantity="one">%1$d assignment reminder</item>
+        <item quantity="other">%1$d assignment reminders</item>
+    </plurals>
+    <plurals name="congregation_message_summary_text">
+        <item quantity="one">%1$d notice</item>
+        <item quantity="other">%1$d notices</item>
+    </plurals>
+</resources>

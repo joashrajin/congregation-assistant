@@ -1,0 +1,713 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const adminScript = readFileSync(
+	resolve(process.cwd(), "wordpress-plugin/clm-overseer-suite/assets/admin-app.js"),
+	"utf8",
+);
+const adminCss = readFileSync(
+	resolve(process.cwd(), "wordpress-plugin/clm-overseer-suite/assets/admin.css"),
+	"utf8",
+);
+
+type FieldServiceReport = {
+	id: string | null;
+	participantId: string;
+	groupId: number;
+	participant: { firstName: string; lastName: string };
+	month: number;
+	year: number;
+	ministry: boolean;
+	bibleStudies: number;
+	hours: number | null;
+	pioneerAux: boolean;
+	remarks: string | null;
+	participantActive?: boolean;
+	canRemind?: boolean;
+	auxiliaryApproved?: boolean;
+	pioneerStatus?: string;
+};
+
+type FieldServiceMutation = {
+	participantId: string;
+	groupId: number;
+	ministry: boolean;
+	bibleStudies: number;
+	hours: number | null;
+	pioneerAux: boolean;
+	remarks: string;
+	clear: boolean;
+};
+
+type FieldServicePutBody = {
+	month: number;
+	year: number;
+	reports: FieldServiceMutation[];
+};
+
+type FieldServiceRemindBody = {
+	month: number;
+	year: number;
+	participantIds: string[];
+};
+
+const response = (data: unknown): Response => ({
+	ok: true,
+	status: 200,
+	headers: new Headers({ "content-type": "application/json" }),
+	json: async () => structuredClone(data),
+	text: async () => JSON.stringify(data),
+} as Response);
+
+function existingReport(index: number, overrides: Partial<FieldServiceReport> = {}): FieldServiceReport {
+	return {
+		id: `report-${index + 1}`,
+		participantId: `participant-${index + 1}`,
+		groupId: 1,
+		participant: { firstName: "Publisher", lastName: String(index + 1) },
+		month: 8,
+		year: 2026,
+		ministry: false,
+		bibleStudies: 0,
+		hours: null,
+		pioneerAux: false,
+		remarks: null,
+		...overrides,
+	};
+}
+
+function buttonNamed(name: string, root: ParentNode = document): HTMLButtonElement {
+	const match = [...root.querySelectorAll("button")]
+		.find((button) => button.textContent?.trim() === name);
+	if (!match) throw new Error(`Button not found: ${name}`);
+	return match as HTMLButtonElement;
+}
+
+async function startFieldServiceView(
+	reports: FieldServiceReport[],
+	preferences: Record<string, unknown> = { siteDate: "2026-08-15" },
+	options: { failPut?: string; remindResponse?: Record<string, unknown> } = {},
+): Promise<{
+	mount: HTMLElement;
+	putBodies: FieldServicePutBody[];
+	remindBodies: FieldServiceRemindBody[];
+	monthsLoaded: string[];
+}> {
+	document.body.innerHTML = '<p class="clm-js-required">JavaScript required</p><div id="clm-overseer-app" data-module="field-service"></div>';
+	Object.assign(window, {
+		CLM_OVERSEER: {
+			restRoot: "https://example.test/wp-json/clm/v1/",
+			nonce: "test-nonce",
+			module: "field-service",
+			locale: "en_ZA",
+			caps: { clm_manage_field_service: true },
+			user: { id: 7, displayName: "Test Overseer" },
+			congregationProfile: {},
+			congregationProfileReadable: true,
+		},
+	});
+
+	const putBodies: FieldServicePutBody[] = [];
+	const remindBodies: FieldServiceRemindBody[] = [];
+	const monthsLoaded: string[] = [];
+	vi.stubGlobal("fetch", vi.fn(async (request: string | URL | Request, init: RequestInit = {}) => {
+		const rawUrl = typeof request === "string" ? request : request instanceof URL ? request.href : request.url;
+		const url = new URL(rawUrl);
+		const path = url.pathname.replace(/^\/wp-json\/clm\/v1\//, "");
+		const method = String(init.method || "GET").toUpperCase();
+		if (path === "ui-preferences" && method === "GET") return response(preferences);
+		if (path === "groups" && method === "GET") {
+			return response({ groups: [{ id: 1, label: "North", active: true }] });
+		}
+		if (path === "field-service" && method === "GET") {
+			monthsLoaded.push(`${url.searchParams.get("year")}-${url.searchParams.get("month")}`);
+			return response({ reports });
+		}
+		if (path === "field-service" && method === "PUT") {
+			const body = JSON.parse(String(init.body || "{}")) as FieldServicePutBody;
+			putBodies.push(body);
+			if (options.failPut) {
+				return {
+					ok: false,
+					status: 500,
+					headers: new Headers({ "content-type": "application/json" }),
+					json: async () => ({ message: options.failPut }),
+					text: async () => JSON.stringify({ message: options.failPut }),
+				} as Response;
+			}
+			return response({
+				saved: body.reports.filter((report) => !report.clear).length,
+				cleared: body.reports.filter((report) => report.clear).length,
+			});
+		}
+		if (path === "field-service/remind" && method === "POST") {
+			const body = JSON.parse(String(init.body || "{}")) as FieldServiceRemindBody;
+			remindBodies.push(body);
+			return response(options.remindResponse ?? { sent: body.participantIds.length, skipped: 0, rateLimited: 0, results: [] });
+		}
+		throw new Error(`Unexpected request: ${method} ${url.href}`);
+	}));
+
+	window.eval(adminScript);
+	const mount = document.querySelector<HTMLElement>("#clm-overseer-app") as HTMLElement;
+	await vi.waitFor(() => {
+		expect(mount.querySelectorAll('input[name$="_participantId"]')).toHaveLength(reports.length);
+	});
+	return { mount, putBodies, remindBodies, monthsLoaded };
+}
+
+function setInputValue(input: HTMLInputElement, value: string): void {
+	input.value = value;
+	input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
+	document.body.replaceChildren();
+	delete (window as Window & { CLM_OVERSEER?: unknown }).CLM_OVERSEER;
+});
+
+describe("field-service changed-row saves", () => {
+	it("omits unchanged existing reports, including an existing empty report", async () => {
+		const { mount, putBodies } = await startFieldServiceView([
+			existingReport(0, {
+				ministry: true,
+				bibleStudies: 2,
+				hours: 3.5,
+				pioneerAux: true,
+				remarks: "Return visit",
+			}),
+			existingReport(1),
+		]);
+
+		buttonNamed("Save reports", mount).click();
+
+		expect(putBodies).toHaveLength(0);
+		expect(mount.textContent).toContain("No entered or existing reports need saving.");
+	});
+
+	it("submits one changed row from a list larger than the 250-row mutation bound", async () => {
+		const reports = Array.from({ length: 251 }, (_, index) => existingReport(index));
+		const { mount, putBodies } = await startFieldServiceView(reports);
+		const studies = mount.querySelector<HTMLInputElement>('input[name="r250_bibleStudies"]') as HTMLInputElement;
+		setInputValue(studies, "1");
+
+		const save = buttonNamed("Save reports", mount);
+		save.click();
+
+		await vi.waitFor(() => {
+			expect(putBodies).toHaveLength(1);
+			expect(buttonNamed("Save reports", mount)).not.toBe(save);
+		});
+		expect(putBodies[0]).toEqual({
+			month: 8,
+			year: 2026,
+			reports: [{
+				participantId: "participant-251",
+				groupId: 1,
+				ministry: false,
+				bibleStudies: 1,
+				hours: null,
+				pioneerAux: false,
+				remarks: "",
+				clear: false,
+			}],
+		});
+	}, 15_000);
+
+	it("retains an explicit clear when an existing non-empty report becomes empty", async () => {
+		const { mount, putBodies } = await startFieldServiceView([
+			existingReport(0, {
+				ministry: true,
+				bibleStudies: 2,
+				hours: 3.5,
+				pioneerAux: true,
+				remarks: "Return visit",
+			}),
+		]);
+		const ministry = mount.querySelector<HTMLInputElement>('input[name="r0_ministry"]') as HTMLInputElement;
+		const pioneerAux = mount.querySelector<HTMLInputElement>('input[name="r0_pioneerAux"]') as HTMLInputElement;
+		ministry.checked = false;
+		ministry.dispatchEvent(new Event("change", { bubbles: true }));
+		pioneerAux.checked = false;
+		pioneerAux.dispatchEvent(new Event("change", { bubbles: true }));
+		setInputValue(mount.querySelector<HTMLInputElement>('input[name="r0_bibleStudies"]') as HTMLInputElement, "0");
+		setInputValue(mount.querySelector<HTMLInputElement>('input[name="r0_hours"]') as HTMLInputElement, "");
+		setInputValue(mount.querySelector<HTMLInputElement>('input[name="r0_remarks"]') as HTMLInputElement, "");
+
+		const save = buttonNamed("Save reports", mount);
+		save.click();
+
+		await vi.waitFor(() => {
+			expect(putBodies).toHaveLength(1);
+			expect(buttonNamed("Save reports", mount)).not.toBe(save);
+		});
+		expect(putBodies[0].reports).toEqual([{
+			participantId: "participant-1",
+			groupId: 1,
+			ministry: false,
+			bibleStudies: 0,
+			hours: null,
+			pioneerAux: false,
+			remarks: "",
+			clear: true,
+		}]);
+	});
+});
+
+describe("field-service report table columns", () => {
+	it("has no Actions column, keeps no empty cells, and still sends each publisher's id", async () => {
+		const { mount, putBodies } = await startFieldServiceView([
+			existingReport(0),
+			existingReport(1, { id: null }),
+			existingReport(2, { ministry: true }),
+		]);
+		const reportTable = mount.querySelector("form table.clm-table") as HTMLTableElement;
+		const headers = [...reportTable.querySelectorAll<HTMLTableCellElement>("thead th")];
+		expect(headers.map((th) => th.textContent)).toEqual(["Publisher", "Ministry", "Studies", "Hours", "Credit hours", "Pioneer / Aux", "Remarks"]);
+		expect(headers[5].querySelector("[title]")).toBeNull();
+		const hintButton = headers[5].querySelector<HTMLButtonElement>("button.clm-field-service-col-hint-toggle");
+		expect(hintButton).not.toBeNull();
+		expect(hintButton?.type).toBe("button");
+		expect(hintButton?.getAttribute("aria-label")).toBe("Explain column");
+		expect(hintButton?.getAttribute("aria-expanded")).toBe("false");
+		const hintId = hintButton?.getAttribute("aria-controls") || "";
+		expect(hintId).not.toBe("");
+		const hintPopover = document.getElementById(hintId);
+		expect(hintPopover).not.toBeNull();
+		expect(hintPopover?.hidden).toBe(true);
+		expect(hintPopover?.textContent).toBe("Regular or auxiliary pioneer");
+		expect(hintButton?.getAttribute("aria-describedby")).toBe(hintId);
+
+		hintButton?.focus();
+		hintButton?.click();
+		expect(putBodies).toHaveLength(0);
+		expect(hintButton?.getAttribute("aria-expanded")).toBe("true");
+		expect(hintPopover?.hidden).toBe(false);
+
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		expect(hintButton?.getAttribute("aria-expanded")).toBe("false");
+		expect(hintPopover?.hidden).toBe(true);
+		expect(document.activeElement).toBe(hintButton);
+
+		// Escape in a box closes the hint and leaves the person in that box.
+		hintButton?.click();
+		const hoursBox = reportTable.querySelector<HTMLInputElement>('tbody input[type="number"]');
+		hoursBox?.focus();
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		expect(hintPopover?.hidden).toBe(true);
+		expect(hoursBox).not.toBeNull();
+		expect(document.activeElement).toBe(hoursBox);
+
+		hintButton?.click();
+		expect(hintButton?.getAttribute("aria-expanded")).toBe("true");
+		expect(hintPopover?.hidden).toBe(false);
+		headers[0].click();
+		expect(hintButton?.getAttribute("aria-expanded")).toBe("false");
+		expect(hintPopover?.hidden).toBe(true);
+
+		expect(reportTable.querySelector("thead .screen-reader-text")).toBeNull();
+
+		const rows = [...reportTable.querySelectorAll("tbody tr")] as HTMLTableRowElement[];
+		expect(rows).toHaveLength(3);
+		rows.forEach((row, index) => {
+			const cells = [...row.cells];
+			expect(cells).toHaveLength(headers.length);
+			// A screen reader finds something in every cell it reads out under a header.
+			for (const cell of cells) {
+				const shown = cell.textContent?.trim() || cell.querySelector('input:not([type="hidden"]), select, textarea, button');
+				expect(shown).toBeTruthy();
+			}
+			// The publisher's id sits in the Remarks cell, after the remarks box.
+			const remarksCell = cells[cells.length - 1];
+			expect([...remarksCell.querySelectorAll("input")].map((item) => [item.name, item.type])).toEqual([
+				[`r${index}_remarks`, "text"],
+				[`r${index}_participantId`, "hidden"],
+			]);
+			expect((remarksCell.querySelector(`input[name="r${index}_participantId"]`) as HTMLInputElement).value)
+				.toBe(`participant-${index + 1}`);
+		});
+
+		for (let index = 0; index < rows.length; index += 1) {
+			setInputValue(mount.querySelector<HTMLInputElement>(`input[name="r${index}_bibleStudies"]`) as HTMLInputElement, "2");
+		}
+		const save = buttonNamed("Save reports", mount);
+		save.click();
+		await vi.waitFor(() => {
+			expect(putBodies).toHaveLength(1);
+			expect(buttonNamed("Save reports", mount)).not.toBe(save);
+		});
+		expect(putBodies[0].reports.map((report) => [report.participantId, report.bibleStudies])).toEqual([
+			["participant-1", 2],
+			["participant-2", 2],
+			["participant-3", 2],
+		]);
+	});
+});
+
+describe("field-service opening month", () => {
+	it("opens on the latest month whose reports are due and still reaches this month", async () => {
+		// 17 November: November is still running, so WordPress names October.
+		const { mount, putBodies, monthsLoaded } = await startFieldServiceView(
+			[existingReport(0, { month: 10, year: 2026 })],
+			{ siteDate: "2026-11-17", latestDueReportMonth: "2026-10" },
+		);
+
+		expect(monthsLoaded).toEqual(["2026-10"]);
+		const month = mount.querySelector<HTMLSelectElement>('select[name="month"]') as HTMLSelectElement;
+		const year = mount.querySelector<HTMLInputElement>('input[name="year"]') as HTMLInputElement;
+		expect(month.value).toBe("10");
+		expect(year.value).toBe("2026");
+
+		// Reports entered now are October's.
+		setInputValue(mount.querySelector<HTMLInputElement>('input[name="r0_bibleStudies"]') as HTMLInputElement, "2");
+		const save = buttonNamed("Save reports", mount);
+		save.click();
+		await vi.waitFor(() => {
+			expect(putBodies).toHaveLength(1);
+			expect(buttonNamed("Save reports", mount)).not.toBe(save);
+		});
+		expect([putBodies[0].month, putBodies[0].year]).toEqual([10, 2026]);
+
+		// The month picker still offers November.
+		const reloaded = mount.querySelector<HTMLSelectElement>('select[name="month"]') as HTMLSelectElement;
+		reloaded.value = "11";
+		reloaded.dispatchEvent(new Event("change", { bubbles: true }));
+		await vi.waitFor(() => expect(monthsLoaded[monthsLoaded.length - 1]).toBe("2026-11"));
+	});
+
+	it("crosses the year with WordPress's month, not the browser's", async () => {
+		const { mount, monthsLoaded } = await startFieldServiceView(
+			[existingReport(0, { month: 12, year: 2030 })],
+			{ siteDate: "2031-01-01", latestDueReportMonth: "2030-12" },
+		);
+
+		expect(monthsLoaded).toEqual(["2030-12"]);
+		expect((mount.querySelector('select[name="month"]') as HTMLSelectElement).value).toBe("12");
+		expect((mount.querySelector('input[name="year"]') as HTMLInputElement).value).toBe("2030");
+	});
+
+	it.each([undefined, "", "2026-13", "1999-12", "October"])(
+		"opens on this month, as before, when WordPress names no valid month (%s)",
+		async (latestDueReportMonth) => {
+			const { monthsLoaded } = await startFieldServiceView(
+				[existingReport(0)],
+				{ siteDate: "2026-08-15", latestDueReportMonth },
+			);
+			expect(monthsLoaded).toEqual(["2026-8"]);
+		},
+	);
+});
+
+describe("field-service remarks with line breaks", () => {
+	it("leaves a remark written over several lines alone unless that report is changed", async () => {
+		const { mount, putBodies } = await startFieldServiceView([
+			existingReport(0, { ministry: true, remarks: "Line one\nLine two" }),
+			existingReport(1),
+		]);
+		// Browsers (and jsdom) drop the line break from a one-line box.
+		const remarks = mount.querySelector<HTMLInputElement>('input[name="r0_remarks"]') as HTMLInputElement;
+		expect(remarks.value).toBe("Line oneLine two");
+
+		// Saving another report does not send this one, so it is not taken over from the publisher.
+		setInputValue(mount.querySelector<HTMLInputElement>('input[name="r1_bibleStudies"]') as HTMLInputElement, "1");
+		const save = buttonNamed("Save reports", mount);
+		save.click();
+		await vi.waitFor(() => {
+			expect(putBodies).toHaveLength(1);
+			expect(buttonNamed("Save reports", mount)).not.toBe(save);
+		});
+		expect(putBodies[0].reports.map((report) => report.participantId)).toEqual(["participant-2"]);
+
+		// Changing something else in that report keeps the line break in what is saved.
+		setInputValue(mount.querySelector<HTMLInputElement>('input[name="r0_bibleStudies"]') as HTMLInputElement, "3");
+		const again = buttonNamed("Save reports", mount);
+		again.click();
+		await vi.waitFor(() => expect(putBodies).toHaveLength(2));
+		expect(putBodies[1].reports).toEqual([expect.objectContaining({
+			participantId: "participant-1",
+			bibleStudies: 3,
+			remarks: "Line one\nLine two",
+		})]);
+	});
+
+	it("marks inactive publishers with an Inactive badge in the publisher list", async () => {
+		const { mount } = await startFieldServiceView([
+			existingReport(0, { id: null, participantActive: true }),
+			existingReport(1, { id: null, participantActive: false }),
+		]);
+
+		const badges = Array.from(mount.querySelectorAll(".clm-badge")).map((el) => el.textContent);
+		expect(badges).toEqual(["Inactive"]);
+		const rows = Array.from(mount.querySelectorAll("tbody tr"));
+		expect(rows).toHaveLength(2);
+		expect(rows[0].textContent).not.toContain("Inactive");
+		expect(rows[1].textContent).toContain("Inactive");
+	});
+});
+
+describe("field-service sticky save bar, live dirty counter, and progress filters", () => {
+	it("renders Save reports inside the sticky save bar, updates live dirty counts, and clears reportDirty on revert", async () => {
+		const { mount, monthsLoaded } = await startFieldServiceView([
+			existingReport(0, { id: null, participant: { firstName: "Hannah", lastName: "Brooks" } }),
+			existingReport(1, { id: null, participant: { firstName: "Daniel", lastName: "Carter" } }),
+		]);
+
+		const toolbar = mount.querySelector(".clm-toolbar") as HTMLElement;
+		expect([...toolbar.querySelectorAll("button")].map((btn) => btn.textContent?.trim())).not.toContain("Save reports");
+
+		const stickyBar = mount.querySelector("form.clm-field-service-form .clm-settings-save-bar") as HTMLElement;
+		expect(stickyBar).not.toBeNull();
+		expect(buttonNamed("Save reports", stickyBar)).toBeTruthy();
+
+		const statusText = stickyBar.querySelector(".clm-settings-save-status") as HTMLElement;
+		expect(statusText.textContent).toBe("All changes saved");
+		expect(statusText.classList.contains("is-dirty")).toBe(false);
+
+		const row0Studies = mount.querySelector<HTMLInputElement>('input[name="r0_bibleStudies"]') as HTMLInputElement;
+		const row1Remarks = mount.querySelector<HTMLInputElement>('input[name="r1_remarks"]') as HTMLInputElement;
+		setInputValue(row0Studies, "2");
+		expect(statusText.textContent).toBe("1 unsaved change");
+		expect(statusText.classList.contains("is-dirty")).toBe(true);
+
+		setInputValue(row1Remarks, "Late report");
+		expect(statusText.textContent).toBe("2 unsaved changes");
+
+		// Revert both rows back to their loaded values.
+		setInputValue(row0Studies, "0");
+		setInputValue(row1Remarks, "");
+		expect(statusText.textContent).toBe("All changes saved");
+		expect(statusText.classList.contains("is-dirty")).toBe(false);
+
+		// Because reportDirty is cleared, changing month does not trigger a discard confirmation dialog.
+		const monthSelect = mount.querySelector<HTMLSelectElement>('select[name="month"]') as HTMLSelectElement;
+		monthSelect.value = "9";
+		monthSelect.dispatchEvent(new Event("change", { bubbles: true }));
+		await vi.waitFor(() => expect(monthsLoaded[monthsLoaded.length - 1]).toBe("2026-9"));
+		expect(document.querySelector(".clm-dialog-confirm")).toBeNull();
+	});
+
+	it("does not count an unedited auxiliary-pioneer default tick as reported or unsaved", async () => {
+		const { mount } = await startFieldServiceView([
+			existingReport(0, {
+				id: null,
+				participant: { firstName: "Grace", lastName: "Patel" },
+				auxiliaryApproved: true,
+				pioneerStatus: "none",
+			}),
+			existingReport(1, {
+				id: "report-2",
+				participant: { firstName: "Hannah", lastName: "Brooks" },
+				ministry: true,
+			}),
+		]);
+
+		const stickyStatus = mount.querySelector(".clm-settings-save-bar .clm-settings-save-status") as HTMLElement;
+		const progressText = mount.querySelector(".clm-field-service-progress-text") as HTMLElement;
+		expect(stickyStatus.textContent).toBe("All changes saved");
+		expect(progressText.textContent).toBe("1 of 2 reported");
+
+		const auxCheckbox = mount.querySelector<HTMLInputElement>('input[name="r0_pioneerAux"]') as HTMLInputElement;
+		expect(auxCheckbox.checked).toBe(true);
+
+		// Entering hours makes it both reported and an unsaved change.
+		setInputValue(mount.querySelector<HTMLInputElement>('input[name="r0_hours"]') as HTMLInputElement, "30");
+		expect(stickyStatus.textContent).toBe("1 unsaved change");
+		expect(progressText.textContent).toBe("2 of 2 reported");
+
+		// Clearing hours reverts back to the unedited approved auxiliary default.
+		setInputValue(mount.querySelector<HTMLInputElement>('input[name="r0_hours"]') as HTMLInputElement, "");
+		expect(stickyStatus.textContent).toBe("All changes saved");
+		expect(progressText.textContent).toBe("1 of 2 reported");
+	});
+
+	it("shows save errors inside the sticky save bar with alert semantics, moves focus, and keeps retry available", async () => {
+		const { mount } = await startFieldServiceView(
+			[existingReport(0, { id: null, participant: { firstName: "Daniel", lastName: "Carter" } })],
+			{ siteDate: "2026-08-15" },
+			{ failPut: "Database unavailable." },
+		);
+
+		setInputValue(mount.querySelector<HTMLInputElement>('input[name="r0_bibleStudies"]') as HTMLInputElement, "1");
+		const stickyBar = mount.querySelector(".clm-settings-save-bar") as HTMLElement;
+		const saveBtn = buttonNamed("Save reports", stickyBar);
+		saveBtn.click();
+
+		await vi.waitFor(() => {
+			const feedback = stickyBar.querySelector(".clm-field-service-save-feedback") as HTMLElement;
+			expect(feedback.hidden).toBe(false);
+			expect(feedback.getAttribute("role")).toBe("alert");
+			expect(feedback.getAttribute("aria-live")).toBe("polite");
+			expect(feedback.textContent).toBe("Database unavailable.");
+		});
+
+		const feedback = stickyBar.querySelector(".clm-field-service-save-feedback") as HTMLElement;
+		expect(document.activeElement).toBe(feedback);
+		expect(saveBtn.disabled).toBe(false);
+		expect(saveBtn.hidden).toBe(false);
+	});
+
+	it("filters by Not yet reported and publisher name using hidden rows without losing hidden edits on save", async () => {
+		const { mount, putBodies } = await startFieldServiceView([
+			existingReport(0, { id: "report-1", participant: { firstName: "Hannah", lastName: "Brooks" }, ministry: true }),
+			existingReport(1, { id: null, participant: { firstName: "Miriam", lastName: "Chen" } }),
+			existingReport(2, { id: null, participant: { firstName: "Nathan", lastName: "Alvarez" } }),
+		]);
+
+		const progressText = mount.querySelector(".clm-field-service-progress-text") as HTMLElement;
+		expect(progressText.textContent).toBe("1 of 3 reported");
+
+		// Edit Hannah (already reported) before enabling Not yet reported.
+		setInputValue(mount.querySelector<HTMLInputElement>('input[name="r0_remarks"]') as HTMLInputElement, "Updated remark");
+
+		const toggle = buttonNamed("Not yet reported", mount);
+		expect(toggle.getAttribute("aria-pressed")).toBe("false");
+		toggle.click();
+		expect(toggle.getAttribute("aria-pressed")).toBe("true");
+
+		const rows = [...mount.querySelectorAll<HTMLTableRowElement>("form tbody tr")];
+		expect(rows).toHaveLength(3);
+		expect(rows[0].hidden).toBe(true);
+		expect(rows[1].hidden).toBe(false);
+		expect(rows[2].hidden).toBe(false);
+
+		// Combine case-insensitive publisher search with Not yet reported.
+		const search = mount.querySelector<HTMLInputElement>('input[placeholder="Filter by publisher"]') as HTMLInputElement;
+		setInputValue(search, "alvar");
+		expect(rows[0].hidden).toBe(true);
+		expect(rows[1].hidden).toBe(true);
+		expect(rows[2].hidden).toBe(false);
+
+		// Edit visible row (Nathan) and save — both Hannah's hidden edit and Nathan's visible edit must submit.
+		const nathanMinistry = mount.querySelector<HTMLInputElement>('input[name="r2_ministry"]') as HTMLInputElement;
+		nathanMinistry.checked = true;
+		nathanMinistry.dispatchEvent(new Event("change", { bubbles: true }));
+		expect(progressText.textContent).toBe("2 of 3 reported");
+
+		buttonNamed("Save reports", mount).click();
+		await vi.waitFor(() => expect(putBodies).toHaveLength(1));
+		expect(putBodies[0].reports.map((item) => item.participantId)).toEqual(["participant-1", "participant-3"]);
+		expect(putBodies[0].reports[0].remarks).toBe("Updated remark");
+		expect(putBodies[0].reports[1].ministry).toBe(true);
+	});
+
+	it("clears the filters when a hidden row holds a number the browser refuses, so saving is never blocked silently", async () => {
+		const { mount, putBodies } = await startFieldServiceView([
+			existingReport(0, { id: "report-1", participant: { firstName: "Hannah", lastName: "Brooks" }, ministry: true }),
+			existingReport(1, { id: null, participant: { firstName: "Miriam", lastName: "Chen" }, pioneerStatus: "regular" }),
+			existingReport(2, { id: null, participant: { firstName: "Nathan", lastName: "Alvarez" }, pioneerStatus: "regular" }),
+		]);
+		const rows = [...mount.querySelectorAll<HTMLTableRowElement>("form tbody tr")];
+		const search = mount.querySelector<HTMLInputElement>('input[placeholder="Filter by publisher"]') as HTMLInputElement;
+		const toggle = buttonNamed("Not yet reported", mount);
+		const emptyNotice = mount.querySelector(".clm-field-service-filter-empty") as HTMLElement;
+		const miriamHours = mount.querySelector<HTMLInputElement>('input[name="r1_hours"]') as HTMLInputElement;
+		const miriamStudies = mount.querySelector<HTMLInputElement>('input[name="r1_bibleStudies"]') as HTMLInputElement;
+		// The browser points at the first of these that is on screen once every "invalid" event has run.
+		const refused: string[] = [];
+		mount.querySelector("form")?.addEventListener("invalid", (event) => refused.push((event.target as HTMLInputElement).name), true);
+
+		// Two numbers over their limits for Miriam, then on to Nathan with both filters in use.
+		toggle.click();
+		setInputValue(search, "chen");
+		setInputValue(miriamStudies, "1000");
+		setInputValue(miriamHours, "1200");
+		setInputValue(search, "alvarez");
+		setInputValue(mount.querySelector<HTMLInputElement>('input[name="r2_hours"]') as HTMLInputElement, "30");
+		expect(rows.map((row) => row.hidden)).toEqual([true, true, false]);
+
+		buttonNamed("Save reports", mount).click();
+		expect(putBodies).toHaveLength(0);
+		expect(refused).toEqual(["r1_bibleStudies", "r1_hours"]);
+		expect(rows.map((row) => row.hidden)).toEqual([false, false, false]);
+		expect(search.value).toBe("");
+		expect(toggle.getAttribute("aria-pressed")).toBe("false");
+		expect(emptyNotice.hidden).toBe(true);
+		// Nothing typed is lost, and the button filters afresh: Miriam and Nathan now count as reported.
+		expect(miriamHours.value).toBe("1200");
+		toggle.click();
+		expect(toggle.getAttribute("aria-pressed")).toBe("true");
+		expect(rows.map((row) => row.hidden)).toEqual([true, true, true]);
+		expect(emptyNotice.hidden).toBe(false);
+
+		// Too many decimals are refused the same way, also when the filters leave no row at all.
+		setInputValue(miriamStudies, "1");
+		setInputValue(miriamHours, "2.555");
+		buttonNamed("Save reports", mount).click();
+		expect(putBodies).toHaveLength(0);
+		expect(rows.map((row) => row.hidden)).toEqual([false, false, false]);
+		expect(emptyNotice.hidden).toBe(true);
+
+		setInputValue(miriamHours, "2.55");
+		buttonNamed("Save reports", mount).click();
+		await vi.waitFor(() => expect(putBodies).toHaveLength(1));
+		expect(putBodies[0].reports.map((item) => [item.participantId, item.hours])).toEqual([
+			["participant-2", 2.55],
+			["participant-3", 30],
+		]);
+	});
+
+	it("leaves the filters alone when the number the browser refuses is in a row on screen", async () => {
+		const { mount, putBodies } = await startFieldServiceView([
+			existingReport(0, { id: null, participant: { firstName: "Miriam", lastName: "Chen" }, pioneerStatus: "regular" }),
+			existingReport(1, { id: null, participant: { firstName: "Nathan", lastName: "Alvarez" }, pioneerStatus: "regular" }),
+		]);
+		const rows = [...mount.querySelectorAll<HTMLTableRowElement>("form tbody tr")];
+		const search = mount.querySelector<HTMLInputElement>('input[placeholder="Filter by publisher"]') as HTMLInputElement;
+		const toggle = buttonNamed("Not yet reported", mount);
+		toggle.click();
+		setInputValue(search, "alvarez");
+		setInputValue(mount.querySelector<HTMLInputElement>('input[name="r1_hours"]') as HTMLInputElement, "1200");
+
+		buttonNamed("Save reports", mount).click();
+		expect(putBodies).toHaveLength(0);
+		expect(rows.map((row) => row.hidden)).toEqual([true, false]);
+		expect(search.value).toBe("alvarez");
+		expect(toggle.getAttribute("aria-pressed")).toBe("true");
+	});
+
+	it("applies scroll-margin-bottom: 90px to focusable controls inside the Field Service form", () => {
+		expect(adminCss).toMatch(/\.clm-field-service-form\s+:is\([^)]+\)\s*\{\s*scroll-margin-bottom:\s*90px;/);
+	});
+
+	it("shows a Remind button for active unreported publishers and marks them Reminded after POST field-service/remind", async () => {
+		const { mount, remindBodies } = await startFieldServiceView([
+			existingReport(0, { id: "r-1", participantId: "p-reported", participant: { firstName: "Thandi", lastName: "Dlamini" }, ministry: true }),
+			existingReport(1, { id: null, participantId: "p-missing", participant: { firstName: "Sipho", lastName: "Zulu" }, canRemind: true }),
+			existingReport(3, { id: null, participantId: "p-other-month", participant: { firstName: "Naledi", lastName: "Khoza" } }),
+			existingReport(2, { id: null, participantId: "p-inactive", participant: { firstName: "Old", lastName: "Member" }, participantActive: false }),
+		]);
+
+		expect(mount.querySelector('[data-clm-remind="p-reported"]')).toBeNull();
+		expect(mount.querySelector('[data-clm-remind="p-inactive"]')).toBeNull();
+		expect(mount.querySelector('[data-clm-remind="p-other-month"]')).toBeNull();
+
+		const remindBtn = mount.querySelector<HTMLButtonElement>('[data-clm-remind="p-missing"]');
+		expect(remindBtn).not.toBeNull();
+		expect(remindBtn?.textContent?.trim()).toBe("Remind");
+		expect(remindBtn?.disabled).toBe(false);
+
+		remindBtn?.click();
+		await vi.waitFor(() => expect(remindBodies).toHaveLength(1));
+		expect(remindBodies[0]).toEqual({ month: 8, year: 2026, participantIds: ["p-missing"] });
+		await vi.waitFor(() => expect(remindBtn?.textContent?.trim()).toBe("Reminded"));
+		expect(remindBtn?.disabled).toBe(true);
+		expect(remindBtn?.getAttribute("aria-label")).toBe("Reminded: Sipho Zulu");
+		expect(mount.querySelector(".clm-field-service-save-feedback")?.textContent).toContain("Reminder sent to Sipho Zulu.");
+	});
+
+	it("never says a reminder was sent to a publisher without the app", async () => {
+		const { mount } = await startFieldServiceView(
+			[existingReport(0, { id: null, participantId: "p-missing", participant: { firstName: "Sipho", lastName: "Zulu" }, canRemind: true })],
+			undefined,
+			{ remindResponse: { sent: 0, skipped: 1, rateLimited: 0, results: [{ participantId: "p-missing", status: "no_app" }] } },
+		);
+		const remindBtn = mount.querySelector<HTMLButtonElement>('[data-clm-remind="p-missing"]');
+		remindBtn?.click();
+		await vi.waitFor(() => expect(mount.querySelector(".clm-field-service-save-feedback")?.textContent).toBe("Sipho Zulu does not use the app, so no reminder was sent."));
+		expect(remindBtn?.textContent).toBe("Remind");
+		expect(remindBtn?.disabled).toBe(false);
+	});
+});

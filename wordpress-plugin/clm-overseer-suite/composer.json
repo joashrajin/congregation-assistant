@@ -1,0 +1,43 @@
+{
+  "name": "clm/overseer-suite",
+  "description": "Congregation Assistant, a privacy-focused congregation operations suite for WordPress",
+  "type": "wordpress-plugin",
+  "license": "GPL-2.0-or-later",
+  "require": {
+    "php": ">=8.2",
+    "ext-fileinfo": "*",
+    "ext-iconv": "*",
+    "ext-json": "*",
+    "ext-openssl": "*",
+    "ext-simplexml": "*",
+    "ext-zip": "*",
+    "dompdf/dompdf": "^3.1.5",
+    "endroid/qr-code": "^6.0.9",
+    "symfony/polyfill-mbstring": "^1.38"
+  },
+  "require-dev": {
+    "dealerdirect/phpcodesniffer-composer-installer": "^1.0",
+    "phpcompatibility/phpcompatibility-wp": "^2.1",
+    "phpstan/phpstan": "^2.1",
+    "phpunit/phpunit": "^11.5",
+    "smalot/pdfparser": "^2.12.5",
+    "szepeviktor/phpstan-wordpress": "^2.0",
+    "wp-coding-standards/wpcs": "^3.0"
+  },
+  "config": {
+    "allow-plugins": {
+      "dealerdirect/phpcodesniffer-composer-installer": true
+    },
+    "optimize-autoloader": true,
+    "platform": {
+      "php": "8.2.0"
+    },
+    "sort-packages": true
+  },
+  "scripts": {
+    "security-audit": "composer audit --no-dev",
+    "lint": "phpcs -d memory_limit=512M --standard=phpcs.xml.dist",
+    "analyse": "phpstan analyse --configuration=phpstan.neon.dist --memory-limit=2G --no-progress",
+    "test": "phpunit --configuration=phpunit.xml.dist"
+  }
+}

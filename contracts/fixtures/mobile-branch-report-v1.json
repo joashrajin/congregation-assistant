@@ -1,0 +1,85 @@
+{
+  "_comment": [
+    "What GET /field-service can add about the branch report (S-1), from schema 1.0.87. Made-up people only.",
+    "branchReport is optional and only in an administrator's answer without groupId. An app shows note as it is, under the Monthly summary (S-1) card, only while All groups is shown.",
+    "The month's reports do not contain the late reports, so the card's own numbers stay those of the month. WordPress is where the numbers for the branch are."
+  ],
+  "late": {
+    "month": 4,
+    "year": 2030,
+    "groups": [
+      {
+        "id": 3,
+        "label": "Group 1"
+      },
+      {
+        "id": 4,
+        "label": "Group 2"
+      }
+    ],
+    "ownParticipantId": null,
+    "ownGroupId": null,
+    "canManageFieldServiceMeetings": true,
+    "reports": [
+      {
+        "id": "r-p-thandi",
+        "participantId": "p-thandi",
+        "groupId": 3,
+        "participant": {
+          "firstName": "Thandi",
+          "lastName": "Dlamini"
+        },
+        "pioneerStatus": "none",
+        "participantActive": true,
+        "month": 4,
+        "year": 2030,
+        "ministry": true,
+        "bibleStudies": 1,
+        "hours": null,
+        "creditHours": null,
+        "pioneerAux": false,
+        "remarks": null,
+        "submittedBy": "self",
+        "createdAt": "2030-05-01 08:10:00",
+        "updatedAt": "2030-05-01 08:10:00"
+      },
+      {
+        "id": "r-p-sipho",
+        "participantId": "p-sipho",
+        "groupId": 4,
+        "participant": {
+          "firstName": "Sipho",
+          "lastName": "Zulu"
+        },
+        "pioneerStatus": "none",
+        "participantActive": true,
+        "month": 4,
+        "year": 2030,
+        "ministry": true,
+        "bibleStudies": 1,
+        "hours": null,
+        "creditHours": null,
+        "pioneerAux": false,
+        "remarks": null,
+        "submittedBy": "self",
+        "createdAt": "2030-05-01 08:10:00",
+        "updatedAt": "2030-05-01 08:10:00"
+      }
+    ],
+    "branchReport": {
+      "state": "running",
+      "lateReports": 1,
+      "note": "1 late report from an earlier month also counts in this S-1, not in the numbers above: publishers 1 (hours 0, Bible studies 1)."
+    }
+  },
+  "sent": {
+    "state": "sent",
+    "lateReports": 0,
+    "note": "S-1 sent on 5 April 2030 with 5 reports. The numbers above are today’s and can differ. A report that comes in now counts in the next S-1."
+  },
+  "sentWithLate": {
+    "state": "sent",
+    "lateReports": 1,
+    "note": "S-1 sent on 2 May 2030 with 2 reports, 1 of them a late report from an earlier month. The numbers above are today’s and can differ. A report that comes in now counts in the next S-1."
+  }
+}

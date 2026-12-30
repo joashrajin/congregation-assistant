@@ -1,0 +1,54 @@
+{
+  "description": "Counts in person and online (plugin 0.1.307, app 0.82.0), on Sunday 15 November 2026 with a regional convention the week after. GET and PUT /clm-mobile/v1/attendance, no new scope. attendantProfile: what GET /me adds for a current hall attendant or sound operator (canViewAttendance and canEditAttendance stay false for them). attendantMonth: their month, only from last week's Monday to today, with a lock per count and never a reason. elderMonth: the same month for an elder, the Secretary or the Coordinator. attendantSave and elderSave: request bodies; expected holds the counts that were on the screen. Read by the plugin's PHP tests (the server's answers and what it accepts), the Android JsonCodec and API client tests and the iPhone/iPad web app's vitest suite.",
+  "attendantProfile": {
+    "canViewAttendance": false,
+    "canEditAttendance": false,
+    "attendanceEntry": {"from": "2026-11-02", "to": "2026-11-15"}
+  },
+  "attendantMonth": {
+    "month": 11,
+    "year": 2026,
+    "meetings": [
+      {"kind": "midweek", "weekStart": "2026-11-02", "date": "2026-11-05", "attendance": 80, "inPersonAttendance": 71, "onlineAttendance": 9, "skipped": false, "manualSkip": false, "skipReason": null, "automaticSkip": false, "automaticReason": null, "circuitVisit": false, "onlineExpected": true, "inPersonLocked": true, "onlineLocked": false},
+      {"kind": "weekend", "weekStart": "2026-11-02", "date": "2026-11-08", "attendance": 96, "inPersonAttendance": null, "onlineAttendance": null, "skipped": false, "manualSkip": false, "skipReason": null, "automaticSkip": false, "automaticReason": null, "circuitVisit": false, "onlineExpected": true, "inPersonLocked": true, "onlineLocked": true},
+      {"kind": "midweek", "weekStart": "2026-11-09", "date": "2026-11-12", "attendance": 68, "inPersonAttendance": 68, "onlineAttendance": null, "skipped": false, "manualSkip": false, "skipReason": null, "automaticSkip": false, "automaticReason": null, "circuitVisit": false, "onlineExpected": true, "inPersonLocked": true, "onlineLocked": false},
+      {"kind": "weekend", "weekStart": "2026-11-09", "date": "2026-11-15", "attendance": null, "inPersonAttendance": null, "onlineAttendance": null, "skipped": false, "manualSkip": false, "skipReason": null, "automaticSkip": false, "automaticReason": null, "circuitVisit": false, "onlineExpected": true, "inPersonLocked": false, "onlineLocked": false}
+    ],
+    "graphs": false,
+    "split": true,
+    "attendanceEntry": {"from": "2026-11-02", "to": "2026-11-15"}
+  },
+  "attendantSave": {
+    "month": 11,
+    "year": 2026,
+    "meetings": [
+      {"kind": "midweek", "weekStart": "2026-11-09", "attendance": 75, "inPersonAttendance": 68, "onlineAttendance": 7, "skipped": false, "skipReason": null, "expected": {"attendance": 68, "inPersonAttendance": 68, "onlineAttendance": null, "skipped": false, "skipReason": null}},
+      {"kind": "weekend", "weekStart": "2026-11-09", "attendance": 100, "inPersonAttendance": 88, "onlineAttendance": 12, "skipped": false, "skipReason": null, "expected": {"attendance": null, "inPersonAttendance": null, "onlineAttendance": null, "skipped": false, "skipReason": null}}
+    ]
+  },
+  "elderMonth": {
+    "month": 11,
+    "year": 2026,
+    "meetings": [
+      {"kind": "weekend", "weekStart": "2026-10-26", "date": "2026-11-01", "attendance": null, "inPersonAttendance": null, "onlineAttendance": null, "skipped": true, "manualSkip": true, "skipReason": "Hall maintenance", "automaticSkip": false, "automaticReason": null, "circuitVisit": false, "onlineExpected": false},
+      {"kind": "midweek", "weekStart": "2026-11-02", "date": "2026-11-05", "attendance": 80, "inPersonAttendance": 71, "onlineAttendance": 9, "skipped": false, "manualSkip": false, "skipReason": null, "automaticSkip": false, "automaticReason": null, "circuitVisit": false, "onlineExpected": true},
+      {"kind": "weekend", "weekStart": "2026-11-02", "date": "2026-11-08", "attendance": 96, "inPersonAttendance": null, "onlineAttendance": null, "skipped": false, "manualSkip": false, "skipReason": null, "automaticSkip": false, "automaticReason": null, "circuitVisit": false, "onlineExpected": true},
+      {"kind": "midweek", "weekStart": "2026-11-09", "date": "2026-11-12", "attendance": 68, "inPersonAttendance": 68, "onlineAttendance": null, "skipped": false, "manualSkip": false, "skipReason": null, "automaticSkip": false, "automaticReason": null, "circuitVisit": false, "onlineExpected": true},
+      {"kind": "weekend", "weekStart": "2026-11-09", "date": "2026-11-15", "attendance": null, "inPersonAttendance": null, "onlineAttendance": null, "skipped": false, "manualSkip": false, "skipReason": null, "automaticSkip": false, "automaticReason": null, "circuitVisit": false, "onlineExpected": true},
+      {"kind": "midweek", "weekStart": "2026-11-16", "date": "2026-11-19", "attendance": null, "inPersonAttendance": null, "onlineAttendance": null, "skipped": true, "manualSkip": false, "skipReason": null, "automaticSkip": true, "automaticReason": "Regional convention", "circuitVisit": false, "onlineExpected": true},
+      {"kind": "weekend", "weekStart": "2026-11-16", "date": "2026-11-22", "attendance": null, "inPersonAttendance": null, "onlineAttendance": null, "skipped": true, "manualSkip": false, "skipReason": null, "automaticSkip": true, "automaticReason": "Regional convention", "circuitVisit": false, "onlineExpected": true},
+      {"kind": "midweek", "weekStart": "2026-11-23", "date": "2026-11-26", "attendance": null, "inPersonAttendance": null, "onlineAttendance": null, "skipped": false, "manualSkip": false, "skipReason": null, "automaticSkip": false, "automaticReason": null, "circuitVisit": false, "onlineExpected": true},
+      {"kind": "weekend", "weekStart": "2026-11-23", "date": "2026-11-29", "attendance": null, "inPersonAttendance": null, "onlineAttendance": null, "skipped": false, "manualSkip": false, "skipReason": null, "automaticSkip": false, "automaticReason": null, "circuitVisit": false, "onlineExpected": true}
+    ],
+    "graphs": true,
+    "split": true
+  },
+  "elderSave": {
+    "month": 11,
+    "year": 2026,
+    "meetings": [
+      {"kind": "weekend", "weekStart": "2026-11-02", "attendance": 98, "inPersonAttendance": 84, "onlineAttendance": 14, "skipped": false, "skipReason": null, "expected": {"attendance": 96, "inPersonAttendance": null, "onlineAttendance": null, "skipped": false, "skipReason": null}},
+      {"kind": "midweek", "weekStart": "2026-11-23", "attendance": null, "inPersonAttendance": null, "onlineAttendance": null, "skipped": true, "skipReason": "Power failure", "expected": {"attendance": null, "inPersonAttendance": null, "onlineAttendance": null, "skipped": false, "skipReason": null}}
+    ]
+  }
+}

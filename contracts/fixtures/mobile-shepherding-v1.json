@@ -1,0 +1,390 @@
+{
+  "_comment": "Shepherding calls (plugin 0.1.232, schema 1.0.70, app 0.65.0), shared by the plugin (Shepherding_Calls.php, Mobile.php, Mobile_Routes.php, Routes.php), the WordPress console (admin-app.js), the Android app (MobileApiClient, JsonCodec) and the iPhone/iPad web app (participant-web-core-v1.mjs, participant-web-app.mjs, admin-web-app.mjs). No new device scope. GET and PUT /shepherding-calls accept schedule:read or session:self (since plugin 0.1.235): the Coordinator's administrator device (account holding clm_manage_shepherding) or the device of any current active elder (his publisher connection, or an administrator connection whose account is linked to him), rechecked under the access lock on every call (403 shepherding_forbidden; a phone disconnected meanwhile is 401 mobile_auth_failed). The delete route stays schedule:read and Coordinator only; the bundle's canDelete says whether this device may delete. GET /schedule canManageShepherding is true for the Coordinator only (Android before 0.67.0 shows Delete wherever it is true); GET /me canManageShepherding (since 0.1.235) is also true for an active elder; clients open Shepherding when either is true. An elder who is not the Coordinator never receives a call that visits him or, since plugin 0.1.333, anyone in his Emergency family (it is left out of calls, and they are left out of households), and a save that would add or change such a call is 409 shepherding_own_call with the message 'Another elder must arrange a call that visits you or your family.' (not 403: clients read shepherding_forbidden as access lost and leave Shepherding, while this elder keeps it; clients show the message and reload the list). An elder's add or change is audited with the phone as deviceId. New and edited visitor lists require exactly 2 distinct active elders or ministerial servants and at least one must be an elder (historical calls may still hold 1 to 6 stored visitors). The count is checked only when visitorParticipantIds is sent (a date change alone keeps a stored list of 1 to 6); eligibility and the elder rule are checked when the visitors or the date change, including a dated call set to Date TBD (checked against today). A wrong count is 400 visitors_required (none, one, or a missing or empty list) or 400 too_many_visitors (three or more), both with the message 'Choose two visiting brothers.' (the codes stay because Android 0.63/0.64 shows a generic text for an unknown 400 code instead of the server's message). A visit date may be a Y-m-d string or null (Date TBD, set after arranging). A call with no date can only be planned or postponed: saving completed or cancelled with no date is 400 date_required ('Choose the visit date before marking the call done or cancelled.'), so clients offer no Mark done on a Date TBD call. GET /shepherding-calls includes Date TBD calls (visitDate null, sorted first) only when the query carries undated=1 (exactly the text 1); without it the bundle holds only dated calls in the range, as before 0.1.232, so Android 0.63/0.64 and iPhone/iPad pages loaded before 0.1.232 never see a null visitDate. New clients always send undated=1. The room check (maxCalls) counts dated calls in the default window plus every Date TBD call. A call may visit 1 to 20 publishers (householdParticipantIds); householdParticipantId keeps the primary publisher for older readers. householdName is a summary of at most householdNameMaxChars characters: whole names in order while 'A, B and N others' (or 'A and 1 other') fits, one name as is; the full list is in households. An update that sends householdParticipantId without householdParticipantIds (older clients) on a call that visits more than one publisher replaces only the stored primary publisher and keeps the others in order (a duplicate of the new id is dropped); on a one-publisher call it replaces that publisher. An update that sends neither key keeps the stored primary publisher, even when he is not first by surname in households. The visited household never sees the call, even when one of them is an elder. Each visiting brother sees his own upcoming planned or postponed visits in GET /assignments (assignments:self), without notes; the Date TBD ones only when that query carries undated=1 too (the dated visits take the overviewMaxVisits places first, and the list is then Date TBD first, then by date and id), so older clients never see a null visitDate there either. Notes are encrypted and returned only in the managing bundle. On a save an absent key keeps the stored value; visitDate sent as null clears the date to TBD; notes sent as null or empty clears them. rowVersion is required to change or remove a call and a mismatch is 409 stale_row. Keys and formats here must match what each side sends and reads. Error codes arrive prefixed with clm_ on both /clm/v1 and /clm-mobile/v1; clients compare with the prefix removed. A non-null visit date must be within defaultPastDays before and defaultFutureDays after the congregation's today when a call is added or its date changes, so every dated call stays in the default bundle until it ages out (400 date_out_of_range); a malformed visitDate is 400 invalid_request. Date TBD calls do not age out, but they are always planned or postponed. No visited publisher is ever one of the visitors, checked on every save (409 visitor_not_eligible).",
+  "routes": {
+    "bundle": {
+      "method": "GET",
+      "path": "/clm-mobile/v1/shepherding-calls",
+      "scope": "schedule:read",
+      "scopes": [
+        "schedule:read",
+        "session:self"
+      ],
+      "queryKeys": [
+        "from",
+        "to",
+        "undated"
+      ],
+      "undatedQuery": {
+        "key": "undated",
+        "value": "1",
+        "_comment": "Only the exact value 1 adds Date TBD calls; anything else, or no key, leaves them out."
+      }
+    },
+    "save": {
+      "method": "PUT",
+      "path": "/clm-mobile/v1/shepherding-calls",
+      "scope": "schedule:read",
+      "scopes": [
+        "schedule:read",
+        "session:self"
+      ],
+      "bodyKeys": [
+        "id",
+        "rowVersion",
+        "visitDate",
+        "householdParticipantId",
+        "householdParticipantIds",
+        "status",
+        "visitorParticipantIds",
+        "notes"
+      ]
+    },
+    "remove": {
+      "method": "POST",
+      "path": "/clm-mobile/v1/shepherding-calls/{id}/delete",
+      "scope": "schedule:read",
+      "bodyKeys": [
+        "rowVersion"
+      ]
+    },
+    "browserBundle": {
+      "method": "GET",
+      "path": "/clm/v1/shepherding-calls",
+      "queryKeys": [
+        "from",
+        "to",
+        "undated"
+      ],
+      "undatedQuery": {
+        "key": "undated",
+        "value": "1"
+      }
+    },
+    "browserSave": {
+      "method": "PUT",
+      "path": "/clm/v1/shepherding-calls"
+    },
+    "browserRemove": {
+      "method": "POST",
+      "path": "/clm/v1/shepherding-calls/{id}/delete"
+    },
+    "assignments": {
+      "_comment": "The visiting brother's Overview (shepherdingVisits, below). Date TBD visits (visitDate null) are added only with undated=1 (exactly the text 1; since plugin 0.1.232); without it the list holds only dated visits, so Android 0.63/0.64 and iPhone/iPad pages loaded before 0.1.232 never see a null visitDate. New clients (Android 0.65.0, the iPhone/iPad web app with a core from 0.1.232) send undated=1 on every GET /assignments.",
+      "method": "GET",
+      "path": "/clm-mobile/v1/assignments",
+      "scope": "assignments:self",
+      "queryKeys": [
+        "from",
+        "to",
+        "undated",
+        "compact"
+      ],
+      "undatedQuery": {
+        "key": "undated",
+        "value": "1"
+      },
+      "compactQuery": {
+        "key": "compact",
+        "value": "1",
+        "_comment": "Optional: only the exact value 1 omits the 5 legacy raw arrays (assignments, supportAssignments, serviceAssignments, publicTalkAssignments, awayTalkAssignments); default responses keep them for backward compatibility."
+      }
+    }
+  },
+  "limits": {
+    "maxRangeDays": 550,
+    "defaultPastDays": 365,
+    "defaultFutureDays": 180,
+    "maxCalls": 800,
+    "minVisitors": 2,
+    "maxVisitors": 2,
+    "maxStoredVisitors": 6,
+    "maxHouseholds": 20,
+    "householdNameMaxChars": 200,
+    "notesMaxChars": 4000,
+    "statuses": [
+      "planned",
+      "completed",
+      "postponed",
+      "cancelled"
+    ],
+    "overviewStatuses": [
+      "planned",
+      "postponed"
+    ],
+    "overviewMaxVisits": 20,
+    "visitor": "exactly two distinct active elders or ministerial servants who have not left before the visit date (or today when Date TBD); at least one visitor is an elder; the count is checked when visitorParticipantIds is sent, eligibility and the elder rule when the visitors or the date change (dated to Date TBD included)",
+    "household": "one to twenty publishers who have not left before the visit date (or today when Date TBD)",
+    "undatedStatuses": [
+      "planned",
+      "postponed"
+    ]
+  },
+  "scheduleFlags": {
+    "_comment": "GET /schedule adds this flag (absent before plugin 0.1.204 = false). It is true only for the Coordinator's administrator device; since plugin 0.1.235 GET /me carries canManageShepherding too, also true for an active elder's device, and clients OR the two.",
+    "canManageShepherding": true
+  },
+  "bundle": {
+    "today": "2027-01-11",
+    "from": "2026-01-11",
+    "to": "2027-07-10",
+    "canDelete": true,
+    "calls": [
+      {
+        "id": "shep-call-1",
+        "rowVersion": 2,
+        "visitDate": "2027-01-14",
+        "status": "planned",
+        "householdParticipantId": "participant-household-9",
+        "householdName": "Dora Publisher",
+        "households": [
+          {
+            "participantId": "participant-household-9",
+            "name": "Dora Publisher"
+          }
+        ],
+        "visitors": [
+          {
+            "participantId": "participant-elder-1",
+            "name": "Alan Elder",
+            "appointment": "elder"
+          },
+          {
+            "participantId": "participant-servant-2",
+            "name": "Ben Servant",
+            "appointment": "ministerial_servant"
+          }
+        ],
+        "notes": "Bring the new brochure"
+      },
+      {
+        "id": "shep-call-2",
+        "rowVersion": 1,
+        "visitDate": "2026-12-02",
+        "status": "completed",
+        "householdParticipantId": "participant-household-8",
+        "householdName": "Eve Publisher",
+        "households": [
+          {
+            "participantId": "participant-household-8",
+            "name": "Eve Publisher"
+          }
+        ],
+        "visitors": [
+          {
+            "participantId": "participant-elder-3",
+            "name": "Carl Elder",
+            "appointment": "elder"
+          }
+        ],
+        "notes": null
+      },
+      {
+        "id": "shep-call-3",
+        "rowVersion": 1,
+        "visitDate": null,
+        "status": "planned",
+        "householdParticipantId": "participant-household-9",
+        "householdName": "Dora Publisher and Sam Publisher",
+        "households": [
+          {
+            "participantId": "participant-household-9",
+            "name": "Dora Publisher"
+          },
+          {
+            "participantId": "participant-household-7",
+            "name": "Sam Publisher"
+          }
+        ],
+        "visitors": [
+          {
+            "participantId": "participant-elder-1",
+            "name": "Alan Elder",
+            "appointment": "elder"
+          },
+          {
+            "participantId": "participant-servant-2",
+            "name": "Ben Servant",
+            "appointment": "ministerial_servant"
+          }
+        ],
+        "notes": null
+      }
+    ],
+    "households": [
+      {
+        "id": "participant-household-9",
+        "displayName": "Dora Publisher",
+        "firstName": "Dora",
+        "lastName": "Publisher",
+        "groupName": "Group 1",
+        "familyId": "family-publisher",
+        "familyName": "Publisher family"
+      },
+      {
+        "id": "participant-household-8",
+        "displayName": "Eve Publisher",
+        "firstName": "Eve",
+        "lastName": "Publisher",
+        "groupName": "Group 2",
+        "familyId": null,
+        "familyName": null
+      },
+      {
+        "id": "participant-household-7",
+        "displayName": "Sam Publisher",
+        "firstName": "Sam",
+        "lastName": "Publisher",
+        "groupName": "Group 1",
+        "familyId": "family-publisher",
+        "familyName": "Publisher family"
+      }
+    ],
+    "visitors": [
+      {
+        "id": "participant-elder-1",
+        "displayName": "Alan Elder",
+        "appointment": "elder"
+      },
+      {
+        "id": "participant-servant-2",
+        "displayName": "Ben Servant",
+        "appointment": "ministerial_servant"
+      },
+      {
+        "id": "participant-elder-3",
+        "displayName": "Carl Elder",
+        "appointment": "elder"
+      }
+    ]
+  },
+  "saveCreate": {
+    "request": {
+      "visitDate": "2027-01-20",
+      "householdParticipantIds": [
+        "participant-household-8"
+      ],
+      "status": "planned",
+      "visitorParticipantIds": [
+        "participant-elder-3",
+        "participant-servant-2"
+      ],
+      "notes": ""
+    },
+    "responseKeys": [
+      "id",
+      "rowVersion",
+      "visitDate",
+      "status",
+      "householdParticipantId",
+      "householdName",
+      "households",
+      "visitors",
+      "notes"
+    ]
+  },
+  "saveUpdate": {
+    "_comment": "Marking a visit done; visitors, date and notes are kept.",
+    "request": {
+      "id": "shep-call-1",
+      "rowVersion": 2,
+      "status": "completed"
+    },
+    "responseRowVersion": 3
+  },
+  "remove": {
+    "path": "/clm-mobile/v1/shepherding-calls/shep-call-1/delete",
+    "request": {
+      "rowVersion": 2
+    },
+    "response": {
+      "success": true
+    }
+  },
+  "errors": {
+    "stale_row": 409,
+    "not_found": 404,
+    "shepherding_forbidden": 403,
+    "shepherding_own_call": 409,
+    "visitors_required": 400,
+    "too_many_visitors": 400,
+    "elder_required": 409,
+    "visitor_not_eligible": 409,
+    "household_not_found": 404,
+    "household_unavailable": 409,
+    "invalid_status": 400,
+    "notes_too_long": 400,
+    "range_too_long": 400,
+    "too_many_calls": 409,
+    "date_out_of_range": 400,
+    "date_required": 400,
+    "too_many_people": 413,
+    "group_inactive": 409,
+    "invalid_request": 400
+  },
+  "assignments": {
+    "_comment": "GET /assignments adds shepherdingVisits: the calls this linked publisher is a visitor on, status planned or postponed, visitDate from the congregation's today to the assignments range end; with undated=1 (routes.assignments) also visitDate null (Date TBD). At most overviewMaxVisits, the dated visits kept first under that limit; listed Date TBD first (by id), then by date and id. Absent before plugin 0.1.204 (treat as empty). No notes, no household ids. The example is the answer with undated=1; without it only shep-call-1 is sent.",
+    "shepherdingVisits": [
+      {
+        "id": "shep-call-3",
+        "visitDate": null,
+        "status": "planned",
+        "householdName": "Dora Publisher and Sam Publisher",
+        "otherVisitors": [
+          "Ben Servant"
+        ]
+      },
+      {
+        "id": "shep-call-1",
+        "visitDate": "2027-01-14",
+        "status": "planned",
+        "householdName": "Dora Publisher",
+        "otherVisitors": [
+          "Ben Servant"
+        ]
+      }
+    ]
+  },
+  "householdNameSummary": {
+    "_comment": "How the server words householdName for a call that visits several publishers: whole names in order while the text with the remainder fits householdNameMaxChars.",
+    "examples": [
+      {
+        "names": [
+          "Dora Publisher"
+        ],
+        "householdName": "Dora Publisher"
+      },
+      {
+        "names": [
+          "Dora Publisher",
+          "Sam Publisher"
+        ],
+        "householdName": "Dora Publisher and Sam Publisher"
+      },
+      {
+        "names": [
+          "Ann Smith",
+          "Bob Smith",
+          "Carl Smith"
+        ],
+        "householdName": "Ann Smith, Bob Smith and Carl Smith"
+      },
+      {
+        "names": [
+          "Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz 01",
+          "Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz 02",
+          "Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz 03",
+          "Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz 04",
+          "Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz 05",
+          "Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz 06",
+          "Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz 07",
+          "Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz 08",
+          "Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz 09",
+          "Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz 10",
+          "Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz 11",
+          "Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz 12"
+        ],
+        "householdName": "Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz 01, Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz 02, Abcdefghijklmnopqrstuvwxyz Abcdefghijklmnopqrstuvwxyz 03 and 9 others"
+      }
+    ]
+  }
+}
