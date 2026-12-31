@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.337
+Stable tag: 0.1.338
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -623,15 +623,21 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.338 =
+
+* **Livestream from the branch office:** a brother can say **I can't do this part** for a prayer in the Android app too, from app 0.99.2. That version also shows such a request to the coordinators; an older one leaves it out.
+* Left without a title, a livestream is called like the special event of that day, and now of several like the shortest: the programme of that weekend, not a campaign that goes on for weeks around it.
+* When a livestream moves to another date, it is called like the special event there, unless you chose the title yourself.
+* Goes with Android app 0.99.2 and earlier.
+
 = 0.1.337 =
 
 * **A livestream from the branch office on a Sunday.** Under **Public Talks** a weekend can now be a **Livestream from the branch office** instead of a public talk. Choose it at the top of **Add talk** or **Edit**. It has a title, an opening prayer and a closing prayer, and nothing else: no speaker, chairman, Watchtower conductor or reader is asked for or shown as missing.
-* Left without a title, it is called like the special event of that day, and of several like the shortest. When it moves to another date it is called like the event there, unless you chose the title yourself.
+* Left without a title, it is called like the special event of that day.
 * For the two prayers you can choose the brothers who are approved for prayer and free on that date, two different ones. They see it among their own parts in the app and are reminded of it, and it is on the schedule and in the PDF for the hall. It waits as a draft until the month is published, as every name does.
 * When a talk becomes a livestream, the brothers whose part falls away are told, the Watchtower conductor too. Tell a visiting speaker yourself. A livestream can become a talk again in WordPress.
-* Coordinators can also add and change a livestream in the web app. The Android app, 0.99.2 and earlier, shows it with both names after the title, but cannot change it.
-* A brother can say **I can't do this part** for a prayer as for any other part, on Android from app 0.99.2. That version also shows such a request to the coordinators; an older one leaves it out.
-* The database gets three new columns (schema 1.0.94). Goes with Android app 0.99.2 and earlier.
+* Coordinators can also add and change a livestream in the web app. Older versions of the Android app show it with both names after the title, but cannot change it.
+* The database gets three new columns (schema 1.0.94). Goes with Android app 0.99.1 and earlier.
 
 = 0.1.336 =
 
@@ -728,17 +734,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * **Pinned notice:** it now stands open at the top of the Overview in the apps, with its whole text and its files, until you unpin it or it ends. A tap closes it for that visit. One for the elders alone still opens with a tap, because others may be looking at the screen. Only one notice can be pinned: pinning another one unpins the first, which stays on the board. If several are pinned now, the newest stays pinned.
 * **Importing a Meeting Workbook:** the year now comes from the file name, such as 2027 for `mwb_E_202701.epub`. Without one it is this year, as before.
 * Goes with Android app 0.94.0. In older Android apps the names stay hidden too, and planners see "(draft)" behind them, but these apps have no Publish: do that in WordPress, in the iPhone and iPad web app or in Android app 0.94.0. Upgrades the database to schema 1.0.89.
-
-= 0.1.328 =
-
-* **Territory types:** a card can be **Business** or **Letter writing** besides house-to-house. The type is a label on the cards you have now, chosen under Edit in WordPress. Both apps show it on the card and can list one type. S-12 prints it only on these cards, and S-13 keeps all cards in one list.
-* **A publisher moves away:** before you mark somebody as departed, WordPress lists what still has to be done: duties to give to somebody else first, and reminders such as talks at other congregations, territory cards, shepherding visits and a login. Reminders never stop it. The same window makes one S-21 PDF of the last two service years.
-* **Notice Board:** a notice that is not approved can carry a reason, and its author can correct the text and send it again with **Revise and resend**. Closing a form with changes asks first.
-* **More, in the Android app:** a publisher's phone now has the same headings in the same order as administrators' phones and the iPhone/iPad web app: Meetings, Field service, Congregation, For you and This app. Administrators also find My report and Auxiliary pioneer under For you.
-* **Reports:** administrators who are pioneers can fill in the hours from their pioneer log in their own report too, as publishers already could.
-* **Audit Log:** entries are in plain words, and the search also finds names with accents.
-* **Memorial attendance:** emptying all counts says that the record will be removed, before it is saved.
-* **Special events:** the warning that a talk is still planned on that weekend stays until you dismiss it.
-* **Small things:** choices on the Statistics page keep the keyboard focus, the hall rota can be shared again after a failed try, screen readers hear whose S-89 slip a button is for, and an empty box on the Watchtower conductor card is gone.
-* Goes with Android app 0.93.0. Upgrades the database to schema 1.0.88.
-
