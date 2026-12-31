@@ -2,7 +2,7 @@ Congregation Assistant uses the following open-source runtime libraries:
 
 AndroidX, Jetpack Compose, and CameraX
 Kotlin and kotlinx.coroutines
-ZXing Core 3.5.4
+ZXing Core 3.6.0
 UnifiedPush embedded FCM distributor 3.1.0
 
 These components are available under the Apache License, Version 2.0. The full
