@@ -164,11 +164,17 @@ jobs:
           profile: pixel_4
           working-directory: android-app
           disable-animations: true
+          # The on-screen keyboard slides over a button between two steps of a test.
+          enable-hw-keyboard: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
             python3 scripts/assert_instrumentation_results.py --clear-stale-results app/build/outputs/androidTest-results/connected/debug
             ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
             python3 scripts/assert_instrumentation_results.py --mode api31 app/build/outputs/androidTest-results/connected/debug
+
+      - name: Name the failed tests
+        if: failure()
+        run: python3 scripts/assert_instrumentation_results.py --list-failures app/build/outputs/androidTest-results/connected/debug
 
   credential-boundary:
     name: Android 15 credential-boundary instrumentation
@@ -218,11 +224,17 @@ jobs:
           profile: pixel_4
           working-directory: android-app
           disable-animations: true
+          # The on-screen keyboard slides over a button between two steps of a test.
+          enable-hw-keyboard: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
             python3 scripts/assert_instrumentation_results.py --clear-stale-results app/build/outputs/androidTest-results/connected/debug
             ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
             python3 scripts/assert_instrumentation_results.py --mode api35 app/build/outputs/androidTest-results/connected/debug
+
+      - name: Name the failed tests
+        if: failure()
+        run: python3 scripts/assert_instrumentation_results.py --list-failures app/build/outputs/androidTest-results/connected/debug
 
   target-os-launch:
     name: Android 17 target-OS instrumentation and launch smoke
@@ -287,6 +299,8 @@ jobs:
           # sys.boot_completed, before the preview image's services settle
           # ("Failure calling service input"); do it after the readiness wait.
           disable-animations: false
+          # The on-screen keyboard slides over a button between two steps of a test.
+          enable-hw-keyboard: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
             bash scripts/wait_for_device_services.sh
@@ -298,6 +312,10 @@ jobs:
             python3 scripts/assert_instrumentation_results.py --mode api37 app/build/outputs/androidTest-results/connected/debug
             bash scripts/wait_for_device_services.sh
             bash scripts/run_target_os_launch_smoke.sh
+
+      - name: Name the failed tests
+        if: failure()
+        run: python3 scripts/assert_instrumentation_results.py --list-failures app/build/outputs/androidTest-results/connected/debug
 
   distributable:
     name: Protected signed administrator distributable

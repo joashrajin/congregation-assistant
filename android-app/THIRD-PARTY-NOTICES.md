@@ -4,7 +4,7 @@ The Android app uses the following open-source runtime libraries:
 
 - AndroidX, Jetpack Compose, CameraX, and WorkManager — Apache License 2.0
 - Kotlin and kotlinx.coroutines — Apache License 2.0
-- ZXing Core 3.5.4 — Apache License 2.0
+- ZXing Core 3.6.0 — Apache License 2.0
 - UnifiedPush embedded FCM distributor 3.1.0 — Apache License 2.0
 
 Source and license information:

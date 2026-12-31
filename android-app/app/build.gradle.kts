@@ -203,8 +203,8 @@ android {
         // obscured-touch rejection compensates.
         minSdk = 29
         targetSdk = 37
-        versionCode = 182
-        versionName = "0.99.0"
+        versionCode = 183
+        versionName = "0.99.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -284,7 +284,7 @@ android {
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
 
-    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
@@ -303,7 +303,7 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.7.0")
     implementation("androidx.camera:camera-lifecycle:1.7.0")
     implementation("androidx.camera:camera-view:1.7.0")
-    implementation("com.google.zxing:core:3.5.4")
+    implementation("com.google.zxing:core:3.6.0")
 
     // Asks the phone's own Google Play services for a push address. Plain Kotlin:
     // no Firebase or Google SDK and no Firebase project. See GooglePush.kt.

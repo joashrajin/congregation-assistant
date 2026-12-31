@@ -773,6 +773,31 @@ def _verify_result_files(
         )
 
 
+def _describe_failures(results_directory: Path) -> str:
+    """Name each failed test with the start of its error; Gradle's console output does not."""
+    described: list[str] = []
+    for result_file in sorted(results_directory.glob("TEST-*.xml")):
+        for suite in _suites(ET.parse(result_file).getroot()):
+            for test in suite.findall("testcase"):
+                if _test_outcome(test) != "failed":
+                    continue
+                error = test.find("failure")
+                if error is None:
+                    error = test.find("error")
+                text = (error.text or error.attrib.get("message", "")).strip()
+                described.append(
+                    f"FAILED {test.attrib.get('classname') or suite.attrib.get('name', '')}"
+                    f".{test.attrib.get('name', '')}\n"
+                    + "\n".join(f"  {line}" for line in text.splitlines()[:25])
+                )
+    if described:
+        return f"{len(described)} failed test(s):\n\n" + "\n\n".join(described)
+    return (
+        "The results name no failed test; the run may have stopped early. "
+        + _result_directory_diagnostic(results_directory)
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("results_directory", type=Path)
@@ -787,8 +812,16 @@ def main() -> int:
         action="store_true",
         help="Remove canonical XML from the prior run, then exit.",
     )
+    parser.add_argument(
+        "--list-failures",
+        action="store_true",
+        help="Print the failed tests of a run that already failed, then exit.",
+    )
     args = parser.parse_args()
     try:
+        if args.list_failures:
+            print(_describe_failures(args.results_directory))
+            return 0
         if args.clear_stale_results:
             removed = _clear_stale_result_files(args.results_directory)
             print(f"Removed {len(removed)} stale instrumentation XML result(s).")
