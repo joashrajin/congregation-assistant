@@ -20,6 +20,14 @@ updates:
       - dependency-name: "@types/node"
         update-types:
           - version-update:semver-major
+      # typescript-eslint accepts only typescript below 6.1.0, so npm ci fails
+      # with TypeScript 7, and tests/admin-families.node-test.mjs uses the
+      # JavaScript API that 7 removed. Move it by hand, and remove this entry,
+      # when "npm view typescript-eslint peerDependencies.typescript" allows 7,
+      # that test no longer needs the API, and "npm run typecheck" passes.
+      - dependency-name: "typescript"
+        update-types:
+          - version-update:semver-major
     open-pull-requests-limit: 3
 
   # Dependabot changes version numbers but cannot run Gradle, so it leaves
