@@ -42,7 +42,8 @@ import za.org.congregationassistant.ui.NOT_PUBLISHED_TEXT
  * - support:{assignmentId}:midweek or :weekend, a support duty at one of the meetings. The
  *   week's support card shows each role once for both meetings, so both name the same row;
  * - talk:{talkId}:{role}, a public talk's speaker, chairman or Watchtower reader, or its
- *   hospitality host, who has no row and opens at the whole talk;
+ *   hospitality host, who has no row and opens at the whole talk, as the opening_prayer and
+ *   closing_prayer of a livestream from the branch office do (plugin 0.1.337);
  * - talk:{date}:watchtower_conductor, who conducts the Watchtower study that weekend, on the
  *   talk's card or the weekend's own;
  * - service:{id}, a service schedule duty.
@@ -62,11 +63,14 @@ private const val SCHEDULE_HIGHLIGHT_FADE_MILLIS = 700
 private const val SCHEDULE_FOCUS_LAYOUT_FRAMES = 60
 
 private const val HOSPITALITY_HOST_ROLE = "hospitality_host"
-private val PUBLIC_TALK_ROLES = setOf("speaker", "chairman", "watchtower_reader", HOSPITALITY_HOST_ROLE)
 
-/** The ids a whole public talk's card answers to: the talk's own and its hospitality host's. */
+/** The roles without a row of their own on a talk's card; a livestream's prayers stand in its title. */
+private val WHOLE_TALK_ROLES = listOf(HOSPITALITY_HOST_ROLE, "opening_prayer", "closing_prayer")
+private val PUBLIC_TALK_ROLES = setOf("speaker", "chairman", "watchtower_reader") + WHOLE_TALK_ROLES
+
+/** The ids a whole public talk's card answers to: the talk's own and those of the roles without a row. */
 internal fun publicTalkCardAnchors(talkId: String): List<String> =
-    listOf("talk:$talkId", "talk:$talkId:$HOSPITALITY_HOST_ROLE")
+    listOf("talk:$talkId") + WHOLE_TALK_ROLES.map { role -> "talk:$talkId:$role" }
 
 /**
  * The cards above the schedule's own entries, in the order they show. In the list only the

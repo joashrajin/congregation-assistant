@@ -230,6 +230,35 @@ final class PublicTalkLivestreamTest extends TestCase {
 		self::assertSame( 'Livestream from the branch office', $this->stream( '2030-03-10' )['title'] );
 	}
 
+	public function test_of_several_events_the_shortest_names_the_livestream(): void {
+		$this->event( 'other', '2030-02-02', '2030-02-28', array( 'label' => 'Invitation campaign' ) );
+		$this->event( 'other', '2030-02-23', '2030-02-24', array( 'label' => 'Special program' ) );
+		$this->event( 'other', '2030-02-18', '2030-02-24', array( 'label' => 'Week of activity' ) );
+		$this->event( 'circuit-visit', '2030-02-24', '2030-02-24', array( 'label' => 'Visit of the circuit overseer' ) );
+		self::assertSame( 'Special program', $this->stream( '2030-02-24' )['title'] );
+		// The only one there is still names it.
+		self::assertSame( 'Invitation campaign', $this->stream( self::SUNDAY )['title'] );
+	}
+
+	public function test_on_another_date_it_gets_the_name_of_that_date_and_keeps_a_title_of_its_own(): void {
+		$this->event( 'other', '2030-02-23', '2030-02-24', array( 'label' => 'Special program' ) );
+		$this->event( 'other', '2030-03-10', '2030-03-10', array( 'label' => 'Special talk' ) );
+		$id   = $this->stream( '2030-02-24' )['id'];
+		$move = static fn( string $date, array $more = array() ): string => Public_Talks::update( $id, array( 'date' => $date ) + $more )['title'];
+		self::assertSame( 'Special talk', $move( '2030-03-10' ) );
+		// The form sends the title it shows along.
+		self::assertSame( 'Livestream from the branch office', $move( self::NEXT, array( 'kind' => 'livestream', 'title' => 'Special talk' ) ) );
+		self::assertSame( 'Special program', $move( '2030-02-24' ) );
+		// A title that somebody chose stays, whether it is written with the new date or was there before.
+		self::assertSame( 'Our own title', $move( self::NEXT, array( 'title' => 'Our own title' ) ) );
+		self::assertSame( 'Our own title', $move( '2030-03-10' ) );
+		// So does the name of an event that is written on another date.
+		self::assertSame( 'Special program', $move( self::NEXT, array( 'title' => 'Special program' ) ) );
+		self::assertSame( 'Special program', $move( '2030-03-10', array( 'title' => 'Special program' ) ) );
+		// Without another date nothing is looked up.
+		self::assertSame( 'Special program', $move( '2030-03-10', array( 'openingPrayerParticipantId' => 'ann' ) ) );
+	}
+
 	public function test_a_livestream_that_becomes_a_talk_keeps_only_its_date_and_notes(): void {
 		$stream = $this->stream( self::SUNDAY, 'ann', 'ben', array( 'title' => 'Special program', 'notes' => 'Bring the long cable' ) );
 		$saved  = Public_Talks::update( $stream['id'], array( 'kind' => 'talk', 'isLocal' => true, 'speakerParticipantId' => 'dan', 'chairmanParticipantId' => 'ann' ) );

@@ -221,7 +221,9 @@ a title, two prayers and notes:
 - It is only on the weekend meeting day, and it is alone that day: a talk on the
   same date is refused, and so is a livestream beside a talk (`409 talk_date_taken`).
 - Without a title it gets the name of a special event of that day (not of a circuit
-  overseer's visit or the Memorial), otherwise "Livestream from the branch office".
+  overseer's visit or the Memorial), of several the shortest one, otherwise
+  "Livestream from the branch office". On another date it gets the name of that date,
+  unless somebody chose its title.
 - The prayers are two different brothers, approved for prayer and free on the date,
   by the same rules as a chairman. A support duty on that weekend is no obstacle, as
   for a prayer in the midweek meeting. Either can be left open.

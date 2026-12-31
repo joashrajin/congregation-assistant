@@ -2714,7 +2714,8 @@ each kind of device, the bodies an app sends and the rules.
   two prayers can be open.
 - An own prayer is in `GET /assignments` as `talk:{id}:opening_prayer` or
   `talk:{id}:closing_prayer`, type `public_talk`, with that role and the
-  livestream's own title. The same targets are used for "I can't do this part".
+  livestream's own title. The same targets are used for "I can't do this part",
+  on Android since app 0.99.2: an older one leaves such a request out.
 - A device that manages public talks makes a livestream of a talk, or changes one,
   with `PUT /public-talks/{id}/details`, adds one with `POST /public-talks`, and
   changes one prayer with `PUT /public-talks/{id}/assignment-slot`. Only WordPress

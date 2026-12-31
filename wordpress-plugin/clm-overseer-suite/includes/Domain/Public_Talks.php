@@ -910,25 +910,37 @@ final class Public_Talks {
 		if ( in_array( (string) ( $data['status'] ?? $current['status'] ?? '' ), self::PUBLIC_STATUSES, true ) ) {
 			$data['status'] = 'planned';
 		}
-		// The title of the talk that was there is not the livestream's.
-		$title = $data['title'] ?? ( $was ? $current['title'] : '' );
-		if ( '' === trim( (string) $title ) ) {
-			$data['title'] = self::livestream_title_for( (string) ( $data['date'] ?? $current['date'] ?? '' ) );
+		// The title of the talk that was there is not the livestream's. Nor is the name it got from the special event
+		// of the date it had: a form sends that name along when only the date changes.
+		$old_title = $was ? trim( (string) $current['title'] ) : '';
+		$old_date  = $was ? (string) $current['date'] : '';
+		$title     = trim( (string) ( $data['title'] ?? $old_title ) );
+		$date      = (string) ( $data['date'] ?? $current['date'] ?? '' );
+		if ( $was && $date !== $old_date && $title === $old_title && self::livestream_title_for( $old_date ) === $title ) {
+			$title = '';
+		}
+		if ( '' === $title ) {
+			$data['title'] = self::livestream_title_for( $date );
 		}
 	}
 
 	/**
-	 * What the special event of a date calls its livestream.
+	 * What the special event of a date calls its livestream. Of several it is the shortest:
+	 * the programme of that weekend, and not a campaign that goes on for weeks around it.
 	 *
 	 * @param string $date Date (Y-m-d).
 	 */
 	private static function livestream_title_for( string $date ): string {
+		$title    = self::LIVESTREAM_TITLE;
+		$shortest = PHP_INT_MAX;
 		foreach ( Events::public_events_between( $date, $date ) as $event ) {
-			if ( ! in_array( $event['type'], array( 'circuit-visit', 'memorial' ), true ) && '' !== trim( $event['label'] ) ) {
-				return mb_substr( trim( $event['label'] ), 0, 200 );
+			$days = (int) round( ( strtotime( $event['endDate'] . ' UTC' ) - strtotime( $event['startDate'] . ' UTC' ) ) / DAY_IN_SECONDS );
+			if ( $days < $shortest && ! in_array( $event['type'], array( 'circuit-visit', 'memorial' ), true ) && '' !== trim( $event['label'] ) ) {
+				$title    = mb_substr( trim( $event['label'] ), 0, 200 );
+				$shortest = $days;
 			}
 		}
-		return self::LIVESTREAM_TITLE;
+		return $title;
 	}
 
 	/**

@@ -7,11 +7,12 @@ The full release history of Congregation Assistant, newest first. The readme lis
 = 0.1.337 =
 
 * **A livestream from the branch office on a Sunday.** Under **Public Talks** a weekend can now be a **Livestream from the branch office** instead of a public talk. Choose it at the top of **Add talk** or **Edit**. It has a title, an opening prayer and a closing prayer, and nothing else: no speaker, chairman, Watchtower conductor or reader is asked for or shown as missing.
-* Left without a title, it is called like the special event of that day.
+* Left without a title, it is called like the special event of that day, and of several like the shortest. When it moves to another date it is called like the event there, unless you chose the title yourself.
 * For the two prayers you can choose the brothers who are approved for prayer and free on that date, two different ones. They see it among their own parts in the app and are reminded of it, and it is on the schedule and in the PDF for the hall. It waits as a draft until the month is published, as every name does.
 * When a talk becomes a livestream, the brothers whose part falls away are told, the Watchtower conductor too. Tell a visiting speaker yourself. A livestream can become a talk again in WordPress.
-* Coordinators can also add and change a livestream in the web app. Older versions of the Android app show it with both names after the title, but cannot change it.
-* The database gets three new columns (schema 1.0.94). Goes with Android app 0.99.1 and earlier.
+* Coordinators can also add and change a livestream in the web app. The Android app, 0.99.2 and earlier, shows it with both names after the title, but cannot change it.
+* A brother can say **I can't do this part** for a prayer as for any other part, on Android from app 0.99.2. That version also shows such a request to the coordinators; an older one leaves it out.
+* The database gets three new columns (schema 1.0.94). Goes with Android app 0.99.2 and earlier.
 
 = 0.1.336 =
 
