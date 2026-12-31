@@ -841,7 +841,7 @@ StrandHogg task-hijacking family plus the system overlay-hiding control used by
 every administrator surface; on Android 10-11 the obscured-touch rejection
 compensates. Connected instrumentation tests exercise the
 replacement and QR-scanner layouts at 200% font scale. CI runs the complete
-matrix on Android 10, Android 15, and the Android 17 target OS;
+matrix on Android 12, Android 15, and the Android 17 target OS;
 Android-15-only credential tests are expected to skip below Android 15:
 
 ```sh
