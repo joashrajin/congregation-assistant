@@ -16,7 +16,7 @@
     "header": "With a next part: eyebrow 'Your next part' and the part ('part' is its ID; 'title' is its title and 'details' the line of its role, '' for none: see ownTalkPart). Without one, but with a week of hall cleaning in the list: eyebrow 'Coming up for you', and the title and line of the first such row; no 'Can’t do this part?', and no 'See schedule', because the schedule does not have the hall cleaning. Otherwise 'Nothing coming up'; the line that nothing is assigned is there only when the list has no part of the person's own, not even a cancelled one, no field service meeting they conduct (see youConduct) and no public witnessing shift. The rows are the same in every case.",
     "talkLine": "Without an own part: the hospitality ('You are providing hospitality' or 'Offer hospitality'), else the talk's title, else 'Title to be announced'. With an own part: 'Your part', the role labels and the hospitality, separated by ', ', and then ' · ' and the talk's title; without a title it ends there. A talk in another month still says its date after that, as every row does.",
     "hallDutyWords": "'Hall cleaning', 'Gardening' or 'Hall cleaning and gardening'; then 'Your group, this week' or 'Your group, next week'.",
-    "livestream": "Since plugin 0.1.337. nextPublicTalk with a livestream is a weekend with a livestream from the branch office: the row stays of kind talk, its title is 'Livestream', and its line follows talkLine with the livestream's own title and never a hospitality. The title, speakerName and hospitality beside it are for apps that do not know livestreams, and are not shown. An own part with role opening_prayer or closing_prayer is in a livestream: it is called what ownTalkPart says, with 'Livestream: ' in place of 'Public talk: ', and ownTalk joins it to that row as it does a chairman's."
+    "livestream": "The cases marked livestream are for apps that know livestreams; the Android app does not yet. Since plugin 0.1.337. nextPublicTalk with a livestream is a weekend with a livestream from the branch office: the row stays of kind talk, its title is 'Livestream', and its line follows talkLine with the livestream's own title and never a hospitality. The title, speakerName and hospitality beside it are for apps that do not know livestreams, and are not shown. An own part with role opening_prayer or closing_prayer is in a livestream: it is called what ownTalkPart says, with 'Livestream: ' in place of 'Public talk: ', and ownTalk joins it to that row as it does a chairman's."
   },
   "answer": {
     "contractVersion": 2,
@@ -970,6 +970,7 @@
     },
     {
       "name": "Somebody else’s livestream: its own title, and nothing of what it says as a talk",
+      "livestream": true,
       "page": "publisher",
       "items": ["reading"],
       "ownGroupId": 4,
@@ -988,6 +989,7 @@
     },
     {
       "name": "A prayer in the livestream is that livestream’s row",
+      "livestream": true,
       "page": "publisher",
       "items": ["reading", "opening prayer of a livestream"],
       "ownGroupId": 4,
@@ -1006,6 +1008,7 @@
     },
     {
       "name": "A prayer in the header is called by what the person does, and the livestream has nothing more to show",
+      "livestream": true,
       "page": "publisher",
       "items": ["opening prayer of a livestream"],
       "ownGroupId": 4,
@@ -1022,6 +1025,7 @@
     },
     {
       "name": "A prayer in a later livestream, in a row of an administrator’s own week",
+      "livestream": true,
       "page": "administrator",
       "items": ["closing prayer of a livestream next Sunday"],
       "ownGroupId": 4,

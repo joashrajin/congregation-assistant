@@ -11,7 +11,7 @@ const livestream = {
 	openingPrayerParticipantId: 'abe', openingPrayerName: 'Abe Example', closingPrayerParticipantId: 'gone', closingPrayerName: 'Gus Sample', draftRoles: ['closingPrayer']
 };
 
-async function talksPage(t, talks) {
+async function talksPage(t, talks, { candidatesFail = () => false } = {}) {
 	const page = startConsole(t, {
 		module: 'talks',
 		caps: { clm_manage_public_talks: true },
@@ -20,6 +20,7 @@ async function talksPage(t, talks) {
 			if (request.path === 'talks') return request.method === 'POST' ? json({ id: 'talk-new' }, 201) : json({ talks });
 			if (request.path === 'weekend-meetings') return json({ conductorsEnabled: false, weekends: [] });
 			if (request.path === 'talk-assignment-candidates') {
+				if (candidatesFail()) return json({ code: 'offline', message: 'No connection.' }, 503);
 				return json({
 					localSpeakers: [{ id: 'ben', name: 'Ben Speaker' }], sundayChairmen: [{ id: 'cal', name: 'Cal Elder' }], watchtowerReaders: [], hospitalityHosts: [], hospitalityGroups: [],
 					weekendPrayers: [{ id: 'abe', name: 'Abe Example', onSupportRoster: true }, { id: 'ben', name: 'Ben Speaker' }]
@@ -95,12 +96,14 @@ test('changing the choice back leaves the talk as it was', async (t) => {
 	page.button('Edit').click();
 	await waitFor(() => page.dialog(), 'the dialog');
 	page.set(kind(page), 'livestream');
+	assert.equal(field(page, 'Status').value, 'planned', 'nobody confirms a livestream');
 	page.set(kind(page), 'talk');
+	assert.equal(field(page, 'Status').value, 'confirmed');
 	assert.doesNotMatch(shown(page), /Saving removes/);
 	submit(page);
 	await waitFor(() => page.writes().length === 1, 'the save');
 	const { body } = page.writes()[0];
-	assert.deepEqual([body.kind, body.title, body.speakerName, body.chairmanParticipantId, body.notes], ['talk', 'A Talk', 'Carlos Visitor', 'cal', 'Bring the long cable.']);
+	assert.deepEqual([body.kind, body.title, body.speakerName, body.chairmanParticipantId, body.notes, body.status], ['talk', 'A Talk', 'Carlos Visitor', 'cal', 'Bring the long cable.', 'confirmed']);
 	assert.ok(!Object.keys(body).some((key) => /prayer/i.test(key)));
 });
 
@@ -131,6 +134,36 @@ test('a livestream opens with its two brothers, also one who is no longer offere
 	await waitFor(() => page.writes().length === 2, 'the second save');
 	const { body } = page.writes()[1];
 	assert.deepEqual([body.kind, body.title, body.speakerName, body.expectedVersion], ['talk', '', 'Vic Visitor', 5]);
+});
+
+test('when the brothers for prayer do not load, they can be asked for again', async (t) => {
+	let fails = false;
+	const page = await talksPage(t, [], { candidatesFail: () => fails });
+	page.button('Add talk').click();
+	await waitFor(() => page.dialog(), 'the dialog');
+	page.set(kind(page), 'livestream');
+	fails = true;
+	page.set(field(page, 'Date'), '2027-01-10');
+	const opening = field(page, 'Opening prayer');
+	await waitFor(() => !opening.hasAttribute('aria-busy') && optionTexts(opening).length === 1, 'the failed answer');
+	const again = [...page.dialog().querySelectorAll('button')].filter((button) => button.textContent === 'Refresh assignment choices' && !button.matches(':disabled') && !button.closest('[hidden]'));
+	assert.equal(again.length, 1);
+	fails = false;
+	again[0].click();
+	await waitFor(() => optionTexts(opening).length === 3, 'the brothers');
+});
+
+test('what is entered for the speaker of a talk in place of a livestream stays when his name is corrected', async (t) => {
+	const page = await talksPage(t, [livestream]);
+	page.button('Edit').click();
+	await waitFor(() => page.dialog(), 'the dialog');
+	page.set(kind(page), 'talk');
+	page.set(field(page, 'Speaker type'), '0');
+	page.set(field(page, 'Visiting speaker name'), 'Carlos Visitr');
+	const media = page.dialog().querySelector('input[name="hasMedia"]');
+	media.click();
+	page.set(field(page, 'Visiting speaker name'), 'Carlos Visitor');
+	assert.ok(media.checked);
 });
 
 test('the list names both prayers and calls nobody unassigned', async (t) => {

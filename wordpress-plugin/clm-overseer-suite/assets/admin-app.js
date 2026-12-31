@@ -13831,7 +13831,8 @@
 		const dateDiffersFromOriginal = () => Boolean(row) && String(dateControl.value || '') !== String(originalDate);
 		let desiredStatus = originalStatus;
 		const syncScheduleBoundStatus = () => {
-			const resetRequired = dateDiffersFromOriginal() || speakerDiffersFromOriginal();
+			// Nobody is invited to a livestream, and nobody confirms it.
+			const resetRequired = kindControl.value === 'livestream' || dateDiffersFromOriginal() || speakerDiffersFromOriginal();
 			statusControl.value = resetRequired && desiredStatus !== 'cancelled' ? 'planned' : desiredStatus;
 		};
 		const automaticStatusAnnouncement = () => statusControl.value === 'planned' && desiredStatus !== 'planned'
@@ -13862,8 +13863,9 @@
 		const resetSpeakerBoundFields = () => {
 			// Reverting to the originally loaded speaker is a no-op: restore its
 			// media and hospitality and the status rather than clearing them, so
-			// an accidental change-and-change-back loses nothing.
-			if (!row) {
+			// an accidental change-and-change-back loses nothing. A livestream had
+			// no speaker, so what is entered for the first one stays, as in a new talk.
+			if (!row || wasLivestream) {
 				syncScheduleBoundStatus();
 				syncScheduleResetNotice();
 				return;
@@ -13991,6 +13993,7 @@
 			...children
 		]);
 		const talkCheck = (control, label) => node('label', { class: 'clm-talk-check' }, [control, ` ${label}`]);
+		// One button: applyKind() puts it under the lists that show.
 		const refreshChoicesButton = button('Refresh assignment choices', () => refreshTalkCandidates().catch((error) => notice(error.message, 'error')), true);
 		const outlineErrorSlot = div({ class: 'clm-inline-retry-slot' });
 		// Always there, empty or not: a screen reader reads only what is added to a box it already knows.
@@ -14090,6 +14093,12 @@
 			syncOutlineRepeatWarning();
 		};
 		renderOutlineState(initialOutlines);
+		const talkFooter = div({ class: 'clm-talk-choices-footer' }, [
+			p(`Only for a talk on the ${weekendDay}. Each list shows the brothers approved and free on the date; changing the date refreshes it.`, 'clm-muted')
+		]);
+		const livestreamFooter = div({ class: 'clm-talk-choices-footer' }, [
+			p(`Only on a ${weekendDay}. The lists show the brothers approved for prayer and free on the date. There is no speaker, chairman, Watchtower conductor or reader that day.`, 'clm-muted')
+		]);
 		const talkOnly = [
 			talkSection('Talk', [
 				outlineErrorSlot,
@@ -14121,10 +14130,7 @@
 					field('Watchtower reader', readerControl)
 				]),
 				conductorField.element,
-				div({ class: 'clm-talk-choices-footer' }, [
-					p(`Only for a talk on the ${weekendDay}. Each list shows the brothers approved and free on the date; changing the date refreshes it.`, 'clm-muted'),
-					refreshChoicesButton
-				])
+				talkFooter
 			])
 		];
 		const livestreamOnly = [
@@ -14135,7 +14141,7 @@
 					field('Opening prayer', prayerControls[0]),
 					field('Closing prayer', prayerControls[1])
 				]),
-				p(`Only on a ${weekendDay}. The lists show the brothers approved for prayer and free on the date. There is no speaker, chairman, Watchtower conductor or reader that day.`, 'clm-muted')
+				livestreamFooter
 			])
 		];
 		// Always there, empty or not, so that a screen reader reads what is added to it.
@@ -14149,13 +14155,11 @@
 					section.disabled = !shown;
 				}
 			}
+			(livestream ? livestreamFooter : talkFooter).append(refreshChoicesButton);
 			for (const option of statusControl.options) {
 				option.disabled = livestream && !['planned', 'cancelled'].includes(option.value);
 			}
-			if (livestream && statusControl.value !== 'cancelled') {
-				desiredStatus = 'planned';
-				statusControl.value = 'planned';
-			}
+			syncScheduleBoundStatus();
 			if (livestream) scheduleResetNotice.hidden = true;
 			else syncScheduleResetNotice();
 			const words = !row || livestream === wasLivestream

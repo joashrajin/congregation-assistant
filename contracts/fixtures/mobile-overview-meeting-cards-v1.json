@@ -21,7 +21,7 @@
     "needsYou": "Whether open parts is one of the kinds in 'N things to sort out': this account may change at least one of the rows, or may add the missing talk.",
     "visitingSpeaker": "The speaker's name when the talk is not local and has a name, or on the weekend of a circuit overseer's visit his name (circuitVisit.overseerName), otherwise null. The speaker of a talk with displacedByVisit true is never named.",
     "id": "Tells the rows of this file apart. An app may use its own.",
-    "livestream": "Since plugin 0.1.337: a talk with a livestream is a weekend with a livestream from the branch office. What can be open of it is its opening prayer and its closing prayer, in this order, with the targets talk:{talk ID}:opening_prayer and talk:{talk ID}:closing_prayer, by the names in livestream; canManagePublicTalks decides canChange. There is no speaker, chairman, Watchtower reader or Watchtower conductor to choose, no visitingSpeaker, and no talk is missing (note null)."
+    "livestream": "The cases marked livestream are for apps that know livestreams; the Android app does not yet. Since plugin 0.1.337: a talk with a livestream is a weekend with a livestream from the branch office. What can be open of it is its opening prayer and its closing prayer, in this order, with the targets talk:{talk ID}:opening_prayer and talk:{talk ID}:closing_prayer, by the names in livestream; canManagePublicTalks decides canChange. There is no speaker, chairman, Watchtower reader or Watchtower conductor to choose, no visitingSpeaker, and no talk is missing (note null)."
   },
   "notes": {
     "cancelled": "This meeting is cancelled: midweekCancelled or weekendCancelled of the week (without them, cancelled). Nothing is open.",
@@ -1047,6 +1047,7 @@
     },
     {
       "name": "A livestream from the branch office: one prayer cannot be done and the other is not chosen, and nothing else of a talk is open",
+      "livestream": true,
       "schedule": "coordinator",
       "today": "2030-01-11",
       "replace": {
@@ -1079,6 +1080,7 @@
     },
     {
       "name": "A livestream from the branch office with both prayers: only the support duties are open",
+      "livestream": true,
       "schedule": "coordinator",
       "today": "2030-01-11",
       "replace": {
