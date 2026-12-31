@@ -2439,6 +2439,40 @@ test('the next public talk is under Coming up, and its visiting speaker can be o
 	}
 });
 
+test('a livestream under Coming up is one row with the own prayer, without a speaker or hospitality', async () => {
+	const prayer = overviewItem({ ...livestreamContract.ownPart, occurrenceDate: '2030-01-13', contextLabel: 'Sunday meeting', bucket: 'thisWeek' });
+	for (const [own, line] of [[true, 'Your part, Opening prayer \u00b7 Special program'], [false, 'Special program']]) {
+		const harness = await openStoredConnectionHarness({
+			initialRecord: await validConnectedRecord(),
+			fetchImpl: async (url) => {
+				const pathname = new URL(String(url)).pathname;
+				if (pathname.endsWith('/me')) return jsonResponse(participantProfile());
+				if (pathname.endsWith('/messages')) return jsonResponse({ messages: [] });
+				if (pathname.endsWith('/territory-servant')) return jsonResponse(territoryFixture.notServant);
+				if (pathname.endsWith('/assignments')) {
+					return jsonResponse({
+						...overviewResponse([overviewItem({ id: 'service:one', occurrenceDate: '2030-01-12', type: 'service', bucket: 'thisWeek' }), ...(own ? [prayer] : [])]),
+						nextPublicTalk: { ...livestreamContract.publisher, date: '2030-01-13', hospitality: { canOffer: false, arranged: false, mine: false, groups: [] } }
+					});
+				}
+				return jsonResponse({}, 404);
+			},
+			ready: ({ subtitle }) => subtitle.textContent.includes('Updated'),
+			readyDescription: 'the overview with the livestream',
+			temporaryPrefix: 'clm-participant-web-livestream-'
+		});
+		try {
+			assert.deepEqual(overviewRows(harness.overviewContent), [['Branch programme', line]]);
+			const texts = dialogTexts(openRow(harness, 'Branch programme'));
+			assert.ok(texts.includes('Special program'));
+			assert.equal(texts.includes('Your part: Opening prayer'), own);
+			assert.equal(texts.some((text) => LIVESTREAM_AS_A_TALK.test(text) || /hospitality/i.test(text)), false, texts.join('|'));
+		} finally {
+			await harness.close();
+		}
+	}
+});
+
 test('offering or withdrawing hospitality brings the person\'s own assignments up to date, quietly', async () => {
 	const states = [{ canOffer: true, arranged: true, mine: true }, { canOffer: true, arranged: false, mine: false }];
 	const harness = await openNextTalkHarness({
@@ -8249,6 +8283,74 @@ test('a section of which nothing is published keeps its heading with one line; e
 		assert.equal(section.children.length, 2);
 		assert.equal(section.children[1].textContent, 'Not published yet');
 		assert.ok(scheduleTexts(harness).includes('Assigned to: Not assigned'), 'January\u2019s service schedule is published');
+	} finally {
+		await harness.close();
+	}
+});
+
+const livestreamContract = JSON.parse(readFileSync(
+	new URL('../../../contracts/fixtures/mobile-livestream-weekend-v1.json', import.meta.url),
+	'utf8'
+));
+
+/** The schedule with the contract's livestream in place of its talk, on that talk's date. */
+function livestreamSchedule(changes = {}, edit = () => {}) {
+	return jsonResponse(participantSchedule((schedule) => {
+		const [{ date }] = schedule.publicTalks;
+		schedule.publicTalks = [{ ...structuredClone(livestreamContract.publisher), date, ...changes }];
+		edit(schedule);
+	}));
+}
+// What the row says to an app that shows it as a talk.
+const LIVESTREAM_AS_A_TALK = /Not needed|Special program \u00b7|Speaker|Public talk/;
+
+test('a livestream from the branch office has its title and two prayers, and nothing of a talk', async () => {
+	const { livestream } = livestreamContract.publisher;
+	const harness = await openScheduleHarness({
+		schedule: () => livestreamSchedule({ livestream: { ...livestream, openingPrayerParticipantId: 'participant-self', openingPrayerName: 'Thandi Test' } }),
+		temporaryPrefix: 'clm-participant-schedule-livestream-'
+	});
+	try {
+		await harness.openSchedule();
+		assert.ok(scheduleSectionTitles(harness.scheduleContent).includes('Sunday meeting \u2014 Branch programme'), scheduleSectionTitles(harness.scheduleContent).join('|'));
+		const section = harness.scheduleContent.children.find((node) => node.className.includes('clm-schedule-section') && node.children[0].textContent.includes('Branch programme'));
+		const texts = descendants(section).map((node) => node.textContent).filter(Boolean);
+		assert.ok(texts.includes('Branch programme'));
+		assert.ok(texts.includes('Special program'));
+		assert.equal(texts.some((text) => LIVESTREAM_AS_A_TALK.test(text) || /hospitality|Song|Watchtower|Chairman/.test(text)), false, texts.join('|'));
+
+		const rows = descendants(section).filter((node) => node.className?.includes?.('clm-schedule-row'));
+		assert.deepEqual(rows.map((row) => row.dataset.clmScheduleAnchor), livestreamContract.noticeTargets);
+		const [opening, closing] = rows;
+		assert.equal(rowIsMine(opening), true);
+		assert.ok(nodeWithText(opening, 'Opening prayer') && nodeWithText(opening, 'Thandi Test'));
+		assert.equal(rowIsMine(closing), false);
+		assert.ok(nodeWithText(closing, 'Closing prayer') && nodeWithText(closing, 'Not published yet'));
+	} finally {
+		await harness.close();
+	}
+});
+
+test('a prayer nobody has is not assigned, a cancelled livestream says so, and the saved copy has both', async () => {
+	const { livestream } = livestreamContract.publisher;
+	const harness = await openScheduleHarness({
+		schedule: () => livestreamSchedule({ status: 'cancelled', draftRoles: [], livestream: { ...livestream, openingPrayerParticipantId: null, openingPrayerName: null } }),
+		temporaryPrefix: 'clm-participant-schedule-livestream-cancelled-'
+	});
+	const check = () => {
+		const texts = scheduleTexts(harness);
+		assert.ok(texts.includes('Branch programme cancelled'), texts.join('|'));
+		for (const role of ['Opening prayer', 'Closing prayer']) assert.ok(nodeWithText(scheduleRowFor(harness.scheduleContent, role), 'Not assigned'), role);
+		assert.equal(texts.some((text) => /Not needed|Special program \u00b7/.test(text)), false);
+	};
+	try {
+		await harness.openSchedule();
+		check();
+		await waitFor(() => harness.snapshots().has('schedule'), 'the saved schedule');
+		harness.net.offline = true;
+		harness.refresh();
+		await waitFor(() => harness.toastText.textContent === 'Offline \u2014 showing the saved schedule.', 'the saved copy');
+		check();
 	} finally {
 		await harness.close();
 	}

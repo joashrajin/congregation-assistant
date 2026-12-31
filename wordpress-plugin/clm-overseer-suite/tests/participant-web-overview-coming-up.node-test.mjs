@@ -227,7 +227,7 @@ test('what is next and what shows at first, by the cases the Android app has too
 test('the shared cases have every kind of part in a talk, in the header and in the rows', () => {
 	const { cases, items } = comingUpContract;
 	const parts = Object.values(items).filter(({ type }) => type === 'public_talk');
-	assert.deepEqual([...new Set(parts.map(({ role }) => role))].sort(), ['away_speaker', 'chairman', 'hospitality_host', 'speaker', 'watchtower_conductor', 'watchtower_reader']);
+	assert.deepEqual([...new Set(parts.map(({ role }) => role))].sort(), ['away_speaker', 'chairman', 'closing_prayer', 'hospitality_host', 'opening_prayer', 'speaker', 'watchtower_conductor', 'watchtower_reader']);
 	const headers = cases.map(({ expected }) => expected.header).filter((header) => header?.title !== undefined && header.part !== undefined);
 	assert.ok(headers.some(({ title, details }) => title === 'Chairman' && details === ''), 'a talk without a title');
 	assert.ok(headers.some(({ title, details }) => title === 'Watchtower reader' && details === 'Public talk: Why Pray?'));

@@ -83,6 +83,9 @@ class ScheduleFocusTest {
             "talk:t-2:chairman" to "talk:t-2",
             "talk:t-2:watchtower_reader" to "talk:t-2",
             "talk:t-2:hospitality_host" to "talk:t-2",
+            // A livestream's prayers have no row of their own either.
+            "talk:t-2:opening_prayer" to "talk:t-2",
+            "talk:t-2:closing_prayer" to "talk:t-2",
             "service:svc-2" to "service:svc-2",
             // The Overview's next meetings: a whole midweek meeting and a whole public talk.
             "week:week-2" to "week:week-2",
@@ -131,7 +134,7 @@ class ScheduleFocusTest {
     @Test
     fun `a talk opens at its whole card for its hospitality host too`() {
         // Each role with a row on the card opens at that row; the host has none.
-        assertEquals(listOf("talk:t-2", "talk:t-2:hospitality_host"), publicTalkCardAnchors("t-2"))
+        assertEquals(listOf("talk:t-2", "talk:t-2:hospitality_host", "talk:t-2:opening_prayer", "talk:t-2:closing_prayer"), publicTalkCardAnchors("t-2"))
     }
 
     @Test

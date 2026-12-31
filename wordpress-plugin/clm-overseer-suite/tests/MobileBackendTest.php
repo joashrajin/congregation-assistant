@@ -977,20 +977,23 @@ final class MobileReadSafetyWpdb {
 			return $rows;
 		}
 		if ( in_array( $kind, array( 'public_talks', 'self_public_talks', 'next_public_talk' ), true ) ) {
-			$rows = self::rows_between( $this->publicTalkRows, 'date', (string) ( $args[4] ?? '' ), (string) ( $args[5] ?? '' ) );
+			// The table of talks and the five joins of a name come first.
+			$rows = self::rows_between( $this->publicTalkRows, 'date', (string) ( $args[6] ?? '' ), (string) ( $args[7] ?? '' ) );
 			if ( 'self_public_talks' === $kind ) {
-				$participant_id = (string) ( $args[6] ?? '' );
+				$participant_id = (string) ( $args[8] ?? '' );
 				$rows           = array_values(
 					array_filter(
 						$rows,
 						static fn( array $row ): bool => (string) ( $row['speaker_participant_id'] ?? '' ) === $participant_id
 							|| (string) ( $row['chairman_participant_id'] ?? '' ) === $participant_id
 							|| (string) ( $row['watchtower_reader_participant_id'] ?? '' ) === $participant_id
+							|| (string) ( $row['opening_prayer_participant_id'] ?? '' ) === $participant_id
+							|| (string) ( $row['closing_prayer_participant_id'] ?? '' ) === $participant_id
 					)
 				);
 			}
 			if ( 'next_public_talk' === $kind ) {
-				$excluded = (string) ( $args[6] ?? '' );
+				$excluded = (string) ( $args[8] ?? '' );
 				$rows     = array_slice(
 					array_values( array_filter( $rows, static fn( array $row ): bool => (string) ( $row['status'] ?? 'planned' ) !== $excluded ) ),
 					0,
@@ -6015,7 +6018,9 @@ final class MobileBackendTest extends TestCase {
 	public function test_public_talk_detail_route_reuses_the_existing_scope(): void {
 		$routes = (string) file_get_contents( dirname( __DIR__ ) . '/includes/Rest/Mobile_Routes.php' );
 		self::assertStringContainsString( "'/public-talks/(?P<id>[A-Za-z0-9_-]{1,64})/details'", $routes );
-		self::assertStringContainsString( 'Controller::body( $request, Mobile::PUBLIC_TALK_DETAIL_KEYS, 4096 )', $routes );
+		// A livestream has keys of its own since 0.1.337; Mobile takes no mixture of the two (PublicTalkLivestreamTest).
+		self::assertStringContainsString( 'Controller::body( $request, array( ...Mobile::PUBLIC_TALK_DETAIL_KEYS, ...Mobile::PUBLIC_TALK_LIVESTREAM_KEYS ), 4096 )', $routes );
+		self::assertSame( array( 'kind', 'openingPrayerParticipantId', 'closingPrayerParticipantId' ), Mobile::PUBLIC_TALK_LIVESTREAM_KEYS );
 		// The talk details, since app 0.18.0 adding a talk, since app 0.26.0 deleting
 		// one, and since app 0.31.0 the schedule PDF.
 		// The programme routes added in 0.1.201 reuse public-talks:swap as well,
@@ -6027,7 +6032,7 @@ final class MobileBackendTest extends TestCase {
 		self::assertMatchesRegularExpression( "#'/public-talks/speakers',\\s*'GET',\\s*'public-talks:candidates',#", $routes );
 		self::assertLessThan( strpos( $routes, "'/public-talks/(?P<id>" ), strpos( $routes, "'/public-talks/speakers'" ) );
 		self::assertMatchesRegularExpression( "#'/public-talks',\\s*'POST',\\s*'public-talks:swap',#", $routes );
-		self::assertStringContainsString( 'Mobile::create_public_talk( Controller::body( $request, Mobile::PUBLIC_TALK_CREATE_KEYS, 4096 ) )', $routes );
+		self::assertStringContainsString( 'Mobile::create_public_talk( Controller::body( $request, array( ...Mobile::PUBLIC_TALK_CREATE_KEYS, ...Mobile::PUBLIC_TALK_LIVESTREAM_KEYS ), 4096 ) )', $routes );
 		// hospitalityGroupIds since app 0.37.0; hospitalityHostId optional; older apps leave them out.
 		self::assertSame(
 			array( 'talkNumber', 'title', 'songNumber', 'speaker', 'hasMedia', 'speakerStays', 'hospitalityGroupIds', 'hospitalityHostId', 'expectedVersion' ),

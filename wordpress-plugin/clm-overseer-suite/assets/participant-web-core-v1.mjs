@@ -1948,23 +1948,28 @@ function overviewOwnTalkId(item) {
 /** The title WordPress gives a part in a public talk while the talk itself has none. */
 const PUBLIC_TALK_WITHOUT_TITLE = "Public talk";
 
+/** The roles that only a livestream from the branch office has: how one of the person's own parts is known to be in one. */
+const LIVESTREAM_ITEM_ROLES = Object.freeze(["opening_prayer", "closing_prayer"]);
+
 /**
  * The words a part of the person's own is called by on the Overview: the item with its title and
  * roleLabel as they are to be read. A part in a public talk that somebody else gives (chairman,
  * Watchtower reader, hospitality host) is called by what the person does, because the talk's title
  * would read as a talk of their own: the role is the title, and "Public talk: Why Pray?" stands
  * where the role stood. While the talk has no title, that is the role as well, which every place
- * leaves out beside the same title. The speaker's own talk, one he gives in another congregation,
+ * leaves out beside the same title. A prayer of a livestream says "Livestream: Special program"
+ * there, since nobody gives a talk that day. The speaker's own talk, one he gives in another congregation,
  * the Watchtower study somebody conducts and every other part stay as WordPress sends them.
  */
 export function overviewOwnPart(item) {
 	const byRole = item.type === "public_talk" && !["speaker", "away_speaker", "watchtower_conductor"].includes(item.role) && !item.id.startsWith("away-talk:");
 	if (!byRole) return item;
 	const talkTitle = item.title.trim();
+	const about = LIVESTREAM_ITEM_ROLES.includes(item.role) ? "Branch programme" : "Public talk";
 	return Object.freeze({
 		...item,
 		title: item.roleLabel,
-		roleLabel: talkTitle === "" || talkTitle === PUBLIC_TALK_WITHOUT_TITLE ? item.roleLabel : `Public talk: ${talkTitle}`,
+		roleLabel: talkTitle === "" || talkTitle === PUBLIC_TALK_WITHOUT_TITLE ? item.roleLabel : `${about}: ${talkTitle}`,
 	});
 }
 
@@ -2139,7 +2144,8 @@ export function overviewPartFlags(item) {
 
 /**
  * The line of the public talk's row. With a part of the person's own in it the talk's title comes
- * last, since the row's title names only the speaker: "Your part, Speaker · Why Pray?".
+ * last, since the row's title names only the speaker: "Your part, Speaker · Why Pray?". So does a
+ * livestream's: "Your part, Opening prayer · Special program".
  */
 function overviewTalkLine(entry, offline) {
 	const talk = entry.source;
@@ -2176,7 +2182,7 @@ export function overviewRowText(entry, { today = "", offline = false } = {}) {
 		flags = overviewPartFlags(source);
 	} else if (kind === "talk") {
 		const speaker = source.speakerName.trim();
-		title = speaker ? `Public talk: ${speaker}` : "Public talk";
+		title = source.livestream ? "Branch programme" : speaker ? `Public talk: ${speaker}` : "Public talk";
 		line = overviewTalkLine(entry, offline);
 		flags = [...new Set(entry.ownParts.flatMap(overviewPartFlags))];
 	} else if (kind === "meeting") {
@@ -4503,7 +4509,40 @@ export const OWN_GROUP_HOSPITALITY_TEXT = "Your group is looking after hospitali
 /** Added when a host withdrawing could not offer again (they offered before the groups were named). */
 export const NO_OFFER_AFTER_WITHDRAW_TEXT = "If you withdraw, you can't offer again.";
 
-/** The congregation's next public talk from GET assignments, or null when none is scheduled. */
+/**
+ * A weekend with a livestream from the branch office instead of a public talk and the Watchtower
+ * study (since plugin 0.1.337): its title and who prays, a name null while nobody is chosen or
+ * while it waits to be published. Null for a talk, and for a livestream this app cannot read, which
+ * then shows as the talk WordPress words it as for older apps.
+ */
+export function parseTalkLivestream(raw) {
+	try {
+		scheduleObject(raw, "livestream");
+		const title = scheduleText(raw.title, "livestream title", PUBLIC_TALK_TITLE_LIMIT).trim();
+		if (title === "") return null;
+		return Object.freeze({
+			title,
+			openingPrayerParticipantId: scheduleParticipantId(raw.openingPrayerParticipantId, "opening prayer"),
+			openingPrayerName: scheduleText(raw.openingPrayerName, "opening prayer") || null,
+			closingPrayerParticipantId: scheduleParticipantId(raw.closingPrayerParticipantId, "closing prayer"),
+			closingPrayerName: scheduleText(raw.closingPrayerName, "closing prayer") || null,
+		});
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * A livestream's row without the words it has for apps that show it as a talk (its title with the
+ * names in it, "Branch programme" as the speaker, "Not needed" for the others), so that none of them is
+ * shown, however long they are. A talk's row stays as it is.
+ */
+export function talkRowWithoutLegacyWords(raw, livestream) {
+	if (!livestream) return raw;
+	return { ...raw, title: livestream.title, speakerName: "", chairmanName: null, watchtowerReaderName: null, hospitality: null };
+}
+
+/** The congregation's next public talk, or the livestream in its place, from GET assignments; null when none is scheduled. */
 export function parseNextPublicTalk(raw) {
 	if (raw === null || raw === undefined) return null;
 	if (typeof raw !== "object" || Array.isArray(raw)) {
@@ -4519,14 +4558,18 @@ export function parseNextPublicTalk(raw) {
 	if (typeof raw.isLocal !== "boolean") {
 		throw new Error("Invalid next public talk.");
 	}
+	const livestream = parseTalkLivestream(raw.livestream);
+	const row = talkRowWithoutLegacyWords(raw, livestream);
 	return Object.freeze({
 		id: raw.id,
 		date: raw.date,
 		talkNumber,
-		title: publicTalkText(raw.title, "title", PUBLIC_TALK_TITLE_LIMIT),
-		speakerName: publicTalkText(raw.speakerName, "speaker", PUBLIC_TALK_SPEAKER_LIMIT),
+		title: publicTalkText(row.title, "title", PUBLIC_TALK_TITLE_LIMIT),
+		speakerName: publicTalkText(row.speakerName, "speaker", PUBLIC_TALK_SPEAKER_LIMIT),
 		isLocal: raw.isLocal,
-		hospitality: parsePublicTalkHospitality(raw.hospitality),
+		// There is nobody to be a host for.
+		hospitality: livestream ? null : parsePublicTalkHospitality(raw.hospitality),
+		livestream,
 	});
 }
 
@@ -4706,12 +4749,13 @@ function scheduleServiceAssignment(raw) {
 	});
 }
 
-const SCHEDULE_TALK_ROLES = Object.freeze(["speaker", "chairman", "watchtowerReader", "host"]);
+const SCHEDULE_TALK_ROLES = Object.freeze(["speaker", "chairman", "watchtowerReader", "host", "openingPrayer", "closingPrayer"]);
 
 /**
  * Which of a talk's names wait to be published (since plugin 0.1.329): speaker, which stands for the
- * talk itself (its number, title and song too), chairman, watchtowerReader and host. None when WordPress
- * names none; a role a later plugin adds is left out.
+ * talk itself (its number, title and song too) or for the livestream, chairman, watchtowerReader and host,
+ * and a livestream's openingPrayer and closingPrayer. None when WordPress names none; a role a later
+ * plugin adds is left out.
  */
 export function parseTalkDraftRoles(raw) {
 	const roles = scheduleList(raw, "draft roles", 20).map((role) => {
@@ -4724,22 +4768,26 @@ export function parseTalkDraftRoles(raw) {
 function schedulePublicTalk(raw) {
 	scheduleObject(raw, "public talk");
 	const talkNumber = scheduleNumber(raw.talkNumber, "talk number", 999);
+	const livestream = parseTalkLivestream(raw.livestream);
+	const row = talkRowWithoutLegacyWords(raw, livestream);
 	return Object.freeze({
 		id: scheduleId(raw.id, "public talk"),
 		date: scheduleDate(raw.date, "talk date"),
 		talkNumber,
-		title: scheduleText(raw.title, "talk title", PUBLIC_TALK_TITLE_LIMIT),
-		speakerName: scheduleText(raw.speakerName, "speaker", PUBLIC_TALK_SPEAKER_LIMIT),
+		title: scheduleText(row.title, "talk title", PUBLIC_TALK_TITLE_LIMIT),
+		speakerName: scheduleText(row.speakerName, "speaker", PUBLIC_TALK_SPEAKER_LIMIT),
 		isLocal: scheduleFlag(raw.isLocal),
 		speakerParticipantId: scheduleParticipantId(raw.speakerParticipantId, "speaker"),
 		chairmanParticipantId: scheduleParticipantId(raw.chairmanParticipantId, "chairman"),
-		chairmanName: scheduleText(raw.chairmanName, "chairman") || null,
+		chairmanName: scheduleText(row.chairmanName, "chairman") || null,
 		watchtowerReaderParticipantId: scheduleParticipantId(raw.watchtowerReaderParticipantId, "Watchtower reader"),
-		watchtowerReaderName: scheduleText(raw.watchtowerReaderName, "Watchtower reader") || null,
+		watchtowerReaderName: scheduleText(row.watchtowerReaderName, "Watchtower reader") || null,
 		songNumber: scheduleNumber(raw.songNumber, "song number", 1000),
 		cancelled: raw.status === "cancelled",
 		// Absent from servers before hospitality (plugin 0.1.177): nothing to offer.
-		hospitality: raw.hospitality === undefined || raw.hospitality === null ? null : parsePublicTalkHospitality(raw.hospitality),
+		hospitality: row.hospitality === undefined || row.hospitality === null ? null : parsePublicTalkHospitality(row.hospitality),
+		// The two prayers of a livestream from the branch office, or null for a talk.
+		livestream,
 		// The names this device does not get, because they wait to be published.
 		draftRoles: parseTalkDraftRoles(raw.draftRoles),
 	});
@@ -8396,7 +8444,8 @@ export function auxiliaryPioneerAnswerLabel(status) {
 	return "";
 }
 
-export function publisherNoticeKindLabel(kind) {
+/** What a notice is about, by its kind. Its target tells a prayer of a livestream from a part in a public talk. */
+export function publisherNoticeKindLabel(kind, target = "") {
 	switch (kind) {
 		case "midweek":
 			return "Midweek meeting";
@@ -8407,7 +8456,7 @@ export function publisherNoticeKindLabel(kind) {
 		case "field_service":
 			return "Field service meeting";
 		case "public_talk":
-			return "Public talk";
+			return /^talk:.+:(?:opening|closing)_prayer$/.test(String(target)) ? "Branch programme" : "Public talk";
 		default:
 			return "Schedule";
 	}

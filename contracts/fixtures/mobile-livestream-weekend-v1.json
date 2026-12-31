@@ -1,0 +1,81 @@
+{
+  "about": "A weekend with a livestream from the branch office instead of a public talk and the Watchtower study (since plugin 0.1.337). Two brothers pray; nobody speaks, chairs, conducts or reads. WordPress keeps it as a row of public talks. All names are made up.",
+  "rules": {
+    "row": "GET /schedule sends it among publicTalks. An app that knows livestreams reads only id, date, status, rowVersion, draftRoles and livestream; everything else is worded for apps that show it as a talk, and must not be shown.",
+    "roles": "Its two parts are openingPrayer and closingPrayer in draftRoles, opening_prayer and closing_prayer everywhere else. speaker in draftRoles stands for the livestream itself.",
+    "openParts": "Only the two prayers can be missing: never a speaker, chairman, Watchtower conductor or reader.",
+    "weekends": "The date has no conductor and no circuit overseer's visit in weekends.",
+    "ownPart": "GET /assignments sends an own prayer as type public_talk with the livestream's own title, never with the names.",
+    "change": "PUT /public-talks/{id}/details with exactly change.details makes a livestream of a talk or changes one, POST /public-talks with exactly change.create adds one, and PUT /public-talks/{id}/assignment-slot changes one prayer. A phone makes no talk of a livestream: it deletes the livestream and adds the talk.",
+    "people": "GET /public-talks/speakers?date= has prayers: who may pray that day. With &talkId= of the talk that the livestream takes the place of, whoever has a part in that talk is listed too. An older plugin sends no such list, and then an app offers no livestream."
+  },
+  "planner": {
+    "id": "talk-livestream",
+    "date": "2027-01-10",
+    "talkNumber": null,
+    "title": "Special program · Opening prayer: Adam Example · Closing prayer: Ben Sample (draft)",
+    "speakerName": "Branch programme",
+    "isLocal": true,
+    "speakerParticipantId": null,
+    "chairmanParticipantId": null,
+    "chairmanName": "Not needed",
+    "watchtowerReaderParticipantId": null,
+    "watchtowerReaderName": "Not needed",
+    "songNumber": null,
+    "status": "planned",
+    "rowVersion": 4,
+    "livestream": {
+      "title": "Special program",
+      "openingPrayerParticipantId": "p-adam",
+      "openingPrayerName": "Adam Example",
+      "closingPrayerParticipantId": "p-ben",
+      "closingPrayerName": "Ben Sample"
+    },
+    "speakerCongregation": null,
+    "hasMedia": false,
+    "speakerStays": false,
+    "hospitalityGroupIds": [],
+    "outlineId": null,
+    "customOutline": false,
+    "assignmentLocked": true,
+    "assignmentSource": "manual",
+    "draftRoles": ["closingPrayer"]
+  },
+  "publisher": {
+    "id": "talk-livestream",
+    "date": "2027-01-10",
+    "talkNumber": null,
+    "title": "Special program · Opening prayer: Adam Example · Closing prayer: not published yet",
+    "speakerName": "Branch programme",
+    "isLocal": true,
+    "speakerParticipantId": null,
+    "chairmanParticipantId": null,
+    "chairmanName": "Not needed",
+    "watchtowerReaderParticipantId": null,
+    "watchtowerReaderName": "Not needed",
+    "songNumber": null,
+    "status": "planned",
+    "rowVersion": 4,
+    "livestream": {
+      "title": "Special program",
+      "openingPrayerParticipantId": "p-adam",
+      "openingPrayerName": "Adam Example",
+      "closingPrayerParticipantId": null,
+      "closingPrayerName": null
+    },
+    "draftRoles": ["closingPrayer"]
+  },
+  "ownPart": {
+    "id": "talk:talk-livestream:opening_prayer",
+    "type": "public_talk",
+    "title": "Special program",
+    "role": "opening_prayer",
+    "roleLabel": "Opening prayer"
+  },
+  "noticeTargets": ["talk:talk-livestream:opening_prayer", "talk:talk-livestream:closing_prayer"],
+  "change": {
+    "details": { "kind": "livestream", "title": "Special program", "openingPrayerParticipantId": "p-adam", "closingPrayerParticipantId": null, "expectedVersion": 4 },
+    "create": { "kind": "livestream", "date": "2027-01-10", "title": "", "openingPrayerParticipantId": "p-adam", "closingPrayerParticipantId": "p-ben" },
+    "slot": { "role": "closing_prayer", "participantId": "p-ben", "expectedVersion": 4 }
+  }
+}

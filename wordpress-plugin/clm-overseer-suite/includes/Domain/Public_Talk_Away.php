@@ -424,6 +424,7 @@ final class Public_Talk_Away {
 		$duty = $wpdb->get_row(
 			$wpdb->prepare(
 				"SELECT talk.is_local, talk.speaker_participant_id, talk.chairman_participant_id,
+				        talk.opening_prayer_participant_id, talk.closing_prayer_participant_id,
 				        host.participant_id AS host_participant_id
 				 FROM %i talk
 				 LEFT JOIN %i host ON host.talk_id = talk.id AND talk.is_local = 0
@@ -432,12 +433,16 @@ final class Public_Talk_Away {
 				     (talk.is_local = 1 AND talk.speaker_participant_id = %s)
 				     OR talk.chairman_participant_id = %s
 				     OR talk.watchtower_reader_participant_id = %s
+				     OR talk.opening_prayer_participant_id = %s
+				     OR talk.closing_prayer_participant_id = %s
 				     OR host.participant_id = %s
 				   )
 				 LIMIT 1",
 				Tables::name( 'public_talks' ),
 				Tables::name( 'public_talk_hosts' ),
 				$date,
+				$participant_id,
+				$participant_id,
 				$participant_id,
 				$participant_id,
 				$participant_id,
@@ -471,6 +476,9 @@ final class Public_Talk_Away {
 		}
 		if ( $participant_id === (string) $duty['host_participant_id'] ) {
 			return 'This brother is hosting the visiting speaker on that date. Choose another host first, then save the away talk.';
+		}
+		if ( in_array( $participant_id, array( (string) ( $duty['opening_prayer_participant_id'] ?? '' ), (string) ( $duty['closing_prayer_participant_id'] ?? '' ) ), true ) ) {
+			return 'This brother has a prayer at the branch programme on that date. Choose another brother for the prayer first, then save the away talk.';
 		}
 		return 'This brother is the Watchtower reader on that date. Choose another reader first, then save the away talk.';
 	}

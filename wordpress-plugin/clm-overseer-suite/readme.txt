@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.336
+Stable tag: 0.1.338
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -623,6 +623,23 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.338 =
+
+* **Branch programme:** what was called **Livestream from the branch office** is now **Branch programme (livestream or recording)**, because a congregation may watch the recording. The apps, the schedule and the PDF say **Branch programme** instead of Livestream.
+* A brother can say **I can't do this part** for a prayer at a branch programme in the Android app too, from app 0.99.2. That version also shows such a request to the coordinators; an older one leaves it out.
+* Left without a title, a branch programme is called like the special event of that day, and now of several like the shortest: the programme of that weekend, not a campaign that goes on for weeks around it.
+* When a branch programme moves to another date, it is called like the special event there, unless you chose the title yourself.
+* Goes with Android app 0.99.2 and earlier.
+
+= 0.1.337 =
+
+* **A livestream from the branch office on a Sunday.** Under **Public Talks** a weekend can now be a **Livestream from the branch office** instead of a public talk. Choose it at the top of **Add talk** or **Edit**. It has a title, an opening prayer and a closing prayer, and nothing else: no speaker, chairman, Watchtower conductor or reader is asked for or shown as missing.
+* Left without a title, it is called like the special event of that day.
+* For the two prayers you can choose the brothers who are approved for prayer and free on that date, two different ones. They see it among their own parts in the app and are reminded of it, and it is on the schedule and in the PDF for the hall. It waits as a draft until the month is published, as every name does.
+* When a talk becomes a livestream, the brothers whose part falls away are told, the Watchtower conductor too. Tell a visiting speaker yourself. A livestream can become a talk again in WordPress.
+* Coordinators can also add and change a livestream in the web app. Older versions of the Android app show it with both names after the title, but cannot change it.
+* The database gets three new columns (schema 1.0.94). Goes with Android app 0.99.1 and earlier.
+
 = 0.1.336 =
 
 * **Families have a place of their own.** In WordPress there is a **Families** tab under People & Groups, and in both apps under People. It lists the families of each service group with their members, the primary contact and who can send reports, and there you add, change and delete a family. It does not load or show any emergency details. Only the Coordinator and the Secretary have it at first, as before.
@@ -718,22 +735,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * **Pinned notice:** it now stands open at the top of the Overview in the apps, with its whole text and its files, until you unpin it or it ends. A tap closes it for that visit. One for the elders alone still opens with a tap, because others may be looking at the screen. Only one notice can be pinned: pinning another one unpins the first, which stays on the board. If several are pinned now, the newest stays pinned.
 * **Importing a Meeting Workbook:** the year now comes from the file name, such as 2027 for `mwb_E_202701.epub`. Without one it is this year, as before.
 * Goes with Android app 0.94.0. In older Android apps the names stay hidden too, and planners see "(draft)" behind them, but these apps have no Publish: do that in WordPress, in the iPhone and iPad web app or in Android app 0.94.0. Upgrades the database to schema 1.0.89.
-
-= 0.1.328 =
-
-* **Territory types:** a card can be **Business** or **Letter writing** besides house-to-house. The type is a label on the cards you have now, chosen under Edit in WordPress. Both apps show it on the card and can list one type. S-12 prints it only on these cards, and S-13 keeps all cards in one list.
-* **A publisher moves away:** before you mark somebody as departed, WordPress lists what still has to be done: duties to give to somebody else first, and reminders such as talks at other congregations, territory cards, shepherding visits and a login. Reminders never stop it. The same window makes one S-21 PDF of the last two service years.
-* **Notice Board:** a notice that is not approved can carry a reason, and its author can correct the text and send it again with **Revise and resend**. Closing a form with changes asks first.
-* **More, in the Android app:** a publisher's phone now has the same headings in the same order as administrators' phones and the iPhone/iPad web app: Meetings, Field service, Congregation, For you and This app. Administrators also find My report and Auxiliary pioneer under For you.
-* **Reports:** administrators who are pioneers can fill in the hours from their pioneer log in their own report too, as publishers already could.
-* **Audit Log:** entries are in plain words, and the search also finds names with accents.
-* **Memorial attendance:** emptying all counts says that the record will be removed, before it is saved.
-* **Special events:** the warning that a talk is still planned on that weekend stays until you dismiss it.
-* **Small things:** choices on the Statistics page keep the keyboard focus, the hall rota can be shared again after a failed try, screen readers hear whose S-89 slip a button is for, and an empty box on the Watchtower conductor card is gone.
-* Goes with Android app 0.93.0. Upgrades the database to schema 1.0.88.
-
-= 0.1.327 =
-
-* **Connecting an iPhone or iPad:** the **Paste** button under the code box is gone. For a code copied in another app, such as WhatsApp, iPhone first shows a Paste button of its own, so ours took two taps. Press and hold in the code box and tap Paste: the box fills in only the code, also from the whole message. The page and the messages sent with a code say this now.
-* **Memorial attendance, in the apps:** the Memorial card under Attendance stays away until the week of the Memorial. From that Monday it is there, on Android with that week and on iPhone and iPad with that month, also later for a correction. Hall attendants and sound operators see it from the day itself until the end of the next week. The date comes from the Memorial in Special events. In WordPress, Attendance opens any year as before.
-* Goes with Android app 0.92.2, which words the message it shares the same way. The database does not change.

@@ -1305,7 +1305,7 @@ describe("the congregation's next public talk", () => {
 
 	it("parses the talk and its hospitality", () => {
 		// A plugin older than 0.1.192 names no groups: anyone may offer.
-		expect(parseNextPublicTalk(talk())).toEqual(talk({ hospitality: { ...hospitality, groups: [] } }));
+		expect(parseNextPublicTalk(talk())).toEqual(talk({ livestream: null, hospitality: { ...hospitality, groups: [] } }));
 		expect(Object.isFrozen(parseNextPublicTalk(talk()))).toBe(true);
 		expect(parseNextPublicTalk(null)).toBeNull();
 		expect(parseNextPublicTalk(undefined)).toBeNull();

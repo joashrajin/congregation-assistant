@@ -367,7 +367,7 @@ final class GroupVisitsTest extends TestCase {
 	}
 
 	public function test_schema_routes_and_limits_match_the_fixture(): void {
-		self::assertSame( '1.0.93', Installer::SCHEMA_VERSION );
+		self::assertSame( '1.0.94', Installer::SCHEMA_VERSION );
 		self::assertSame( 'wp_clm_service_overseer_group_visits', Installer::table( 'service_overseer_group_visits' ) );
 		self::assertContains( 'service_overseer_group_visits', Installer::group_owned_tables() );
 		$groups_source = (string) file_get_contents( dirname( __DIR__ ) . '/includes/Domain/Groups.php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Source contract.

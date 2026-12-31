@@ -27,7 +27,7 @@ final class ServiceScheduleIntegrityTest extends TestCase {
 		);
 		self::assertNotContains(Capabilities::MANAGE_MEETING_PROGRAM, Capabilities::service_overseer_defaults());
 		self::assertNotContains(Capabilities::MANAGE_SUPPORT_ROSTER, Capabilities::service_overseer_defaults());
-		self::assertSame('1.0.93', Installer::SCHEMA_VERSION);
+		self::assertSame('1.0.94', Installer::SCHEMA_VERSION);
 		self::assertContains('service_schedule_assignments', Installer::group_owned_tables());
 		self::assertContains('service_schedule_revision_assignments', Installer::group_owned_tables());
 		self::assertSame('wp_clm_service_schedule_assignments', Installer::table('service_schedule_assignments'));

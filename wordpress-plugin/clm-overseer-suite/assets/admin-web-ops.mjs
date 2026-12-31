@@ -136,7 +136,15 @@
  *   PublicTalkHospitalitySection: POST /public-talks/{id}/hospitality with
  *   exactly {offer:boolean}, offered only when the device carries
  *   assignments:self (the server 403s unlinked devices with
- *   participant_required). Both talk dialogs read GET /public-talk-programme when they
+ *   participant_required). A row with livestream (since plugin 0.1.337) is a livestream from
+ *   the branch office in place of the talk and the study: {title, openingPrayerParticipantId,
+ *   openingPrayerName, closingPrayerParticipantId, closingPrayerName} is all of it, and the
+ *   talk's fields only say it to older apps. Both dialogs can choose it once GET
+ *   /public-talks/speakers sends prayers (who may pray that day); it is saved with exactly
+ *   {kind: 'livestream', title, openingPrayerParticipantId, closingPrayerParticipantId} and
+ *   date or expectedVersion, and deleted with POST /public-talks/{id}/delete and exactly
+ *   {expectedVersion}. Shape: contracts/fixtures/mobile-livestream-weekend-v1.json.
+ *   Both talk dialogs read GET /public-talk-programme when they
  *   open: outlines[].uses and repeatWeeks (since plugin 0.1.316) say when an outline was
  *   last given here and when it comes again too soon. Shape and words:
  *   contracts/fixtures/mobile-outline-and-part-history-v1.json.
@@ -4520,20 +4528,30 @@ function familiesByGroup(data, groupId) {
   });
 }
 
-/** Asks before a family is deleted; what goes wrong is said in the dialog. */
+/** Asks before a family is deleted. */
 function openFamilyDeleteDialog(h, ctx, family, onDeleted) {
-  const box = openOpsModalShell(h, 'Delete ' + family.name + '?');
-  box.dialog.appendChild(h.text(
-    'p',
-    'clm-ops-message',
-    'This also deletes the family’s emergency record and invitations. The publishers themselves stay. It cannot be undone.'
-  ));
+  openDeleteDialog(h, {
+    title: 'Delete ' + family.name + '?',
+    message: 'This also deletes the family’s emergency record and invitations. The publishers themselves stay. It cannot be undone.',
+    buttonLabel: 'Delete family',
+    send: function () {
+      return ctx.request('POST', '/families/' + encodeURIComponent(family.id) + '/delete', {});
+    },
+    deletedText: 'Deleted ' + family.name + '.',
+    onDeleted: onDeleted,
+  });
+}
+
+/** Asks before something is deleted for good; what goes wrong is said in the dialog. */
+function openDeleteDialog(h, options) {
+  const box = openOpsModalShell(h, options.title);
+  box.dialog.appendChild(h.text('p', 'clm-ops-message', options.message));
   box.dialog.appendChild(box.errBox);
 
   const deleteButton = document.createElement('button');
   deleteButton.type = 'button';
   deleteButton.className = 'clm-app-button--danger';
-  deleteButton.textContent = 'Delete family';
+  deleteButton.textContent = options.buttonLabel;
   const cancelButton = document.createElement('button');
   cancelButton.type = 'button';
   cancelButton.textContent = 'Cancel';
@@ -4546,11 +4564,11 @@ function openFamilyDeleteDialog(h, ctx, family, onDeleted) {
   deleteButton.addEventListener('click', function () {
     box.showError('');
     box.setSaving(true);
-    ctx.request('POST', '/families/' + encodeURIComponent(family.id) + '/delete', {})
+    options.send()
       .then(function () {
         closeModal();
-        h.showMessage('Deleted ' + family.name + '.', 'success');
-        onDeleted();
+        h.showMessage(options.deletedText, 'success');
+        options.onDeleted();
       })
       .catch(function (err) {
         box.setSaving(false);
@@ -9813,7 +9831,27 @@ function openTalkImportDialog(h, ctx, onImported) {
   closeModal = mountOverlayModal(box.overlay, csvInput, function () { return !previewBtn.disabled && !box.isSaving(); });
 }
 
-export function normalizeTalk(raw) {
+/**
+ * The livestream of a weekend that has one in place of a public talk, or null for a talk and for
+ * anything this page cannot read. The same as parseTalkLivestream in ./core.
+ */
+function normalizeLivestream(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || typeof raw.title !== 'string' || raw.title.trim() === '') return null;
+  const livestream = { title: raw.title.trim() };
+  const readable = ['openingPrayerParticipantId', 'openingPrayerName', 'closingPrayerParticipantId', 'closingPrayerName'].every(function (key) {
+    const value = raw[key] === undefined || raw[key] === null ? '' : raw[key];
+    livestream[key] = value === '' ? null : value;
+    return typeof value === 'string';
+  });
+  return readable ? livestream : null;
+}
+
+export function normalizeTalk(sent) {
+  const livestream = normalizeLivestream(sent && sent.livestream);
+  // What a livestream says as a talk, to apps that do not know it, is not shown.
+  const raw = livestream === null
+    ? sent
+    : Object.assign({}, sent, { title: livestream.title, speakerName: '', chairmanName: null, watchtowerReaderName: null, hospitality: null });
   let hospitality = null;
   if (raw && raw.hospitality && typeof raw.hospitality === 'object') {
     const hostName = raw.hospitality.hostName !== undefined && raw.hospitality.hostName !== null
@@ -9857,7 +9895,9 @@ export function normalizeTalk(raw) {
       ? String(raw.speakerCongregation) : null,
     hasMedia: raw.hasMedia === true,
     speakerStays: raw.speakerStays === true,
-    // Which of its names wait to be published: speaker, which stands for the talk itself, chairman, watchtowerReader, host.
+    livestream: livestream,
+    // Which of its names wait to be published: speaker, which stands for the talk itself, chairman, watchtowerReader, host;
+    // of a livestream openingPrayer and closingPrayer.
     draftRoles: Array.isArray(raw.draftRoles) ? raw.draftRoles.map(String) : [],
     // The groups named for hospitality, for a device that manages talks (since
     // plugin 0.1.192); null from an older plugin, which has none.
@@ -10032,10 +10072,14 @@ function paintTalks(list, raw, canSwap, canHospitality, ctx, h, shell, reload, g
     if (visits.length === 0) list.appendChild(h.text('p', 'clm-ops-message', 'No upcoming public talks are scheduled.'));
     return;
   }
+  const livestreams = talks.filter(function (talk) { return talk.livestream !== null; }).length;
   list.appendChild(h.text(
     'p',
     'clm-ops-message',
-    talks.length === 1 ? '1 upcoming talk' : talks.length + ' upcoming talks'
+    [[talks.length - livestreams, 'upcoming talk'], [livestreams, 'upcoming branch programme']]
+      .filter(function (entry) { return entry[0] > 0; })
+      .map(function (entry) { return entry[0] + ' ' + entry[1] + (entry[0] === 1 ? '' : 's'); })
+      .join(' and ')
   ));
   const weekends = upcomingWeekends(raw, today);
   const summary = renderHospitalitySummary(h, talks.map(function (talk) { return asVisitTalk(talk, weekends); }), publication);
@@ -10316,7 +10360,57 @@ function moveTalkHint(talk, ownTalk) {
     + (talk.isLocal ? '' : ' If it is the circuit overseer\u2019s own talk, change its speaker to \u201cCircuit overseer\u201d instead.');
 }
 
+/** "Chairman: Ben Elder", marked while he waits; without a name that nobody is chosen yet, or that he is not published. */
+function talkDutyLine(h, publication, talk, label, name, role) {
+  const missing = publication.notSent(talk, role) ? publication.notPublishedYet : assignedDisplayName(null);
+  const known = name !== null && name.trim() !== '';
+  return publication.mark(h.text('p', 'clm-ops-card-sub', label + ': ' + (known ? name.trim() : missing)), known && talk.draftRoles.indexOf(role) !== -1);
+}
+
+/** A livestream from the branch office: its title and who prays, and nothing of a talk. */
+function renderLivestreamCard(h, talk, canSwap, ctx, shell, reload, publication) {
+  const livestream = talk.livestream;
+  const card = document.createElement('div');
+  card.className = 'clm-ops-card';
+  card.appendChild(h.text('p', 'clm-ops-card-date', talk.date));
+  card.appendChild(publication.mark(
+    h.text('h3', 'clm-ops-card-title', livestream.title),
+    talk.draftRoles.indexOf('speaker') !== -1
+  ));
+  card.appendChild(h.text('p', 'clm-ops-card-sub', 'Branch programme'));
+  card.appendChild(talkDutyLine(h, publication, talk, 'Opening prayer', livestream.openingPrayerName, 'openingPrayer'));
+  card.appendChild(talkDutyLine(h, publication, talk, 'Closing prayer', livestream.closingPrayerName, 'closingPrayer'));
+  if (talk.weekendCancelled) card.appendChild(h.text('p', 'clm-ops-badge', 'Weekend meeting cancelled'));
+  if (canSwap) {
+    const editButton = document.createElement('button');
+    editButton.type = 'button';
+    editButton.textContent = 'Edit branch programme';
+    editButton.addEventListener('click', function () {
+      openLivestreamEditDialog(h, ctx, shell, talk, function () { reload(); });
+    });
+    const deleteButton = document.createElement('button');
+    deleteButton.type = 'button';
+    deleteButton.textContent = 'Delete branch programme';
+    deleteButton.addEventListener('click', function () {
+      openDeleteDialog(h, {
+        title: 'Delete branch programme?',
+        message: 'Permanently delete the branch programme “' + livestream.title + '” and its two prayers? This cannot be undone.',
+        buttonLabel: 'Delete branch programme',
+        send: function () {
+          return ctx.request('POST', '/public-talks/' + encodeURIComponent(talk.id) + '/delete', { body: { expectedVersion: talk.rowVersion } });
+        },
+        deletedText: 'Branch programme deleted.',
+        onDeleted: function () { reload(); },
+      });
+    });
+    card.appendChild(editButton);
+    card.appendChild(deleteButton);
+  }
+  return card;
+}
+
 function renderTalkCard(h, talk, canSwap, canHospitality, ctx, shell, reload, groupChoices, weekends, publication) {
+  if (talk.livestream) return renderLivestreamCard(h, talk, canSwap, ctx, shell, reload, publication);
   const card = document.createElement('div');
   card.className = 'clm-ops-card';
   const itsWeekend = (weekends || []).find(function (weekend) { return weekend.date === talk.date; });
@@ -10326,11 +10420,6 @@ function renderTalkCard(h, talk, canSwap, canHospitality, ctx, shell, reload, gr
   const talkWaits = shown === talk && talk.draftRoles.indexOf('speaker') !== -1;
   const talkNotSent = shown === talk && publication.notSent(talk, 'speaker');
   const hasSpeaker = shown.speakerName.trim() !== '';
-  const dutyLine = function (label, name, role) {
-    const missing = publication.notSent(talk, role) ? publication.notPublishedYet : assignedDisplayName(null);
-    const known = name !== null && name.trim() !== '';
-    return publication.mark(h.text('p', 'clm-ops-card-sub', label + ': ' + (known ? name.trim() : missing)), known && talk.draftRoles.indexOf(role) !== -1);
-  };
   card.appendChild(h.text('p', 'clm-ops-card-date', talk.date));
   if (talkNotSent && talkWaits) {
     // Its number and title wait with the speaker, so they are not sent either.
@@ -10347,9 +10436,9 @@ function renderTalkCard(h, talk, canSwap, canHospitality, ctx, shell, reload, gr
   } else if (!talkWaits) {
     card.appendChild(h.text('p', 'clm-ops-card-sub', 'Speaker: ' + publication.notPublishedYet));
   }
-  card.appendChild(dutyLine('Chairman', talk.chairmanName, 'chairman'));
+  card.appendChild(talkDutyLine(h, publication, talk, 'Chairman', talk.chairmanName, 'chairman'));
   if (!talk.weekendCancelled) appendConductor(h, card, itsWeekend, publication);
-  card.appendChild(dutyLine('Watchtower reader', talk.watchtowerReaderName, 'watchtowerReader'));
+  card.appendChild(talkDutyLine(h, publication, talk, 'Watchtower reader', talk.watchtowerReaderName, 'watchtowerReader'));
   if (talk.weekendCancelled) {
     card.appendChild(h.text('p', 'clm-ops-badge', 'Weekend meeting cancelled'));
     card.appendChild(h.text('p', 'clm-ops-note', 'Move the talk to another date.'));
@@ -10867,12 +10956,240 @@ function attachModalSaveActions(box, options) {
   };
 }
 
+function fillPeopleSelect(select, candidates, optional) {
+  select.innerHTML = '';
+  if (optional) {
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = 'Not chosen yet';
+    select.appendChild(none);
+  }
+  candidates.forEach(function (candidate) {
+    const option = document.createElement('option');
+    option.value = candidate.id;
+    option.textContent = candidate.displayName + (candidate.conductsWatchtower || candidate.alsoConductsWatchtower ? ' \u2014 conducts the Watchtower study that day' : '');
+    // As the chairman or the reader WordPress refuses him; as the speaker he may do both.
+    option.disabled = candidate.conductsWatchtower === true;
+    select.appendChild(option);
+  });
+  if (candidates.length === 0 && !optional) {
+    const empty = document.createElement('option');
+    empty.value = '';
+    empty.textContent = 'Nobody free on this date';
+    select.appendChild(empty);
+  }
+}
+
+function candidateNote(candidate) {
+  const notes = [];
+  if (candidate.onSupportRoster) notes.push('On the support roster this Sunday');
+  if (candidate.workedPreviousWeek) notes.push('Had an assignment last week');
+  return notes.join('. ');
+}
+
+function paintPeopleNote(peopleNote, candidates) {
+  peopleNote.innerHTML = '';
+  const notes = [];
+  (candidates || []).forEach(function (candidate) {
+    const note = candidateNote(candidate);
+    if (note) notes.push(candidate.displayName + ' — ' + note);
+  });
+  if (notes.length === 0) {
+    peopleNote.hidden = true;
+    return;
+  }
+  peopleNote.hidden = false;
+  peopleNote.appendChild(document.createTextNode(notes.join('; ')));
+}
+
+/** Who may pray at a livestream on the date of a GET /public-talks/speakers answer; null from a plugin before 0.1.337, which has no livestreams. */
+function livestreamPrayers(raw) {
+  return raw && Array.isArray(raw.prayers) ? normalizeCandidates(raw.prayers) : null;
+}
+
+/**
+ * What the weekend has, asked first in both talk dialogs: a public talk (talkPart) or a livestream
+ * from the branch office (livestreamPart), of which only the chosen one is there. The question is
+ * hidden until offer(), once WordPress has said who may pray.
+ */
+function buildProgrammeChoice(h, talkPart, livestreamPart, onChange) {
+  const select = document.createElement('select');
+  [['talk', 'Public talk'], ['livestream', 'Branch programme (livestream or recording)']].forEach(function (entry) {
+    const option = document.createElement('option');
+    option.value = entry[0];
+    option.textContent = entry[1];
+    select.appendChild(option);
+  });
+  const wrap = makeOpsField(h, 'Programme', select);
+  wrap.hidden = true;
+  const isLivestream = function () { return select.value === 'livestream'; };
+  const show = function () {
+    talkPart.hidden = isLivestream();
+    livestreamPart.hidden = !isLivestream();
+  };
+  show();
+  select.addEventListener('change', function () {
+    show();
+    onChange(isLivestream());
+  });
+  return {
+    wrap: wrap,
+    isLivestream: isLivestream,
+    offer: function () { wrap.hidden = false; },
+  };
+}
+
+/** Fields that are shown or hidden together; the dialog lays them out as its own. */
+function dialogPart(nodes) {
+  const part = document.createElement('div');
+  part.className = 'clm-ops-dialog-part';
+  nodes.forEach(function (node) { part.appendChild(node); });
+  return part;
+}
+
+/**
+ * The fields of a livestream from the branch office: its title and the two brothers who pray, who
+ * may both stay open. The two it has already (livestream) stay in the lists whatever WordPress
+ * offers: it leaves out whoever has a part that day, and that is what they have.
+ */
+function buildLivestreamFields(h, livestream) {
+  const titleInput = document.createElement('input');
+  titleInput.type = 'text';
+  titleInput.value = livestream ? livestream.title : '';
+  const titleHint = h.text('p', 'clm-ops-note', 'Left empty, it is called like the special event of that day.');
+  titleHint.id = 'clm-livestream-title-hint';
+  titleInput.setAttribute('aria-describedby', titleHint.id);
+  const openingSelect = document.createElement('select');
+  const closingSelect = document.createElement('select');
+  const peopleNote = h.text('p', 'clm-ops-message', '');
+  const current = livestream
+    ? [
+      { id: livestream.openingPrayerParticipantId, displayName: livestream.openingPrayerName || 'Unnamed brother' },
+      { id: livestream.closingPrayerParticipantId, displayName: livestream.closingPrayerName || 'Unnamed brother' },
+    ].filter(function (brother) { return brother.id !== null; })
+    : [];
+
+  function setPrayers(prayers) {
+    const offered = current.filter(function (brother) {
+      return !prayers.some(function (candidate) { return candidate.id === brother.id; });
+    }).concat(prayers);
+    [openingSelect, closingSelect].forEach(function (select) {
+      const chosen = select.value;
+      fillPeopleSelect(select, offered, true);
+      // Who was chosen for another date may not be free on this one.
+      if (offered.some(function (candidate) { return candidate.id === chosen; })) select.value = chosen;
+    });
+    paintPeopleNote(peopleNote, prayers);
+  }
+
+  setPrayers([]);
+  if (livestream) {
+    openingSelect.value = livestream.openingPrayerParticipantId || '';
+    closingSelect.value = livestream.closingPrayerParticipantId || '';
+  }
+  return {
+    part: dialogPart([
+      makeOpsField(h, 'Title', titleInput),
+      titleHint,
+      makeOpsField(h, 'Opening prayer', openingSelect),
+      makeOpsField(h, 'Closing prayer', closingSelect),
+      peopleNote,
+    ]),
+    titleInput: titleInput,
+    setPrayers: setPrayers,
+    read: function () {
+      return {
+        kind: 'livestream',
+        title: titleInput.value.trim(),
+        openingPrayerParticipantId: openingSelect.value || null,
+        closingPrayerParticipantId: closingSelect.value || null,
+      };
+    },
+  };
+}
+
+/** Saves a livestream from one of the talk dialogs: added (POST with the date), or in place of what is there (PUT with its version). */
+function saveLivestream(h, ctx, box, fields, options) {
+  const body = Object.assign(fields.read(), options.with);
+  if (codePoints(body.title) > MAX_TALK_TITLE) {
+    box.showError('The title can be up to ' + MAX_TALK_TITLE + ' characters.');
+    return;
+  }
+  if (body.openingPrayerParticipantId !== null && body.openingPrayerParticipantId === body.closingPrayerParticipantId) {
+    box.showError('Choose two different brothers for the opening and the closing prayer.');
+    return;
+  }
+  if (!hasScope(ctx, SCOPE_PUBLIC_TALKS_SWAP)) {
+    box.showError('This device is no longer allowed to change public talks.');
+    return;
+  }
+  box.setSaving(true);
+  ctx.request(options.method, options.path, { body: body }).then(function () {
+    options.close();
+    h.showMessage(options.savedText, 'success');
+    options.onSaved();
+  }).catch(function (err) {
+    box.setSaving(false);
+    box.showError(errorText(err));
+  });
+}
+
+/** The save of a livestream that replaces what a talk's row has now: its talk, or its livestream before. */
+function saveLivestreamOf(h, ctx, box, fields, talk, close, onSaved) {
+  saveLivestream(h, ctx, box, fields, {
+    method: 'PUT',
+    path: '/public-talks/' + encodeURIComponent(talk.id) + '/details',
+    with: { expectedVersion: talk.rowVersion },
+    savedText: 'Branch programme saved.',
+    close: close,
+    onSaved: onSaved,
+  });
+}
+
+/**
+ * Edit dialog of a livestream: its title and its two prayers. A phone makes no talk of it: WordPress
+ * would not know who speaks, so it is deleted and the talk is added.
+ */
+function openLivestreamEditDialog(h, ctx, shell, talk, onSaved) {
+  if (!hasScope(ctx, SCOPE_PUBLIC_TALKS_SWAP)) {
+    shell.showError(new Error('This device may not change public talks.'));
+    return;
+  }
+  const box = openOpsModalShell(h, 'Edit branch programme');
+  const fields = buildLivestreamFields(h, talk.livestream);
+  box.dialog.appendChild(h.text('p', 'clm-ops-card-date', talk.date));
+  box.dialog.appendChild(fields.part);
+  box.dialog.appendChild(h.text('p', 'clm-ops-note', 'To plan a public talk instead, delete this branch programme and add the talk.'));
+  box.dialog.appendChild(box.errBox);
+  const actions = attachModalSaveActions(box, {
+    saveLabel: 'Save changes',
+    confirmLabel: 'Confirm',
+    spoken: { back: 'Don’t save' },
+    onConfirm: function () {
+      box.showError('');
+      saveLivestreamOf(h, ctx, box, fields, talk, actions.close, onSaved);
+    },
+  });
+  if (hasScope(ctx, SCOPE_PUBLIC_TALKS_CANDIDATES)) {
+    // The two who pray now are free that day too, but not in this answer: buildLivestreamFields keeps them.
+    ctx.request('GET', '/public-talks/speakers', { query: { date: talk.date } }).then(function (raw) {
+      fields.setPrayers(livestreamPrayers(raw) || []);
+    }).catch(function (err) {
+      box.showError(errorText(err));
+    });
+  } else {
+    box.showError('This device may not load eligible speakers for this date.');
+  }
+  actions.mount(fields.titleInput);
+}
+
 /**
  * Edit dialog for PUT /public-talks/{id}/details. Mirrors Android
  * PublicTalkEditDialog: number/title/song (any may stay unknown), a visiting
  * speaker entered by hand, media + hospitality toggles. A local speaker is
  * changed from the schedule, not here: the details endpoint only accepts a
- * visiting speaker (or null to leave the speaker alone).
+ * visiting speaker (or null to leave the speaker alone). A livestream from the
+ * branch office can take the talk's place.
  */
 function openTalkEditDialog(h, ctx, shell, talk, onSaved, groupChoices) {
   if (!hasScope(ctx, SCOPE_PUBLIC_TALKS_SWAP)) {
@@ -10897,11 +11214,13 @@ function openTalkEditDialog(h, ctx, shell, talk, onSaved, groupChoices) {
     hospitalityGroupIds: talk.hospitalityGroupIds,
   });
   const outlineChooser = buildTalkOutlineChooser(h, ctx, box, fields, { talkId: talk.id, date: function () { return talk.date; } });
-  dialog.appendChild(outlineChooser.wrap);
-  dialog.appendChild(fields.numberWrap);
-  dialog.appendChild(outlineChooser.details);
-  dialog.appendChild(fields.titleWrap);
-  dialog.appendChild(fields.songWrap);
+  const talkPart = dialogPart([
+    outlineChooser.wrap,
+    fields.numberWrap,
+    outlineChooser.details,
+    fields.titleWrap,
+    fields.songWrap,
+  ]);
 
   const originalVisiting = !talk.isLocal;
   const visitingState = { value: originalVisiting };
@@ -10912,7 +11231,7 @@ function openTalkEditDialog(h, ctx, shell, talk, onSaved, groupChoices) {
   const openingGroupIds = fields.hospitalityGroups ? fields.hospitalityGroups.ids() : null;
 
   if (talk.isLocal) {
-    dialog.appendChild(h.text(
+    talkPart.appendChild(h.text(
       'p',
       'clm-ops-card-sub',
       'Speaker: ' + (talk.speakerName.trim() === '' ? 'not assigned' : talk.speakerName.trim()) +
@@ -10932,15 +11251,37 @@ function openTalkEditDialog(h, ctx, shell, talk, onSaved, groupChoices) {
       }
       fields.setVisitingVisible(visitingState.value);
     });
-    dialog.appendChild(visiting.wrap);
+    talkPart.appendChild(visiting.wrap);
   }
-  dialog.appendChild(fields.nameWrap);
-  dialog.appendChild(fields.congregationWrap);
-  dialog.appendChild(fields.media.wrap);
-  dialog.appendChild(fields.stays.wrap);
-  if (fields.hospitalityGroups) dialog.appendChild(fields.hospitalityGroups.wrap);
+  talkPart.appendChild(fields.nameWrap);
+  talkPart.appendChild(fields.congregationWrap);
+  talkPart.appendChild(fields.media.wrap);
+  talkPart.appendChild(fields.stays.wrap);
+  if (fields.hospitalityGroups) talkPart.appendChild(fields.hospitalityGroups.wrap);
   fields.setVisitingVisible(visitingState.value);
 
+  // Its title starts empty: the talk's is not the livestream's.
+  const livestream = buildLivestreamFields(h, null);
+  // There before its text, so that a screen reader says what the choice removes.
+  const removesBox = document.createElement('div');
+  removesBox.setAttribute('role', 'status');
+  removesBox.hidden = true;
+  const programme = buildProgrammeChoice(h, talkPart, livestream.part, function (chosen) {
+    box.showError('');
+    actions.saveButton._disarm();
+    removesBox.replaceChildren();
+    if (chosen) {
+      removesBox.appendChild(h.text(
+        'p',
+        'clm-app-notice clm-app-notice--warning',
+        'Saving removes the speaker, chairman, Watchtower reader and hospitality of this talk. Tell a visiting speaker yourself.'
+      ));
+    }
+  });
+  dialog.appendChild(programme.wrap);
+  dialog.appendChild(talkPart);
+  dialog.appendChild(livestream.part);
+  dialog.appendChild(removesBox);
   dialog.appendChild(box.errBox);
 
   const actions = attachModalSaveActions(box, {
@@ -10952,8 +11293,25 @@ function openTalkEditDialog(h, ctx, shell, talk, onSaved, groupChoices) {
     },
   });
 
+  if (hasScope(ctx, SCOPE_PUBLIC_TALKS_CANDIDATES)) {
+    // With its id, whoever has a part in this talk is listed too: that part goes.
+    ctx.request('GET', '/public-talks/speakers', { query: { date: talk.date, talkId: talk.id } }).then(function (raw) {
+      const prayers = livestreamPrayers(raw);
+      if (prayers === null) return;
+      livestream.setPrayers(prayers);
+      removesBox.hidden = false;
+      programme.offer();
+    }).catch(function () {
+      // The talk can be edited without the choice.
+    });
+  }
+
   function submit() {
     box.showError('');
+    if (programme.isLivestream()) {
+      saveLivestreamOf(h, ctx, box, livestream, talk, actions.close, onSaved);
+      return;
+    }
     const validation = validateTalkDetails(fields.readDraft(visitingState.value));
     if (validation.error) {
       box.showError(validation.error);
@@ -11049,7 +11407,8 @@ function validateTalkDetails(draft) {
  * a free date, number/title/song if known, a local brother free that date
  * (via GET /public-talks/speakers?date=) or a visiting speaker entered by
  * hand, plus chairman/reader when known. The keys are exactly
- * PUBLIC_TALK_CREATE_KEYS. prefill, {date, speakerName, title, onTaken}, starts
+ * PUBLIC_TALK_CREATE_KEYS. Under the date it asks whether the weekend has a
+ * livestream from the branch office instead. prefill, {date, speakerName, title, onTaken}, starts
  * it with that visiting speaker's talk; when the date has a talk by now, the
  * dialog closes and onTaken(error) shows the talks as they are.
  */
@@ -11081,15 +11440,7 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
     hospitalityGroupIds: [],
   });
   const outlineChooser = buildTalkOutlineChooser(h, ctx, box, fields, { talkId: null, date: function () { return dateInput.value; } });
-  dialog.appendChild(outlineChooser.wrap);
-  dialog.appendChild(fields.numberWrap);
-  dialog.appendChild(outlineChooser.details);
-  dialog.appendChild(fields.titleWrap);
-  dialog.appendChild(fields.songWrap);
-
-  dialog.appendChild(h.text('h4', 'clm-ops-dialog-sub', 'Speaker'));
   const visiting = labeledCheckbox(h, 'Visiting speaker', Boolean(prefill), true);
-  dialog.appendChild(visiting.wrap);
 
   const speakerWrap = document.createElement('label');
   speakerWrap.className = 'clm-ops-field';
@@ -11119,63 +11470,34 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
   }
   visiting.input.addEventListener('change', paintSpeakerMode);
 
-  dialog.appendChild(fields.nameWrap);
-  dialog.appendChild(fields.congregationWrap);
-  dialog.appendChild(speakerWrap);
-  dialog.appendChild(peopleNote);
-  dialog.appendChild(chairmanWrap);
-  dialog.appendChild(readerWrap);
-  dialog.appendChild(fields.media.wrap);
-  dialog.appendChild(fields.stays.wrap);
-  if (fields.hospitalityGroups) dialog.appendChild(fields.hospitalityGroups.wrap);
+  const talkPart = dialogPart([
+    outlineChooser.wrap,
+    fields.numberWrap,
+    outlineChooser.details,
+    fields.titleWrap,
+    fields.songWrap,
+    h.text('h4', 'clm-ops-dialog-sub', 'Speaker'),
+    visiting.wrap,
+    fields.nameWrap,
+    fields.congregationWrap,
+    speakerWrap,
+    peopleNote,
+    chairmanWrap,
+    readerWrap,
+    fields.media.wrap,
+    fields.stays.wrap,
+  ]);
+  if (fields.hospitalityGroups) talkPart.appendChild(fields.hospitalityGroups.wrap);
 
+  const livestream = buildLivestreamFields(h, null);
+  const programme = buildProgrammeChoice(h, talkPart, livestream.part, function (chosen) {
+    box.showError('');
+    actions.saveButton._setLabels(chosen ? 'Add branch programme' : 'Add talk', 'Confirm add');
+  });
+  dialog.appendChild(programme.wrap);
+  dialog.appendChild(talkPart);
+  dialog.appendChild(livestream.part);
   dialog.appendChild(box.errBox);
-
-  function fillSelect(select, candidates, optional) {
-    select.innerHTML = '';
-    if (optional) {
-      const none = document.createElement('option');
-      none.value = '';
-      none.textContent = 'Not chosen yet';
-      select.appendChild(none);
-    }
-    candidates.forEach(function (candidate) {
-      const option = document.createElement('option');
-      option.value = candidate.id;
-      option.textContent = candidate.displayName + (candidate.conductsWatchtower || candidate.alsoConductsWatchtower ? ' \u2014 conducts the Watchtower study that day' : '');
-      // As the chairman or the reader WordPress refuses him; as the speaker he may do both.
-      option.disabled = candidate.conductsWatchtower === true;
-      select.appendChild(option);
-    });
-    if (candidates.length === 0 && !optional) {
-      const empty = document.createElement('option');
-      empty.value = '';
-      empty.textContent = 'Nobody free on this date';
-      select.appendChild(empty);
-    }
-  }
-
-  function candidateNote(candidate) {
-    const notes = [];
-    if (candidate.onSupportRoster) notes.push('On the support roster this Sunday');
-    if (candidate.workedPreviousWeek) notes.push('Had an assignment last week');
-    return notes.join('. ');
-  }
-
-  function paintPeopleNote(candidates) {
-    peopleNote.innerHTML = '';
-    const notes = [];
-    (candidates || []).forEach(function (candidate) {
-      const note = candidateNote(candidate);
-      if (note) notes.push(candidate.displayName + ' — ' + note);
-    });
-    if (notes.length === 0) {
-      peopleNote.hidden = true;
-      return;
-    }
-    peopleNote.hidden = false;
-    peopleNote.appendChild(document.createTextNode(notes.join('; ')));
-  }
 
   const peopleCache = {};
   let toChairman = Boolean(prefill);
@@ -11197,6 +11519,7 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
         speakers: normalizeCandidates(raw && raw.candidates),
         chairmen: normalizeCandidates(raw && raw.chairmen),
         readers: normalizeCandidates(raw && raw.readers),
+        prayers: livestreamPrayers(raw),
       };
       peopleCache[date] = people;
       if (dateInput.value === date) applyPeople(people);
@@ -11213,10 +11536,14 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
     speakerSelect.disabled = false;
     chairmanSelect.disabled = false;
     readerSelect.disabled = false;
-    fillSelect(speakerSelect, people.speakers, false);
-    fillSelect(chairmanSelect, people.chairmen, true);
-    fillSelect(readerSelect, people.readers, true);
-    paintPeopleNote(people.speakers);
+    fillPeopleSelect(speakerSelect, people.speakers, false);
+    fillPeopleSelect(chairmanSelect, people.chairmen, true);
+    fillPeopleSelect(readerSelect, people.readers, true);
+    paintPeopleNote(peopleNote, people.speakers);
+    if (people.prayers) {
+      livestream.setPrayers(people.prayers);
+      programme.offer();
+    }
     // Opened to choose the chairman and the reader, who are far down: the rest is filled in.
     if (toChairman && (document.activeElement === dateInput || !dialog.contains(document.activeElement))) chairmanSelect.focus();
     toChairman = false;
@@ -11234,11 +11561,22 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
     box.showError('');
     const date = dateInput.value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      box.showError('Choose the talk\u2019s date.');
+      box.showError(programme.isLivestream() ? 'Choose the branch programme\u2019s date.' : 'Choose the talk\u2019s date.');
       return;
     }
     if (date < today) {
       box.showError('Choose today or a later date.');
+      return;
+    }
+    if (programme.isLivestream()) {
+      saveLivestream(h, ctx, box, livestream, {
+        method: 'POST',
+        path: '/public-talks',
+        with: { date: date },
+        savedText: 'Branch programme added.',
+        close: actions.close,
+        onSaved: onSaved,
+      });
       return;
     }
     const validation = validateTalkDetails(fields.readDraft(visiting.input.checked));

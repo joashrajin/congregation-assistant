@@ -1779,7 +1779,7 @@ final class Mobile_Routes {
 			'GET',
 			'public-talks:candidates',
 			static fn( \WP_REST_Request $request ) => Controller::run(
-				static fn(): array => Mobile::public_talk_people_for_date( $request->get_param( 'date' ) )
+				static fn(): array => Mobile::public_talk_people_for_date( $request->get_param( 'date' ), $request->get_param( 'talkId' ) )
 			)
 		);
 		// Who conducts the Watchtower study on one weekend (since plugin
@@ -1864,7 +1864,7 @@ final class Mobile_Routes {
 			'public-talks:swap',
 			static fn( \WP_REST_Request $request ) => Controller::run(
 				static fn(): array => array(
-					'talk' => Mobile::create_public_talk( Controller::body( $request, Mobile::PUBLIC_TALK_CREATE_KEYS, 4096 ) ),
+					'talk' => Mobile::create_public_talk( Controller::body( $request, array( ...Mobile::PUBLIC_TALK_CREATE_KEYS, ...Mobile::PUBLIC_TALK_LIVESTREAM_KEYS ), 4096 ) ),
 				),
 				201
 			)
@@ -1877,7 +1877,7 @@ final class Mobile_Routes {
 				static fn(): array => array(
 					'talk' => Mobile::update_public_talk_details(
 						(string) $request['id'],
-						Controller::body( $request, Mobile::PUBLIC_TALK_DETAIL_KEYS, 4096 )
+						Controller::body( $request, array( ...Mobile::PUBLIC_TALK_DETAIL_KEYS, ...Mobile::PUBLIC_TALK_LIVESTREAM_KEYS ), 4096 )
 					),
 				)
 			),

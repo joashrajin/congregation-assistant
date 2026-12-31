@@ -2374,3 +2374,135 @@ test('an account that only looks, and a WordPress without conductors, get no con
 	await shell.refresh();
 	await waitFor(() => shell.calls.schedule === 2 && !shell.content.textContent.includes('Watchtower conductor'), 'the older WordPress');
 });
+
+/* ---------------- A livestream from the branch office instead of the talk ---------------- */
+
+const livestreamContract = JSON.parse(readFileSync(
+	new URL('../../../contracts/fixtures/mobile-livestream-weekend-v1.json', import.meta.url),
+	'utf8'
+));
+const [OPENING_PRAYER, CLOSING_PRAYER] = livestreamContract.noticeTargets;
+// What the row says to an app that shows it as a talk.
+const LIVESTREAM_AS_A_TALK = /Not needed|Special program \u00b7|Speaker|Chairman|Watchtower|Public talk|hospitality/i;
+
+/** The contract's livestream on the fixture's weekend, with what [changes] says of its prayers. */
+function livestreamRow(changes = {}, row = {}) {
+	const { planner } = livestreamContract;
+	return { ...planner, date: WEEKEND_DATE, ...row, livestream: { ...planner.livestream, ...changes } };
+}
+const livestreamCard = (shell) => [...shell.content.querySelectorAll('section')].find((node) => node.querySelector('h3')?.textContent === 'Special program');
+const buttonsOf = (root) => [...root.querySelectorAll('button')].map((button) => button.textContent);
+
+test('a livestream has a card with its two prayers, and each can be given to somebody', async (t) => {
+	const { slot } = livestreamContract.change;
+	const notice = { id: 'notice-1', kind: 'public_talk', target: CLOSING_PRAYER, date: WEEKEND_DATE, participantId: 'p-ben', participantName: 'Ben Sample', part: 'Special program', role: 'Closing prayer', reason: 'Away', sentAt: '2030-01-07T09:00:00Z' };
+	const mine = { openingPrayerParticipantId: 'participant-chairman', openingPrayerName: 'Alex Example' };
+	const shell = await mountShell(t, {
+		scheduleAnswer: (load) => json({
+			...schedule,
+			canManagePublicTalks: true,
+			unpublishedMonths: { midweek: [], support: [], service: [], publicTalks: ['2030-01'] },
+			drafts: [],
+			...(load === 1
+				? { publicTalks: [livestreamRow({ ...mine, closingPrayerParticipantId: null, closingPrayerName: null }, { draftRoles: [] })] }
+				: { publicTalks: [livestreamRow(mine)], publisherNotices: [notice] }),
+		}),
+		routes: {
+			'public-talks/talk-livestream/candidates': () => json({ candidates: [{ id: 'p-ben', displayName: 'Ben Sample' }, { id: 'p-dan', displayName: 'Dan Sample' }] }),
+			'public-talks/talk-livestream/assignment-slot': () => json({ talk: {} }),
+		},
+	});
+	await openScheduleTab(shell, 1);
+	const row = (anchor) => livestreamCard(shell).querySelector(`[data-clm-schedule-anchor="${anchor}"]`);
+	assert.deepEqual([...livestreamCard(shell).querySelectorAll('p')].map((line) => line.textContent), ['Branch programme', 'Opening prayer', 'Alex Example', 'Closing prayer', 'Not assigned']);
+	assert.deepEqual(buttonsOf(livestreamCard(shell)), ['Change opening prayer', 'Assign closing prayer']);
+	assertOwnRow(row(OPENING_PRAYER));
+	assertNotOwnRow(row(CLOSING_PRAYER));
+
+	row(CLOSING_PRAYER).querySelector('button').click();
+	const dialog = () => shell.document.querySelector('.clm-admin-dialog');
+	await waitFor(() => dialog()?.querySelectorAll('input[type="radio"]').length === 2, 'the names');
+	assert.equal(shell.calls.requests.find(({ route }) => route.endsWith('/candidates')).query.role, slot.role);
+	assert.match(dialog().querySelector('h2').textContent, /Closing prayer/);
+	[...dialog().querySelectorAll('input[type="radio"]')].find((radio) => radio.value === slot.participantId).click();
+	const press = (label) => [...dialog().querySelectorAll('button')].find((button) => button.textContent === label).click();
+	press('Review change');
+	press('Save change');
+	await waitFor(() => shell.calls.requests.some(({ method }) => method === 'PUT'), 'the save');
+	const { route, body } = shell.calls.requests.find(({ method }) => method === 'PUT');
+	assert.deepEqual([route, body], ['public-talks/talk-livestream/assignment-slot', slot]);
+
+	// The schedule again: Ben waits to be published, and has already said that he can't.
+	await waitFor(() => shell.calls.schedule === 2 && !dialog(), 'the schedule again');
+	assert.match(row(CLOSING_PRAYER).textContent, /Ben Sample Draft/);
+	assert.match(row(CLOSING_PRAYER).textContent, /Can\u2019t do this part/);
+	assert.doesNotMatch(row(OPENING_PRAYER).textContent, /Draft|Can\u2019t do/);
+	assert.doesNotMatch(livestreamCard(shell).textContent, LIVESTREAM_AS_A_TALK);
+});
+
+test('a livestream names nobody to conduct, and cancelled or only looked at it has no buttons', async (t) => {
+	const shell = await mountShell(t, {
+		scheduleAnswer: (load) => json({ ...schedule, canManagePublicTalks: load === 1, publicTalks: [livestreamRow({}, { status: load === 1 ? 'cancelled' : 'planned' })] }),
+	});
+	await openScheduleTab(shell, 1);
+	assert.ok(livestreamCard(shell).textContent.includes('Branch programme cancelled'));
+	assert.deepEqual(buttonsOf(livestreamCard(shell)), []);
+	await shell.refresh();
+	await waitFor(() => shell.calls.schedule === 2 && !livestreamCard(shell).textContent.includes('cancelled'), 'the branch programme that is held');
+	assert.deepEqual(buttonsOf(livestreamCard(shell)), []);
+	assert.doesNotMatch(livestreamCard(shell).textContent, LIVESTREAM_AS_A_TALK);
+
+	// What can be open of it are its prayers, even beside a conductor WordPress would still name.
+	const weekend = shell.admin.meetingFillSummary(shell.admin.parseAdminSchedule({
+		...schedule,
+		canManagePublicTalks: true,
+		publicTalks: [livestreamRow({ openingPrayerParticipantId: null, openingPrayerName: null })],
+		weekends: [{ date: WEEKEND_DATE, circuitVisit: null, conductor: NEEDED }],
+	}), '2030-01-11').cards.find(({ meeting }) => meeting === 'weekend');
+	assert.deepEqual(weekend.rows.filter(({ id }) => id.startsWith('talk:')).map(({ id, state }) => [id, state]), [[OPENING_PRAYER, 'empty']]);
+	assert.equal(weekend.visitingSpeaker, null);
+});
+
+test('one of the prayers can be saved, and no part a talk does not have', async (t) => {
+	const admin = await loadAdminWebApp(t);
+	assert.deepEqual(admin.buildPublicTalkSwapBody(livestreamContract.change.slot), livestreamContract.change.slot);
+	assert.equal(admin.buildPublicTalkSwapBody({ ...livestreamContract.change.slot, role: 'opening_prayer' }).role, 'opening_prayer');
+	assert.throws(() => admin.buildPublicTalkSwapBody({ ...livestreamContract.change.slot, role: 'closingPrayer' }), /role is required/);
+});
+
+test('the own prayer in "Your own week" opens a dialog about the livestream, and the schedule at its row', async (t) => {
+	const prayer = overviewItem(OPENING_PRAYER, 'public_talk', WEEKEND_DATE, livestreamContract.ownPart.title, livestreamContract.ownPart.role, livestreamContract.ownPart.roleLabel);
+	const row = livestreamRow({ openingPrayerParticipantId: 'participant-chairman', openingPrayerName: 'Alex Example' });
+	const shell = await mountShell(t, {
+		scheduleAnswer: () => json({ ...schedule, publicTalks: [row] }),
+		routes: {
+			assignments: () => json({
+				...OVERVIEW,
+				overview: { ...OVERVIEW.overview, items: [prayer] },
+				nextPublicTalk: { ...row, hospitality: { canOffer: false, arranged: false, mine: false, groups: [] } },
+				selfService: { today: '2030-01-07', awayDates: true, noticeMinDays: 5, reasonMaxLength: 200, notices: [], noticeTargets: { [OPENING_PRAYER]: { until: '2030-01-11' } } },
+			}),
+		},
+	});
+	const [own, ...others] = shell.ownRows();
+	assert.equal(others.length, 0, 'the branch programme and the prayer in it are one row');
+	assert.deepEqual(['.clm-row-title', '.clm-row-line'].map((part) => own.querySelector(part).textContent), ['Branch programme', 'Your part, Opening prayer \u00b7 Special program']);
+	own.click();
+	assert.equal(shell.dialog().querySelector('h2').textContent, 'Branch programme');
+	assert.ok(shell.dialog().textContent.includes('Your part: Opening prayer'));
+	assert.doesNotMatch(shell.dialog().textContent, LIVESTREAM_AS_A_TALK);
+	const press = (start) => [...shell.dialog().querySelectorAll('button')].find((button) => button.textContent.startsWith(start)).click();
+	press('See schedule');
+	await waitFor(() => shell.anchors(shell.focused()).includes(OPENING_PRAYER), 'the row of the prayer');
+
+	await shell.openOverview();
+	shell.ownRows()[0].click();
+	press('Can\u2019t do this part?');
+	assert.ok(shell.dialog().querySelector('p').textContent.startsWith('Opening prayer (Branch programme: Special program) on '), shell.dialog().querySelector('p').textContent);
+});
+
+test('a page that still holds an older core shows the livestream as WordPress words it for older apps', async (t) => {
+	const shell = await mountShell(t, { coreSource: await coreOfPlugin0_1_202(), scheduleAnswer: () => json({ ...schedule, publicTalks: [livestreamRow()] }) });
+	await openScheduleTab(shell, 1);
+	assert.ok(shell.content.textContent.includes(livestreamContract.planner.title));
+});

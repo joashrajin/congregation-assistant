@@ -51,7 +51,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * a publisher) must count names that wait as it counts the others. Everything a
  * publisher sees, gets or is asked about must leave them out.
  *
- * @phpstan-type Pick array{key:string,month:string,date:string,held:bool,meeting:string,participantId:string,name:string,label:string,context:string,changedAt:string,tells?:list<string>,replaces?:string,replacesName?:string}
+ * @phpstan-type Pick array{key:string,month:string,date:string,held:bool,meeting:string,participantId:string,name:string,label:string,context:string,changedAt:string,tells?:list<string>,replaces?:string,replacesName?:string,replacesLabel?:string}
  * @phpstan-type Publication array{publishedAt:?string,remindedFor:?string,remindedStep:?int}
  * @phpstan-type Summary array{kind:string,month:string,published:bool,publishedAt:?string,waiting:int,people:int,firstDate:?string,daysLeft:?int,urgent:bool}
  */
@@ -371,7 +371,7 @@ final class Schedule_Drafts {
 					'date'          => $pick['date'],
 					'participantId' => $id,
 					'name'          => $replaced ? ( $pick['replacesName'] ?? '' ) : $pick['name'],
-					'label'         => $pick['label'],
+					'label'         => $replaced ? ( $pick['replacesLabel'] ?? $pick['label'] ) : $pick['label'],
 					'context'       => $replaced ? 'no longer assigned' : $pick['context'],
 				);
 			}

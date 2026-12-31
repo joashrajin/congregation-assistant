@@ -20,7 +20,8 @@
     "openParts": "The number beside the heading: the open rows of the cards shown, a duty that is on both cards once. A week without a public talk adds one, but only with canManagePublicTalks and when the schedule has another talk that is not cancelled.",
     "needsYou": "Whether open parts is one of the kinds in 'N things to sort out': this account may change at least one of the rows, or may add the missing talk.",
     "visitingSpeaker": "The speaker's name when the talk is not local and has a name, or on the weekend of a circuit overseer's visit his name (circuitVisit.overseerName), otherwise null. The speaker of a talk with displacedByVisit true is never named.",
-    "id": "Tells the rows of this file apart. An app may use its own."
+    "id": "Tells the rows of this file apart. An app may use its own.",
+    "livestream": "The cases marked livestream are for apps that know livestreams; the Android app does not yet. Since plugin 0.1.337: a talk with a livestream is a weekend with a livestream from the branch office. What can be open of it is its opening prayer and its closing prayer, in this order, with the targets talk:{talk ID}:opening_prayer and talk:{talk ID}:closing_prayer, by the names in livestream; canManagePublicTalks decides canChange. There is no speaker, chairman, Watchtower reader or Watchtower conductor to choose, no visitingSpeaker, and no talk is missing (note null)."
   },
   "notes": {
     "cancelled": "This meeting is cancelled: midweekCancelled or weekendCancelled of the week (without them, cancelled). Nothing is open.",
@@ -1040,6 +1041,68 @@
             "note": null,
             "visitingSpeaker": "Morgan Example",
             "rows": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "A livestream from the branch office: one prayer cannot be done and the other is not chosen, and nothing else of a talk is open",
+      "livestream": true,
+      "schedule": "coordinator",
+      "today": "2030-01-11",
+      "replace": {
+        "publicTalks": [
+          {"id": "talk-stream", "date": "2030-01-12", "talkNumber": null, "title": "Special program · Opening prayer: Samuel Example · Closing prayer: not assigned", "speakerName": "Branch programme", "isLocal": true, "speakerParticipantId": null, "chairmanParticipantId": null, "chairmanName": "Not needed", "watchtowerReaderParticipantId": null, "watchtowerReaderName": "Not needed", "songNumber": null, "status": "planned", "rowVersion": 1, "livestream": {"title": "Special program", "openingPrayerParticipantId": "p-samuel", "openingPrayerName": "Samuel Example", "closingPrayerParticipantId": null, "closingPrayerName": null}, "speakerCongregation": null, "hasMedia": false, "speakerStays": false, "hospitalityGroupIds": [], "outlineId": null, "customOutline": false, "assignmentLocked": true, "assignmentSource": "manual", "weekendCancelled": false, "displacedByVisit": false, "hospitality": {"canOffer": false, "arranged": false, "mine": false, "hostName": null}, "hospitalityHostId": null}
+        ],
+        "weekends": [],
+        "publisherNotices": [
+          {"id": "notice-s", "kind": "public_talk", "target": "talk:talk-stream:opening_prayer", "date": "2030-01-12", "participantId": "p-samuel", "participantName": "Samuel Example", "part": "Special program", "role": "Opening prayer", "reason": "Away", "sentAt": "2030-01-07T09:00:00Z"}
+        ]
+      },
+      "expected": {
+        "week": "this",
+        "openParts": 3,
+        "needsYou": true,
+        "cards": [
+          {
+            "meeting": "weekend",
+            "date": "2030-01-12",
+            "note": null,
+            "visitingSpeaker": null,
+            "rows": [
+              {"id": "talk:talk-stream:opening_prayer", "label": "Opening prayer", "state": "cant_do", "person": "Samuel Example", "canChange": true, "bothMeetings": false, "alsoChanges": null},
+              {"id": "talk:talk-stream:closing_prayer", "label": "Closing prayer", "state": "empty", "person": null, "canChange": true, "bothMeetings": false, "alsoChanges": null},
+              {"id": "support:hallAttendant", "label": "Hall attendant", "state": "empty", "person": null, "canChange": true, "bothMeetings": false, "alsoChanges": null}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "A livestream from the branch office with both prayers: only the support duties are open",
+      "livestream": true,
+      "schedule": "coordinator",
+      "today": "2030-01-11",
+      "replace": {
+        "publicTalks": [
+          {"id": "talk-stream", "date": "2030-01-12", "talkNumber": null, "title": "Special program · Opening prayer: Samuel Example · Closing prayer: Taylor Example", "speakerName": "Branch programme", "isLocal": true, "speakerParticipantId": null, "chairmanParticipantId": null, "chairmanName": "Not needed", "watchtowerReaderParticipantId": null, "watchtowerReaderName": "Not needed", "songNumber": null, "status": "planned", "rowVersion": 1, "livestream": {"title": "Special program", "openingPrayerParticipantId": "p-samuel", "openingPrayerName": "Samuel Example", "closingPrayerParticipantId": "p-taylor", "closingPrayerName": "Taylor Example"}, "speakerCongregation": null, "hasMedia": false, "speakerStays": false, "hospitalityGroupIds": [], "outlineId": null, "customOutline": false, "assignmentLocked": true, "assignmentSource": "manual", "weekendCancelled": false, "displacedByVisit": false, "hospitality": {"canOffer": false, "arranged": false, "mine": false, "hostName": null}, "hospitalityHostId": null}
+        ],
+        "weekends": []
+      },
+      "expected": {
+        "week": "this",
+        "openParts": 2,
+        "needsYou": true,
+        "cards": [
+          {
+            "meeting": "weekend",
+            "date": "2030-01-12",
+            "note": null,
+            "visitingSpeaker": null,
+            "rows": [
+              {"id": "support:platform", "label": "Platform", "state": "cant_do", "person": "Riley Example", "canChange": true, "bothMeetings": false, "alsoChanges": null},
+              {"id": "support:hallAttendant", "label": "Hall attendant", "state": "empty", "person": null, "canChange": true, "bothMeetings": false, "alsoChanges": null}
+            ]
           }
         ]
       }

@@ -3561,6 +3561,83 @@ try {
 	if ( true !== \CLM\OverseerSuite\Domain\Watchtower_Conductors::candidates( $add_talk_sunday2 )['conductor']['needed'] ) {
 		$fail( 'a weekend whose conductor was deleted did not say that it needs one.' );
 	}
+
+	// A livestream from the branch office instead of the visiting speaker's talk: a phone makes one of
+	// that talk, only the two prayers are left, and it is a talk again with nothing of the livestream.
+	$wpdb->delete( $add_talk_events_table, array( 'id' => $add_talk_visit ) );
+	$wpdb->delete( $add_talk_conductors, array( 'kind' => 'week' ) );
+	$wpdb->update( $add_talk_people_table, array( 'is_approved_prayer' => 1 ), array( 'id' => $add_talk_chair ) );
+	$wpdb->update( $add_talk_people_table, array( 'is_approved_prayer' => 1 ), array( 'id' => $add_talk_elder ) );
+	\CLM\OverseerSuite\Domain\Support_Digests::reset_operational_week_cache();
+	$stream_talks  = static fn(): array => array_column( \CLM\OverseerSuite\Domain\Public_Talks::list(), null, 'id' )[ (string) $visiting_talk['id'] ] ?? array();
+	$stream_people = array_column( Mobile::public_talk_people_for_date( $add_talk_sunday2 )['prayers'], 'id' );
+	if ( ! in_array( $add_talk_chair, $stream_people, true ) || in_array( $add_talk_reader, $stream_people, true ) ) {
+		$fail( 'the brothers approved for prayer were not the ones offered for a livestream.' );
+	}
+	$stream_input = array(
+		'kind'                       => 'livestream',
+		'title'                      => '',
+		'openingPrayerParticipantId' => $add_talk_chair,
+		'closingPrayerParticipantId' => null,
+		'expectedVersion'            => (int) $stream_talks()['rowVersion'],
+	);
+	$stream       = Mobile::update_public_talk_details( (string) $visiting_talk['id'], $stream_input );
+	if ( 'Programme from the branch office' !== ( $stream['livestream']['title'] ?? null ) || $add_talk_chair !== $stream['livestream']['openingPrayerParticipantId']
+		|| null !== $stream['livestream']['closingPrayerParticipantId'] || null !== $stream['talkNumber'] ) {
+		$fail( 'a talk did not become a livestream with its opening prayer.' );
+	}
+	if ( array( null, null, null, null ) !== $conducts( (string) $stream['date'] ) || $add_talk_elder !== $conducts( (string) $local_talk['date'] )[0] ) {
+		$fail( 'only the weekend with a livestream was to be without a Watchtower conductor.' );
+	}
+	foreach (
+		array(
+			'talk_assignment_conflict' => static fn() => \CLM\OverseerSuite\Domain\Public_Talks::update( (string) $visiting_talk['id'], array( 'closingPrayerParticipantId' => $add_talk_chair ) ),
+			'talk_date_taken'          => static fn() => \CLM\OverseerSuite\Domain\Public_Talks::create(
+				array(
+					'date'        => $add_talk_sunday2,
+					'isLocal'     => false,
+					'speakerName' => 'Vic Visitor',
+				)
+			),
+		) as $stream_code => $stream_try
+	) {
+		try {
+			$stream_try();
+			$fail( 'a livestream allowed what it must refuse (' . $stream_code . ').' );
+		} catch ( \CLM\OverseerSuite\Domain\Domain_Error $stream_refusal ) {
+			if ( $stream_code !== $stream_refusal->error_code() ) {
+				$fail( 'a livestream answered ' . $stream_refusal->error_code() . ' instead of ' . $stream_code . '.' );
+			}
+		}
+	}
+	\CLM\OverseerSuite\Domain\Public_Talks::update( (string) $visiting_talk['id'], array( 'closingPrayerParticipantId' => $add_talk_elder ) );
+	$stream_rows  = array_column(
+		\CLM\OverseerSuite\Public_Talk_Schedule_Export::rows(
+			$add_talk_range['from'],
+			$add_talk_range['to'],
+			$weekend_day,
+			\CLM\OverseerSuite\Domain\Public_Talks::between( $add_talk_range['from'], $add_talk_range['to'] )
+		),
+		null,
+		'date'
+	);
+	$stream_cells = implode( "\n", $stream_rows[ $add_talk_sunday2 ]['cells'] ?? array() );
+	if ( ! str_contains( $stream_cells, 'Carl Chair' ) || ! str_contains( $stream_cells, 'Ezra Elder' ) || str_contains( $stream_cells, 'Vic Visitor' ) ) {
+		$fail( 'the talk schedule did not name the two prayers of a livestream, and only those.' );
+	}
+	\CLM\OverseerSuite\Domain\Public_Talks::update(
+		(string) $visiting_talk['id'],
+		array(
+			'kind'        => 'talk',
+			'isLocal'     => false,
+			'speakerName' => 'Vic Visitor',
+		)
+	);
+	$stream_talk = $stream_talks();
+	if ( 'talk' !== $stream_talk['kind'] || '' !== $stream_talk['title'] || 'Vic Visitor' !== $stream_talk['speakerName'] || null !== $stream_talk['openingPrayerParticipantId']
+		|| null !== $stream_talk['closingPrayerParticipantId'] || $add_talk_elder !== $conducts( (string) $stream_talk['date'] )[0] ) {
+		$fail( 'a livestream did not become a public talk again.' );
+	}
 } finally {
 	$wpdb->delete( $add_talk_events_table, array( 'id' => $add_talk_visit ) );
 	$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $add_talk_conductors ) );

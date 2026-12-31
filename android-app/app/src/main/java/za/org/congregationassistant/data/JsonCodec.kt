@@ -166,7 +166,7 @@ internal const val DEFAULT_WITHDRAW_MIN_DAYS = 7
 private val NOTICE_ID_PATTERN = Regex("[A-Za-z0-9_-]{1,64}")
 /** An Overview item a notice can name (Assignment_Notices::TARGET_PATTERN). */
 internal val NOTICE_TARGET_PATTERN =
-    Regex("(?:meeting|service):[A-Za-z0-9_-]{1,64}|support:[A-Za-z0-9_-]{1,64}:(?:midweek|weekend)|talk:[A-Za-z0-9_-]{1,64}:(?:speaker|chairman|watchtower_reader|watchtower_conductor)|fsm:[A-Za-z0-9_-]{1,64}:[0-9]{4}-[0-9]{2}-[0-9]{2}")
+    Regex("(?:meeting|service):[A-Za-z0-9_-]{1,64}|support:[A-Za-z0-9_-]{1,64}:(?:midweek|weekend)|talk:[A-Za-z0-9_-]{1,64}:(?:speaker|chairman|watchtower_reader|watchtower_conductor|opening_prayer|closing_prayer)|fsm:[A-Za-z0-9_-]{1,64}:[0-9]{4}-[0-9]{2}-[0-9]{2}")
 /** The key of one of the publisher's own away periods (Participants::away_period_key). */
 internal val AWAY_PERIOD_KEY_PATTERN = Regex("[0-9a-f]{64}")
 private val AWAY_DAYS = setOf("both", "midweek", "weekend")

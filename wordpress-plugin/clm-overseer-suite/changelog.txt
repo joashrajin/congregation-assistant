@@ -4,6 +4,23 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.338 =
+
+* **Branch programme:** what was called **Livestream from the branch office** is now **Branch programme (livestream or recording)**, because a congregation may watch the recording. The apps, the schedule and the PDF say **Branch programme** instead of Livestream.
+* A brother can say **I can't do this part** for a prayer at a branch programme in the Android app too, from app 0.99.2. That version also shows such a request to the coordinators; an older one leaves it out.
+* Left without a title, a branch programme is called like the special event of that day, and now of several like the shortest: the programme of that weekend, not a campaign that goes on for weeks around it.
+* When a branch programme moves to another date, it is called like the special event there, unless you chose the title yourself.
+* Goes with Android app 0.99.2 and earlier.
+
+= 0.1.337 =
+
+* **A livestream from the branch office on a Sunday.** Under **Public Talks** a weekend can now be a **Livestream from the branch office** instead of a public talk. Choose it at the top of **Add talk** or **Edit**. It has a title, an opening prayer and a closing prayer, and nothing else: no speaker, chairman, Watchtower conductor or reader is asked for or shown as missing.
+* Left without a title, it is called like the special event of that day.
+* For the two prayers you can choose the brothers who are approved for prayer and free on that date, two different ones. They see it among their own parts in the app and are reminded of it, and it is on the schedule and in the PDF for the hall. It waits as a draft until the month is published, as every name does.
+* When a talk becomes a livestream, the brothers whose part falls away are told, the Watchtower conductor too. Tell a visiting speaker yourself. A livestream can become a talk again in WordPress.
+* Coordinators can also add and change a livestream in the web app. Older versions of the Android app show it with both names after the title, but cannot change it.
+* The database gets three new columns (schema 1.0.94). Goes with Android app 0.99.1 and earlier.
+
 = 0.1.336 =
 
 * **Families have a place of their own.** In WordPress there is a **Families** tab under People & Groups, and in both apps under People. It lists the families of each service group with their members, the primary contact and who can send reports, and there you add, change and delete a family. It does not load or show any emergency details. Only the Coordinator and the Secretary have it at first, as before.

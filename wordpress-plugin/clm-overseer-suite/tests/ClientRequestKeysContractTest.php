@@ -109,6 +109,9 @@ final class ClientRequestKeysContractTest extends TestCase {
 				$names = array( 1 => constant( \CLM\OverseerSuite\Mobile::class . '::' . $constant[1] ) );
 			} elseif ( 1 === preg_match( "/Controller::body\\(\\s*\\\$request,\\s*array\\(([^)]*)\\)/", $chunk, $keys ) ) {
 				preg_match_all( "/'(\\w+)'/", $keys[1], $names );
+				// Key lists kept as Mobile constants and joined, as for a talk or a livestream.
+				preg_match_all( '/\.\.\.Mobile::([A-Z_]+)/', $keys[1], $joined );
+				$names[1] = array_merge( $names[1], ...array_map( static fn( string $name ): array => constant( \CLM\OverseerSuite\Mobile::class . '::' . $name ), $joined[1] ) );
 			} else {
 				continue;
 			}

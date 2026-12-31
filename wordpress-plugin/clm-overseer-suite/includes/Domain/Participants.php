@@ -1351,10 +1351,11 @@ final class Participants {
 			);
 		}
 
-		$talk_sql  = 'SELECT id,date,speaker_participant_id,chairman_participant_id,watchtower_reader_participant_id
+		$talk_sql  = 'SELECT id,date,speaker_participant_id,chairman_participant_id,watchtower_reader_participant_id,opening_prayer_participant_id,closing_prayer_participant_id
 				 FROM %i
 				 WHERE date > %s AND status <> %s
-				   AND (speaker_participant_id = %s OR chairman_participant_id = %s OR watchtower_reader_participant_id = %s)
+				   AND (speaker_participant_id = %s OR chairman_participant_id = %s OR watchtower_reader_participant_id = %s
+				     OR opening_prayer_participant_id = %s OR closing_prayer_participant_id = %s)
 				 ORDER BY date ASC,BINARY id ASC LIMIT %d' . $lock_sql;
 		$talk_rows = self::departure_assignment_rows(
 			$wpdb->prepare(
@@ -1362,6 +1363,8 @@ final class Participants {
 				Tables::name( 'public_talks' ),
 				$leave_date,
 				'cancelled',
+				$id,
+				$id,
 				$id,
 				$id,
 				$id,
@@ -1381,6 +1384,12 @@ final class Participants {
 			}
 			if ( (string) ( $row['watchtower_reader_participant_id'] ?? '' ) === $id ) {
 				$roles[] = 'Watchtower reader';
+			}
+			if ( (string) ( $row['opening_prayer_participant_id'] ?? '' ) === $id ) {
+				$roles[] = 'Opening prayer at the branch programme';
+			}
+			if ( (string) ( $row['closing_prayer_participant_id'] ?? '' ) === $id ) {
+				$roles[] = 'Closing prayer at the branch programme';
 			}
 			if ( array() === $roles ) {
 				$roles[] = 'Public talk duty';
@@ -1561,6 +1570,8 @@ final class Participants {
 			array( 'public_talks', 'speaker_participant_id' ),
 			array( 'public_talks', 'chairman_participant_id' ),
 			array( 'public_talks', 'watchtower_reader_participant_id' ),
+			array( 'public_talks', 'opening_prayer_participant_id' ),
+			array( 'public_talks', 'closing_prayer_participant_id' ),
 			array( 'user_links', 'participant_id' ),
 		);
 		foreach ( $history_references as [$suffix, $column] ) {
@@ -1708,6 +1719,8 @@ final class Participants {
 				array( 'public_talks', 'speaker_participant_id' ),
 				array( 'public_talks', 'chairman_participant_id' ),
 				array( 'public_talks', 'watchtower_reader_participant_id' ),
+				array( 'public_talks', 'opening_prayer_participant_id' ),
+				array( 'public_talks', 'closing_prayer_participant_id' ),
 				array( 'public_talk_away', 'participant_id' ),
 				array( 'field_service_meeting_arrangements', 'conductor_participant_id' ),
 				array( 'field_service_meeting_occurrences', 'conductor_participant_id' ),

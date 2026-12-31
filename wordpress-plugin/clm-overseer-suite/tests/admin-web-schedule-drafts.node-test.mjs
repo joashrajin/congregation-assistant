@@ -653,6 +653,14 @@ test('Public talks marks the names that wait and publishes the month from there'
 	assert.equal(shell.content.querySelector('.clm-badge--draft'), null);
 });
 
+test('Public talks marks a prayer of a livestream that waits', async (t) => {
+	const { planner } = fixture('mobile-livestream-weekend-v1.json');
+	const shell = await mountShell(t, { schedule: talksSchedule((schedule) => { schedule.publicTalks[0] = { ...planner, date: schedule.publicTalks[0].date }; }) });
+	const [livestream] = await openTalks(shell);
+	const lines = [...livestream.querySelectorAll('h3, p')].map((line) => line.textContent);
+	assert.deepEqual(lines.slice(1), ['Special program', 'Branch programme', 'Opening prayer: Adam Example', 'Closing prayer: Ben Sample Draft']);
+});
+
 test('auto-fill says that its names stay a draft, before and after', async (t) => {
 	const note = 'The names stay a draft until you publish them.';
 	const replaced = 'A speaker whose published talk goes to somebody else is told now. The new speaker waits until you publish.';

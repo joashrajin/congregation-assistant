@@ -601,7 +601,7 @@ final class PublicTalksLifecycleTest extends TestCase {
 		$invite = $wpdb->insertFor('wp_clm_public_talk_invites');
 		self::assertSame('2030-04-10', $result['expiresAt']);
 		self::assertSame('2030-04-10 23:59:59', $invite['expires_at']);
-		self::assertTrue($wpdb->queried('SELECT date,status,row_version FROM wp_clm_public_talks'));
+		self::assertTrue($wpdb->queried('SELECT date,kind,status,row_version FROM wp_clm_public_talks'));
 	}
 
 	public function test_invite_rejects_an_explicit_expiry_beyond_the_locked_rescheduled_date(): void {
@@ -671,6 +671,28 @@ final class PublicTalksLifecycleTest extends TestCase {
 		self::assertSame(array(), $wpdb->updates);
 		self::assertSame(array(), $wpdb->inserts);
 		self::assertFalse($wpdb->queried('UPDATE wp_clm_public_talk_invites SET disabled = 1'));
+	}
+
+	public function test_nobody_is_invited_to_speak_at_a_talk_that_has_become_a_livestream(): void {
+		$original = $this->confirmedTalkRow();
+		$original['status'] = 'planned';
+		$wpdb = $this->installUpdateDatabase($original);
+		$wpdb->lockedTalkRow = array('kind' => 'livestream') + $original;
+		$GLOBALS['clm_test_privacy_policy_url'] = 'https://example.test/privacy/';
+		$GLOBALS['clm_test_options']['wp_page_for_privacy_policy'] = 731;
+		$GLOBALS['clm_test_posts'][731] = new WP_Post(731);
+		$GLOBALS['clm_test_now'] = '2030-04-01 08:00:00';
+
+		try {
+			Public_Talks::issue_invite('talk-1', array());
+			self::fail('A livestream has no speaker to invite.');
+		} catch (Domain_Error $error) {
+			self::assertSame(409, $error->status());
+			self::assertSame('talk_livestream', $error->error_code());
+		}
+
+		self::assertSame($original, $wpdb->talkRow);
+		self::assertSame(array(), $wpdb->inserts);
 	}
 
 	public function test_public_talk_rest_allowlist_exposes_the_domain_version_guard(): void {
@@ -934,7 +956,7 @@ final class PublicTalksLifecycleWpdb {
 		if (str_contains($query, 'FROM wp_clm_private_media')) {
 			return null;
 		}
-		if (str_contains($query, 'SELECT date,status,row_version FROM wp_clm_public_talks') && null !== $this->lockedTalkRow) {
+		if (str_contains($query, 'SELECT date,kind,status,row_version FROM wp_clm_public_talks') && null !== $this->lockedTalkRow) {
 			return $this->lockedTalkRow;
 		}
 		return str_contains($query, 'wp_clm_public_talks') && array() !== $this->talkRow ? $this->talkRow : null;

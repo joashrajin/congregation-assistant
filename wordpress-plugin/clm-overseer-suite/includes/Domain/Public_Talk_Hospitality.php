@@ -158,7 +158,7 @@ final class Public_Talk_Hospitality {
 		global $wpdb;
 		Db::clear_error();
 		$talk = $wpdb->get_row(
-			$wpdb->prepare( 'SELECT id, date, status, is_local FROM %i WHERE id = %s', Tables::name( 'public_talks' ), $talk_id ),
+			$wpdb->prepare( 'SELECT id, date, kind, status, is_local FROM %i WHERE id = %s', Tables::name( 'public_talks' ), $talk_id ),
 			ARRAY_A
 		);
 		if ( Db::has_error() ) {
@@ -168,10 +168,11 @@ final class Public_Talk_Hospitality {
 			throw new Domain_Error( 'Public talk not found.', 404, 'not_found' );
 		}
 		$projection = array(
-			'id'      => (string) $talk['id'],
-			'date'    => (string) $talk['date'],
-			'status'  => (string) $talk['status'],
-			'isLocal' => 1 === (int) $talk['is_local'],
+			'id'         => (string) $talk['id'],
+			'date'       => (string) $talk['date'],
+			'status'     => (string) $talk['status'],
+			'isLocal'    => 1 === (int) $talk['is_local'],
+			'livestream' => Public_Talks::is_livestream( $talk ),
 		);
 		return self::states( array( $projection ), $participant_id, $manager, $with_drafts )[ $projection['id'] ];
 	}
@@ -207,7 +208,7 @@ final class Public_Talk_Hospitality {
 				$publisher = self::locked_active_publisher( $participant_id );
 				Db::clear_error();
 				$talk = $wpdb->get_row(
-					$wpdb->prepare( 'SELECT id, date, status, is_local, hospitality_group_ids, draft_roles FROM %i WHERE id = %s FOR UPDATE', Tables::name( 'public_talks' ), $talk_id ),
+					$wpdb->prepare( 'SELECT id, date, kind, status, is_local, hospitality_group_ids, draft_roles FROM %i WHERE id = %s FOR UPDATE', Tables::name( 'public_talks' ), $talk_id ),
 					ARRAY_A
 				);
 				if ( Db::has_error() ) {
@@ -217,9 +218,10 @@ final class Public_Talk_Hospitality {
 					throw new Domain_Error( 'Public talk not found.', 404, 'not_found' );
 				}
 				$projection = array(
-					'date'    => (string) $talk['date'],
-					'status'  => (string) $talk['status'],
-					'isLocal' => 1 === (int) $talk['is_local'],
+					'date'       => (string) $talk['date'],
+					'status'     => (string) $talk['status'],
+					'isLocal'    => 1 === (int) $talk['is_local'],
+					'livestream' => Public_Talks::is_livestream( $talk ),
 				);
 				if ( ! self::offerable( $projection, self::today() ) ) {
 					throw new Domain_Error( 'Hospitality can be offered only for an upcoming visiting speaker.', 409, 'hospitality_unavailable' );
@@ -335,7 +337,7 @@ final class Public_Talk_Hospitality {
 				static function () use ( $wpdb, $talk_id, $participant_id ): ?array {
 					Db::clear_error();
 					$talk = $wpdb->get_row(
-						$wpdb->prepare( 'SELECT id, date, status, is_local, draft_roles FROM %i WHERE id = %s FOR UPDATE', Tables::name( 'public_talks' ), $talk_id ),
+						$wpdb->prepare( 'SELECT id, date, kind, status, is_local, draft_roles FROM %i WHERE id = %s FOR UPDATE', Tables::name( 'public_talks' ), $talk_id ),
 						ARRAY_A
 					);
 					if ( Db::has_error() ) {
@@ -346,9 +348,10 @@ final class Public_Talk_Hospitality {
 					}
 					$date       = (string) $talk['date'];
 					$projection = array(
-						'date'    => $date,
-						'status'  => (string) $talk['status'],
-						'isLocal' => 1 === (int) $talk['is_local'],
+						'date'       => $date,
+						'status'     => (string) $talk['status'],
+						'isLocal'    => 1 === (int) $talk['is_local'],
+						'livestream' => Public_Talks::is_livestream( $talk ),
 					);
 					$previous   = self::host_participant_id( $talk_id, true );
 					if ( ! self::assign_in_transaction( $talk_id, $participant_id, $projection ) ) {
@@ -414,7 +417,7 @@ final class Public_Talk_Hospitality {
 			static function () use ( $wpdb, $talk_id, &$previous_host, &$talk_date, &$cleared, &$waited ): void {
 				Db::clear_error();
 				$talk = $wpdb->get_row(
-					$wpdb->prepare( 'SELECT id, date, status, is_local, draft_roles FROM %i WHERE id = %s FOR UPDATE', Tables::name( 'public_talks' ), $talk_id ),
+					$wpdb->prepare( 'SELECT id, date, kind, status, is_local, draft_roles FROM %i WHERE id = %s FOR UPDATE', Tables::name( 'public_talks' ), $talk_id ),
 					ARRAY_A
 				);
 				if ( Db::has_error() ) {
@@ -606,11 +609,12 @@ final class Public_Talk_Hospitality {
 	/**
 	 * An offer is possible for an upcoming, not cancelled talk by a visiting speaker.
 	 *
-	 * @param array<string,mixed> $talk  Talk with date, status and isLocal.
+	 * @param array<string,mixed> $talk  Talk with date, status and isLocal, and livestream when nobody speaks.
 	 * @param string              $today Site date.
 	 */
 	private static function offerable( array $talk, string $today ): bool {
 		return empty( $talk['isLocal'] )
+			&& empty( $talk['livestream'] )
 			&& 'cancelled' !== (string) ( $talk['status'] ?? '' )
 			&& (string) ( $talk['date'] ?? '' ) >= $today;
 	}

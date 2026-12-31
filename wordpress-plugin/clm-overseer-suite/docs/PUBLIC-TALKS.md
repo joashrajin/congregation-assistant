@@ -82,7 +82,8 @@ at once, and only what auto-fill chooses waits again. What was published is neve
 hidden again, and nothing is published by itself.
 
 `public_talks.draft_roles` says which names of a talk wait, always in this order:
-`speaker`, `chairman`, `watchtower_reader`, `hospitality_host`. `speaker` stands
+`speaker`, `chairman`, `watchtower_reader`, `hospitality_host` (and
+`opening_prayer`, `closing_prayer` of a livestream). `speaker` stands
 for the talk itself, so its number, title, outline and song wait with it. When
 auto-fill gives a published talk another speaker, only `speaker` waits: the
 chairman and the reader stay as everybody knows them. Another conductor for one
@@ -202,6 +203,49 @@ loads the schedule again. A second talk of his for that weekend is refused (409
 `talk_date_taken`). The button is not shown while another talk still has to be
 moved. A visit weekend without a chairman is an open part on the administrators'
 Overview; one without a reader is not.
+
+## A branch programme, as a livestream or a recording
+
+Since plugin 0.1.337 (schema 1.0.94) a weekend can have a programme from the branch
+office instead of a public talk and the Watchtower study: **Branch programme
+(livestream or recording)**, called "Livestream" before 0.1.338 and `livestream` in
+the code, the database and the API still. In WordPress it
+is chosen at the top of **Add talk** or **Edit**, under **Programme**. It is a row
+of `public_talks` with `kind` `livestream` (`talk` for every other row), and it has
+a title, two prayers and notes:
+
+| Column | Meaning |
+| --- | --- |
+| `kind` | `talk` or `livestream` |
+| `opening_prayer_participant_id` | Who says the opening prayer |
+| `closing_prayer_participant_id` | Who says the closing prayer |
+
+- It is only on the weekend meeting day, and it is alone that day: a talk on the
+  same date is refused, and so is a livestream beside a talk (`409 talk_date_taken`).
+- Without a title it gets the name of a special event of that day (not of a circuit
+  overseer's visit or the Memorial), of several the shortest one, otherwise
+  "Programme from the branch office". On another date it gets the name of that date,
+  unless somebody chose its title.
+- The prayers are two different brothers, approved for prayer and free on the date,
+  by the same rules as a chairman. A support duty on that weekend is no obstacle, as
+  for a prayer in the midweek meeting. Either can be left open.
+- Nobody else is asked for or missing: no speaker, chairman, Watchtower conductor or
+  reader, no hospitality, song, outline or media. `Watchtower_Conductors` leaves the
+  weekend out. A circuit overseer's visit shows no weekend programme on that date.
+- Changing a talk into a livestream removes everything of the talk except its notes,
+  and its speaker's links stop working. Changing it back removes the prayers and the
+  title. Whoever loses or gets a part is told, the Watchtower conductor too.
+- The prayers are parts as any other: on the publishers' schedule, on the brother's
+  Overview and calendar, with reminders and "I can't do this part", in the checks for
+  away dates, leaving and an away talk, and in the printed schedule.
+- It waits to be published as a talk does (`draft_roles`): `speaker` stands for the
+  livestream itself, and `opening_prayer` and `closing_prayer` for the names.
+- Auto-fill leaves the date alone, and the CSV import has no livestreams.
+
+Phones that know livestreams read them from `livestream` in `GET /schedule` (see
+[MOBILE-API.md](MOBILE-API.md)). An older app shows both names after the title. A
+page or app that does not know them and gives the row a speaker, a chairman or a
+reader is refused (`409 talk_assignment_conflict`) with a sentence that says so.
 
 ## The Watchtower conductor
 

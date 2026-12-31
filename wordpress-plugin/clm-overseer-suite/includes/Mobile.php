@@ -7029,7 +7029,7 @@ final class Mobile {
 	 * @param string      $from           First date (Y-m-d).
 	 * @param string      $to             Last date (Y-m-d).
 	 * @param bool        $manager        Whether the phone manages public talks.
-	 * @param string|null $participant_id Only talks this publisher speaks at, chairs or reads at, when given.
+	 * @param string|null $participant_id Only talks this publisher speaks at, chairs or reads at, and livestreams he prays at, when given.
 	 * @param bool        $next_only      Only the first talk in the range that is not cancelled.
 	 * @param bool        $with_drafts    Whether to give the names that wait to be published.
 	 * @return list<array<string,mixed>>
@@ -7037,11 +7037,11 @@ final class Mobile {
 	 */
 	private static function public_talk_schedule( string $from, string $to, bool $manager = false, ?string $participant_id = null, bool $next_only = false, bool $with_drafts = false ): array {
 		global $wpdb;
-		$args      = array( Tables::name( 'public_talks' ), Tables::name( 'participants' ), Tables::name( 'participants' ), Tables::name( 'participants' ), $from, $to );
+		$args      = array( Tables::name( 'public_talks' ), ...array_fill( 0, 5, Tables::name( 'participants' ) ), ...array( $from, $to ) );
 		$scope_sql = '';
 		if ( null !== $participant_id ) {
-			$scope_sql .= ' AND (t.speaker_participant_id = %s OR t.chairman_participant_id = %s OR t.watchtower_reader_participant_id = %s OR (t.is_local = 0 AND EXISTS (SELECT 1 FROM %i host WHERE host.talk_id = t.id AND host.participant_id = %s)))';
-			array_push( $args, $participant_id, $participant_id, $participant_id, Tables::name( 'public_talk_hosts' ), $participant_id );
+			$scope_sql .= ' AND (t.speaker_participant_id = %s OR t.chairman_participant_id = %s OR t.watchtower_reader_participant_id = %s OR t.opening_prayer_participant_id = %s OR t.closing_prayer_participant_id = %s OR (t.is_local = 0 AND EXISTS (SELECT 1 FROM %i host WHERE host.talk_id = t.id AND host.participant_id = %s)))';
+			array_push( $args, ...array_fill( 0, 5, $participant_id ), ...array( Tables::name( 'public_talk_hosts' ), $participant_id ) );
 		}
 		if ( $next_only ) {
 			$scope_sql .= ' AND t.status <> %s';
@@ -7054,11 +7054,15 @@ final class Mobile {
 			$wpdb->prepare(
 				"SELECT t.*,speaker.first_name AS linked_speaker_first_name,speaker.last_name AS linked_speaker_last_name,
 				 chairman.first_name AS chairman_first_name,chairman.last_name AS chairman_last_name,
-				 reader.first_name AS watchtower_reader_first_name,reader.last_name AS watchtower_reader_last_name
+				 reader.first_name AS watchtower_reader_first_name,reader.last_name AS watchtower_reader_last_name,
+				 opening.first_name AS opening_prayer_first_name,opening.last_name AS opening_prayer_last_name,
+				 closing.first_name AS closing_prayer_first_name,closing.last_name AS closing_prayer_last_name
 				 FROM %i t
 				 LEFT JOIN %i speaker ON speaker.id = t.speaker_participant_id
 				 LEFT JOIN %i chairman ON chairman.id = t.chairman_participant_id
 				 LEFT JOIN %i reader ON reader.id = t.watchtower_reader_participant_id
+				 LEFT JOIN %i opening ON opening.id = t.opening_prayer_participant_id
+				 LEFT JOIN %i closing ON closing.id = t.closing_prayer_participant_id
 				 WHERE t.date BETWEEN %s AND %s$scope_sql ORDER BY t.date,t.created_at,t.id LIMIT %d",
 				...$args
 			),
@@ -7482,6 +7486,8 @@ final class Mobile {
 			'speaker' => 'Speaker',
 			'chairman' => 'Chairman',
 			'watchtower_reader' => 'Watchtower reader',
+			'opening_prayer' => 'Opening prayer',
+			'closing_prayer' => 'Closing prayer',
 			Watchtower_Conductors::ROLE => Watchtower_Conductors::LABEL,
 			'hospitality_host' => 'Hospitality host',
 			default => $role,
@@ -8663,7 +8669,10 @@ final class Mobile {
 			// The circuit overseer speaks: the speaker and his host have no part
 			// that weekend, and the chairman and the reader serve at his talk.
 			$visit     = $visits[ (string) $talk['date'] ] ?? null;
-			$held_talk = null === $visit ? $talk : array( 'title' => $visit['publicTalkTitle'] ?? '' ) + self::visit_talk( $talk, $visit );
+			$held_talk = null === $visit
+				// The title for older apps names both who pray; his own part says only what it is.
+				? ( isset( $talk['livestream'] ) ? array( 'title' => $talk['livestream']['title'] ) + $talk : $talk )
+				: array( 'title' => $visit['publicTalkTitle'] ?? '' ) + self::visit_talk( $talk, $visit );
 			$displaced = Weekend_Meetings::displaces( $visit, $talk );
 			$shown     = static fn( string $talk_role ): array => ! $displaced || ! in_array( $talk_role, array( 'speaker', 'hospitality_host' ), true )
 				? $held_talk
@@ -8673,6 +8682,8 @@ final class Mobile {
 				(string) ( $talk['speakerParticipantId'] ?? '' ) => 'speaker',
 				(string) ( $talk['chairmanParticipantId'] ?? '' ) => 'chairman',
 				(string) ( $talk['watchtowerReaderParticipantId'] ?? '' ) => 'watchtower_reader',
+				(string) ( $talk['livestream']['openingPrayerParticipantId'] ?? '' ) => 'opening_prayer',
+				(string) ( $talk['livestream']['closingPrayerParticipantId'] ?? '' ) => 'closing_prayer',
 				default => null,
 			};
 			if ( null !== $role ) {
@@ -8702,9 +8713,11 @@ final class Mobile {
 					'speaker'           => 'speakerParticipantId',
 					'chairman'          => 'chairmanParticipantId',
 					'watchtower_reader' => 'watchtowerReaderParticipantId',
+					'opening_prayer'    => 'openingPrayerParticipantId',
+					'closing_prayer'    => 'closingPrayerParticipantId',
 				) as $talk_role => $participant_field
 			) {
-				if ( (string) ( $talk[ $participant_field ] ?? '' ) !== $participant_id ) {
+				if ( (string) ( $talk[ $participant_field ] ?? $talk['livestream'][ $participant_field ] ?? '' ) !== $participant_id ) {
 					continue;
 				}
 				$overview_talks[] = array(
@@ -9792,7 +9805,7 @@ final class Mobile {
 				'speakerName' => $talk['speakerName'],
 				'isLocal'     => $talk['isLocal'],
 				'hospitality' => $talk['hospitality'],
-			);
+			) + ( isset( $talk['livestream'] ) ? array( 'livestream' => $talk['livestream'] ) : array() );
 		}
 		return null;
 	}
@@ -11008,17 +11021,19 @@ final class Mobile {
 	 */
 	public static function public_talk_candidates( string $talk_id, string $role ): array {
 		$talk_id = Input::id( $talk_id, 'talkId' );
-		$role    = Input::enum( $role, array( 'speaker', 'chairman', 'watchtower_reader' ), 'role' );
+		$role    = Input::enum( $role, array_keys( self::PUBLIC_TALK_ROLE_FIELDS ), 'role' );
 		$talk    = Public_Talks::get( $talk_id );
 		if ( 'cancelled' === (string) $talk['status'] ) {
 			throw new Domain_Error( 'A cancelled public talk cannot be changed from the app.', 409, 'talk_cancelled' );
 		}
+		self::assert_public_talk_has_role( $talk, $role );
 		// A local speaker may step in for a visiting one, so speaker choices are offered for both.
 		$sets = Public_Talks::assignment_candidates( (string) $talk['date'], $talk_id );
 		$key  = match ( $role ) {
 			'speaker' => 'localSpeakers',
 			'chairman' => 'sundayChairmen',
-			default => 'watchtowerReaders',
+			'watchtower_reader' => 'watchtowerReaders',
+			default => 'weekendPrayers',
 		};
 		return array_map(
 			array( self::class, 'public_talk_candidate_projection' ),
@@ -11026,12 +11041,40 @@ final class Mobile {
 		);
 	}
 
+	/** The field with whoever has each role of a talk or a livestream. */
+	private const PUBLIC_TALK_ROLE_FIELDS = array(
+		'speaker'           => 'speakerParticipantId',
+		'chairman'          => 'chairmanParticipantId',
+		'watchtower_reader' => 'watchtowerReaderParticipantId',
+		'opening_prayer'    => 'openingPrayerParticipantId',
+		'closing_prayer'    => 'closingPrayerParticipantId',
+	);
+
+	/**
+	 * Refuse a speaker, chairman or reader for a livestream, which an app older
+	 * than livestreams asks for, and a prayer for a talk.
+	 *
+	 * @param array<string,mixed> $talk Public_Talks::get().
+	 * @param string              $role Role asked for.
+	 * @throws Domain_Error When this weekend has no such role.
+	 */
+	private static function assert_public_talk_has_role( array $talk, string $role ): void {
+		$prayer = in_array( $role, array( 'opening_prayer', 'closing_prayer' ), true );
+		if ( Public_Talks::is_livestream( $talk ) && ! $prayer ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plugin-owned text; the exception is serialized as JSON.
+			throw new Domain_Error( Public_Talks::LIVESTREAM_HAS_PRAYERS_ONLY, 409, 'talk_assignment_conflict' );
+		}
+		if ( $prayer && ! Public_Talks::is_livestream( $talk ) ) {
+			throw new Domain_Error( 'That weekend has a public talk again, and no branch programme. Refresh and try again.', 409, 'talk_assignment_conflict' );
+		}
+	}
+
 	/**
 	 * Remove people already holding another duty on the same public talk.
 	 *
 	 * The domain candidate query excludes the current talk from its date-wide
 	 * reservation scan so the current holder remains selectable. Mobile must
-	 * therefore remove only the two other role holders before showing choices.
+	 * therefore remove only the other role holders before showing choices.
 	 *
 	 * @param array<string,mixed>       $talk       Current public-talk projection.
 	 * @param string                    $role       Requested compatibility role.
@@ -11039,14 +11082,9 @@ final class Mobile {
 	 * @return list<array<string,mixed>>
 	 */
 	private static function filter_public_talk_candidates( array $talk, string $role, array $candidates ): array {
-		$field_for_role = array(
-			'speaker'           => 'speakerParticipantId',
-			'chairman'          => 'chairmanParticipantId',
-			'watchtower_reader' => 'watchtowerReaderParticipantId',
-		);
-		$current_field  = $field_for_role[ $role ] ?? null;
-		$excluded       = array();
-		foreach ( $field_for_role as $field ) {
+		$current_field = self::PUBLIC_TALK_ROLE_FIELDS[ $role ] ?? null;
+		$excluded      = array();
+		foreach ( self::PUBLIC_TALK_ROLE_FIELDS as $field ) {
 			if ( $field === $current_field || empty( $talk[ $field ] ) ) {
 				continue;
 			}
@@ -11131,6 +11169,9 @@ final class Mobile {
 	 */
 	public const PUBLIC_TALK_DETAIL_KEYS = array( 'talkNumber', 'title', 'songNumber', 'speaker', 'hasMedia', 'speakerStays', 'hospitalityGroupIds', 'hospitalityHostId', 'expectedVersion' );
 
+	/** What a phone sends for a livestream from the branch office besides its title, and the date or version (since plugin 0.1.337). */
+	public const PUBLIC_TALK_LIVESTREAM_KEYS = array( 'kind', 'openingPrayerParticipantId', 'closingPrayerParticipantId' );
+
 	/**
 	 * Change a public talk's details from an administrator phone: its number,
 	 * title and song (any of which may still be unknown), a visiting speaker's
@@ -11174,6 +11215,9 @@ final class Mobile {
 	 * @throws Domain_Error When the talk is cancelled or a field is invalid.
 	 */
 	private static function public_talk_detail_update( array $current, array $input ): array {
+		if ( array_key_exists( 'kind', $input ) ) {
+			return self::livestream_input( $input, 'expectedVersion', $current );
+		}
 		$has_host = array_key_exists( 'hospitalityHostId', $input );
 		// An app older than 0.37.0 leaves the hospitality groups and host as they are.
 		$input += array(
@@ -11183,6 +11227,10 @@ final class Mobile {
 		self::assert_all_keys( $input, self::PUBLIC_TALK_DETAIL_KEYS, 'public talk details' );
 		if ( 'cancelled' === (string) ( $current['status'] ?? '' ) ) {
 			throw new Domain_Error( 'A cancelled public talk cannot be changed from the app.', 409, 'talk_cancelled' );
+		}
+		if ( Public_Talks::is_livestream( $current ) ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plugin-owned text; the exception is serialized as JSON.
+			throw new Domain_Error( Public_Talks::LIVESTREAM_HAS_PRAYERS_ONLY, 409, 'talk_assignment_conflict' );
 		}
 		$update = array(
 			'talkNumber'      => $input['talkNumber'],
@@ -11202,6 +11250,31 @@ final class Mobile {
 		}
 		// A visiting speaker replaces a local one; the link to the local participant is dropped.
 		return array_merge( $update, self::visiting_speaker_fields( $input['speaker'] ) ?? array() );
+	}
+
+	/**
+	 * A livestream from the branch office as an administrator phone adds or
+	 * changes it, or makes of a talk (since plugin 0.1.337): exactly kind, title,
+	 * the two brothers who pray, and the date of a new one or the version of one
+	 * that is changed. A phone makes no talk of a livestream: it deletes the
+	 * livestream and adds the talk.
+	 *
+	 * @param array<string,mixed>      $input   Request fields.
+	 * @param string                   $of      date or expectedVersion.
+	 * @param array<string,mixed>|null $current The talk as it is now, or null for a new one.
+	 * @return array<string,mixed> Input for Public_Talks::create() or update().
+	 * @throws Domain_Error When the talk is cancelled or a field is invalid.
+	 */
+	private static function livestream_input( array $input, string $of, ?array $current = null ): array {
+		Input::enum( $input['kind'], array( Public_Talks::LIVESTREAM ), 'kind' );
+		self::assert_all_keys( $input, array( ...self::PUBLIC_TALK_LIVESTREAM_KEYS, 'title', $of ), 'livestream' );
+		if ( 'cancelled' === (string) ( $current['status'] ?? '' ) ) {
+			throw new Domain_Error( 'A cancelled public talk cannot be changed from the app.', 409, 'talk_cancelled' );
+		}
+		foreach ( array( 'openingPrayerParticipantId', 'closingPrayerParticipantId' ) as $field ) {
+			$input[ $field ] = null === $input[ $field ] || '' === $input[ $field ] ? null : Input::id( $input[ $field ], $field );
+		}
+		return $input;
 	}
 
 	/**
@@ -11308,15 +11381,19 @@ final class Mobile {
 	 * @throws Domain_Error When a field is invalid or the date has passed.
 	 */
 	private static function public_talk_create_input( array $input ): array {
+		if ( array_key_exists( 'kind', $input ) ) {
+			$livestream = self::livestream_input( $input, 'date' );
+			return array(
+				'date'   => self::new_public_talk_date( $livestream['date'] ),
+				'status' => 'planned',
+			) + $livestream;
+		}
 		$input += array_fill_keys( self::PUBLIC_TALK_CREATE_OPTIONAL_KEYS, null ) + array(
 			'hospitalityGroupIds' => null,
 			'hospitalityHostId'   => null,
 		);
 		self::assert_all_keys( $input, self::PUBLIC_TALK_CREATE_KEYS, 'public talk' );
-		$date = (string) Input::date( $input['date'], 'date' );
-		if ( $date < current_datetime()->format( 'Y-m-d' ) ) {
-			throw new Domain_Error( 'Choose today or a later date.', 400, 'talk_date_past' );
-		}
+		$date   = self::new_public_talk_date( $input['date'] );
 		$create = array(
 			'date'        => $date,
 			'talkNumber'  => $input['talkNumber'],
@@ -11358,6 +11435,20 @@ final class Mobile {
 	}
 
 	/**
+	 * The date of a talk or livestream that a phone adds: today or later.
+	 *
+	 * @param mixed $value Request value.
+	 * @throws Domain_Error When the date is invalid or has passed.
+	 */
+	private static function new_public_talk_date( mixed $value ): string {
+		$date = (string) Input::date( $value, 'date' );
+		if ( $date < current_datetime()->format( 'Y-m-d' ) ) {
+			throw new Domain_Error( 'Choose today or a later date.', 400, 'talk_date_past' );
+		}
+		return $date;
+	}
+
+	/**
 	 * Who may give, chair and read at a new talk on one date.
 	 *
 	 * The same rules as WordPress's talk dialog: the phone's groups, available
@@ -11365,17 +11456,20 @@ final class Mobile {
 	 * Sunday's support roster is included and marked. `candidates` holds the
 	 * speakers, the only list app 0.18.2 reads.
 	 *
-	 * @param mixed $date The talk's date.
-	 * @return array{candidates:list<array<string,mixed>>,chairmen:list<array<string,mixed>>,readers:list<array<string,mixed>>,hospitalityHosts:list<array<string,mixed>>}
+	 * @param mixed $date    The talk's date.
+	 * @param mixed $talk_id A talk of that date that a livestream takes the place of, so that its own parts keep nobody out; null for a new one.
+	 * @return array{candidates:list<array<string,mixed>>,chairmen:list<array<string,mixed>>,readers:list<array<string,mixed>>,prayers:list<array<string,mixed>>,hospitalityHosts:list<array<string,mixed>>}
 	 */
-	public static function public_talk_people_for_date( mixed $date ): array {
+	public static function public_talk_people_for_date( mixed $date, mixed $talk_id = null ): array {
 		$date       = (string) Input::date( $date, 'date' );
-		$candidates = Public_Talks::assignment_candidates( $date );
+		$candidates = Public_Talks::assignment_candidates( $date, null === $talk_id ? null : Input::id( $talk_id, 'talkId' ) );
 		$project    = static fn( array $choices ): array => array_map( array( self::class, 'public_talk_candidate_projection' ), $choices );
 		return array(
 			'candidates'       => $project( $candidates['localSpeakers'] ),
 			'chairmen'         => $project( $candidates['sundayChairmen'] ),
 			'readers'          => $project( $candidates['watchtowerReaders'] ),
+			// Since plugin 0.1.337: who may pray at a livestream.
+			'prayers'          => $project( $candidates['weekendPrayers'] ),
 			'hospitalityHosts' => $project( $candidates['hospitalityHosts'] ),
 		);
 	}
@@ -11436,7 +11530,7 @@ final class Mobile {
 	}
 
 	/**
-	 * Apply one version-guarded weekend speaker, chairman, or reader change.
+	 * Apply one version-guarded weekend speaker, chairman, reader or prayer change.
 	 *
 	 * @param array<string,mixed> $input Exact duty, participant, and optimistic-version fields.
 	 * @return array<string,mixed>
@@ -11459,7 +11553,7 @@ final class Mobile {
 	 */
 	private static function swap_public_talk_locked( string $talk_id, array $input ): array {
 		Input::assert_exact_keys( $input, array( 'role', 'participantId', 'expectedVersion' ), 'public talk swap' );
-		$role           = Input::enum( $input['role'] ?? '', array( 'speaker', 'chairman', 'watchtower_reader' ), 'role' );
+		$role           = Input::enum( $input['role'] ?? '', array_keys( self::PUBLIC_TALK_ROLE_FIELDS ), 'role' );
 		$participant    = $input['participantId'] ?? null;
 		$participant_id = null === $participant || '' === $participant ? null : Input::id( $participant, 'participantId' );
 		$talk_id        = Input::id( $talk_id, 'talkId' );
@@ -11467,14 +11561,11 @@ final class Mobile {
 		if ( 'cancelled' === (string) $current['status'] ) {
 			throw new Domain_Error( 'A cancelled public talk cannot be changed from the app.', 409, 'talk_cancelled' );
 		}
+		self::assert_public_talk_has_role( $current, $role );
 		if ( 'speaker' === $role && null === $participant_id ) {
 			throw new Domain_Error( 'A local public-talk speaker cannot be cleared.', 409, 'speaker_required' );
 		}
-		$field = match ( $role ) {
-			'speaker' => 'speakerParticipantId',
-			'chairman' => 'chairmanParticipantId',
-			default => 'watchtowerReaderParticipantId',
-		};
+		$field  = self::PUBLIC_TALK_ROLE_FIELDS[ $role ];
 		$change = array(
 			$field            => $participant_id,
 			'expectedVersion' => $input['expectedVersion'] ?? null,
@@ -11488,7 +11579,9 @@ final class Mobile {
 		$name                     = match ( $role ) {
 			'speaker' => $talk['speakerName'] ?? null,
 			'chairman' => $talk['chairmanName'] ?? null,
-			default => $talk['watchtowerReaderName'] ?? null,
+			'watchtower_reader' => $talk['watchtowerReaderName'] ?? null,
+			'opening_prayer' => $talk['openingPrayerName'] ?? null,
+			default => $talk['closingPrayerName'] ?? null,
 		};
 		return array(
 			'talkId'        => (string) $talk['id'],

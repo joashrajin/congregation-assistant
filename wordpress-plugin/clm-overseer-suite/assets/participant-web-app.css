@@ -3308,6 +3308,11 @@ html.clm-dialog-open {
   padding-inline: min(1.25rem, 7vw);
 }
 
+/* Fields that are shown or hidden together stand in the dialog as if each was its own. */
+.clm-ops-dialog-part {
+  display: contents;
+}
+
 .clm-ops-dialog .clm-ops-field > :is(input, select, textarea) {
   min-width: 0;
 }

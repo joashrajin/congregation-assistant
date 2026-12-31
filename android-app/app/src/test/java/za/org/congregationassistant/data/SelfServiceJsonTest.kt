@@ -1,5 +1,8 @@
 package za.org.congregationassistant.data
 
+import java.nio.file.Files
+import java.nio.file.Path
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -248,11 +251,39 @@ class SelfServiceJsonTest {
     }
 
     @Test
+    fun `a prayer at a livestream can be given back, and reaches whoever plans the talks`() {
+        val fixture = JSONObject(Files.readString(repositoryFile("contracts/fixtures/mobile-livestream-weekend-v1.json")))
+        val targets = fixture.getJSONArray("noticeTargets").let { list -> List(list.length(), list::getString) }
+        assertTrue(targets.toString(), fixture.getJSONObject("ownPart").getString("id") in targets)
+
+        val offered = targets.joinToString(",") { "\"$it\": {\"until\": \"2027-01-07\"}" }
+        val own = requireNotNull(
+            assignments("""{"today": "2027-01-04", "awayDates": true, "noticeMinDays": 3, "reasonMaxLength": 200, "noticeTargets": {$offered}, "notices": []}""").selfService,
+        )
+        assertEquals(targets.associateWith { "2027-01-07" }, own.noticeTargets)
+
+        val sent = targets.mapIndexed { index, target ->
+            """{"id": "n-$index", "kind": "public_talk", "target": "$target", "date": "2027-01-10", "participantName": "Adam Example", "part": "Special program", "role": "Opening prayer", "reason": ""}"""
+        }
+        val open = JsonCodec.publisherNoticesResponse("""{"publisherNotices": [${sent.joinToString(",")}]}""")
+        assertEquals(targets, open.map(PublisherNotice::target))
+        val requests = JsonCodec.publisherRequests(
+            """{"contractVersion": 1, "kinds": ["public_talk"], "handledDays": 30, "publisherNotices": [${sent[0]}], "handledNotices": [${sent[1].dropLast(1)}, "handledAt": "2027-01-05T07:00:00Z"}]}""",
+        )
+        assertEquals(targets, requests.open.map(PublisherNotice::target) + requests.handled.map(HandledNotice::target))
+    }
+
+    private fun repositoryFile(relativePath: String): Path {
+        val start = Path.of(System.getProperty("user.dir")).toAbsolutePath()
+        return generateSequence(start) { it.parent }.map { it.resolve(relativePath) }.first(Files::exists)
+    }
+
+    @Test
     fun `only parts a notice can name are accepted as targets`() {
-        for (valid in listOf("meeting:a-1", "support:s_1:midweek", "support:s1:weekend", "service:v1", "talk:t1:speaker", "talk:t1:chairman", "talk:t1:watchtower_reader", "talk:2030-01-20:watchtower_conductor")) {
+        for (valid in listOf("meeting:a-1", "support:s_1:midweek", "support:s1:weekend", "service:v1", "talk:t1:speaker", "talk:t1:chairman", "talk:t1:watchtower_reader", "talk:t1:opening_prayer", "talk:t1:closing_prayer", "talk:2030-01-20:watchtower_conductor")) {
             assertTrue(valid, NOTICE_TARGET_PATTERN.matches(valid))
         }
-        for (invalid in listOf("meeting:a-1:midweek", "support:s1", "talk:t1", "talk:t1:host", "service:", "hall:1", "meeting:a b")) {
+        for (invalid in listOf("meeting:a-1:midweek", "support:s1", "talk:t1", "talk:t1:host", "talk:t1:prayer", "meeting:t1:opening_prayer", "service:", "hall:1", "meeting:a b")) {
             assertFalse(invalid, NOTICE_TARGET_PATTERN.matches(invalid))
         }
     }

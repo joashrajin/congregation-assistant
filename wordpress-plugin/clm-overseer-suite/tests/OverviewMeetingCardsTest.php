@@ -138,6 +138,9 @@ final class OverviewMeetingCardsTest extends TestCase {
 		self::assertNotSame( array(), $fixture['cases'] );
 		foreach ( $fixture['cases'] as $case ) {
 			$name = (string) $case['name'];
+			// The mark says which cases an app that does not know livestreams leaves out.
+			self::assertSame( array() !== array_filter( array_column( $case['replace']['publicTalks'] ?? array(), 'livestream' ) ), $case['livestream'] ?? false, $name );
+			unset( $case['livestream'] );
 			self::assertSame( array( 'name', 'schedule', 'today', 'replace', 'expected' ), array_keys( $case ), $name );
 			self::assertArrayHasKey( $case['schedule'], $fixture['schedules'], $name );
 			self::assertSame( array(), array_diff_key( $case['replace'], $fixture['schedules'][ $case['schedule'] ] ), $name );

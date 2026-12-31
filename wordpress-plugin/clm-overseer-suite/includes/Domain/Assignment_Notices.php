@@ -35,7 +35,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * A notice names one occurrence of a part with the same identifier the
  * phone's Overview uses: meeting:{assignment}, support:{assignment}:{midweek|weekend},
- * service:{assignment} and talk:{talk}:{speaker|chairman|watchtower_reader}.
+ * service:{assignment} and talk:{talk}:{speaker|chairman|watchtower_reader|opening_prayer|closing_prayer}.
  *
  * Since plugin 0.1.312 the brother who conducts a meeting for field service
  * can send one too: fsm:{meeting}:{date}, where the meeting is the repeating
@@ -89,9 +89,11 @@ final class Assignment_Notices {
 		'speaker'           => 'speaker_participant_id',
 		'chairman'          => 'chairman_participant_id',
 		'watchtower_reader' => 'watchtower_reader_participant_id',
+		'opening_prayer'    => 'opening_prayer_participant_id',
+		'closing_prayer'    => 'closing_prayer_participant_id',
 	);
 
-	private const TARGET_PATTERN = '/^(meeting|support|service|talk):([A-Za-z0-9_-]{1,64})(?::(midweek|weekend|speaker|chairman|watchtower_reader|watchtower_conductor))?$/D';
+	private const TARGET_PATTERN = '/^(meeting|support|service|talk):([A-Za-z0-9_-]{1,64})(?::(midweek|weekend|speaker|chairman|watchtower_reader|watchtower_conductor|opening_prayer|closing_prayer))?$/D';
 
 	private const FIELD_SERVICE_TARGET_PATTERN = '/^fsm:([A-Za-z0-9_-]{1,64}):(\d{4}-\d{2}-\d{2})$/D';
 
@@ -1072,7 +1074,7 @@ final class Assignment_Notices {
 			default:
 				$row = $wpdb->get_row(
 					$wpdb->prepare(
-						'SELECT date,status,draft_roles,speaker_participant_id,chairman_participant_id,watchtower_reader_participant_id FROM %i WHERE id = %s FOR UPDATE',
+						'SELECT date,status,draft_roles,speaker_participant_id,chairman_participant_id,watchtower_reader_participant_id,opening_prayer_participant_id,closing_prayer_participant_id FROM %i WHERE id = %s FOR UPDATE',
 						Tables::name( 'public_talks' ),
 						$id
 					),
@@ -1377,7 +1379,7 @@ final class Assignment_Notices {
 				Tables::name( 'service_schedule_assignments' ),
 			),
 			default => array(
-				"SELECT id,status,speaker_participant_id,chairman_participant_id,watchtower_reader_participant_id FROM %i WHERE id IN ($placeholders)",
+				"SELECT id,status,speaker_participant_id,chairman_participant_id,watchtower_reader_participant_id,opening_prayer_participant_id,closing_prayer_participant_id FROM %i WHERE id IN ($placeholders)",
 				Tables::name( 'public_talks' ),
 			),
 		};
@@ -1422,7 +1424,7 @@ final class Assignment_Notices {
 				array( Tables::name( 'service_schedule_assignments' ) ),
 			),
 			default => array(
-				"SELECT id,title,talk_number,status,speaker_participant_id,chairman_participant_id,watchtower_reader_participant_id FROM %i WHERE id IN ($placeholders)",
+				"SELECT id,title,talk_number,status,speaker_participant_id,chairman_participant_id,watchtower_reader_participant_id,opening_prayer_participant_id,closing_prayer_participant_id FROM %i WHERE id IN ($placeholders)",
 				array( Tables::name( 'public_talks' ) ),
 			),
 		};
@@ -1532,6 +1534,8 @@ final class Assignment_Notices {
 			'speaker' => 'Speaker',
 			'chairman' => 'Chairman',
 			'watchtower_reader' => 'Watchtower reader',
+			'opening_prayer' => 'Opening prayer',
+			'closing_prayer' => 'Closing prayer',
 			default => $role,
 		};
 	}

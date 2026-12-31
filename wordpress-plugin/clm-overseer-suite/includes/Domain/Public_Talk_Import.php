@@ -474,7 +474,8 @@ final class Public_Talk_Import {
 		$talks = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT talk.date, talk.is_local, talk.speaker_participant_id, talk.chairman_participant_id,
-				        talk.watchtower_reader_participant_id, host.participant_id AS host_participant_id
+				        talk.watchtower_reader_participant_id, talk.opening_prayer_participant_id,
+				        talk.closing_prayer_participant_id, host.participant_id AS host_participant_id
 				 FROM %i talk
 				 LEFT JOIN %i host ON host.talk_id = talk.id AND talk.is_local = 0
 				 WHERE talk.status <> 'cancelled' ORDER BY talk.date LIMIT 2001",
@@ -490,7 +491,7 @@ final class Public_Talk_Import {
 		$duties = array();
 		foreach ( $talks as $talk ) {
 			$taken[ (string) $talk['date'] ] = (string) $talk['date'];
-			foreach ( array( 'speaker_participant_id', 'chairman_participant_id', 'watchtower_reader_participant_id', 'host_participant_id' ) as $column ) {
+			foreach ( array( 'speaker_participant_id', 'chairman_participant_id', 'watchtower_reader_participant_id', 'opening_prayer_participant_id', 'closing_prayer_participant_id', 'host_participant_id' ) as $column ) {
 				if ( 'speaker_participant_id' === $column && 1 !== (int) $talk['is_local'] ) {
 					continue;
 				}

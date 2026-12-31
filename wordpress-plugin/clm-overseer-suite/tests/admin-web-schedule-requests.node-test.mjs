@@ -384,6 +384,36 @@ test('Admin Requests tab lists open & handled notices, jumps to Schedule week, r
 	await waitFor(() => harness.content.textContent.includes('2 open requests'), 'Requests count updated');
 });
 
+test('Admin Requests: a prayer of a livestream is under Livestream, open and handled, and opens at its row', async (t) => {
+	const { planner, noticeTargets } = JSON.parse(readFileSync(new URL('../../../contracts/fixtures/mobile-livestream-weekend-v1.json', import.meta.url), 'utf8'));
+	const [talk] = scheduleFixture.publicTalks;
+	const feed = structuredClone(requestsFixture.requests);
+	const prayer = (notice, target, role) => ({ ...notice, kind: 'public_talk', target, date: talk.date, part: 'Special program', role });
+	feed.publisherNotices = [prayer(feed.publisherNotices[0], noticeTargets[0], 'Opening prayer')];
+	feed.handledNotices = [prayer(feed.handledNotices[0], noticeTargets[1], 'Closing prayer')];
+	const scopes = [...SCOPES, 'participants:read'];
+	const harness = await mountParityShell(t, {
+		scopes,
+		fetchHandler: async ({ route }) => {
+			if (route === 'me') return json({ deviceId, mode: 'admin', scopes, wpRole: 'clm_coordinator', wpRoleLabel: 'Coordinator', isAdministrator: false, participant: null });
+			if (route === 'schedule') return json({ ...structuredClone(scheduleFixture), publicTalks: [{ ...planner, date: talk.date }] });
+			if (route === 'assignment-notices') return json(feed);
+			return json({}, 404);
+		},
+	});
+	harness.clickNav('More');
+	await waitFor(() => harness.content.querySelector('[data-clm-more-target="requests"]') !== null, 'Requests in More');
+	harness.content.querySelector('[data-clm-more-target="requests"]').click();
+	await waitFor(() => harness.content.textContent.includes('1 open request'), 'the requests');
+	assert.ok(harness.content.textContent.includes('Branch programme: 1'), harness.content.textContent);
+	const cards = [...harness.content.querySelectorAll('article')].map((card) => card.textContent);
+	assert.equal(cards.length, 2);
+	for (const card of cards) assert.match(card, /^Branch programme \u2022 /);
+	assert.equal(harness.content.textContent.includes('Public talk'), false);
+	[...harness.content.querySelectorAll('button')].find((button) => button.textContent === 'Show in schedule').click();
+	await waitFor(() => harness.content.querySelector(`[data-clm-schedule-anchor="${noticeTargets[0]}"]`) !== null, 'the prayer in the schedule');
+});
+
 test('Admin Requests: a brother who can\'t make a field service meeting leads to Change overseer on that date', async (t) => {
 	const scopes = [...SCOPES, 'field-service:read', 'field-service:write'];
 	const bundle = structuredClone(meetingsFixture.bundle);
