@@ -25,7 +25,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * code is responsible for transactional cascades and integrity checks.
  */
 final class Installer {
-	public const SCHEMA_VERSION          = '1.0.93';
+	public const SCHEMA_VERSION          = '1.0.94';
 	public const DB_VERSION_OPTION       = 'clm_overseer_suite_db_version';
 	public const REWRITE_VERSION         = '5';
 	public const REWRITE_VERSION_OPTION  = 'clm_overseer_suite_rewrite_version';
@@ -2868,9 +2868,13 @@ final class Installer {
 		// hospitality_group_ids (since schema 1.0.62) lists the groups, as
 		// ascending internal ids joined by commas, whose publishers may offer
 		// hospitality for a visiting speaker; empty lets anyone offer.
+		// kind (since schema 1.0.94) is talk, or livestream for a weekend whose
+		// programme comes from the branch office: then nobody of the other
+		// columns has a part, only the two brothers who pray.
 		$sql[] = "CREATE TABLE {$tables['public_talks']} (
 			id varchar(64) NOT NULL,
 			date date NOT NULL,
+			kind varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'talk',
 			talk_number smallint(5) unsigned NULL,
 			title varchar(200) NOT NULL DEFAULT '',
 			speaker_name varchar(190) NOT NULL DEFAULT '',
@@ -2879,6 +2883,8 @@ final class Installer {
 			speaker_participant_id varchar(64) NULL,
 			chairman_participant_id varchar(64) NULL,
 			watchtower_reader_participant_id varchar(64) NULL,
+			opening_prayer_participant_id varchar(64) NULL,
+			closing_prayer_participant_id varchar(64) NULL,
 			song_number smallint(5) unsigned NULL,
 			has_media tinyint(1) unsigned NOT NULL DEFAULT 0,
 			media_notes text NULL,
@@ -2916,6 +2922,8 @@ final class Installer {
 			KEY speaker_participant_id (speaker_participant_id),
 			KEY chairman_participant_id (chairman_participant_id),
 			KEY watchtower_reader_participant_id (watchtower_reader_participant_id),
+			KEY opening_prayer_participant_id (opening_prayer_participant_id),
+			KEY closing_prayer_participant_id (closing_prayer_participant_id),
 			KEY media_id (media_id),
 			KEY outline_id (outline_id),
 			KEY visiting_speaker_id (visiting_speaker_id)
@@ -5470,7 +5478,7 @@ final class Installer {
 			'schedule_revision_assignments'         => array( 'id', 'revision_id', 'assignment_id', 'meeting_part_id', 'participant_id' ),
 			'uploaded_schedules'                    => array( 'id' ),
 			'congregation_events'                   => array( 'id' ),
-			'public_talks'                          => array( 'id', 'speaker_participant_id', 'chairman_participant_id', 'watchtower_reader_participant_id', 'speaker_payload_key_id', 'media_id', 'confirmation_key_id', 'outline_id', 'visiting_speaker_id' ),
+			'public_talks'                          => array( 'id', 'speaker_participant_id', 'chairman_participant_id', 'watchtower_reader_participant_id', 'opening_prayer_participant_id', 'closing_prayer_participant_id', 'speaker_payload_key_id', 'media_id', 'confirmation_key_id', 'outline_id', 'visiting_speaker_id' ),
 			'public_talk_invites'                   => array( 'id', 'talk_id' ),
 			'public_talk_outlines'                  => array( 'id' ),
 			'public_talk_speaker_outlines'          => array( 'participant_id', 'outline_id' ),

@@ -985,14 +985,14 @@ encode as:
 | `PUT /service-schedule/assignment-slots` | `service-schedule:swap` | Replace or clear one versioned service-schedule slot |
 | `GET /support-roster/candidates?weekId=...&role=...` | `support-roster:candidates` | Return basic-eligible support publishers (conflicts enforced on write) |
 | `PUT /support-roster/assignment-slots` | `support-roster:swap` | Assign, replace, or clear one support slot with holder comparison |
-| `GET /public-talks/{id}/candidates?role=...` | `public-talks:candidates` | Return eligible local speaker, chairman, or reader candidates |
-| `PUT /public-talks/{id}/assignment-slot` | `public-talks:swap` | Replace or clear one versioned weekend public-talk assignment; a local speaker may replace a visiting one |
+| `GET /public-talks/{id}/candidates?role=...` | `public-talks:candidates` | Return eligible local speaker, chairman, or reader candidates; of a livestream (since plugin 0.1.337) `opening_prayer` or `closing_prayer`, and nothing else |
+| `PUT /public-talks/{id}/assignment-slot` | `public-talks:swap` | Replace or clear one versioned weekend public-talk assignment; a local speaker may replace a visiting one. Since plugin 0.1.337 also `opening_prayer` and `closing_prayer` of a livestream; a speaker, chairman or reader for a livestream is refused (409 `talk_assignment_conflict`) |
 | `POST /public-talks/{id}/hospitality` | `assignments:self` | Offer (`{"offer": true}`) or withdraw your own offer (`{"offer": false}`) to host a visiting speaker; the first offer wins |
 | `GET /public-talks/schedule-pdf?month=&year=[&months=]` | `public-talks:swap` | Stream the public talk schedule PDF that WordPress's Public Talks export makes, for 1, 2 or 3 months (`months`, default 1) from that month: one row per weekend meeting. `application/pdf`, `no-store`, served once on this exact route like the field-service report. The scope's live permission (or a valid Public Talk Coordinator duty) is checked again, `Public_Talks::between()` checks it once more, and a metadata-only `mobile.public_talks.schedule_pdf` audit event is written. It shares the field-service report's allowance of 20 PDFs per device per 15 minutes (429 `rate_limited`). Since plugin 0.1.182 (app 0.31.0): the app offers it only when `/schedule` says `canExportPublicTalks`; an older plugin answers 404 `rest_no_route` |
-| `GET /public-talks/speakers?date=YYYY-MM-DD` | `public-talks:candidates` | Return `{candidates, chairmen, readers}` for a new talk on that date: the local speakers, approved chairmen and Watchtower readers eligible and free that day. Each is `{id, displayName, workedPreviousWeek, onSupportRoster}`; a brother on that Sunday's support roster is listed, marked, and may be chosen. Since plugin 0.1.325 a chairman and a reader also have `conductsWatchtower`: he conducts the Watchtower study that day, so choosing him is refused until another conductor is chosen. A local speaker has `alsoConductsWatchtower` instead: he may do both, and the app only says so |
+| `GET /public-talks/speakers?date=YYYY-MM-DD` | `public-talks:candidates` | Return `{candidates, chairmen, readers}` for a new talk on that date: the local speakers, approved chairmen and Watchtower readers eligible and free that day. Each is `{id, displayName, workedPreviousWeek, onSupportRoster}`; a brother on that Sunday's support roster is listed, marked, and may be chosen. Since plugin 0.1.325 a chairman and a reader also have `conductsWatchtower`: he conducts the Watchtower study that day, so choosing him is refused until another conductor is chosen. A local speaker has `alsoConductsWatchtower` instead: he may do both, and the app only says so. Since plugin 0.1.337 also `prayers`: who may pray at a livestream that day; without that list an app offers no livestream. `talkId`, also since plugin 0.1.337, is the talk that a livestream takes the place of: whoever has a part in it is then listed too |
 | `GET /public-talks/conductor-candidates?date=YYYY-MM-DD` | `public-talks:candidates` | Since plugin 0.1.325. Who may conduct the Watchtower study on that weekend: `{date, conductor, regularName, candidates}`. `conductor` is the one in `weekends` of `GET /schedule`; each candidate is `{id, displayName, regular, duty, givesPublicTalk, onSupportRoster}`, where `duty` is `chairman`, `watchtower_reader` or null: a brother with a duty is listed, but choosing him is refused. `givesPublicTalk` is only a note: he is the local speaker that day and may do both. 409 `conductor_not_set` without a regular conductor, 409 `conductor_no_meeting` on a date without a weekend meeting, 400 `conductor_date_past` |
 | `PUT /public-talks/conductor` | `public-talks:swap` | Since plugin 0.1.325. Choose who conducts on one weekend: `{date, participantId, expectedVersion}`. `participantId` null means the regular conductor. Answers `{conductor}`. 409 `talk_assignment_conflict` when he is the chairman or the reader that day, 409 `talk_assignee_ineligible` when he is away or no longer an elder, 409 `version_conflict` when somebody else changed it meanwhile |
-| `POST /public-talks` | `public-talks:swap` | Add a talk from a phone that manages public talks: `{date, talkNumber, title, songNumber, speakerParticipantId, speaker, hasMedia, speakerStays}`, plus optional `chairmanParticipantId` and `watchtowerReaderParticipantId` (null or omitted: chosen later) and, for a visiting speaker, `hospitalityGroupIds` (since plugin 0.1.192). A local talk sends `speakerParticipantId` (from `/public-talks/speakers`) and `speaker: null`; a visiting one sends `speakerParticipantId: null` and `speaker: {name, congregation}`. Neither is refused (400 `local_speaker_required`), both too (400 `invalid_speaker`). Refuses a past date and a date with a talk that is not cancelled (409 `talk_date_taken`). Answers 201 with `{talk}` |
+| `POST /public-talks` | `public-talks:swap` | Add a talk from a phone that manages public talks: `{date, talkNumber, title, songNumber, speakerParticipantId, speaker, hasMedia, speakerStays}`, plus optional `chairmanParticipantId` and `watchtowerReaderParticipantId` (null or omitted: chosen later) and, for a visiting speaker, `hospitalityGroupIds` (since plugin 0.1.192). A local talk sends `speakerParticipantId` (from `/public-talks/speakers`) and `speaker: null`; a visiting one sends `speakerParticipantId: null` and `speaker: {name, congregation}`. Neither is refused (400 `local_speaker_required`), both too (400 `invalid_speaker`). Refuses a past date and a date with a talk that is not cancelled (409 `talk_date_taken`). Answers 201 with `{talk}`. Since plugin 0.1.337 a livestream is exactly `{kind: "livestream", date, title, openingPrayerParticipantId, closingPrayerParticipantId}`; see [A livestream from the branch office](#a-livestream-from-the-branch-office) |
 | `GET /hall-duties` | `schedule:read` or `session:self` | The hall cleaning and gardening plan (optional `from` and `weeks`, 26 weeks from this week by default), this device's own group, and whether it may edit |
 | `PUT /hall-duties` | `schedule:read` or `session:self` | Save weeks of the plan (`{"weeks": [...]}`); only the Coordinator's phone or a cleaning coordinator's device |
 | `POST /hall-duties/fill` | `schedule:read` or `session:self` | The rotation helper: fill unplanned weeks with a repeating pattern, exactly `{from, weeks, duties, pattern}`; answers the plan from `from` plus `filled`; hall editors only. Since plugin 0.1.200 |
@@ -1026,7 +1026,7 @@ encode as:
 | `GET /my-territories/{territoryId}/preview` | `schedule:read` or `session:self` | The card's saved S-12 JPEG snapshot for an open personal assignment held by the authenticated publisher (`Cache-Control: private, no-store`) |
 | `POST /my-territories/{territoryId}/return` | `schedule:read` or `session:self` | Self-return an open personal territory card: `{dateCompleted}` (the apps always send it; `{}` or `null` means today); answers `{assignment}`. Immediately ends further reads on `/my-territories/{territoryId}` |
 | `POST /my-territories/requests` | `schedule:read` or `session:self` | Submit a personal territory card request: `{note}`, or `{}` without a note, which is what the apps send; answers `{request}` (201) |
-| `PUT /public-talks/{id}/details` | `public-talks:swap` | Change a talk's number, title and song (each may be unknown), set a visiting speaker by hand, whether the speaker brings media or stays for hospitality, and (optional `hospitalityGroupIds`, since plugin 0.1.192) which groups may offer hospitality |
+| `PUT /public-talks/{id}/details` | `public-talks:swap` | Change a talk's number, title and song (each may be unknown), set a visiting speaker by hand, whether the speaker brings media or stays for hospitality, and (optional `hospitalityGroupIds`, since plugin 0.1.192) which groups may offer hospitality. Since plugin 0.1.337 also exactly `{kind: "livestream", title, openingPrayerParticipantId, closingPrayerParticipantId, expectedVersion}`; see [A livestream from the branch office](#a-livestream-from-the-branch-office) |
 | `GET /public-talk-programme` | `public-talks:swap` | Outlines, local speakers and their outlines, visiting speakers (contact included), away talks, and pending outline suggestions. Since plugin 0.1.201 (app 0.43.0). Since plugin 0.1.316 (app 0.87.0) each outline has `uses`, the talks here that used it, newest first (`{talkId, date, given, speakerName}`; only the last one given names its speaker), and the answer has `repeatWeeks`, the gap under which the apps note a repeat (contract: `contracts/fixtures/mobile-outline-and-part-history-v1.json`). Writes use the routes below and recheck `clm_manage_public_talks` |
 | `POST /public-talk-outlines`, `PUT /public-talk-outlines/{id}` | `public-talks:swap` | Add or rename/retire a catalogue outline |
 | `PUT /public-talk-speakers/{id}` | `public-talks:swap` | `{approved, outlineIds}` for one local brother, each optional. App 0.43.1 and later send only `outlineIds`; approval is set in WordPress. A brother past his leave date (or inactive) is listed only while he holds an approval or outlines, with `active: false`; his pending outline suggestions are not listed. Newly approving him is refused (400 `speaker_not_eligible`), and so is giving him outlines, here or by accepting a suggestion (409 `participant_inactive`) |
@@ -2696,6 +2696,33 @@ classroom: both answers are then the same.
 one week, the counselor's and a student's own `GET /assignments`, and the exact
 request keys.
 
+### A livestream from the branch office
+
+Since plugin 0.1.337 a weekend can have a livestream from the branch office
+instead of a public talk and the Watchtower study: a title and two prayers, and
+nothing else. `contracts/fixtures/mobile-livestream-weekend-v1.json` has a row for
+each kind of device, the bodies an app sends and the rules.
+
+- It comes among `publicTalks` of `GET /schedule`, and as `nextPublicTalk`, with
+  `livestream`: `{title, openingPrayerParticipantId, openingPrayerName,
+  closingPrayerParticipantId, closingPrayerName}`. A talk has no such key. An app
+  that knows it reads only `id`, `date`, `status`, `rowVersion`, `draftRoles` and
+  `livestream`. The other fields are worded for apps that show the row as a talk:
+  `title` ends with both names (at most 200 characters together), `speakerName` is
+  "Livestream", and `chairmanName` and `watchtowerReaderName` are "Not needed".
+- The weekend has no `conductor` and no `circuitVisit` in `weekends`, and only the
+  two prayers can be open.
+- An own prayer is in `GET /assignments` as `talk:{id}:opening_prayer` or
+  `talk:{id}:closing_prayer`, type `public_talk`, with that role and the
+  livestream's own title. The same targets are used for "I can't do this part".
+- A device that manages public talks makes a livestream of a talk, or changes one,
+  with `PUT /public-talks/{id}/details`, adds one with `POST /public-talks`, and
+  changes one prayer with `PUT /public-talks/{id}/assignment-slot`. Only WordPress
+  makes a talk of a livestream again: on a phone it is deleted and the talk added.
+- An app older than livestreams is refused with 409 `talk_assignment_conflict` when
+  it changes the row as a talk. The message says where to change it, so an app shows
+  it as it is.
+
 ### Schedules that stay a draft
 
 Since plugin 0.1.329 (schema 1.0.89, app 0.94.0) four schedules are published
@@ -2739,7 +2766,8 @@ all four, marked:
   name does not wait.
 - `draftRoles` on a public talk: which of `speaker`, `chairman`,
   `watchtowerReader` and `host` wait. `speaker` stands for the talk itself, so
-  for its number, title and song too. Left out when none waits.
+  for its number, title and song too. Of a livestream (since plugin 0.1.337)
+  `speaker`, `openingPrayer` and `closingPrayer`. Left out when none waits.
 - `drafts`: one summary for each month of the range and each schedule this
   account plans, also when nothing waits: `{kind, month, published, publishedAt,
   waiting, people, firstDate, daysLeft, urgent}`. `firstDate` is the first

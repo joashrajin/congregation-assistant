@@ -86,8 +86,8 @@ final class EventsCalendarIntegrityWpdb {
 			list( , $today, $from, $to ) = $this->prepared_args;
 			return array_values( array_filter( $this->talks, static fn( array $talk ): bool => 'cancelled' !== $talk['status'] && $talk['date'] > $today && $talk['date'] >= $from && $talk['date'] <= $to ) );
 		}
-		if ( str_contains( $query, 'SELECT id,date,is_local FROM' ) ) {
-			return array_map( static fn( string $date ): array => array( 'id' => 'talk-' . $date, 'date' => $date, 'is_local' => 1 ), $this->talk_dates );
+		if ( str_contains( $query, 'SELECT id,date,kind,is_local FROM' ) ) {
+			return array_map( static fn( string $date ): array => array( 'id' => 'talk-' . $date, 'date' => $date, 'kind' => 'talk', 'is_local' => 1 ), $this->talk_dates );
 		}
 		if ( str_contains( $query, 'setting_key,setting_value,is_encrypted' ) ) {
 			$rows = array();

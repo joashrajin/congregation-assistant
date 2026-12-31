@@ -30,7 +30,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * with no meeting (an assembly or convention the congregation's calendar says
  * cancels its meetings) shows that event's name. The weekend of a circuit
  * overseer's visit shows his programme; a talk that still has to be moved away
- * from it is left out, as the page may hang in the hall. The Watchtower conductor has a column only in a
+ * from it is left out, as the page may hang in the hall. A livestream from the
+ * branch office shows its title and who says the two prayers. The Watchtower conductor has a column only in a
  * congregation that has a regular one. The page keeps to the schedule: the
  * congregation's name, the months, and the table. While something on it waits to
  * be published, every page says so at the top.
@@ -43,7 +44,7 @@ final class Public_Talk_Schedule_Export {
 	private const MAX_TEXT_CHARS = 120;
 
 	/** What Public_Talks::between() says waits (`draftRoles`) and this page prints; a host is not on it. */
-	private const PRINTED_ROLES = array( 'speaker', 'chairman', 'watchtowerReader' );
+	private const PRINTED_ROLES = array( 'speaker', 'chairman', 'watchtowerReader', 'openingPrayer', 'closingPrayer' );
 
 	/**
 	 * Build the PDF for the months starting at one month.
@@ -302,6 +303,17 @@ final class Public_Talk_Schedule_Export {
 		$cells = array( $day->format( 'D j M' ), '', '', '', '', '' );
 		if ( $cancelled ) {
 			$cells[1] = '' === $reason ? 'Cancelled' : $reason;
+		} elseif ( null !== $talk && Public_Talks::is_livestream( $talk ) ) {
+			$title    = self::text( (string) ( $talk['title'] ?? '' ) );
+			$cells[1] = implode(
+				"\n",
+				array(
+					'' === $title ? Public_Talks::LIVESTREAM_TITLE : $title,
+					rtrim( 'Opening prayer: ' . self::text( (string) ( $talk['openingPrayerName'] ?? '' ) ) ),
+					rtrim( 'Closing prayer: ' . self::text( (string) ( $talk['closingPrayerName'] ?? '' ) ) ),
+				)
+			);
+			$cells[2] = 'Livestream';
 		} elseif ( null !== $talk ) {
 			$title    = self::text( (string) ( $talk['title'] ?? '' ) );
 			$number   = $talk['talkNumber'] ?? null;
@@ -332,7 +344,7 @@ final class Public_Talk_Schedule_Export {
 	 * Whether one of some parts of a talk waits to be published.
 	 *
 	 * @param array<string,mixed> $talk  Public_Talks shape.
-	 * @param string[]            $roles Which parts: speaker (the talk itself), chairman, watchtowerReader.
+	 * @param string[]            $roles Which parts: speaker (the talk itself), chairman, watchtowerReader, openingPrayer, closingPrayer.
 	 */
 	private static function waits( array $talk, array $roles ): bool {
 		return array() !== array_intersect( $roles, (array) ( $talk['draftRoles'] ?? array() ) );

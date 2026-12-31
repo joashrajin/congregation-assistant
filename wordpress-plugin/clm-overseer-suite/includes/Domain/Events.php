@@ -331,7 +331,7 @@ final class Events {
 			Db::clear_error();
 			$talks = $wpdb->get_results(
 				$wpdb->prepare(
-					"SELECT id,date,is_local FROM %i WHERE status <> 'cancelled' AND date BETWEEN %s AND %s ORDER BY date,id LIMIT 100",
+					"SELECT id,date,kind,is_local FROM %i WHERE status <> 'cancelled' AND date BETWEEN %s AND %s ORDER BY date,id LIMIT 100",
 					Tables::name( 'public_talks' ),
 					$from,
 					$to
@@ -341,6 +341,7 @@ final class Events {
 			if ( Db::has_error() || ! is_array( $talks ) ) {
 				return $event;
 			}
+			$streams  = array_values( array_filter( $talks, array( Public_Talks::class, 'is_livestream' ) ) );
 			$parts    = Weekend_Meetings::talks_not_held( $talks );
 			$wanted   = $visit ? Weekend_Meetings::SPEAKER_ONLY : Weekend_Meetings::WHOLE_MEETING;
 			$talks    = array_filter( $talks, static fn( array $talk ): bool => ( $parts[ (string) $talk['id'] ] ?? null ) === $wanted );
@@ -349,6 +350,16 @@ final class Events {
 		} catch ( \Throwable ) {
 			// The event is saved, and the list of talks says it too.
 			return $event;
+		}
+		if ( array() !== $streams && count( $talks ) === ( $visit ? 0 : count( $streams ) ) ) {
+			return $event + array(
+				'talkNotice' => sprintf(
+					$visit
+						? 'A livestream from the branch office is planned for %s, so the circuit overseer gives no public talk that day. If he does, change the livestream to a public talk.'
+						: 'A livestream from the branch office is planned for %s. The weekend meeting is cancelled, so its two prayers fall away.',
+					self::spoken_date( (string) $streams[0]['date'] )
+				),
+			);
 		}
 		if ( array() === $planned ) {
 			return $event;

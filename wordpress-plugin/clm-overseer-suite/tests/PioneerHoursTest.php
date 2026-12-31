@@ -1597,7 +1597,7 @@ final class PioneerHoursTest extends TestCase {
 
 	public function test_the_table_is_part_of_the_schema(): void {
 		self::assertSame( 'wp_clm_pioneer_hours', Installer::table( 'pioneer_hours' ) );
-		self::assertSame( '1.0.93', Installer::SCHEMA_VERSION );
+		self::assertSame( '1.0.94', Installer::SCHEMA_VERSION );
 		$installer = (string) file_get_contents( dirname( __DIR__ ) . '/src/Installer.php' );
 		self::assertSame( 1, preg_match( "/CREATE TABLE \\{\\\$tables\\['pioneer_hours'\\]\\} \\((.*?)\\) \\\$collate;/s", $installer, $table ) );
 		$columns = array_values( array_filter( array_map( 'trim', explode( "\n", $table[1] ) ) ) );

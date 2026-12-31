@@ -2835,7 +2835,8 @@ final class Web_Push {
 
 		$talk_rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT id, date, draft_roles, speaker_participant_id, chairman_participant_id, watchtower_reader_participant_id
+				"SELECT id, date, draft_roles, speaker_participant_id, chairman_participant_id, watchtower_reader_participant_id,
+				        opening_prayer_participant_id, closing_prayer_participant_id
 				 FROM %i
 				 WHERE date IN (%s, %s) AND status <> 'cancelled'",
 				Tables::name( 'public_talks' ),
@@ -2852,7 +2853,7 @@ final class Web_Push {
 					continue;
 				}
 				$waiting = explode( ',', (string) ( $r['draft_roles'] ?? '' ) );
-				foreach ( array_diff( array( 'speaker', 'chairman', 'watchtower_reader' ), $waiting ) as $role ) {
+				foreach ( array_diff( array( 'speaker', 'chairman', 'watchtower_reader', 'opening_prayer', 'closing_prayer' ), $waiting ) as $role ) {
 					$pid = (string) ( $r[ $role . '_participant_id' ] ?? '' );
 					if ( '' !== $pid && ( 'speaker' !== $role || null === $parts ) ) {
 						$assigned[ $pid ] = true;

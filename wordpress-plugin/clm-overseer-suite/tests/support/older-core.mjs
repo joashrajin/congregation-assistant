@@ -8,7 +8,7 @@
  */
 import { readFile } from 'node:fs/promises';
 
-/** What ./core gained when the shared web UI builders moved into it, what draws the Overview and More since, the drafts of the schedules, the groups that take turns, and the request to look at the family's emergency info. */
+/** What ./core gained when the shared web UI builders moved into it, what draws the Overview and More since, the drafts of the schedules, the groups that take turns, the request to look at the family's emergency info, and the weekends with a livestream. */
 export const SHARED_UI_BUILDER_EXPORTS = Object.freeze([
 	'COMING_UP_FIRST',
 	'DRAFT_BADGE',
@@ -70,6 +70,7 @@ export const SHARED_UI_BUILDER_EXPORTS = Object.freeze([
 	'parseScheduleDraftDetail',
 	'parseScheduleDrafts',
 	'parseTalkDraftRoles',
+	'parseTalkLivestream',
 	'parseUnpublishedMonths',
 	'personalTerritoryCardTitle',
 	'personalTerritoryDetailSection',
@@ -98,6 +99,7 @@ export const SHARED_UI_BUILDER_EXPORTS = Object.freeze([
 	'shepherdingVisitorPicker',
 	'shepherdingVisitorText',
 	'specialTerritoryTypeLabel',
+	'talkRowWithoutLegacyWords',
 	'territoryTypeBadge',
 	'territoryTypeFilterBar',
 	'topNoticeSnippet',

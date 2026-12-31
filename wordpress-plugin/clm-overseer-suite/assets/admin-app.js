@@ -7128,7 +7128,7 @@
 		if (!checklist.blockers.length) {
 			return node('section', { class: 'clm-move-out-section is-clear' }, [
 				node('h3', { text: 'Nothing to reassign first' }),
-				p(`No duties were found after ${checklist.leaveDateText} in: group overseer and assistant, midweek meeting parts, the support roster, the service schedule, public talks (speaker, chairman and Watchtower reader) and hosting visiting speakers.`)
+				p(`No duties were found after ${checklist.leaveDateText} in: group overseer and assistant, midweek meeting parts, the support roster, the service schedule, public talks (speaker, chairman, Watchtower reader and the prayers at a livestream) and hosting visiting speakers.`)
 			]);
 		}
 		return node('section', { class: 'clm-move-out-section is-blocked' }, [
@@ -13678,9 +13678,16 @@
 		void loadForDate(dateControl.value);
 	}
 
+	/** Whether a row of public talks is a livestream from the branch office: a title and two prayers, and nothing of a talk. */
+	function isLivestream(talk) {
+		return talk?.kind === 'livestream';
+	}
+
 	/** [prefill] is what a new talk starts with: date, isLocal, speakerName and title. Nothing is saved until the dialog is. */
 	function talkDialog(row, candidates, refresh, outlineState = { ok: true, outlines: [], error: null }, prefill = {}) {
-		const start = row || prefill;
+		const wasLivestream = isLivestream(row);
+		// A livestream has no talk to start from, should it become one.
+		const start = wasLivestream ? { date: row.date, title: '' } : row || prefill;
 		const initialOutlines = Array.isArray(outlineState)
 			? { ok: true, outlines: outlineState, error: null }
 			: {
@@ -13694,14 +13701,29 @@
 			localSpeakers: [...(candidates?.localSpeakers || [])],
 			sundayChairmen: [...(candidates?.sundayChairmen || [])],
 			watchtowerReaders: [...(candidates?.watchtowerReaders || [])],
-			hospitalityHosts: [...(candidates?.hospitalityHosts || [])]
+			hospitalityHosts: [...(candidates?.hospitalityHosts || [])],
+			weekendPrayers: [...(candidates?.weekendPrayers || [])]
 		};
 		const labels = new Map();
+		if (row?.openingPrayerParticipantId) labels.set(String(row.openingPrayerParticipantId), talkAssigneeBaseLabel(row.openingPrayerName));
+		if (row?.closingPrayerParticipantId) labels.set(String(row.closingPrayerParticipantId), talkAssigneeBaseLabel(row.closingPrayerName));
 		if (row?.speakerParticipantId) labels.set(String(row.speakerParticipantId), talkAssigneeBaseLabel(row.speakerName));
 		if (row?.chairmanParticipantId) labels.set(String(row.chairmanParticipantId), talkAssigneeBaseLabel(row.chairmanName));
 		if (row?.watchtowerReaderParticipantId) labels.set(String(row.watchtowerReaderParticipantId), talkAssigneeBaseLabel(row.watchtowerReaderName));
 		if (row?.hospitalityHostId) labels.set(String(row.hospitalityHostId), talkAssigneeBaseLabel(row.hospitalityHost));
 		const localModeControl = select('isLocal', [['1', 'Local speaker'], ['0', 'Visiting speaker']], start.isLocal === false ? '0' : '1');
+		const kindControl = select('kind', [['talk', 'Public talk'], ['livestream', 'Livestream from the branch office']], wasLivestream ? 'livestream' : 'talk');
+		// The two prayers and the title of a livestream have no name in the form: the save adds them itself.
+		const livestreamTitleControl = node('input', { type: 'text', maxlength: 200, value: wasLivestream ? row.title || '' : '' });
+		const prayerControls = ['openingPrayer', 'closingPrayer'].map((role) => {
+			const control = select(
+				'',
+				talkCandidateOptions(candidatePools.weekendPrayers, row?.[`${role}ParticipantId`], row?.[`${role}Name`]),
+				row?.[`${role}ParticipantId`] || ''
+			);
+			control.removeAttribute('name');
+			return control;
+		});
 		const localSpeakerControl = select(
 			'speakerParticipantId',
 			talkCandidateOptions(candidatePools.localSpeakers, row?.speakerParticipantId, row?.speakerName, new Set(), 'Choose local elder or ministerial servant'),
@@ -13825,7 +13847,8 @@
 			if (dateDiffersFromOriginal()) {
 				messages.push('Date changed.');
 			}
-			if (!speakerCoreMatchesOriginal()) {
+			// The livestream had no speaker whose media and hospitality could go.
+			if (!wasLivestream && !speakerCoreMatchesOriginal()) {
 				messages.push('Speaker changed. Media and hospitality were cleared for the new speaker; set them again if they apply.');
 			}
 			if (!messages.length) {
@@ -13886,6 +13909,11 @@
 			rememberLabel(chairmanControl);
 			rememberLabel(readerControl);
 			rememberLabel(hospitalityHostControl);
+			prayerControls.forEach(rememberLabel);
+			const prayerIds = prayerControls.map((control) => String(control.value || ''));
+			prayerControls.forEach((control, index) => {
+				replaceTalkCandidateOptions(control, candidatePools.weekendPrayers, prayerIds[index], labels.get(prayerIds[index]), new Set([prayerIds[1 - index]].filter(Boolean)), 'Unassigned');
+			});
 			const local = localModeControl.value === '1';
 			const speakerId = local ? String(localSpeakerControl.value || '') : '';
 			const chairmanId = String(chairmanControl.value || '');
@@ -13919,6 +13947,7 @@
 			resetSpeakerBoundFields();
 			assignmentChanged(localSpeakerControl);
 		});
+		prayerControls.forEach((control) => control.addEventListener('change', syncAssignmentOptions));
 		chairmanControl.addEventListener('change', () => assignmentChanged(chairmanControl));
 		readerControl.addEventListener('change', () => assignmentChanged(readerControl));
 		speakerNameControl.addEventListener('change', resetSpeakerBoundFields);
@@ -14061,13 +14090,8 @@
 			syncOutlineRepeatWarning();
 		};
 		renderOutlineState(initialOutlines);
-		const content = div({ class: 'clm-talk-dialog' }, [
-			scheduleResetNotice,
+		const talkOnly = [
 			talkSection('Talk', [
-				div({ class: 'clm-form-grid' }, [
-					field('Date', dateControl),
-					field('Status', statusControl)
-				]),
 				outlineErrorSlot,
 				titleRow,
 				div({}, [
@@ -14101,7 +14125,59 @@
 					p(`Only for a talk on the ${weekendDay}. Each list shows the brothers approved and free on the date; changing the date refreshes it.`, 'clm-muted'),
 					refreshChoicesButton
 				])
+			])
+		];
+		const livestreamOnly = [
+			talkSection('Livestream', [
+				field('Title', livestreamTitleControl),
+				p('Left empty, it is called like the special event of that day.', 'clm-muted'),
+				div({ class: 'clm-form-grid' }, [
+					field('Opening prayer', prayerControls[0]),
+					field('Closing prayer', prayerControls[1])
+				]),
+				p(`Only on a ${weekendDay}. The lists show the brothers approved for prayer and free on the date. There is no speaker, chairman, Watchtower conductor or reader that day.`, 'clm-muted')
+			])
+		];
+		// Always there, empty or not, so that a screen reader reads what is added to it.
+		const kindChangeStatus = div({ role: 'status', 'aria-live': 'polite' });
+		const applyKind = () => {
+			const livestream = kindControl.value === 'livestream';
+			// A hidden box that is not switched off could still stop the form from being saved.
+			for (const [sections, shown] of [[talkOnly, !livestream], [livestreamOnly, livestream]]) {
+				for (const section of sections) {
+					section.hidden = !shown;
+					section.disabled = !shown;
+				}
+			}
+			for (const option of statusControl.options) {
+				option.disabled = livestream && !['planned', 'cancelled'].includes(option.value);
+			}
+			if (livestream && statusControl.value !== 'cancelled') {
+				desiredStatus = 'planned';
+				statusControl.value = 'planned';
+			}
+			if (livestream) scheduleResetNotice.hidden = true;
+			else syncScheduleResetNotice();
+			const words = !row || livestream === wasLivestream
+				? ''
+				: livestream
+					? `Saving removes the speaker, chairman, Watchtower reader and hospitality of this talk${watchtowerConductorsEnabled ? ', and nobody conducts the Watchtower study that day' : ''}. Tell a visiting speaker yourself.`
+					: 'Saving removes the two prayers of this livestream.';
+			kindChangeStatus.replaceChildren(...(words ? [p(words, 'notice notice-warning inline clm-inline-note')] : []));
+		};
+		kindControl.addEventListener('change', applyKind);
+		const content = div({ class: 'clm-talk-dialog' }, [
+			scheduleResetNotice,
+			talkSection('Weekend', [
+				field('Programme', kindControl),
+				div({ class: 'clm-form-grid' }, [
+					field('Date', dateControl),
+					field('Status', statusControl)
+				])
 			]),
+			kindChangeStatus,
+			...livestreamOnly,
+			...talkOnly,
 			field('Notes', node('textarea', { name: 'notes', maxlength: 2000, rows: 3 }, row?.notes || ''))
 		]);
 		let candidateRequest = 0;
@@ -14125,6 +14201,7 @@
 			chairmanControl.setAttribute('aria-busy', 'true');
 			readerControl.setAttribute('aria-busy', 'true');
 			hospitalityHostControl.setAttribute('aria-busy', 'true');
+			prayerControls.forEach((control) => control.setAttribute('aria-busy', 'true'));
 			try {
 				const talkId = row?.id ? `&talkId=${encodeURIComponent(row.id)}` : '';
 				const updated = await api(`talk-assignment-candidates?date=${encodeURIComponent(date)}${talkId}`);
@@ -14133,14 +14210,16 @@
 					localSpeakers: [...(updated?.localSpeakers || [])],
 					sundayChairmen: [...(updated?.sundayChairmen || [])],
 					watchtowerReaders: [...(updated?.watchtowerReaders || [])],
-					hospitalityHosts: [...(updated?.hospitalityHosts || [])]
+					hospitalityHosts: [...(updated?.hospitalityHosts || [])],
+					weekendPrayers: [...(updated?.weekendPrayers || [])]
 				};
 				if (String(row?.date || '') !== date) {
 					const pools = [
 						[localSpeakerControl, candidatePools.localSpeakers],
 						[chairmanControl, candidatePools.sundayChairmen],
 						[readerControl, candidatePools.watchtowerReaders],
-						[hospitalityHostControl, candidatePools.hospitalityHosts]
+						[hospitalityHostControl, candidatePools.hospitalityHosts],
+						...prayerControls.map((control) => [control, candidatePools.weekendPrayers])
 					];
 					let cleared = false;
 					for (const [control, pool] of pools) {
@@ -14158,7 +14237,7 @@
 				syncAssignmentOptions();
 			} catch (error) {
 				if (request === candidateRequest && dateControl.isConnected) {
-					candidatePools = { localSpeakers: [], sundayChairmen: [], watchtowerReaders: [], hospitalityHosts: [] };
+					candidatePools = { localSpeakers: [], sundayChairmen: [], watchtowerReaders: [], hospitalityHosts: [], weekendPrayers: [] };
 					candidateRefreshFailed = true;
 					syncAssignmentOptions();
 					notice(`${error.message} Existing choices were retained, but saving is blocked until the date refresh succeeds.`, 'error');
@@ -14170,6 +14249,7 @@
 					chairmanControl.removeAttribute('aria-busy');
 					readerControl.removeAttribute('aria-busy');
 					hospitalityHostControl.removeAttribute('aria-busy');
+					prayerControls.forEach((control) => control.removeAttribute('aria-busy'));
 				}
 			}
 		};
@@ -14183,11 +14263,34 @@
 			conductorField.load(String(dateControl.value || ''));
 			syncOutlineOptionLabels();
 			syncOutlineRepeatWarning();
+			if (kindControl.value === 'livestream') scheduleResetNotice.hidden = true;
 			refreshTalkCandidates().catch((error) => notice(error.message, 'error'));
 		});
-		openDialog(row ? 'Edit public talk' : 'Add public talk', content, async (form) => {
+		applyKind();
+		openDialog(wasLivestream ? 'Edit livestream' : row ? 'Edit public talk' : 'Add public talk', content, async (form) => {
 			if (candidateRefreshPending || candidateRefreshFailed) {
 				throw new Error('Wait for the assignment choices to refresh successfully before saving.');
+			}
+			if (kindControl.value === 'livestream') {
+				if (!isWeekendMeetingDate(String(dateControl.value || ''))) {
+					throw new Error(`A livestream can only be planned on the configured ${meetingDayLabel('weekend')}.`);
+				}
+				const { notes } = formJson(form);
+				await api(row ? `talks/${encodeURIComponent(row.id)}` : 'talks', {
+					method: row ? 'PUT' : 'POST',
+					body: JSON.stringify({
+						kind: 'livestream',
+						date: dateControl.value,
+						status: statusControl.value,
+						title: livestreamTitleControl.value.trim(),
+						openingPrayerParticipantId: prayerControls[0].value || null,
+						closingPrayerParticipantId: prayerControls[1].value || null,
+						notes,
+						...(row ? { expectedVersion: Number(row.rowVersion) } : {})
+					})
+				});
+				await refresh();
+				return;
 			}
 			const local = localModeControl.value === '1';
 			const speakerId = local ? String(localSpeakerControl.value || '') : '';
@@ -14431,19 +14534,31 @@
 	}
 
 	async function deleteTalk(talk) {
+		const livestream = isLivestream(talk);
 		if (!(await openConfirmDialog({
-			title: 'Delete public talk?',
-			message: `Permanently delete the talk “${talk.title || talk.date}”, its invitations, confirmation, and private media? This cannot be undone.`,
-			confirmLabel: 'Delete talk',
+			title: livestream ? 'Delete livestream?' : 'Delete public talk?',
+			message: livestream
+				? `Permanently delete the livestream “${talk.title || talk.date}” and its two prayers? This cannot be undone.`
+				: `Permanently delete the talk “${talk.title || talk.date}”, its invitations, confirmation, and private media? This cannot be undone.`,
+			confirmLabel: livestream ? 'Delete livestream' : 'Delete talk',
 			danger: true
 		}))) return;
 		await api(`talks/${encodeURIComponent(talk.id)}`, { method: 'DELETE' });
-		notice('Public talk deleted.');
+		notice(livestream ? 'Livestream deleted.' : 'Public talk deleted.');
 		await renderTalks();
 	}
 
 	// The speaker, marked when visiting with their congregation, plus what the speaker needs.
 	function talkSpeakerCell(talk) {
+		if (isLivestream(talk)) {
+			return div({ class: 'clm-talk-speaker' }, [
+				...talkRoleName(talk, 'speaker', badge('Livestream', '')),
+				...[['openingPrayer', 'Opening prayer'], ['closingPrayer', 'Closing prayer']].map(([role, label]) => node('p', {}, [
+					`${label}: `,
+					...talkRoleName(talk, role, talk[`${role}Name`] || 'Unassigned')
+				]))
+			]);
+		}
 		const visiting = talk.isLocal === false;
 		const hospitalityGroups = Array.isArray(talk.hospitalityGroups) ? talk.hospitalityGroups.filter((label) => typeof label === 'string') : [];
 		const details = [
@@ -14461,7 +14576,7 @@
 		]);
 	}
 
-	/** Somebody of a talk, marked while he waits to be published. `role`: speaker (the talk itself), chairman, watchtowerReader or host. */
+	/** Somebody of a talk, marked while he waits to be published. `role`: speaker (the talk itself), chairman, watchtowerReader, host, openingPrayer or closingPrayer. */
 	function talkRoleName(talk, role, name) {
 		return Array.isArray(talk.draftRoles) && talk.draftRoles.includes(role) ? [name, ' ', draftBadge()] : [name];
 	}
@@ -14480,7 +14595,7 @@
 				field('Year', input('year', now.getFullYear(), 'number', { min: 2000, max: 2200, required: true })),
 				field('Months', select('months', [[1, '1 month'], [2, '2 months'], [3, '3 months']], 1, { required: true }))
 			]),
-			p('A PDF with every weekend meeting in those months: the talk, speaker, song, chairman and Watchtower reader. It is not stored in the Media Library.', 'clm-muted'),
+			p('A PDF with every weekend meeting in those months: the talk, speaker, song, chairman and Watchtower reader, or the two prayers of a livestream. It is not stored in the Media Library.', 'clm-muted'),
 			watchtowerConductorsEnabled ? p('It also names the Watchtower conductor.', 'clm-muted') : null
 		]);
 		openDialog('Export public talk schedule', content, async (form) => {
@@ -14560,7 +14675,7 @@
 			if (conductor.needed) return badge('Conductor needed', 'sensitive');
 			return conductor.draft === true ? node('span', {}, [conductor.name, ' ', draftBadge()]) : conductor.name;
 		};
-		const roleCell = (talk, role, name) => node('span', {}, talkRoleName(talk, role, name || 'Unassigned'));
+		const roleCell = (talk, role, name) => isLivestream(talk) ? '—' : node('span', {}, talkRoleName(talk, role, name || 'Unassigned'));
 		// The circuit overseer's own talk has its title and his name from Special events, as publishers and the PDF have them.
 		const asShown = (talk) => {
 			const visit = byDate.get(talk.date)?.circuitVisit;

@@ -49,7 +49,7 @@ final class SundayAssignmentFoundationTest extends TestCase {
 		self::assertSame( '0', $participants['is_approved_what_would_you_say']['default'] );
 		self::assertFalse( $participants['is_approved_what_would_you_say']['nullable'] );
 		self::assertTrue( $participants['is_approved_what_would_you_say']['unsigned'] );
-		foreach ( array( 'chairman_participant_id', 'watchtower_reader_participant_id' ) as $column ) {
+		foreach ( array( 'chairman_participant_id', 'watchtower_reader_participant_id', 'opening_prayer_participant_id', 'closing_prayer_participant_id' ) as $column ) {
 			self::assertTrue( $talks['columnContracts'][ $column ]['nullable'] );
 			self::assertSame(
 				array( 'unique' => false, 'columns' => array( $column ) ),
@@ -59,7 +59,7 @@ final class SundayAssignmentFoundationTest extends TestCase {
 
 		$source = (string) file_get_contents( dirname( __DIR__ ) . '/src/Installer.php' );
 		self::assertMatchesRegularExpression(
-			"/'public_talks'\\s+=> array\\( 'id', 'speaker_participant_id', 'chairman_participant_id', 'watchtower_reader_participant_id', 'speaker_payload_key_id', 'media_id', 'confirmation_key_id', 'outline_id', 'visiting_speaker_id' \\)/",
+			"/'public_talks'\\s+=> array\\( 'id', 'speaker_participant_id', 'chairman_participant_id', 'watchtower_reader_participant_id', 'opening_prayer_participant_id', 'closing_prayer_participant_id', 'speaker_payload_key_id', 'media_id', 'confirmation_key_id', 'outline_id', 'visiting_speaker_id' \\)/",
 			$source
 		);
 	}
@@ -201,7 +201,7 @@ final class SundayAssignmentFoundationTest extends TestCase {
 
 	public function test_participant_dependencies_cover_every_public_talk_role(): void {
 		$source = (string) file_get_contents( dirname( __DIR__ ) . '/includes/Domain/Participants.php' );
-		foreach ( array( 'speaker_participant_id', 'chairman_participant_id', 'watchtower_reader_participant_id' ) as $column ) {
+		foreach ( array( 'speaker_participant_id', 'chairman_participant_id', 'watchtower_reader_participant_id', 'opening_prayer_participant_id', 'closing_prayer_participant_id' ) as $column ) {
 			self::assertGreaterThanOrEqual( 2, substr_count( $source, "array( 'public_talks', '{$column}' )" ) );
 		}
 		self::assertStringContainsString( 'is_approved_sunday_chairman', $source );

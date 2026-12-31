@@ -62,6 +62,10 @@ final class Weekend_Meetings {
 	 */
 	public static function visits( array $dates, bool $with_drafts = false ): array {
 		$visits = self::visit_programmes( $dates );
+		if ( array() !== $visits ) {
+			// With a livestream from the branch office that weekend he gives no talk.
+			$visits = array_diff_key( $visits, Public_Talks::livestream_dates( array_map( 'strval', array_keys( $visits ) ), $with_drafts ) );
+		}
 		foreach ( self::overseer_talks( $visits, $with_drafts ) as $date => $talk ) {
 			$visits[ $date ]['talkId'] = $talk['id'];
 			// His title may have been typed there and not in Special events.

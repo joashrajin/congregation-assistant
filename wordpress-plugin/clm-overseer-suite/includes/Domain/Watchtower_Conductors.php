@@ -63,8 +63,9 @@ final class Watchtower_Conductors {
 	 * Who conducts on some weekend dates, whatever else is planned for them.
 	 *
 	 * Dates that are no weekend meeting date, weekends whose meeting an event
-	 * cancels, and days before the congregation had a regular conductor are left
-	 * out. So is a weekend that is over and had no conductor.
+	 * cancels or that has a livestream from the branch office, and days before
+	 * the congregation had a regular conductor are left out. So is a weekend that
+	 * is over and had no conductor.
 	 *
 	 * @param string[] $dates       Dates (Y-m-d).
 	 * @param bool     $with_talks  Whether being the chairman or the reader counts; false to ask who would conduct.
@@ -95,6 +96,8 @@ final class Watchtower_Conductors {
 				$weekends[ (string) $date ] = (string) $state['start'];
 			}
 		}
+		// A livestream from the branch office has no Watchtower study of our own.
+		$weekends = array_diff_key( $weekends, Public_Talks::livestream_dates( array_map( 'strval', array_keys( $weekends ) ), $with_drafts ) );
 		if ( array() === $weekends ) {
 			return array();
 		}
@@ -867,6 +870,61 @@ final class Watchtower_Conductors {
 	}
 
 	/**
+	 * Who conducts on some dates to come, as everyone sees it.
+	 *
+	 * @param string[] $dates Dates (Y-m-d).
+	 * @return array<string,string> Participant id by date, '' for nobody.
+	 */
+	public static function ids_on( array $dates ): array {
+		$today = Input::today();
+		$dates = array_values( array_unique( array_filter( array_map( 'strval', $dates ), static fn( string $date ): bool => $date >= $today ) ) );
+		$now   = array() === $dates ? array() : self::for_dates( $dates );
+		$ids   = array();
+		foreach ( $dates as $date ) {
+			$ids[ $date ] = (string) ( $now[ $date ]['participantId'] ?? '' );
+		}
+		return $ids;
+	}
+
+	/**
+	 * Who loses the Watchtower study to a livestream that waits, for its line in
+	 * the draft: Publish tells him, and whoever has no app is told by hand.
+	 *
+	 * @param string[] $dates Dates (Y-m-d) of livestreams that wait.
+	 * @return array<string,array{context:string,tells:list<string>,replaces:string,replacesName:string,replacesLabel:string}> By date; none where nobody conducts now.
+	 */
+	public static function replaced_on( array $dates ): array {
+		$out = array();
+		foreach ( array() === $dates ? array() : self::for_dates( array_map( 'strval', $dates ) ) as $date => $conductor ) {
+			$id = (string) $conductor['participantId'];
+			if ( '' !== $id ) {
+				$out[ (string) $date ] = array(
+					'context'       => $conductor['name'] . ' does not conduct that day',
+					'tells'         => array( $id ),
+					'replaces'      => $id,
+					'replacesName'  => (string) $conductor['name'],
+					'replacesLabel' => self::LABEL,
+				);
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * The notices for whoever conducts now and did not, and the other way round.
+	 *
+	 * @param array<string,string> $before ids_on() before the change.
+	 * @return list<array{recipientId:string,kind:string,category:string,label:string,occurrenceDate:?string,previousDate:?string,context:string}>
+	 */
+	public static function events_since( array $before ): array {
+		$events = array();
+		foreach ( self::ids_on( array_map( 'strval', array_keys( $before ) ) ) as $date => $id ) {
+			array_push( $events, ...self::change_events( $before[ $date ], $id, (string) $date ) );
+		}
+		return $events;
+	}
+
+	/**
 	 * The notices for the brother who conducts now, and the one who no longer does.
 	 *
 	 * @param string $before Who conducted, or ''.
@@ -914,7 +972,7 @@ final class Watchtower_Conductors {
 		}
 		$conductor = self::for_dates( array( $date ), true, true )[ $date ] ?? null;
 		if ( null === $conductor ) {
-			throw new Domain_Error( 'There is no weekend meeting on that date, so nobody conducts the Watchtower study.', 409, 'conductor_no_meeting' );
+			throw new Domain_Error( 'There is no Watchtower study in our own hall on that date, so nobody conducts it.', 409, 'conductor_no_meeting' );
 		}
 		return $conductor;
 	}

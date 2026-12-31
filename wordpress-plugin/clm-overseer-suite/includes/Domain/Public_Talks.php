@@ -33,15 +33,37 @@ final class Public_Talks {
 	private const INTERNAL_ASSIGNMENT_FIELDS = array(
 		'chairmanParticipantId'         => 'chairman_participant_id',
 		'watchtowerReaderParticipantId' => 'watchtower_reader_participant_id',
+	) + self::PRAYER_FIELDS;
+	private const PRAYER_FIELDS              = array(
+		'openingPrayerParticipantId' => 'opening_prayer_participant_id',
+		'closingPrayerParticipantId' => 'closing_prayer_participant_id',
 	);
 	private const SPEAKER_LABEL              = 'Public talk speaker';
 	private const HOST_LABEL                 = 'Hospitality host';
+	/** A weekend with a public talk and the Watchtower study: what a row without a kind is. */
+	public const TALK = 'talk';
+
+	/**
+	 * A weekend whose programme comes by livestream from the branch office
+	 * (since plugin 0.1.337). It is a row of public talks, so that its date is
+	 * taken, but nobody speaks, chairs, conducts or reads: two brothers pray.
+	 */
+	public const LIVESTREAM = 'livestream';
+
+	/** What a livestream is called when it has no title and no special event names it. */
+	public const LIVESTREAM_TITLE = 'Livestream from the branch office';
+
+	/** Why an app or page that shows a livestream as a talk cannot change it. */
+	public const LIVESTREAM_HAS_PRAYERS_ONLY = 'That weekend has a livestream from the branch office, with only an opening and a closing prayer. Change it in WordPress or in the web app, or update this app.';
+
 	/** The names of a talk that can wait to be published: as draft_roles keeps them, in its order, and as the consoles and apps call them. */
 	private const DRAFT_ROLES = array(
 		'speaker'           => 'speaker',
 		'chairman'          => 'chairman',
 		'watchtower_reader' => 'watchtowerReader',
 		'hospitality_host'  => 'host',
+		'opening_prayer'    => 'openingPrayer',
+		'closing_prayer'    => 'closingPrayer',
 	);
 	/** Most talks that may wait to be published in the months asked for. */
 	private const MAX_DRAFTS = 2000;
@@ -60,11 +82,75 @@ final class Public_Talks {
 	}
 
 	/**
+	 * Whether a row is a livestream from the branch office and not a talk.
+	 *
+	 * @param array<string,mixed> $row Talk row, or the values of one.
+	 */
+	public static function is_livestream( array $row ): bool {
+		return self::LIVESTREAM === ( $row['kind'] ?? self::TALK );
+	}
+
+	/**
+	 * What a livestream is called.
+	 *
+	 * @param array<string,mixed> $row Talk row.
+	 */
+	private static function livestream_title( array $row ): string {
+		$title = trim( (string) ( $row['title'] ?? '' ) );
+		return '' === $title ? self::LIVESTREAM_TITLE : $title;
+	}
+
+	/**
+	 * Which of these dates have a livestream instead of a talk and the
+	 * Watchtower study.
+	 *
+	 * @param string[] $dates       Dates (Y-m-d).
+	 * @param bool     $with_drafts Whether one that waits to be published counts.
+	 * @return array<string,true>
+	 * @throws \RuntimeException When the talks cannot be read safely.
+	 */
+	public static function livestream_dates( array $dates, bool $with_drafts = false ): array {
+		global $wpdb;
+		$dates = array_values( array_unique( array_map( 'strval', $dates ) ) );
+		$out   = array();
+		foreach ( array_chunk( $dates, 500 ) as $chunk ) {
+			Db::clear_error();
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT date,kind,draft_roles FROM %i WHERE kind = %s AND status <> 'cancelled' AND date IN (" . implode( ',', array_fill( 0, count( $chunk ), '%s' ) ) . ')', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Only placeholders are joined.
+					...array( Tables::name( 'public_talks' ), self::LIVESTREAM, ...$chunk )
+				),
+				ARRAY_A
+			);
+			if ( Db::has_error() || ! is_array( $rows ) ) {
+				throw new \RuntimeException( 'The livestreams could not be read safely.' );
+			}
+			foreach ( $rows as $row ) {
+				if ( self::is_livestream( $row ) && ( $with_drafts || ! self::role_waits( $row, 'speaker' ) ) ) {
+					$out[ (string) $row['date'] ] = true;
+				}
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * The name of somebody joined to a talk row, or null for nobody.
+	 *
+	 * @param array<string,mixed> $row  Talk row with the joined names.
+	 * @param string              $role chairman, watchtower_reader, opening_prayer or closing_prayer.
+	 */
+	private static function joined_name( array $row, string $role ): ?string {
+		$name = trim( (string) ( $row[ $role . '_first_name' ] ?? '' ) . ' ' . (string) ( $row[ $role . '_last_name' ] ?? '' ) );
+		return '' === $name ? null : $name;
+	}
+
+	/**
 	 * Whether one name of a talk waits to be published. An empty place does not,
 	 * except the speaker's, which stands for the talk itself.
 	 *
 	 * @param array<string,mixed> $row  Talk row with draft_roles, and with the names if they are at hand.
-	 * @param string              $role speaker, chairman, watchtower_reader or hospitality_host.
+	 * @param string              $role speaker, chairman, watchtower_reader, hospitality_host, opening_prayer or closing_prayer.
 	 */
 	public static function role_waits( array $row, string $role ): bool {
 		return in_array( $role, explode( ',', (string) ( $row['draft_roles'] ?? '' ) ), true )
@@ -75,7 +161,7 @@ final class Public_Talks {
 	 * Which names of a talk wait to be published, as the consoles and apps call them.
 	 *
 	 * @param array<string,mixed> $row Talk row with draft_roles.
-	 * @return list<string> Of speaker, chairman, watchtowerReader and host.
+	 * @return list<string> Of speaker, chairman, watchtowerReader, host, openingPrayer and closingPrayer.
 	 */
 	private static function draft_role_names( array $row ): array {
 		return array_values( array_filter( self::DRAFT_ROLES, static fn( string $role ): bool => self::role_waits( $row, $role ), ARRAY_FILTER_USE_KEY ) );
@@ -85,13 +171,17 @@ final class Public_Talks {
 	 * Whether nothing of a talk is published, so that for publishers it does not
 	 * exist: the talk itself waits, and so does everyone chosen for it.
 	 *
-	 * @param array<string,mixed> $row Talk row with draft_roles, the ids of its chairman and reader, and its host as hospitality_host_participant_id.
+	 * @param array<string,mixed> $row Talk row with draft_roles, the ids of its chairman, its reader and the brothers who pray, and its host as hospitality_host_participant_id.
 	 */
 	public static function is_hidden_from_publishers( array $row ): bool {
 		if ( ! self::role_waits( $row, 'speaker' ) ) {
 			return false;
 		}
-		foreach ( array( 'chairman', 'watchtower_reader', 'hospitality_host' ) as $role ) {
+		if ( self::is_livestream( $row ) ) {
+			// Its prayers alone would say that there is no talk that day.
+			return true;
+		}
+		foreach ( array_diff( array_keys( self::DRAFT_ROLES ), array( 'speaker' ) ) as $role ) {
 			if ( '' !== (string) ( $row[ $role . '_participant_id' ] ?? '' ) && ! self::role_waits( $row, $role ) ) {
 				return false;
 			}
@@ -126,7 +216,7 @@ final class Public_Talks {
 				)
 			);
 		}
-		foreach ( array( 'chairman', 'watchtower_reader' ) as $role ) {
+		foreach ( array( 'chairman', 'watchtower_reader', 'opening_prayer', 'closing_prayer' ) as $role ) {
 			if ( self::role_waits( $row, $role ) ) {
 				$row = array_merge( $row, array_fill_keys( array( $role . '_participant_id', $role . '_first_name', $role . '_last_name' ), null ) );
 			}
@@ -151,8 +241,12 @@ final class Public_Talks {
 		$month = Schedule_Drafts::month_of( (string) $after['date'] );
 		$roles = array();
 		foreach ( array_keys( self::DRAFT_ROLES ) as $role ) {
-			$now     = (string) ( $after[ $role . '_participant_id' ] ?? '' );
-			$waited  = null !== $before && self::role_waits( $before, $role );
+			$now    = (string) ( $after[ $role . '_participant_id' ] ?? '' );
+			$waited = null !== $before && self::role_waits( $before, $role )
+				// A livestream does not wait because auto-fill had chosen a speaker there, nor the other way round.
+				&& ( 'speaker' !== $role || self::is_livestream( $before ) === self::is_livestream( $after ) || Schedule_Drafts::waits( Schedule_Drafts::PUBLIC_TALKS, $month, false ) );
+			// Nobody sees a livestream that waits, so nobody is told of its prayers either.
+			$waited  = $waited || ( 'speaker' !== $role && self::is_livestream( $after ) && in_array( 'speaker', $roles, true ) );
 			$changed = null === $before || ( 'speaker' === $role ? ! in_array( self::speaker_key( $after ), array( '', self::speaker_key( $before ) ), true ) : (string) ( $before[ $role . '_participant_id' ] ?? '' ) !== $now );
 			if ( 'speaker' !== $role && '' === $now ) {
 				continue;
@@ -207,6 +301,7 @@ final class Public_Talks {
 		$talks    = self::waiting_talks( $from_month, $to_month );
 		$not_held = Weekend_Meetings::talks_not_held( $talks );
 		$picks    = array();
+		$losing   = Watchtower_Conductors::replaced_on( array_column( array_filter( $talks, array( self::class, 'is_livestream' ) ), 'date' ) );
 		foreach ( $talks as $row ) {
 			$id   = (string) $row['id'];
 			$date = (string) $row['date'];
@@ -216,8 +311,9 @@ final class Public_Talks {
 				}
 				$info    = self::role_info( $role, $row );
 				$visitor = 'speaker' === $role && 1 !== (int) $row['is_local'];
+				$stream  = 'speaker' === $role && self::is_livestream( $row );
 				$name    = match ( $role ) {
-					'speaker'          => (string) self::speaker_name_from_row( $row ),
+					'speaker'          => $stream ? self::livestream_title( $row ) : (string) self::speaker_name_from_row( $row ),
 					'hospitality_host' => trim( (string) $row['host_first_name'] . ' ' . (string) $row['host_last_name'] ),
 					default            => trim( (string) $row[ $role . '_first_name' ] . ' ' . (string) $row[ $role . '_last_name' ] ),
 				};
@@ -231,10 +327,10 @@ final class Public_Talks {
 					'participantId' => $visitor ? '' : (string) ( $row[ $role . '_participant_id' ] ?? '' ),
 					// The talk waits, also before somebody is chosen to give it.
 					'name'          => '' === $name && 'speaker' === $role ? 'No speaker yet' : $name,
-					'label'         => $visitor ? 'Public talk' : $info[0],
-					'context'       => $info[1],
+					'label'         => $stream ? 'Livestream' : ( $visitor ? 'Public talk' : $info[0] ),
+					'context'       => $stream ? (string) ( $losing[ $date ]['context'] ?? '' ) : $info[1],
 					'changedAt'     => (string) ( empty( $row['updated_at'] ) ? $row['created_at'] : $row['updated_at'] ),
-				);
+				) + ( $stream ? $losing[ $date ] ?? array() : array() );
 			}
 		}
 		return array_merge( $picks, Watchtower_Conductors::draft_picks( $from_month, $to_month ) );
@@ -253,13 +349,45 @@ final class Public_Talks {
 	 */
 	public static function publish_drafts( string $month ): array {
 		global $wpdb;
-		$events = Watchtower_Conductors::publish_drafts( $month );
-		foreach ( self::waiting_talks( $month, $month, true ) as $row ) {
+		$rows       = self::waiting_talks( $month, $month, true );
+		$conductors = Watchtower_Conductors::ids_on( array_column( array_filter( $rows, array( self::class, 'is_livestream' ) ), 'date' ) );
+		$events     = Watchtower_Conductors::publish_drafts( $month );
+		$told       = array_column( $events, 'occurrenceDate' );
+		foreach ( $rows as $row ) {
 			$id = (string) $row['id'];
 			Db::assert_write( $wpdb->update( Tables::name( 'public_talks' ), array( 'draft_roles' => '' ), array( 'id' => $id ), array( '%s' ), array( '%s' ) ), 'The public talks could not be published.' );
 			array_push( $events, ...self::events_for_held_talk( $id, self::talk_notification_events( $row, array_merge( $row, array( 'draft_roles' => '' ) ) ) ) );
 		}
+		array_push( $events, ...Watchtower_Conductors::events_since( array_diff_key( $conductors, array_flip( $told ) ) ) );
 		return $events;
+	}
+
+	/**
+	 * Who conducts now on the dates of a livestream that is saved, changed or
+	 * deleted: with it nobody does, and without it somebody does again.
+	 *
+	 * @param array<string,mixed>|null $before Row as it is now, or null.
+	 * @param array<string,mixed>|null $after  Row as it will be, or null.
+	 * @return array<string,string> For tell_conductors(), after the write.
+	 */
+	private static function conductors_beside_livestream( ?array $before, ?array $after ): array {
+		$dates = array();
+		foreach ( array_filter( array( $before, $after ) ) as $row ) {
+			if ( self::is_livestream( $row ) ) {
+				$dates[] = (string) $row['date'];
+			}
+		}
+		return Watchtower_Conductors::ids_on( $dates );
+	}
+
+	/**
+	 * Tell the Watchtower conductor that he has no part that day, or that he
+	 * has one again.
+	 *
+	 * @param array<string,string> $conductors conductors_beside_livestream().
+	 */
+	private static function tell_conductors( array $conductors ): void {
+		Notifications::queue_assignment_events( Watchtower_Conductors::events_since( $conductors ) );
 	}
 
 	/**
@@ -280,14 +408,18 @@ final class Public_Talks {
 		$select = 'SELECT t.*, h.participant_id AS hospitality_host_participant_id';
 		$from   = ' FROM %i t LEFT JOIN %i h ON h.talk_id = t.id';
 		if ( ! $for_update ) {
-			$tables  = array( ...$tables, ...array_fill( 0, 4, Tables::name( 'participants' ) ) );
+			$tables  = array( ...$tables, ...array_fill( 0, 6, Tables::name( 'participants' ) ) );
 			$select .= ', speaker.first_name AS linked_speaker_first_name, speaker.last_name AS linked_speaker_last_name,
 				chairman.first_name AS chairman_first_name, chairman.last_name AS chairman_last_name,
 				reader.first_name AS watchtower_reader_first_name, reader.last_name AS watchtower_reader_last_name,
+				opening.first_name AS opening_prayer_first_name, opening.last_name AS opening_prayer_last_name,
+				closing.first_name AS closing_prayer_first_name, closing.last_name AS closing_prayer_last_name,
 				host.first_name AS host_first_name, host.last_name AS host_last_name';
 			$from   .= ' LEFT JOIN %i speaker ON speaker.id = t.speaker_participant_id
 				LEFT JOIN %i chairman ON chairman.id = t.chairman_participant_id
 				LEFT JOIN %i reader ON reader.id = t.watchtower_reader_participant_id
+				LEFT JOIN %i opening ON opening.id = t.opening_prayer_participant_id
+				LEFT JOIN %i closing ON closing.id = t.closing_prayer_participant_id
 				LEFT JOIN %i host ON host.id = h.participant_id';
 		}
 		$last = ( new \DateTimeImmutable( $to_month . '-01', new \DateTimeZone( 'UTC' ) ) )->modify( 'last day of this month' )->modify( '+6 days' )->format( 'Y-m-d' );
@@ -469,13 +601,19 @@ final class Public_Talks {
 			$wpdb->prepare(
 				'SELECT t.*, speaker.first_name AS linked_speaker_first_name, speaker.last_name AS linked_speaker_last_name,
 					chairman.first_name AS chairman_first_name, chairman.last_name AS chairman_last_name,
-					reader.first_name AS watchtower_reader_first_name, reader.last_name AS watchtower_reader_last_name
+					reader.first_name AS watchtower_reader_first_name, reader.last_name AS watchtower_reader_last_name,
+					opening.first_name AS opening_prayer_first_name, opening.last_name AS opening_prayer_last_name,
+					closing.first_name AS closing_prayer_first_name, closing.last_name AS closing_prayer_last_name
 				 FROM %i t
 				 LEFT JOIN %i speaker ON speaker.id = t.speaker_participant_id
 				 LEFT JOIN %i chairman ON chairman.id = t.chairman_participant_id
 				 LEFT JOIN %i reader ON reader.id = t.watchtower_reader_participant_id
+				 LEFT JOIN %i opening ON opening.id = t.opening_prayer_participant_id
+				 LEFT JOIN %i closing ON closing.id = t.closing_prayer_participant_id
 				 ORDER BY t.date DESC, t.created_at DESC, t.id DESC LIMIT 2000',
 				$table,
+				$participants,
+				$participants,
 				$participants,
 				$participants,
 				$participants
@@ -531,14 +669,20 @@ final class Public_Talks {
 			$wpdb->prepare(
 				'SELECT t.*, speaker.first_name AS linked_speaker_first_name, speaker.last_name AS linked_speaker_last_name,
 					chairman.first_name AS chairman_first_name, chairman.last_name AS chairman_last_name,
-					reader.first_name AS watchtower_reader_first_name, reader.last_name AS watchtower_reader_last_name
+					reader.first_name AS watchtower_reader_first_name, reader.last_name AS watchtower_reader_last_name,
+					opening.first_name AS opening_prayer_first_name, opening.last_name AS opening_prayer_last_name,
+					closing.first_name AS closing_prayer_first_name, closing.last_name AS closing_prayer_last_name
 				 FROM %i t
 				 LEFT JOIN %i speaker ON speaker.id = t.speaker_participant_id
 				 LEFT JOIN %i chairman ON chairman.id = t.chairman_participant_id
 				 LEFT JOIN %i reader ON reader.id = t.watchtower_reader_participant_id
+				 LEFT JOIN %i opening ON opening.id = t.opening_prayer_participant_id
+				 LEFT JOIN %i closing ON closing.id = t.closing_prayer_participant_id
 				 WHERE t.date BETWEEN %s AND %s
 				 ORDER BY t.date ASC, t.created_at ASC, t.id ASC LIMIT 401',
 				Tables::name( 'public_talks' ),
+				$participants,
+				$participants,
 				$participants,
 				$participants,
 				$participants,
@@ -584,7 +728,7 @@ final class Public_Talks {
 	 * The active groups a visiting talk's hospitality can be limited to come
 	 * with them (hospitalityGroups), as they don't depend on the date.
 	 *
-	 * @return array{localSpeakers:list<array<string,mixed>>,sundayChairmen:list<array<string,mixed>>,watchtowerReaders:list<array<string,mixed>>,hospitalityHosts:list<array<string,mixed>>,hospitalityGroups:list<array{id:int,label:string}>} Candidate projections.
+	 * @return array{localSpeakers:list<array<string,mixed>>,sundayChairmen:list<array<string,mixed>>,watchtowerReaders:list<array<string,mixed>>,weekendPrayers:list<array<string,mixed>>,hospitalityHosts:list<array<string,mixed>>,hospitalityGroups:list<array{id:int,label:string}>} Candidate projections.
 	 * @throws \RuntimeException When the bounded candidate set cannot be read or decrypted safely.
 	 */
 	public static function assignment_candidates( ?string $date = null, ?string $talk_id = null ): array {
@@ -596,6 +740,7 @@ final class Public_Talks {
 			'localSpeakers'     => array(),
 			'sundayChairmen'    => array(),
 			'watchtowerReaders' => array(),
+			'weekendPrayers'    => array(),
 			'hospitalityHosts'  => array(),
 			'hospitalityGroups' => array(),
 		);
@@ -616,6 +761,7 @@ final class Public_Talks {
 			$wpdb->prepare(
 				"SELECT p.id,p.group_id,p.first_name,p.last_name,p.gender,p.active,
 					p.is_approved_sunday_chairman,p.is_approved_watchtower_reader,
+					p.is_approved_prayer,p.is_excluded_from_meeting_parts,
 					p.is_elder,p.is_ministerial_servant,p.join_date,p.leave_date,
 					p.away_periods,p.private_payload_encrypted,g.label AS group_label FROM %i p
 				 INNER JOIN %i g ON g.id = p.group_id
@@ -670,6 +816,9 @@ final class Public_Talks {
 			if ( $is_weekend && ! isset( $reserved[ (string) $row['id'] ] ) && self::eligible_internal_assignment( $rules, 'watchtower_reader', $date ) ) {
 				$out['watchtowerReaders'][] = $projection + array( 'conductsWatchtower' => (string) $row['id'] === $conductor );
 			}
+			if ( $is_weekend && ! isset( $reserved[ (string) $row['id'] ] ) && self::eligible_internal_assignment( $rules, 'opening_prayer', $date ) ) {
+				$out['weekendPrayers'][] = $projection;
+			}
 			// A brother with another duty that day may still host; one speaking elsewhere may not.
 			if ( ! isset( $speaking_away[ (string) $row['id'] ] ) && self::available_for_talk( $rules, $date, $is_weekend ) ) {
 				$out['hospitalityHosts'][] = self::candidate_projection( $row );
@@ -707,6 +856,140 @@ final class Public_Talks {
 	}
 
 	/**
+	 * Keep to what a row of its kind has. A livestream has a title, notes and
+	 * the two prayers, and everything of a talk falls away; a talk has no prayers.
+	 *
+	 * @param array<string,mixed>      $input   API input.
+	 * @param array<string,mixed>      $data    Column values for the write.
+	 * @param array<string,mixed>|null $current Locked current row, or null for a new one.
+	 * @throws Domain_Error When a page or app that does not know of the livestream gives it a speaker, chairman or reader.
+	 */
+	private static function settle_kind( array &$input, array &$data, ?array $current ): void {
+		$was = null !== $current && self::is_livestream( $current );
+		if ( $was && ! array_key_exists( 'kind', $data ) && '' !== implode( '', array_map( 'strval', array_intersect_key( $data, array_flip( array( 'speaker_participant_id', 'chairman_participant_id', 'watchtower_reader_participant_id' ) ) ) ) ) . trim( (string) ( $input['speakerName'] ?? '' ) ) ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Plugin-owned text; the exception is serialized as JSON.
+			throw new Domain_Error( self::LIVESTREAM_HAS_PRAYERS_ONLY, 409, 'talk_assignment_conflict' );
+		}
+		if ( ! ( array_key_exists( 'kind', $data ) ? self::is_livestream( $data ) : $was ) ) {
+			foreach ( self::PRAYER_FIELDS as $column ) {
+				if ( $was || array_key_exists( $column, $data ) ) {
+					$data[ $column ] = null;
+				}
+			}
+			if ( $was ) {
+				// The livestream's title is not the talk's.
+				$data += array( 'title' => '' );
+			}
+			return;
+		}
+		$input = array(
+			'speakerName'         => '',
+			'speakerCongregation' => '',
+			'speakerEmail'        => '',
+			'hospitalityHostId'   => null,
+		) + array_diff_key( $input, array_flip( array( 'speakerParticipantId', 'visitingSpeakerId', 'outlineId', 'customOutline', 'conductorParticipantId' ) ) );
+		$data  = array_merge(
+			$data,
+			array(
+				'kind'                             => self::LIVESTREAM,
+				'talk_number'                      => null,
+				'song_number'                      => null,
+				'is_local'                         => 0,
+				'speaker_participant_id'           => null,
+				'chairman_participant_id'          => null,
+				'watchtower_reader_participant_id' => null,
+				'has_media'                        => 0,
+				'hospitality'                      => 0,
+				'hospitality_group_ids'            => '',
+				'outline_id'                       => null,
+				'custom_outline'                   => 0,
+				'visiting_speaker_id'              => null,
+			)
+		);
+		// Nobody is invited to it, and nobody confirms it.
+		if ( in_array( (string) ( $data['status'] ?? $current['status'] ?? '' ), self::PUBLIC_STATUSES, true ) ) {
+			$data['status'] = 'planned';
+		}
+		// The title of the talk that was there is not the livestream's.
+		$title = $data['title'] ?? ( $was ? $current['title'] : '' );
+		if ( '' === trim( (string) $title ) ) {
+			$data['title'] = self::livestream_title_for( (string) ( $data['date'] ?? $current['date'] ?? '' ) );
+		}
+	}
+
+	/**
+	 * What the special event of a date calls its livestream.
+	 *
+	 * @param string $date Date (Y-m-d).
+	 */
+	private static function livestream_title_for( string $date ): string {
+		foreach ( Events::public_events_between( $date, $date ) as $event ) {
+			if ( ! in_array( $event['type'], array( 'circuit-visit', 'memorial' ), true ) && '' !== trim( $event['label'] ) ) {
+				return mb_substr( trim( $event['label'] ), 0, 200 );
+			}
+		}
+		return self::LIVESTREAM_TITLE;
+	}
+
+	/**
+	 * Require the weekend meeting day, and two brothers for the two prayers.
+	 *
+	 * @param array<string,mixed> $state Complete database-style talk state.
+	 * @param string              $date  Its date (Y-m-d).
+	 * @throws Domain_Error When it is on another day, or one brother has both prayers.
+	 */
+	private static function assert_livestream_structure( array $state, string $date ): void {
+		if ( ! self::is_weekend_date( $date ) ) {
+			$weekend_day = Congregation_Profile::weekday_label( (string) Congregation_Profile::values()['weekendMeetingDay'] );
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Profile weekday labels are allowlisted and the exception is serialized as JSON.
+			throw new Domain_Error( sprintf( 'A livestream can only be planned on the weekend meeting day, %s.', $weekend_day ), 409, 'talk_assignment_not_sunday' );
+		}
+		$opening = (string) ( $state['opening_prayer_participant_id'] ?? '' );
+		if ( '' !== $opening && (string) ( $state['closing_prayer_participant_id'] ?? '' ) === $opening ) {
+			throw new Domain_Error( 'Choose two different brothers for the opening and the closing prayer.', 409, 'talk_assignment_conflict' );
+		}
+	}
+
+	/**
+	 * Refuse a livestream on a date with a talk, and a talk on a date with a
+	 * livestream: the congregation has one weekend programme that day.
+	 *
+	 * @param array<string,mixed>      $state   Complete database-style talk state as it will be.
+	 * @param array<string,mixed>|null $current Stored talk, or null for a new one.
+	 * @throws Domain_Error When the date is taken.
+	 * @throws \RuntimeException When the talks cannot be read safely.
+	 */
+	private static function assert_one_programme( array $state, ?array $current ): void {
+		global $wpdb;
+		$livestream = self::is_livestream( $state );
+		if ( 'cancelled' === (string) ( $state['status'] ?? '' ) ) {
+			return;
+		}
+		if ( null !== $current && 'cancelled' !== (string) $current['status'] && (string) $current['date'] === (string) $state['date'] && self::is_livestream( $current ) === $livestream ) {
+			return;
+		}
+		Db::clear_error();
+		$others = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT id,kind FROM %i WHERE date = %s AND status <> 'cancelled' AND id <> %s ORDER BY id LIMIT 100 FOR UPDATE",
+				Tables::name( 'public_talks' ),
+				(string) $state['date'],
+				(string) ( $current['id'] ?? '' )
+			),
+			ARRAY_A
+		);
+		if ( Db::has_error() || ! is_array( $others ) ) {
+			throw new \RuntimeException( 'The other talks of that date could not be read safely.' );
+		}
+		if ( $livestream && array() !== $others ) {
+			throw new Domain_Error( 'This date already has a public talk or a livestream. Edit that one instead.', 409, 'talk_date_taken' );
+		}
+		if ( ! $livestream && array() !== array_filter( $others, array( self::class, 'is_livestream' ) ) ) {
+			throw new Domain_Error( 'This date has a livestream from the branch office. Edit that one instead.', 409, 'talk_date_taken' );
+		}
+	}
+
+	/**
 	 * Refuse a second talk of the circuit overseer on the weekend of his visit.
 	 * "Choose chairman and reader" may be pressed on two pages at once.
 	 *
@@ -740,6 +1023,7 @@ final class Public_Talks {
 				Db::transaction(
 					static function () use ( $wpdb, $input, $id, &$created_row ): void {
 						$data = self::values( $input, true );
+						self::settle_kind( $input, $data, null );
 						self::apply_programme_fields( $input, $data, null, false );
 						$data += array(
 							'speaker_name'          => '',
@@ -758,6 +1042,8 @@ final class Public_Talks {
 							'created_at' => Input::now(),
 							'updated_at' => Input::now(),
 						);
+						self::assert_one_programme( $data, null );
+						$conductors = self::conductors_beside_livestream( null, $data );
 						self::settle_conductor( $input, null, $data );
 						$linked_speaker                    = self::assert_internal_assignments_valid( $data, true );
 						$private                           = self::private_values( $input, array() );
@@ -784,6 +1070,7 @@ final class Public_Talks {
 						}
 						$created_row                                    = $data;
 						$created_row['hospitality_host_participant_id'] = $host_id;
+						self::tell_conductors( $conductors );
 						Security::require_audit( 'talk.create', 'public_talk', $id );
 					}
 				);
@@ -832,6 +1119,7 @@ final class Public_Talks {
 									if ( $has_expected_version && $expected_version !== $current_version ) {
 										throw new Domain_Error( 'This public talk changed after you opened it. Refresh and try again.', 409, 'version_conflict' );
 									}
+									self::settle_kind( $input, $data, $current );
 									self::apply_programme_fields(
 										$input,
 										$data,
@@ -865,6 +1153,13 @@ final class Public_Talks {
 									$speaker_assignment_changed = self::local_speaker_assignment_changed( $current, $prospective );
 									$linked_speaker             = null;
 									self::assert_internal_assignment_structure( $prospective, $allow_unlinked );
+									self::assert_one_programme( $prospective, $current );
+									$kind_changed = self::is_livestream( $current ) !== self::is_livestream( $prospective );
+									$conductors   = self::conductors_beside_livestream( $current, $prospective );
+									if ( self::is_livestream( $current ) && ! self::is_livestream( $prospective ) ) {
+										// From here on the day has a Watchtower study again, and a conductor.
+										Db::assert_write( $wpdb->update( $table, array( 'kind' => self::TALK ), array( 'id' => $id ) ) );
+									}
 									self::settle_conductor( $input, $current, $prospective );
 									if ( $revalidate ) {
 										$linked_speaker = self::assert_internal_assignments_valid(
@@ -899,7 +1194,12 @@ final class Public_Talks {
 										if ( null === $current_private || null === $prospective_private ) {
 											throw new \LogicException( 'Speaker replacement requires normalized private payloads.' );
 										}
+										$notes               = (string) ( $prospective_private['notes'] ?? '' );
 										$prospective_private = self::speaker_replacement_private_values( $current_private, $prospective_private );
+										if ( $kind_changed ) {
+											// They are about that Sunday, and not about a speaker.
+											$prospective_private['notes'] = $notes;
+										}
 										// Media and hospitality entered in this same save describe the new speaker.
 										$entered = array_intersect_key( $data, array_flip( array( 'has_media', 'hospitality' ) ) );
 										$data    = array_merge( $data, self::speaker_replacement_reset_values( $transition['next_status'] ), $entered );
@@ -987,6 +1287,7 @@ final class Public_Talks {
 									if ( (string) ( $current['draft_roles'] ?? '' ) !== $after_row['draft_roles'] ) {
 										Db::assert_write( $wpdb->update( $table, array( 'draft_roles' => $after_row['draft_roles'] ), array( 'id' => $id ) ) );
 									}
+									self::tell_conductors( $conductors );
 									Security::require_audit( 'talk.update', 'public_talk', $id );
 								}
 							);
@@ -1053,8 +1354,11 @@ final class Public_Talks {
 			'status'                        => 'cancelled' === $internal_status ? 'cancelled' : 'planned',
 			'rowVersion'                    => max( 1, (int) ( $row['row_version'] ?? 1 ) ),
 		);
+		if ( self::is_livestream( $row ) ) {
+			$projection = self::livestream_projection( $row, $projection, $draft_roles, $with_drafts );
+		}
 		if ( $manager ) {
-			$projection['speakerCongregation'] = 1 === (int) ( $row['is_local'] ?? 0 ) ? null : (string) ( $private['speakerCongregation'] ?? '' );
+			$projection['speakerCongregation'] = 1 === (int) ( $row['is_local'] ?? 0 ) || self::is_livestream( $row ) ? null : (string) ( $private['speakerCongregation'] ?? '' );
 			$projection['hasMedia']            = 1 === (int) ( $row['has_media'] ?? 0 );
 			$projection['speakerStays']        = 1 === (int) ( $row['hospitality'] ?? 0 );
 			// Since plugin 0.1.192; an empty list lets anyone offer.
@@ -1068,6 +1372,53 @@ final class Public_Talks {
 			$projection['draftRoles'] = $draft_roles;
 		}
 		return $projection;
+	}
+
+	/**
+	 * A livestream for the apps. Since plugin 0.1.337 `livestream` has all of
+	 * it. An app that does not know it shows a talk, so the fields of a talk say
+	 * it too: who prays stands after the title, and nobody is missing.
+	 *
+	 * @param array<string,mixed> $row         Joined public-talk and participant row, without what the phone may not see.
+	 * @param array<string,mixed> $projection  The row as a talk.
+	 * @param string[]            $draft_roles Which names wait to be published.
+	 * @param bool                $with_drafts Whether the phone gets the names that wait.
+	 * @return array<string,mixed>
+	 */
+	private static function livestream_projection( array $row, array $projection, array $draft_roles, bool $with_drafts ): array {
+		$title   = self::livestream_title( $row );
+		$prayers = array();
+		$words   = '';
+		foreach ( array(
+			'opening_prayer' => 'openingPrayer',
+			'closing_prayer' => 'closingPrayer',
+		) as $role => $key ) {
+			$name  = self::joined_name( $row, $role );
+			$waits = in_array( $key, $draft_roles, true );
+
+			$prayers[ $key . 'ParticipantId' ] = empty( $row[ $role . '_participant_id' ] ) ? null : (string) $row[ $role . '_participant_id' ];
+			$prayers[ $key . 'Name' ]          = $name;
+
+			if ( null === $name ) {
+				$name = $waits && ! $with_drafts ? 'not published yet' : 'not assigned';
+			} elseif ( $waits ) {
+				$name .= ' (draft)';
+			}
+			$words .= ' · ' . self::role_info( $role, $row )[0] . ': ' . $name;
+		}
+		return array_merge(
+			$projection,
+			array(
+				// The web app takes 200 characters, and the names matter most.
+				'title'                => mb_substr( mb_substr( $title, 0, max( 10, 200 - mb_strlen( $words ) ) ) . $words, 0, 200 ),
+				'speakerName'          => 'Livestream',
+				// A visitor would be "Livestream (visiting)".
+				'isLocal'              => true,
+				'chairmanName'         => 'Not needed',
+				'watchtowerReaderName' => 'Not needed',
+				'livestream'           => array( 'title' => $title ) + $prayers,
+			)
+		);
 	}
 
 	/**
@@ -1100,8 +1451,11 @@ final class Public_Talks {
 							// Read again under its lock: it may have been published since.
 							$before_row                                    = self::row( $id );
 							$before_row['hospitality_host_participant_id'] = Public_Talk_Hospitality::host_participant_id( $id, true );
+
+							$conductors = self::conductors_beside_livestream( $before_row, null );
 							\CLM\OverseerSuite\Private_Media::tombstone_owner_in_transaction( $id, 'deleted' );
 							self::delete_locked_talk_records( $id );
+							self::tell_conductors( $conductors );
 						}
 					);
 					\CLM\OverseerSuite\Private_Media::commit_filesystem_changes();
@@ -1158,7 +1512,7 @@ final class Public_Talks {
 				);
 				$locked = $wpdb->get_row(
 					$wpdb->prepare(
-						'SELECT date,status,row_version FROM %i WHERE id = %s FOR UPDATE',
+						'SELECT date,kind,status,row_version FROM %i WHERE id = %s FOR UPDATE',
 						Tables::name( 'public_talks' ),
 						$talk_id
 					),
@@ -1166,6 +1520,9 @@ final class Public_Talks {
 				);
 				if ( ! $locked || 'cancelled' === $locked['status'] ) {
 					throw new Domain_Error( 'Invitations cannot be issued for a cancelled talk.', 409, 'talk_cancelled' );
+				}
+				if ( self::is_livestream( $locked ) ) {
+					throw new Domain_Error( 'A livestream has no speaker to invite.', 409, 'talk_livestream' );
 				}
 				$next_version = self::current_row_version( $locked ) + 1;
 				$now          = current_datetime();
@@ -1465,7 +1822,7 @@ final class Public_Talks {
 		if ( ! is_array( $row ) ) {
 			return;
 		}
-		$roles = array_intersect( array( 'speaker', 'chairman', 'watchtower_reader' ), explode( ',', (string) ( $row['draft_roles'] ?? '' ) ) );
+		$roles = array_intersect( array_diff( array_keys( self::DRAFT_ROLES ), array( 'hospitality_host' ) ), explode( ',', (string) ( $row['draft_roles'] ?? '' ) ) );
 		if ( $host_waits ) {
 			$roles[] = 'hospitality_host';
 		}
@@ -1987,6 +2344,9 @@ final class Public_Talks {
 		if ( $creating || array_key_exists( 'date', $input ) ) {
 			$data['date'] = Input::date( $input['date'] ?? '', 'date' );
 		}
+		if ( array_key_exists( 'kind', $input ) ) {
+			$data['kind'] = Input::enum( $input['kind'], array( self::TALK, self::LIVESTREAM ), 'kind' );
+		}
 		if ( $creating || array_key_exists( 'title', $input ) ) {
 			$data['title'] = Input::text( $input['title'] ?? '', 200, 'title' );
 		}
@@ -2145,12 +2505,14 @@ final class Public_Talks {
 	 * @param array<string,mixed> $data    Validated partial update.
 	 */
 	private static function internal_assignments_require_revalidation( array $current, array $data ): bool {
-		foreach ( array( 'date', 'is_local', 'speaker_participant_id', 'chairman_participant_id', 'watchtower_reader_participant_id' ) as $field ) {
+		foreach ( array( 'date', 'kind', 'is_local', 'speaker_participant_id', 'chairman_participant_id', 'watchtower_reader_participant_id', 'opening_prayer_participant_id', 'closing_prayer_participant_id' ) as $field ) {
 			if ( ! array_key_exists( $field, $data ) ) {
 				continue;
 			}
 			if ( 'is_local' === $field ) {
 				$changed = (int) ( $current[ $field ] ?? 0 ) !== (int) $data[ $field ];
+			} elseif ( 'kind' === $field ) {
+				$changed = self::is_livestream( $current ) !== self::is_livestream( $data );
 			} else {
 				$changed = (string) ( $current[ $field ] ?? '' ) !== (string) ( $data[ $field ] ?? '' );
 			}
@@ -2177,6 +2539,10 @@ final class Public_Talks {
 	 * @throws Domain_Error When one man would conduct and have another part that day.
 	 */
 	private static function settle_conductor( array $input, ?array $current, array $state ): void {
+		if ( self::is_livestream( $state ) ) {
+			// Nobody conducts then. A brother chosen for that week stays chosen, should the talk come back.
+			return;
+		}
 		$date   = (string) Input::date( $state['date'] ?? '', 'date' );
 		$active = 'cancelled' !== (string) ( $state['status'] ?? '' );
 		$roles  = array(
@@ -2197,7 +2563,7 @@ final class Public_Talks {
 		if ( $date < Input::today() ) {
 			return;
 		}
-		$moved = null === $current || $date !== (string) $current['date'] || 'cancelled' === (string) $current['status'];
+		$moved = null === $current || $date !== (string) $current['date'] || 'cancelled' === (string) $current['status'] || self::is_livestream( $current );
 		foreach ( $roles as $role => $participant_id ) {
 			if ( $moved || (string) ( $current[ $role . '_participant_id' ] ?? '' ) !== $participant_id ) {
 				Watchtower_Conductors::assert_may_take( $date, $participant_id, $role );
@@ -2238,6 +2604,8 @@ final class Public_Talks {
 		$assignments     = array(
 			'chairman'          => (string) ( $state['chairman_participant_id'] ?? '' ),
 			'watchtower_reader' => (string) ( $state['watchtower_reader_participant_id'] ?? '' ),
+			'opening_prayer'    => (string) ( $state['opening_prayer_participant_id'] ?? '' ),
+			'closing_prayer'    => (string) ( $state['closing_prayer_participant_id'] ?? '' ),
 		);
 		$participant_ids = array_values( array_filter( $assignments, static fn( string $value ): bool => '' !== $value ) );
 		$date            = Input::date( $state['date'] ?? '', 'date' );
@@ -2295,9 +2663,11 @@ final class Public_Talks {
 				continue;
 			}
 			if ( ! self::eligible_internal_assignment( $rows[ $participant_id ], $role, $date ) ) {
-				$message = 'chairman' === $role
-					? 'Weekend meeting chairman must be an active, available approved elder or ministerial servant.'
-					: 'Watchtower reader must be active, available, and approved for that assignment.';
+				$message = match ( $role ) {
+					'chairman'          => 'Weekend meeting chairman must be an active, available approved elder or ministerial servant.',
+					'watchtower_reader' => 'Watchtower reader must be active, available, and approved for that assignment.',
+					default             => 'A prayer is given by an active, available brother who is approved for prayer.',
+				};
 				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Fixed internal messages become JSON errors; no HTML is emitted here.
 				throw new Domain_Error( $message, 409, 'talk_assignee_ineligible' );
 			}
@@ -2321,6 +2691,10 @@ final class Public_Talks {
 		$speaker_id  = (string) ( $state['speaker_participant_id'] ?? '' );
 		$chairman_id = (string) ( $state['chairman_participant_id'] ?? '' );
 		$reader_id   = (string) ( $state['watchtower_reader_participant_id'] ?? '' );
+		if ( self::is_livestream( $state ) ) {
+			self::assert_livestream_structure( $state, (string) $date );
+			return;
+		}
 		if ( $is_local && '' === $speaker_id && ! $allow_unlinked_local ) {
 			throw new Domain_Error( 'Choose the linked local speaker participant.', 409, 'local_speaker_required' );
 		}
@@ -2353,7 +2727,8 @@ final class Public_Talks {
 	 */
 	private static function same_date_duty_participant_ids( string $date, ?string $exclude_id, bool $for_update ): array {
 		global $wpdb;
-		$sql  = 'SELECT id,is_local,speaker_participant_id,chairman_participant_id,watchtower_reader_participant_id
+		$sql  = 'SELECT id,is_local,speaker_participant_id,chairman_participant_id,watchtower_reader_participant_id,
+			opening_prayer_participant_id,closing_prayer_participant_id
 			FROM %i WHERE date = %s AND status <> %s';
 		$args = array( Tables::name( 'public_talks' ), $date, 'cancelled' );
 		if ( null !== $exclude_id ) {
@@ -2378,6 +2753,8 @@ final class Public_Talks {
 				1 === (int) ( $row['is_local'] ?? 0 ) ? $row['speaker_participant_id'] ?? null : null,
 				$row['chairman_participant_id'] ?? null,
 				$row['watchtower_reader_participant_id'] ?? null,
+				$row['opening_prayer_participant_id'] ?? null,
+				$row['closing_prayer_participant_id'] ?? null,
 			);
 			foreach ( $values as $value ) {
 				$id = trim( (string) $value );
@@ -2454,6 +2831,15 @@ final class Public_Talks {
 			}
 		} elseif ( 'watchtower_reader' === $role ) {
 			if ( empty( $participant['is_approved_watchtower_reader'] ) ) {
+				return false;
+			}
+		} elseif ( in_array( $role, array( 'opening_prayer', 'closing_prayer' ), true ) ) {
+			// As for the prayers of the midweek meeting.
+			if (
+				'M' !== (string) ( $participant['gender'] ?? '' )
+				|| empty( $participant['is_approved_prayer'] )
+				|| ! empty( $participant['is_excluded_from_meeting_parts'] )
+			) {
 				return false;
 			}
 		} else {
@@ -2640,13 +3026,19 @@ final class Public_Talks {
 			$wpdb->prepare(
 				'SELECT t.*, speaker.first_name AS linked_speaker_first_name, speaker.last_name AS linked_speaker_last_name,
 					chairman.first_name AS chairman_first_name, chairman.last_name AS chairman_last_name,
-					reader.first_name AS watchtower_reader_first_name, reader.last_name AS watchtower_reader_last_name
+					reader.first_name AS watchtower_reader_first_name, reader.last_name AS watchtower_reader_last_name,
+					opening.first_name AS opening_prayer_first_name, opening.last_name AS opening_prayer_last_name,
+					closing.first_name AS closing_prayer_first_name, closing.last_name AS closing_prayer_last_name
 				 FROM %i t
 				 LEFT JOIN %i speaker ON speaker.id = t.speaker_participant_id
 				 LEFT JOIN %i chairman ON chairman.id = t.chairman_participant_id
 				 LEFT JOIN %i reader ON reader.id = t.watchtower_reader_participant_id
+				 LEFT JOIN %i opening ON opening.id = t.opening_prayer_participant_id
+				 LEFT JOIN %i closing ON closing.id = t.closing_prayer_participant_id
 				 WHERE t.id = %s',
 				$table,
+				$participants,
+				$participants,
 				$participants,
 				$participants,
 				$participants,
@@ -2685,6 +3077,11 @@ final class Public_Talks {
 			'chairmanName'                  => '' === $chairman_name ? null : $chairman_name,
 			'watchtowerReaderParticipantId' => $r['watchtower_reader_participant_id'] ?? null,
 			'watchtowerReaderName'          => '' === $reader_name ? null : $reader_name,
+			'kind'                          => self::is_livestream( $r ) ? self::LIVESTREAM : self::TALK,
+			'openingPrayerParticipantId'    => $r['opening_prayer_participant_id'] ?? null,
+			'openingPrayerName'             => self::joined_name( $r, 'opening_prayer' ),
+			'closingPrayerParticipantId'    => $r['closing_prayer_participant_id'] ?? null,
+			'closingPrayerName'             => self::joined_name( $r, 'closing_prayer' ),
 			'songNumber'                    => null === $r['song_number'] ? null : (int) $r['song_number'],
 			'hasMedia'                      => (bool) $r['has_media'],
 			'mediaNotes'                    => $private['mediaNotes'],
@@ -2753,7 +3150,7 @@ final class Public_Talks {
 	 * What a notice calls one part of a talk, and what it says with it: for the
 	 * speaker, the number and title of his talk.
 	 *
-	 * @param string              $role speaker, chairman, watchtower_reader or hospitality_host.
+	 * @param string              $role speaker, chairman, watchtower_reader, hospitality_host, opening_prayer or closing_prayer.
 	 * @param array<string,mixed> $row  Talk row.
 	 * @return array{0:string,1:string} Label and context.
 	 */
@@ -2763,9 +3160,11 @@ final class Public_Talks {
 			'chairman'          => 'Weekend meeting chairman',
 			'watchtower_reader' => 'Watchtower reader',
 			'hospitality_host'  => self::HOST_LABEL,
+			'opening_prayer'    => 'Opening prayer',
+			'closing_prayer'    => 'Closing prayer',
 			default             => 'Public talk',
 		};
-		$ctx = '';
+		$ctx = in_array( $role, array( 'opening_prayer', 'closing_prayer' ), true ) ? self::livestream_title( $row ) : '';
 		if ( 'speaker' === $role ) {
 			$title = trim( (string) ( $row['title'] ?? '' ) );
 			$num   = $row['talk_number'] ?? null;
@@ -2793,18 +3192,15 @@ final class Public_Talks {
 	private static function talk_notification_events( ?array $before, ?array $after ): array {
 		$extract = static function ( ?array $row ): array {
 			if ( ! is_array( $row ) || 'cancelled' === (string) ( $row['status'] ?? '' ) ) {
-				return array(
-					'speaker'           => '',
-					'chairman'          => '',
-					'watchtower_reader' => '',
-					'hospitality_host'  => '',
-				);
+				return array_fill_keys( array_keys( self::DRAFT_ROLES ), '' );
 			}
 			$people = array(
 				'speaker'           => 1 === (int) ( $row['is_local'] ?? 0 ) ? (string) ( $row['speaker_participant_id'] ?? '' ) : '',
 				'chairman'          => (string) ( $row['chairman_participant_id'] ?? '' ),
 				'watchtower_reader' => (string) ( $row['watchtower_reader_participant_id'] ?? '' ),
 				'hospitality_host'  => 1 !== (int) ( $row['is_local'] ?? 0 ) ? (string) ( $row['hospitality_host_participant_id'] ?? '' ) : '',
+				'opening_prayer'    => (string) ( $row['opening_prayer_participant_id'] ?? '' ),
+				'closing_prayer'    => (string) ( $row['closing_prayer_participant_id'] ?? '' ),
 			);
 			foreach ( $people as $role => $id ) {
 				$people[ $role ] = self::role_waits( $row, $role ) ? '' : $id;
@@ -2818,7 +3214,7 @@ final class Public_Talks {
 		$new_date  = is_array( $after ) ? (string) ( $after['date'] ?? '' ) : '';
 		$events    = array();
 
-		foreach ( array( 'speaker', 'chairman', 'watchtower_reader', 'hospitality_host' ) as $role ) {
+		foreach ( array_keys( self::DRAFT_ROLES ) as $role ) {
 			$old_pid = $old_roles[ $role ];
 			$new_pid = $new_roles[ $role ];
 			if ( $old_pid !== $new_pid ) {

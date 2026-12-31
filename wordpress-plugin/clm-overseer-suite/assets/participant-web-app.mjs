@@ -4172,7 +4172,7 @@ if (root) {
 		return nodes.filter(Boolean);
 	}
 
-	/** The congregation's next public talk: who speaks, the person's own part in it, and hospitality. */
+	/** The congregation's next public talk: who speaks, the person's own part in it, and hospitality. A livestream has neither speaker nor hospitality. */
 	function talkDialogNodes(talk, ownParts, overview, opener) {
 		const nodes = [
 			element("p", "clm-assignment-date", overviewDateLine(overview.today, talk.date)),
@@ -4183,11 +4183,11 @@ if (root) {
 			nodes.push(element("p", "clm-assignment-role", `Your part: ${item.roleLabel}`), ...partStatusLines(item, overview));
 		}
 		nodes.push(
-			...hospitalityNodes(talk, formatSiteDate(talk.date, overview.timezone), opener),
+			...(talk.livestream ? [] : hospitalityNodes(talk, formatSiteDate(talk.date, overview.timezone), opener)),
 			seeScheduleButton(
-				ownParts.length > 0 ? scheduleAnchorOf(ownParts[0]) : `talk:${talk.id}:speaker`,
+				ownParts.length > 0 ? scheduleAnchorOf(ownParts[0]) : `talk:${talk.id}:${talk.livestream ? "opening_prayer" : "speaker"}`,
 				talk.date,
-				"Public talk",
+				talk.livestream ? "Livestream" : "Public talk",
 				"clm-button"
 			),
 			...ownParts.map((item) => partNoticeButton(overviewOwnPart(item), "clm-button", { context: ownParts.length > 1 ? item.roleLabel : "", opener }))
@@ -4513,6 +4513,7 @@ if (root) {
 
 	/** What the dialog's title, "Public talk: Carl Speaker", does not say about the speaker; null for nothing. */
 	function publicTalkSpeakerLine(talk) {
+		if (talk.livestream) return null;
 		const words = talk.speakerName.trim() === "" ? "Speaker to be announced" : talk.isLocal ? "" : "Visiting speaker";
 		return words === "" ? null : element("p", "clm-public-talk-speaker", words);
 	}
@@ -9136,8 +9137,10 @@ if (root) {
 		return card;
 	}
 
+	/** A public talk with everything of that weekend, or a livestream from the branch office with its two prayers and nothing else. */
 	function schedulePublicTalkCard(talk, schedule, today, weekend = null) {
-		const label = schedule.terminology.publicTalkLabel;
+		const { livestream } = talk;
+		const label = livestream ? "Livestream" : schedule.terminology.publicTalkLabel;
 		const dateLabel = formatSiteDate(talk.date, schedule.timezone);
 		const card = element("article", "clm-app-card clm-schedule-card");
 		scheduleCardHeader(card, label, talk.date, dateLabel, today);
@@ -9150,6 +9153,13 @@ if (root) {
 		const emptyRole = (role) => talk.draftRoles.includes(role) ? NOT_PUBLISHED_YET : emptyPlace;
 		const title = talk.title.trim() || TITLE_TO_BE_ANNOUNCED;
 		if (!talkWaits) card.append(element("h4", "clm-assignment-title", talk.talkNumber === null ? title : `Talk ${talk.talkNumber} — ${title}`));
+		if (livestream) {
+			card.append(
+				scheduleRow("Opening prayer", livestream.openingPrayerName?.trim() || emptyRole("openingPrayer"), livestream.openingPrayerParticipantId, `talk:${talk.id}:opening_prayer`),
+				scheduleRow("Closing prayer", livestream.closingPrayerName?.trim() || emptyRole("closingPrayer"), livestream.closingPrayerParticipantId, `talk:${talk.id}:closing_prayer`)
+			);
+			return card;
+		}
 		if (talk.songNumber !== null) card.append(element("p", "clm-help", `Song ${talk.songNumber}`));
 		const speaker = talk.speakerName.trim();
 		card.append(
@@ -9308,12 +9318,13 @@ if (root) {
 		const { terminology } = schedule;
 		const eventBanners = specialEventsWeekBanners(document, sections.specialEvents);
 		nodes.push(...eventBanners);
+		const onlyLivestreams = sections.publicTalks.length > 0 && sections.publicTalks.every((talk) => talk.livestream);
 		// A section the week has nothing of yet, because it is not published, says so under its heading.
 		const notPublished = scheduleAllDates ? [] : unpublishedScheduleKinds(schedule, selected);
 		const groups = [
 			["midweek", terminology.midweekMeetingLabel, sections.meetingWeeks.map((week) => scheduleMeetingCard(week, schedule, today))],
 			["support", "Support team", sections.supportTeams.map((team) => scheduleSupportCard(team, schedule, today))],
-			["publicTalks", `${terminology.weekendMeetingLabel} — ${terminology.publicTalkLabel}`, scheduleWeekendCards(sections, schedule, today)],
+			["publicTalks", `${terminology.weekendMeetingLabel} — ${onlyLivestreams ? "Livestream" : terminology.publicTalkLabel}`, scheduleWeekendCards(sections, schedule, today)],
 			["service", "Service schedule", sections.serviceAssignments.map((assignment) => scheduleServiceCard(assignment, schedule, today))],
 		]
 			.map(([kind, title, cards]) => [title, cards.length === 0 && notPublished.includes(kind) ? [scheduleNotPublishedLine()] : cards])
@@ -9472,7 +9483,8 @@ if (root) {
 	 * An Overview item's id names the Schedule row it comes from (WordPress builds both from the
 	 * same schedule), and each row carries its id in data-clm-schedule-anchor (see scheduleRow):
 	 * meeting:{assignmentId}, support:{id}:midweek and support:{id}:weekend (one row can carry
-	 * both), talk:{talkId}:{role}, talk:{date}:watchtower_conductor and service:{id}.
+	 * both), talk:{talkId}:{role} (a livestream's roles are opening_prayer and closing_prayer),
+	 * talk:{date}:watchtower_conductor and service:{id}.
 	 */
 
 	/** The day an anchor's row is on in the schedule as it is now, or null when it has none. */

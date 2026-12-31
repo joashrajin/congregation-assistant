@@ -191,6 +191,8 @@ const TALK_DRAFT_ROLES = Object.freeze({
 	chairman: "chairman",
 	watchtower_reader: "watchtowerReader",
 	hospitality_host: "host",
+	opening_prayer: "openingPrayer",
+	closing_prayer: "closingPrayer",
 });
 
 /*
@@ -2081,10 +2083,14 @@ export function parseAdminSchedule(response) {
 		})
 		: [];
 	const publicTalks = Array.isArray(response.publicTalks)
-		? response.publicTalks.map((talk) => {
-			if (!talk || typeof talk !== "object" || Array.isArray(talk)) {
+		? response.publicTalks.map((raw) => {
+			if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
 				throw new Error("Invalid public talk.");
 			}
+			// A livestream from the branch office (since plugin 0.1.337), without what it says as a talk to
+			// apps that do not know it. A page that still holds an older ./core shows it as that talk.
+			const livestream = newerCoreFunction("parseTalkLivestream")?.(raw.livestream) ?? null;
+			const talk = newerCoreFunction("talkRowWithoutLegacyWords")?.(raw, livestream) ?? raw;
 			const parseHospitality = newerCoreFunction("parsePublicTalkHospitality");
 			let hospitality = null;
 			if (parseHospitality && talk.hospitality !== undefined && talk.hospitality !== null) {
@@ -2117,6 +2123,7 @@ export function parseAdminSchedule(response) {
 				...talkHospitalityHost(talk.hospitality),
 				hospitalityGroups: talkHospitalityGroups(talk.hospitality),
 				hospitality,
+				livestream,
 				// Which of its names wait to be published: speaker stands for the talk itself.
 				draftRoles: newerCoreFunction("parseTalkDraftRoles")?.(talk.draftRoles) ?? Object.freeze([]),
 			});
@@ -2699,7 +2706,8 @@ function weekendCard(schedule, meeting) {
 	));
 	const weekend = schedule.weekends?.find((entry) => entry.date >= monday && entry.date <= shiftIsoDate(monday, 6)) ?? null;
 	const notSent = namesNotSent(schedule, "publicTalks", monday.slice(0, 7));
-	const conductorRow = weekend?.conductor ? [openRow(schedule, {
+	// A livestream has the study in it, so nobody conducts.
+	const conductorRow = weekend?.conductor && !talks.some((talk) => talk.livestream) ? [openRow(schedule, {
 		id: `talk:${weekend.date}:watchtower_conductor`,
 		label: "Watchtower conductor",
 		taken: !weekend.conductor.needed,
@@ -2707,13 +2715,16 @@ function weekendCard(schedule, meeting) {
 		canChange: schedule.canManagePublicTalks,
 		target: { kind: "conductor", weekend },
 	})] : [];
-	const talkRows = talks.map((talk) => [
+	const talkRows = talks.map((talk) => (talk.livestream ? [
+		["opening_prayer", "Opening prayer", talk.livestream.openingPrayerParticipantId, talk.livestream.openingPrayerName, true],
+		["closing_prayer", "Closing prayer", talk.livestream.closingPrayerParticipantId, talk.livestream.closingPrayerName, true],
+	] : [
 		// A visiting speaker is not chosen from this congregation; nor is the circuit overseer, who
 		// speaks instead of the one whose talk has to be moved.
 		...(talk.displacedByVisit ? [] : [["speaker", "Speaker", talk.speakerParticipantId, talk.speakerName, talk.isLocal]]),
 		["chairman", "Chairman", talk.chairmanParticipantId, talk.chairmanName, true],
 		["watchtower_reader", "Watchtower reader", talk.watchtowerReaderParticipantId, talk.watchtowerReaderName, true],
-	]
+	])
 		// The circuit overseer's visit has its Watchtower study without a reader; one who is named and can't do it is still open.
 		.filter(([role, , holderId, holderName]) => role !== "watchtower_reader" || !meeting.circuitVisit || Boolean(holderId || holderName))
 		.map(([role, label, holderId, holderName, canChoose]) => openRow(schedule, {
@@ -2793,7 +2804,7 @@ export function buildSupportSwapBody({ weekId, role, participantId, expectedPart
 }
 
 export function buildPublicTalkSwapBody({ role, participantId, expectedVersion }) {
-	if (!["speaker", "chairman", "watchtower_reader"].includes(role)) {
+	if (!["speaker", "chairman", "watchtower_reader", "opening_prayer", "closing_prayer"].includes(role)) {
 		throw new Error("A public-talk role is required.");
 	}
 	if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) {
@@ -8304,22 +8315,22 @@ export async function mountAdminShell(handover) {
 		];
 	}
 
-	/** The next public talk: the person's own part in it, and hospitality for the speaker. */
+	/** The next public talk: the person's own part in it, and hospitality for the speaker. A livestream has no speaker. */
 	function ownTalkNodes(talk, ownParts, today) {
 		const title = talk.title.trim() || "Title to be announced";
 		const speaker = talk.speakerName.trim();
-		const { hospitality } = talk;
+		const { hospitality, livestream } = talk;
 		const nodes = [
 			element("p", "clm-assignment-date", overviewDateLine(today, talk.date)),
 			element("p", "clm-public-talk-title", talk.talkNumber === null ? title : `No. ${talk.talkNumber} \u00B7 ${title}`),
 			// The dialog's title has the name already.
-			...(speaker && talk.isLocal ? [] : [element("p", "clm-public-talk-speaker", speaker ? "Visiting speaker" : "Speaker to be announced")]),
+			...(livestream || (speaker && talk.isLocal) ? [] : [element("p", "clm-public-talk-speaker", speaker ? "Visiting speaker" : "Speaker to be announced")]),
 			...ownParts.flatMap((item) => [element("p", "clm-assignment-role", `Your part: ${item.roleLabel}`), ...ownPartChanges(item)]),
 		];
-		const offers = !hospitality.mine && !hospitality.arranged && hospitality.canOffer;
-		if (hospitality.mine) nodes.push(element("p", "clm-public-talk-hospitality", "You are providing hospitality. Thank you!"));
+		const offers = Boolean(hospitality) && !hospitality.mine && !hospitality.arranged && hospitality.canOffer;
+		if (hospitality?.mine) nodes.push(element("p", "clm-public-talk-hospitality", "You are providing hospitality. Thank you!"));
 		if (offers) nodes.push(element("p", "clm-public-talk-hospitality", "Would you like to take the speaker for coffee or a meal?"));
-		if (!ownWeekIsSaved() && (offers || hospitality.mine)) {
+		if (!ownWeekIsSaved() && (offers || hospitality?.mine)) {
 			const button = element("button", "clm-button", offers ? "Provide hospitality" : "Withdraw my offer");
 			button.type = "button";
 			button.addEventListener("click", () => promptAdminTalkHospitality(talk, offers, today));
@@ -8327,7 +8338,7 @@ export async function mountAdminShell(handover) {
 		}
 		return [
 			...nodes,
-			...seeScheduleButton(ownParts[0]?.id ?? `talk:${talk.id}:speaker`, talk.date, "Public talk"),
+			...seeScheduleButton(ownParts[0]?.id ?? `talk:${talk.id}:${livestream ? "opening_prayer" : "speaker"}`, talk.date, livestream ? "Livestream" : "Public talk"),
 			...ownParts.flatMap((item) => ownPartNotice(newerCoreFunction("overviewOwnPart")?.(item) ?? item, ownParts.length > 1 ? item.roleLabel : "")),
 		];
 	}
@@ -9007,7 +9018,8 @@ export async function mountAdminShell(handover) {
 	 *   the week's meetings (appendSupportTeam). The week's support team shows
 	 *   each role once, so its row carries both meetings' ids, space-separated.
 	 * - talk:{talkId}:{role}, a public talk's speaker, chairman, Watchtower
-	 *   reader or hospitality host (renderPublicTalkCard);
+	 *   reader or hospitality host, or a livestream's opening_prayer or
+	 *   closing_prayer (renderPublicTalkCard);
 	 * - talk:{date}:watchtower_conductor, who conducts the Watchtower study that weekend;
 	 * - service:{id}, a service schedule duty (renderServiceCard).
 	 */
@@ -9902,11 +9914,13 @@ export async function mountAdminShell(handover) {
 	}
 
 	function startPublicTalkSwap(talk, role) {
-		const holderName = role === "speaker"
-			? talk.speakerName
-			: role === "chairman"
-				? (talk.chairmanName || null)
-				: (talk.watchtowerReaderName || null);
+		const [label, holderName] = {
+			speaker: ["Speaker", talk.speakerName],
+			chairman: ["Chairman", talk.chairmanName],
+			watchtower_reader: ["Watchtower reader", talk.watchtowerReaderName],
+			opening_prayer: ["Opening prayer", talk.livestream?.openingPrayerName],
+			closing_prayer: ["Closing prayer", talk.livestream?.closingPrayerName],
+		}[role];
 		setLocalBusy(true);
 		message("Finding eligible replacements…");
 		client.request("GET", `public-talks/${encodeURIComponent(talk.id)}/candidates`, {
@@ -9917,8 +9931,8 @@ export async function mountAdminShell(handover) {
 				message("");
 				const candidates = parseAdminCandidates(payload);
 				openSwapDialog({
-					label: role === "watchtower_reader" ? "Watchtower reader" : wireLabel(role),
-					currentName: holderName,
+					label,
+					currentName: holderName || null,
 					candidates,
 					onRetry: () => startPublicTalkSwap(talk, role),
 					onConfirm: (participantId) => saveSwapMutation({
@@ -11559,13 +11573,17 @@ export async function mountAdminShell(handover) {
 		return `${move}, so choose them again for the visit weekend.${talk.isLocal ? "" : " If it is the circuit overseer\u2019s own talk, change its speaker to \u201cCircuit overseer\u201d instead."}`;
 	}
 
-	/** weekend is what the meeting has besides this talk, null when the talk is not held; weekends are all there are. */
+	/**
+	 * weekend is what the meeting has besides this talk, null when the talk is not held; weekends are
+	 * all there are. A livestream from the branch office has two prayers, and nothing else of a talk.
+	 */
 	function renderPublicTalkCard(talk, canChangeTalk, today, online = false, noticeTargets = new Set(), weekend = null, weekends = []) {
+		const { livestream } = talk;
 		const visitWords = weekend?.circuitVisit ? newerCoreFunction("visitWeekendWords")(weekend.circuitVisit) : null;
 		const cancelled = talk.status === "cancelled";
 		const card = element("section", "clm-app-card");
 		card.append(element("h2", "clm-section-title", friendlyDate(talk.date)));
-		if (cancelled) card.append(element("p", "clm-assignment-status clm-assignment-status--cancelled", "Public talk cancelled"));
+		if (cancelled) card.append(element("p", "clm-assignment-status clm-assignment-status--cancelled", `${livestream ? "Livestream" : "Public talk"} cancelled`));
 		else if (talk.weekendCancelled) card.append(element("p", "clm-assignment-status clm-assignment-status--cancelled", "Weekend meeting cancelled"));
 		else if (talk.displacedByVisit) {
 			card.append(
@@ -11573,6 +11591,7 @@ export async function mountAdminShell(handover) {
 				element("p", "clm-help", moveTalkHint(talk, Boolean(weekends?.find((entry) => entry.date === talk.date)?.circuitVisit?.talkId)))
 			);
 		} else if (visitWords) card.append(element("p", "clm-assignment-status", "Circuit overseer visit this week."));
+		if (livestream) card.append(element("p", "clm-assignment-category", "Livestream"));
 		// The title and his name from Special events come first, as publishers and the PDF have them.
 		const title = visitWords && !talk.displacedByVisit ? visitWords.publicTalk : talk.title || "Public talk";
 		const heading = `${talk.talkNumber !== null ? `Talk ${talk.talkNumber} \u2014 ` : ""}${title}`;
@@ -11589,7 +11608,10 @@ export async function mountAdminShell(handover) {
 		}
 		if (talk.songNumber !== null) card.append(element("p", "clm-help", `Song ${talk.songNumber}`));
 		const actionsAvailable = canChangeTalk && talk.actionStateValid && !cancelled;
-		const duties = [
+		const duties = livestream ? [
+			{ role: "opening_prayer", label: "Opening prayer", name: "opening prayer", holderId: livestream.openingPrayerParticipantId, holderName: livestream.openingPrayerName, clearable: false, enabled: true },
+			{ role: "closing_prayer", label: "Closing prayer", name: "closing prayer", holderId: livestream.closingPrayerParticipantId, holderName: livestream.closingPrayerName, clearable: false, enabled: true },
+		] : [
 			{ role: "speaker", label: "Speaker", name: "speaker", holderId: talk.speakerParticipantId, holderName: weekend?.circuitVisit?.overseerName ?? talk.speakerName, clearable: false, enabled: talk.isLocal },
 			{ role: "chairman", label: "Chairman", name: "chairman", holderId: talk.chairmanParticipantId, holderName: talk.chairmanName, clearable: false, enabled: true },
 			{ role: "watchtower_reader", label: "Watchtower reader", name: "Watchtower reader", holderId: talk.watchtowerReaderParticipantId, holderName: talk.watchtowerReaderName, clearable: false, enabled: true },
@@ -12000,7 +12022,7 @@ export async function mountAdminShell(handover) {
 		if (feed.open.length > 0) {
 			const byKind = new Map();
 			for (const item of feed.open) {
-				const label = kindLabel ? kindLabel(item.kind) : item.kind;
+				const label = kindLabel ? kindLabel(item.kind, item.target) : item.kind;
 				byKind.set(label, (byKind.get(label) || 0) + 1);
 			}
 			const breakdown = [...byKind.entries()].map(([k, n]) => `${k}: ${n}`).join(" \u2022 ");
@@ -12023,7 +12045,7 @@ export async function mountAdminShell(handover) {
 				for (const notice of notices) {
 					const card = element("article", "clm-app-card");
 					const due = requestDueLabel(notice.date, today);
-					const meta = [kindLabel ? kindLabel(notice.kind) : notice.kind, friendlyDate(notice.date)];
+					const meta = [kindLabel ? kindLabel(notice.kind, notice.target) : notice.kind, friendlyDate(notice.date)];
 					if (due) meta.push(due);
 					card.append(
 						element("p", "clm-assignment-category", meta.join(" \u2022 ")),
@@ -12064,7 +12086,7 @@ export async function mountAdminShell(handover) {
 			for (const item of feed.handled) {
 				const card = element("article", "clm-app-card");
 				card.append(
-					element("p", "clm-assignment-category", `${kindLabel ? kindLabel(item.kind) : item.kind} \u2022 ${friendlyDate(item.date)}`),
+					element("p", "clm-assignment-category", `${kindLabel ? kindLabel(item.kind, item.target) : item.kind} \u2022 ${friendlyDate(item.date)}`),
 					element("h3", "clm-assignment-title", item.part || item.role || "Assignment"),
 					element("p", "", `${item.participantName}${item.role ? ` — ${item.role}` : ""}`),
 					element("p", "clm-help", `${item.handledByName ? `Handled by ${item.handledByName}` : "Handled"} \u2022 ${formatTime ? formatTime(item.handledAt) : item.handledAt}`)

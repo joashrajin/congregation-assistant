@@ -122,7 +122,7 @@ describe("the checklist before a publisher is marked as departed", () => {
 
 		chooseDay("2026-04-20");
 		await vi.waitFor(() => expect(status()).toBe("Nothing stops the departure"));
-		expect(dialogText()).toContain("No duties were found after day 2026-04-20 in: group overseer and assistant, midweek meeting parts, the support roster, the service schedule, public talks (speaker, chairman and Watchtower reader) and hosting visiting speakers.");
+		expect(dialogText()).toContain("No duties were found after day 2026-04-20 in: group overseer and assistant, midweek meeting parts, the support roster, the service schedule, public talks (speaker, chairman, Watchtower reader and the prayers at a livestream) and hosting visiting speakers.");
 		expect(dialogText()).toContain("removed from current selection and connected participant devices will be revoked, while reports, assignments, and other history remain available");
 		button("Mark departed").click();
 		await vi.waitFor(() => expect(saved).toEqual([{ active: false, leaveDate: "2026-04-20" }]));

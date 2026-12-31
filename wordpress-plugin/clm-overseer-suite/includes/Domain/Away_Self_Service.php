@@ -353,15 +353,19 @@ final class Away_Self_Service {
 
 		$talk_rows = self::rows(
 			$wpdb->prepare(
-				'SELECT id,date,title,draft_roles,speaker_participant_id,chairman_participant_id,watchtower_reader_participant_id
+				'SELECT id,date,title,draft_roles,speaker_participant_id,chairman_participant_id,watchtower_reader_participant_id,
+				        opening_prayer_participant_id,closing_prayer_participant_id
 				 FROM %i
 				 WHERE date BETWEEN %s AND %s AND status <> %s
-				   AND (speaker_participant_id = %s OR chairman_participant_id = %s OR watchtower_reader_participant_id = %s)
+				   AND (speaker_participant_id = %s OR chairman_participant_id = %s OR watchtower_reader_participant_id = %s
+				     OR opening_prayer_participant_id = %s OR closing_prayer_participant_id = %s)
 				 ORDER BY date,BINARY id LIMIT %d FOR UPDATE',
 				Tables::name( 'public_talks' ),
 				$start,
 				$end,
 				'cancelled',
+				$participant_id,
+				$participant_id,
 				$participant_id,
 				$participant_id,
 				$participant_id,
@@ -384,6 +388,8 @@ final class Away_Self_Service {
 					'speaker'           => 'Public talk',
 					'chairman'          => 'Chairman',
 					'watchtower_reader' => 'Watchtower reader',
+					'opening_prayer'    => 'Opening prayer',
+					'closing_prayer'    => 'Closing prayer',
 				) as $role => $label
 			) {
 				if ( (string) ( $row[ $role . '_participant_id' ] ?? '' ) === $participant_id && ! in_array( $role, $waiting, true ) && ( 'speaker' !== $role || null === $parts ) ) {

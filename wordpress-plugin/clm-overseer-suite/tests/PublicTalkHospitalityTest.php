@@ -277,7 +277,7 @@ final class PublicTalkHospitalityTest extends TestCase {
 		// offer() refuses with that message under the talk's row lock (against
 		// the real database in bin/wp-smoke-test.php).
 		$source = (string) file_get_contents( dirname( __DIR__ ) . '/includes/Domain/Public_Talk_Hospitality.php' );
-		self::assertStringContainsString( "'SELECT id, date, status, is_local, hospitality_group_ids, draft_roles FROM %i WHERE id = %s FOR UPDATE'", $source );
+		self::assertStringContainsString( "'SELECT id, date, kind, status, is_local, hospitality_group_ids, draft_roles FROM %i WHERE id = %s FOR UPDATE'", $source );
 		// The REST layer sends the code with the clm_ prefix.
 		self::assertSame( 'clm_hospitality_group_only', $messages['code'] );
 		self::assertStringContainsString( "throw new Domain_Error( self::groups_only_message( \$chosen ), 403, 'hospitality_group_only' );", $source );

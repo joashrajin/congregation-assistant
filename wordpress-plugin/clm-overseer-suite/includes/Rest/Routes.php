@@ -2164,7 +2164,7 @@ final class Routes {
 	 * @return string[] Field names.
 	 */
 	private static function talk_fields( bool $updating = false ): array {
-		$fields = array( 'date', 'talkNumber', 'title', 'speakerName', 'speakerCongregation', 'isLocal', 'speakerParticipantId', 'chairmanParticipantId', 'watchtowerReaderParticipantId', 'songNumber', 'hasMedia', 'mediaNotes', 'hospitality', 'hospitalityGroupIds', 'status', 'notes', 'speakerEmail', 'outlineId', 'customOutline', 'visitingSpeakerId', 'hospitalityHostId', 'conductorParticipantId' );
+		$fields = array( 'date', 'talkNumber', 'title', 'speakerName', 'speakerCongregation', 'isLocal', 'speakerParticipantId', 'chairmanParticipantId', 'watchtowerReaderParticipantId', 'kind', 'openingPrayerParticipantId', 'closingPrayerParticipantId', 'songNumber', 'hasMedia', 'mediaNotes', 'hospitality', 'hospitalityGroupIds', 'status', 'notes', 'speakerEmail', 'outlineId', 'customOutline', 'visitingSpeakerId', 'hospitalityHostId', 'conductorParticipantId' );
 		if ( $updating ) {
 			$fields[] = 'expectedVersion';
 		}
