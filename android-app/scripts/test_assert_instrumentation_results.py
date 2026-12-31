@@ -11,6 +11,7 @@ from assert_instrumentation_results import (
     REQUIRED_SUITE,
     REQUIRED_TESTS,
     _clear_stale_result_files,
+    _describe_failures,
     _verify_result_files,
     _wait_for_result_files,
     verify_results,
@@ -104,14 +105,55 @@ class InstrumentationResultVerificationTest(unittest.TestCase):
             [
                 f"python3 scripts/assert_instrumentation_results.py --clear-stale-results {results_path}",
                 f"python3 scripts/assert_instrumentation_results.py --mode api31 {results_path}",
+                f"run: python3 scripts/assert_instrumentation_results.py --list-failures {results_path}",
                 f"python3 scripts/assert_instrumentation_results.py --clear-stale-results {results_path}",
                 f"python3 scripts/assert_instrumentation_results.py --mode api35 {results_path}",
+                f"run: python3 scripts/assert_instrumentation_results.py --list-failures {results_path}",
                 f"python3 scripts/assert_instrumentation_results.py --clear-stale-results {results_path}",
                 f"python3 scripts/assert_instrumentation_results.py --mode api37 {results_path}",
+                f"run: python3 scripts/assert_instrumentation_results.py --list-failures {results_path}",
             ],
             verifier_lines,
             "The pinned emulator runner executes each physical script line separately.",
         )
+
+    def test_every_emulator_job_names_its_failed_tests(self) -> None:
+        workflow = (
+            Path(__file__).resolve().parents[2] / ".github/workflows/android-app.yml"
+        ).read_text(encoding="utf-8")
+        runs = workflow.count("./gradlew --no-daemon --stacktrace connectedDebugAndroidTest")
+        named = workflow.count(
+            "        if: failure()\n"
+            "        run: python3 scripts/assert_instrumentation_results.py --list-failures "
+            "app/build/outputs/androidTest-results/connected/debug\n"
+        )
+        self.assertEqual(3, runs)
+        self.assertEqual(runs, named)
+
+    def test_failed_tests_are_named_with_the_start_of_their_error(self) -> None:
+        with TemporaryDirectory() as directory:
+            results = Path(directory)
+            self.assertIn("is empty", _describe_failures(results))
+            (results / "TEST-emulator.xml").write_text(
+                '<testsuite name="ExampleSuite" tests="3" failures="1" errors="1">'
+                '<testcase name="works" classname="example.ExampleTest"/>'
+                '<testcase name="breaks" classname="example.ExampleTest">'
+                "<failure>java.lang.AssertionError: too narrow\nat example.ExampleTest.breaks(ExampleTest.kt:7)</failure>"
+                "</testcase>"
+                '<testcase name="stops"><error message="process crashed"/></testcase>'
+                "</testsuite>",
+                encoding="utf-8",
+            )
+            described = _describe_failures(results)
+        self.assertTrue(described.startswith("2 failed test(s):"))
+        self.assertIn(
+            "FAILED example.ExampleTest.breaks\n"
+            "  java.lang.AssertionError: too narrow\n"
+            "  at example.ExampleTest.breaks(ExampleTest.kt:7)",
+            described,
+        )
+        self.assertIn("FAILED ExampleSuite.stops\n  process crashed", described)
+        self.assertNotIn("works", described)
 
     def test_android17_uses_compatible_espresso_pair(self) -> None:
         build_script = (
