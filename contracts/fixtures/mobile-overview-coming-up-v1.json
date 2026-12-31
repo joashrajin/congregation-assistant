@@ -16,7 +16,7 @@
     "header": "With a next part: eyebrow 'Your next part' and the part ('part' is its ID; 'title' is its title and 'details' the line of its role, '' for none: see ownTalkPart). Without one, but with a week of hall cleaning in the list: eyebrow 'Coming up for you', and the title and line of the first such row; no 'Can’t do this part?', and no 'See schedule', because the schedule does not have the hall cleaning. Otherwise 'Nothing coming up'; the line that nothing is assigned is there only when the list has no part of the person's own, not even a cancelled one, no field service meeting they conduct (see youConduct) and no public witnessing shift. The rows are the same in every case.",
     "talkLine": "Without an own part: the hospitality ('You are providing hospitality' or 'Offer hospitality'), else the talk's title, else 'Title to be announced'. With an own part: 'Your part', the role labels and the hospitality, separated by ', ', and then ' · ' and the talk's title; without a title it ends there. A talk in another month still says its date after that, as every row does.",
     "hallDutyWords": "'Hall cleaning', 'Gardening' or 'Hall cleaning and gardening'; then 'Your group, this week' or 'Your group, next week'.",
-    "livestream": "The cases marked livestream are for apps that know livestreams; the Android app does not yet. Since plugin 0.1.337. nextPublicTalk with a livestream is a weekend with a livestream from the branch office: the row stays of kind talk, its title is 'Livestream', and its line follows talkLine with the livestream's own title and never a hospitality. The title, speakerName and hospitality beside it are for apps that do not know livestreams, and are not shown. An own part with role opening_prayer or closing_prayer is in a livestream: it is called what ownTalkPart says, with 'Livestream: ' in place of 'Public talk: ', and ownTalk joins it to that row as it does a chairman's."
+    "livestream": "The cases marked livestream are for apps that know livestreams; the Android app does not yet. Since plugin 0.1.337. nextPublicTalk with a livestream is a weekend with a livestream from the branch office: the row stays of kind talk, its title is 'Branch programme', and its line follows talkLine with the livestream's own title and never a hospitality. The title, speakerName and hospitality beside it are for apps that do not know livestreams, and are not shown. An own part with role opening_prayer or closing_prayer is in a livestream: it is called what ownTalkPart says, with 'Branch programme: ' in place of 'Public talk: ', and ownTalk joins it to that row as it does a chairman's."
   },
   "answer": {
     "contractVersion": 2,
@@ -976,13 +976,13 @@
       "ownGroupId": 4,
       "canOffer": true,
       "replace": {
-        "nextPublicTalk": {"id": "talk-stream", "date": "2027-01-17", "talkNumber": null, "title": "Special program · Opening prayer: Adam Example · Closing prayer: not assigned", "speakerName": "Livestream", "isLocal": true, "hospitality": {"canOffer": false, "arranged": false, "mine": false, "groups": []}, "livestream": {"title": "Special program", "openingPrayerParticipantId": "p-adam", "openingPrayerName": "Adam Example", "closingPrayerParticipantId": null, "closingPrayerName": null}}
+        "nextPublicTalk": {"id": "talk-stream", "date": "2027-01-17", "talkNumber": null, "title": "Special program · Opening prayer: Adam Example · Closing prayer: not assigned", "speakerName": "Branch programme", "isLocal": true, "hospitality": {"canOffer": false, "arranged": false, "mine": false, "groups": []}, "livestream": {"title": "Special program", "openingPrayerParticipantId": "p-adam", "openingPrayerName": "Adam Example", "closingPrayerParticipantId": null, "closingPrayerName": null}}
       },
       "expected": {
         "nextPart": "meeting:a-reading",
         "header": {"eyebrow": "Your next part", "part": "meeting:a-reading"},
         "rows": [
-          {"kind": "talk", "id": "talk-stream", "date": "2027-01-17", "first": true, "own": false, "title": "Livestream", "line": "Special program"}
+          {"kind": "talk", "id": "talk-stream", "date": "2027-01-17", "first": true, "own": false, "title": "Branch programme", "line": "Special program"}
         ],
         "seeAll": false
       }
@@ -995,13 +995,13 @@
       "ownGroupId": 4,
       "canOffer": true,
       "replace": {
-        "nextPublicTalk": {"id": "talk-stream", "date": "2027-01-17", "talkNumber": null, "title": "Special program · Opening prayer: Adam Example · Closing prayer: not assigned", "speakerName": "Livestream", "isLocal": true, "hospitality": {"canOffer": false, "arranged": false, "mine": false, "groups": []}, "livestream": {"title": "Special program", "openingPrayerParticipantId": "p-adam", "openingPrayerName": "Adam Example", "closingPrayerParticipantId": null, "closingPrayerName": null}}
+        "nextPublicTalk": {"id": "talk-stream", "date": "2027-01-17", "talkNumber": null, "title": "Special program · Opening prayer: Adam Example · Closing prayer: not assigned", "speakerName": "Branch programme", "isLocal": true, "hospitality": {"canOffer": false, "arranged": false, "mine": false, "groups": []}, "livestream": {"title": "Special program", "openingPrayerParticipantId": "p-adam", "openingPrayerName": "Adam Example", "closingPrayerParticipantId": null, "closingPrayerName": null}}
       },
       "expected": {
         "nextPart": "meeting:a-reading",
         "header": {"eyebrow": "Your next part", "part": "meeting:a-reading"},
         "rows": [
-          {"kind": "talk", "id": "talk-stream", "date": "2027-01-17", "first": true, "own": true, "title": "Livestream", "line": "Your part, Opening prayer · Special program"}
+          {"kind": "talk", "id": "talk-stream", "date": "2027-01-17", "first": true, "own": true, "title": "Branch programme", "line": "Your part, Opening prayer · Special program"}
         ],
         "seeAll": false
       }
@@ -1014,11 +1014,11 @@
       "ownGroupId": 4,
       "canOffer": true,
       "replace": {
-        "nextPublicTalk": {"id": "talk-stream", "date": "2027-01-17", "talkNumber": null, "title": "Special program · Opening prayer: Adam Example · Closing prayer: not assigned", "speakerName": "Livestream", "isLocal": true, "hospitality": {"canOffer": false, "arranged": false, "mine": false, "groups": []}, "livestream": {"title": "Special program", "openingPrayerParticipantId": "p-adam", "openingPrayerName": "Adam Example", "closingPrayerParticipantId": null, "closingPrayerName": null}}
+        "nextPublicTalk": {"id": "talk-stream", "date": "2027-01-17", "talkNumber": null, "title": "Special program · Opening prayer: Adam Example · Closing prayer: not assigned", "speakerName": "Branch programme", "isLocal": true, "hospitality": {"canOffer": false, "arranged": false, "mine": false, "groups": []}, "livestream": {"title": "Special program", "openingPrayerParticipantId": "p-adam", "openingPrayerName": "Adam Example", "closingPrayerParticipantId": null, "closingPrayerName": null}}
       },
       "expected": {
         "nextPart": "talk:talk-stream:opening_prayer",
-        "header": {"eyebrow": "Your next part", "part": "talk:talk-stream:opening_prayer", "title": "Opening prayer", "details": "Livestream: Special program"},
+        "header": {"eyebrow": "Your next part", "part": "talk:talk-stream:opening_prayer", "title": "Opening prayer", "details": "Branch programme: Special program"},
         "rows": [],
         "seeAll": false
       }
@@ -1035,7 +1035,7 @@
         "nextPart": "talk:talk-stream-next:closing_prayer",
         "header": null,
         "rows": [
-          {"kind": "part", "id": "talk:talk-stream-next:closing_prayer", "date": "2027-01-24", "first": true, "own": true, "title": "Closing prayer", "line": "Your part, Livestream: Special program"}
+          {"kind": "part", "id": "talk:talk-stream-next:closing_prayer", "date": "2027-01-24", "first": true, "own": true, "title": "Closing prayer", "line": "Your part, Branch programme: Special program"}
         ],
         "seeAll": false
       }

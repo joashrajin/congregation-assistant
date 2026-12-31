@@ -11065,7 +11065,7 @@ final class Mobile {
 			throw new Domain_Error( Public_Talks::LIVESTREAM_HAS_PRAYERS_ONLY, 409, 'talk_assignment_conflict' );
 		}
 		if ( $prayer && ! Public_Talks::is_livestream( $talk ) ) {
-			throw new Domain_Error( 'That weekend has a public talk again, and no livestream. Refresh and try again.', 409, 'talk_assignment_conflict' );
+			throw new Domain_Error( 'That weekend has a public talk again, and no branch programme. Refresh and try again.', 409, 'talk_assignment_conflict' );
 		}
 	}
 

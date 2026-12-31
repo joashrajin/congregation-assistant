@@ -4187,7 +4187,7 @@ if (root) {
 			seeScheduleButton(
 				ownParts.length > 0 ? scheduleAnchorOf(ownParts[0]) : `talk:${talk.id}:${talk.livestream ? "opening_prayer" : "speaker"}`,
 				talk.date,
-				talk.livestream ? "Livestream" : "Public talk",
+				talk.livestream ? "Branch programme" : "Public talk",
 				"clm-button"
 			),
 			...ownParts.map((item) => partNoticeButton(overviewOwnPart(item), "clm-button", { context: ownParts.length > 1 ? item.roleLabel : "", opener }))
@@ -9140,7 +9140,7 @@ if (root) {
 	/** A public talk with everything of that weekend, or a livestream from the branch office with its two prayers and nothing else. */
 	function schedulePublicTalkCard(talk, schedule, today, weekend = null) {
 		const { livestream } = talk;
-		const label = livestream ? "Livestream" : schedule.terminology.publicTalkLabel;
+		const label = livestream ? "Branch programme" : schedule.terminology.publicTalkLabel;
 		const dateLabel = formatSiteDate(talk.date, schedule.timezone);
 		const card = element("article", "clm-app-card clm-schedule-card");
 		scheduleCardHeader(card, label, talk.date, dateLabel, today);
@@ -9324,7 +9324,7 @@ if (root) {
 		const groups = [
 			["midweek", terminology.midweekMeetingLabel, sections.meetingWeeks.map((week) => scheduleMeetingCard(week, schedule, today))],
 			["support", "Support team", sections.supportTeams.map((team) => scheduleSupportCard(team, schedule, today))],
-			["publicTalks", `${terminology.weekendMeetingLabel} — ${onlyLivestreams ? "Livestream" : terminology.publicTalkLabel}`, scheduleWeekendCards(sections, schedule, today)],
+			["publicTalks", `${terminology.weekendMeetingLabel} — ${onlyLivestreams ? "Branch programme" : terminology.publicTalkLabel}`, scheduleWeekendCards(sections, schedule, today)],
 			["service", "Service schedule", sections.serviceAssignments.map((assignment) => scheduleServiceCard(assignment, schedule, today))],
 		]
 			.map(([kind, title, cards]) => [title, cards.length === 0 && notPublished.includes(kind) ? [scheduleNotPublishedLine()] : cards])

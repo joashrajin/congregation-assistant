@@ -10076,7 +10076,7 @@ function paintTalks(list, raw, canSwap, canHospitality, ctx, h, shell, reload, g
   list.appendChild(h.text(
     'p',
     'clm-ops-message',
-    [[talks.length - livestreams, 'upcoming talk'], [livestreams, 'upcoming livestream']]
+    [[talks.length - livestreams, 'upcoming talk'], [livestreams, 'upcoming branch programme']]
       .filter(function (entry) { return entry[0] > 0; })
       .map(function (entry) { return entry[0] + ' ' + entry[1] + (entry[0] === 1 ? '' : 's'); })
       .join(' and ')
@@ -10377,29 +10377,29 @@ function renderLivestreamCard(h, talk, canSwap, ctx, shell, reload, publication)
     h.text('h3', 'clm-ops-card-title', livestream.title),
     talk.draftRoles.indexOf('speaker') !== -1
   ));
-  card.appendChild(h.text('p', 'clm-ops-card-sub', 'Livestream'));
+  card.appendChild(h.text('p', 'clm-ops-card-sub', 'Branch programme'));
   card.appendChild(talkDutyLine(h, publication, talk, 'Opening prayer', livestream.openingPrayerName, 'openingPrayer'));
   card.appendChild(talkDutyLine(h, publication, talk, 'Closing prayer', livestream.closingPrayerName, 'closingPrayer'));
   if (talk.weekendCancelled) card.appendChild(h.text('p', 'clm-ops-badge', 'Weekend meeting cancelled'));
   if (canSwap) {
     const editButton = document.createElement('button');
     editButton.type = 'button';
-    editButton.textContent = 'Edit livestream';
+    editButton.textContent = 'Edit branch programme';
     editButton.addEventListener('click', function () {
       openLivestreamEditDialog(h, ctx, shell, talk, function () { reload(); });
     });
     const deleteButton = document.createElement('button');
     deleteButton.type = 'button';
-    deleteButton.textContent = 'Delete livestream';
+    deleteButton.textContent = 'Delete branch programme';
     deleteButton.addEventListener('click', function () {
       openDeleteDialog(h, {
-        title: 'Delete livestream?',
-        message: 'Permanently delete the livestream “' + livestream.title + '” and its two prayers? This cannot be undone.',
-        buttonLabel: 'Delete livestream',
+        title: 'Delete branch programme?',
+        message: 'Permanently delete the branch programme “' + livestream.title + '” and its two prayers? This cannot be undone.',
+        buttonLabel: 'Delete branch programme',
         send: function () {
           return ctx.request('POST', '/public-talks/' + encodeURIComponent(talk.id) + '/delete', { body: { expectedVersion: talk.rowVersion } });
         },
-        deletedText: 'Livestream deleted.',
+        deletedText: 'Branch programme deleted.',
         onDeleted: function () { reload(); },
       });
     });
@@ -11014,7 +11014,7 @@ function livestreamPrayers(raw) {
  */
 function buildProgrammeChoice(h, talkPart, livestreamPart, onChange) {
   const select = document.createElement('select');
-  [['talk', 'Public talk'], ['livestream', 'Livestream from the branch office']].forEach(function (entry) {
+  [['talk', 'Public talk'], ['livestream', 'Branch programme (livestream or recording)']].forEach(function (entry) {
     const option = document.createElement('option');
     option.value = entry[0];
     option.textContent = entry[1];
@@ -11140,7 +11140,7 @@ function saveLivestreamOf(h, ctx, box, fields, talk, close, onSaved) {
     method: 'PUT',
     path: '/public-talks/' + encodeURIComponent(talk.id) + '/details',
     with: { expectedVersion: talk.rowVersion },
-    savedText: 'Livestream saved.',
+    savedText: 'Branch programme saved.',
     close: close,
     onSaved: onSaved,
   });
@@ -11155,11 +11155,11 @@ function openLivestreamEditDialog(h, ctx, shell, talk, onSaved) {
     shell.showError(new Error('This device may not change public talks.'));
     return;
   }
-  const box = openOpsModalShell(h, 'Edit livestream');
+  const box = openOpsModalShell(h, 'Edit branch programme');
   const fields = buildLivestreamFields(h, talk.livestream);
   box.dialog.appendChild(h.text('p', 'clm-ops-card-date', talk.date));
   box.dialog.appendChild(fields.part);
-  box.dialog.appendChild(h.text('p', 'clm-ops-note', 'To plan a public talk instead, delete this livestream and add the talk.'));
+  box.dialog.appendChild(h.text('p', 'clm-ops-note', 'To plan a public talk instead, delete this branch programme and add the talk.'));
   box.dialog.appendChild(box.errBox);
   const actions = attachModalSaveActions(box, {
     saveLabel: 'Save changes',
@@ -11492,7 +11492,7 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
   const livestream = buildLivestreamFields(h, null);
   const programme = buildProgrammeChoice(h, talkPart, livestream.part, function (chosen) {
     box.showError('');
-    actions.saveButton._setLabels(chosen ? 'Add livestream' : 'Add talk', 'Confirm add');
+    actions.saveButton._setLabels(chosen ? 'Add branch programme' : 'Add talk', 'Confirm add');
   });
   dialog.appendChild(programme.wrap);
   dialog.appendChild(talkPart);
@@ -11561,7 +11561,7 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
     box.showError('');
     const date = dateInput.value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      box.showError(programme.isLivestream() ? 'Choose the livestream\u2019s date.' : 'Choose the talk\u2019s date.');
+      box.showError(programme.isLivestream() ? 'Choose the branch programme\u2019s date.' : 'Choose the talk\u2019s date.');
       return;
     }
     if (date < today) {
@@ -11573,7 +11573,7 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
         method: 'POST',
         path: '/public-talks',
         with: { date: date },
-        savedText: 'Livestream added.',
+        savedText: 'Branch programme added.',
         close: actions.close,
         onSaved: onSaved,
       });

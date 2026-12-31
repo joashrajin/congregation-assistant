@@ -658,7 +658,7 @@ test('Public talks marks a prayer of a livestream that waits', async (t) => {
 	const shell = await mountShell(t, { schedule: talksSchedule((schedule) => { schedule.publicTalks[0] = { ...planner, date: schedule.publicTalks[0].date }; }) });
 	const [livestream] = await openTalks(shell);
 	const lines = [...livestream.querySelectorAll('h3, p')].map((line) => line.textContent);
-	assert.deepEqual(lines.slice(1), ['Special program', 'Livestream', 'Opening prayer: Adam Example', 'Closing prayer: Ben Sample Draft']);
+	assert.deepEqual(lines.slice(1), ['Special program', 'Branch programme', 'Opening prayer: Adam Example', 'Closing prayer: Ben Sample Draft']);
 });
 
 test('auto-fill says that its names stay a draft, before and after', async (t) => {

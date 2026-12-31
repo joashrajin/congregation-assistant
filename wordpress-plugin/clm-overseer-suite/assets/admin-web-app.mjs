@@ -8338,7 +8338,7 @@ export async function mountAdminShell(handover) {
 		}
 		return [
 			...nodes,
-			...seeScheduleButton(ownParts[0]?.id ?? `talk:${talk.id}:${livestream ? "opening_prayer" : "speaker"}`, talk.date, livestream ? "Livestream" : "Public talk"),
+			...seeScheduleButton(ownParts[0]?.id ?? `talk:${talk.id}:${livestream ? "opening_prayer" : "speaker"}`, talk.date, livestream ? "Branch programme" : "Public talk"),
 			...ownParts.flatMap((item) => ownPartNotice(newerCoreFunction("overviewOwnPart")?.(item) ?? item, ownParts.length > 1 ? item.roleLabel : "")),
 		];
 	}
@@ -11583,7 +11583,7 @@ export async function mountAdminShell(handover) {
 		const cancelled = talk.status === "cancelled";
 		const card = element("section", "clm-app-card");
 		card.append(element("h2", "clm-section-title", friendlyDate(talk.date)));
-		if (cancelled) card.append(element("p", "clm-assignment-status clm-assignment-status--cancelled", `${livestream ? "Livestream" : "Public talk"} cancelled`));
+		if (cancelled) card.append(element("p", "clm-assignment-status clm-assignment-status--cancelled", `${livestream ? "Branch programme" : "Public talk"} cancelled`));
 		else if (talk.weekendCancelled) card.append(element("p", "clm-assignment-status clm-assignment-status--cancelled", "Weekend meeting cancelled"));
 		else if (talk.displacedByVisit) {
 			card.append(
@@ -11591,7 +11591,7 @@ export async function mountAdminShell(handover) {
 				element("p", "clm-help", moveTalkHint(talk, Boolean(weekends?.find((entry) => entry.date === talk.date)?.circuitVisit?.talkId)))
 			);
 		} else if (visitWords) card.append(element("p", "clm-assignment-status", "Circuit overseer visit this week."));
-		if (livestream) card.append(element("p", "clm-assignment-category", "Livestream"));
+		if (livestream) card.append(element("p", "clm-assignment-category", "Branch programme"));
 		// The title and his name from Special events come first, as publishers and the PDF have them.
 		const title = visitWords && !talk.displacedByVisit ? visitWords.publicTalk : talk.title || "Public talk";
 		const heading = `${talk.talkNumber !== null ? `Talk ${talk.talkNumber} \u2014 ` : ""}${title}`;

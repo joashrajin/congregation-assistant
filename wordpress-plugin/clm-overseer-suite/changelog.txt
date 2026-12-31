@@ -6,9 +6,10 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 = 0.1.338 =
 
-* **Livestream from the branch office:** a brother can say **I can't do this part** for a prayer in the Android app too, from app 0.99.2. That version also shows such a request to the coordinators; an older one leaves it out.
-* Left without a title, a livestream is called like the special event of that day, and now of several like the shortest: the programme of that weekend, not a campaign that goes on for weeks around it.
-* When a livestream moves to another date, it is called like the special event there, unless you chose the title yourself.
+* **Branch programme:** what was called **Livestream from the branch office** is now **Branch programme (livestream or recording)**, because a congregation may watch the recording. The apps, the schedule and the PDF say **Branch programme** instead of Livestream.
+* A brother can say **I can't do this part** for a prayer at a branch programme in the Android app too, from app 0.99.2. That version also shows such a request to the coordinators; an older one leaves it out.
+* Left without a title, a branch programme is called like the special event of that day, and now of several like the shortest: the programme of that weekend, not a campaign that goes on for weeks around it.
+* When a branch programme moves to another date, it is called like the special event there, unless you chose the title yourself.
 * Goes with Android app 0.99.2 and earlier.
 
 = 0.1.337 =

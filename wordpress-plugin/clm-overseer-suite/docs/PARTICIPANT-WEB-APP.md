@@ -374,10 +374,11 @@ days back, about 15 weeks on); it is never one of the Overview's own reads.
   study, his concluding talk and the closing song, with "Title to be announced"
   until a title is typed; a Watchtower reader shows there only when one is
   named. Nothing about a conductor shows while none is chosen in WordPress.
-- Since plugin 0.1.337 a weekend with a **livestream from the branch office** has
-  a card **Livestream** with its title, the opening prayer and the closing prayer,
-  and nothing of a talk. The Overview calls an own prayer by what it is, with
-  "Livestream:" and the title beside it.
+- Since plugin 0.1.337 a weekend with a **livestream or recording from the branch
+  office** has a card **Branch programme** (**Livestream** before 0.1.338) with its
+  title, the opening prayer and the closing prayer, and nothing of a talk. The
+  Overview calls an own prayer by what it is, with "Branch programme:" and the title
+  beside it.
 - Since plugin 0.1.329 the names of a month are there once whoever plans that
   schedule has published them. Until then an empty place says "Not published
   yet" in place of "Not assigned", a midweek programme without any name says
@@ -965,10 +966,9 @@ per granted responsibility:
   dialog closes, says so and shows that talk.
   The Overview's weekend card lists the empty chairman as an open part, with the
   same dialog.
-  Since plugin 0.1.337 a weekend with a livestream from the branch office has only
-  its two prayers to assign or change. **Add talk** and a talk's **Edit** offer
-  **Livestream from the branch office** instead of a public talk; it is a talk
-  again only in WordPress, or by deleting it and adding the talk.
+  Since plugin 0.1.337 a weekend with a branch programme has only its two prayers to
+  assign or change. **Add talk** and a talk's **Edit** offer **Branch programme
+  (livestream or recording)** instead of a public talk; it is a talk again only in WordPress, or by deleting it and adding the talk.
   Since plugin 0.1.329 a schedule stays a draft until it is published, one month
   at a time. On a device that plans one of the four schedules a name that waits
   has a **Draft** badge, and a card above the week says which of its months are

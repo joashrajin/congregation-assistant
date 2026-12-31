@@ -2696,11 +2696,13 @@ classroom: both answers are then the same.
 one week, the counselor's and a student's own `GET /assignments`, and the exact
 request keys.
 
-### A livestream from the branch office
+### A branch programme, as a livestream or a recording
 
 Since plugin 0.1.337 a weekend can have a livestream from the branch office
 instead of a public talk and the Watchtower study: a title and two prayers, and
-nothing else. `contracts/fixtures/mobile-livestream-weekend-v1.json` has a row for
+nothing else. Since plugin 0.1.338 WordPress and the apps call it "Branch
+programme", because a congregation may watch the recording; the API keeps the name
+`livestream` for both. `contracts/fixtures/mobile-livestream-weekend-v1.json` has a row for
 each kind of device, the bodies an app sends and the rules.
 
 - It comes among `publicTalks` of `GET /schedule`, and as `nextPublicTalk`, with
@@ -2709,7 +2711,7 @@ each kind of device, the bodies an app sends and the rules.
   that knows it reads only `id`, `date`, `status`, `rowVersion`, `draftRoles` and
   `livestream`. The other fields are worded for apps that show the row as a talk:
   `title` ends with both names (at most 200 characters together), `speakerName` is
-  "Livestream", and `chairmanName` and `watchtowerReaderName` are "Not needed".
+  "Branch programme", and `chairmanName` and `watchtowerReaderName` are "Not needed".
 - The weekend has no `conductor` and no `circuitVisit` in `weekends`, and only the
   two prayers can be open.
 - An own prayer is in `GET /assignments` as `talk:{id}:opening_prayer` or

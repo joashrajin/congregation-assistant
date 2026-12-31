@@ -313,7 +313,7 @@ final class Public_Talk_Schedule_Export {
 					rtrim( 'Closing prayer: ' . self::text( (string) ( $talk['closingPrayerName'] ?? '' ) ) ),
 				)
 			);
-			$cells[2] = 'Livestream';
+			$cells[2] = 'Branch programme';
 		} elseif ( null !== $talk ) {
 			$title    = self::text( (string) ( $talk['title'] ?? '' ) );
 			$number   = $talk['talkNumber'] ?? null;

@@ -478,7 +478,7 @@ final class Public_Talk_Away {
 			return 'This brother is hosting the visiting speaker on that date. Choose another host first, then save the away talk.';
 		}
 		if ( in_array( $participant_id, array( (string) ( $duty['opening_prayer_participant_id'] ?? '' ), (string) ( $duty['closing_prayer_participant_id'] ?? '' ) ), true ) ) {
-			return 'This brother has a prayer at the livestream on that date. Choose another brother for the prayer first, then save the away talk.';
+			return 'This brother has a prayer at the branch programme on that date. Choose another brother for the prayer first, then save the away talk.';
 		}
 		return 'This brother is the Watchtower reader on that date. Choose another reader first, then save the away talk.';
 	}

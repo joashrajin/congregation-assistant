@@ -1965,7 +1965,7 @@ export function overviewOwnPart(item) {
 	const byRole = item.type === "public_talk" && !["speaker", "away_speaker", "watchtower_conductor"].includes(item.role) && !item.id.startsWith("away-talk:");
 	if (!byRole) return item;
 	const talkTitle = item.title.trim();
-	const about = LIVESTREAM_ITEM_ROLES.includes(item.role) ? "Livestream" : "Public talk";
+	const about = LIVESTREAM_ITEM_ROLES.includes(item.role) ? "Branch programme" : "Public talk";
 	return Object.freeze({
 		...item,
 		title: item.roleLabel,
@@ -2182,7 +2182,7 @@ export function overviewRowText(entry, { today = "", offline = false } = {}) {
 		flags = overviewPartFlags(source);
 	} else if (kind === "talk") {
 		const speaker = source.speakerName.trim();
-		title = source.livestream ? "Livestream" : speaker ? `Public talk: ${speaker}` : "Public talk";
+		title = source.livestream ? "Branch programme" : speaker ? `Public talk: ${speaker}` : "Public talk";
 		line = overviewTalkLine(entry, offline);
 		flags = [...new Set(entry.ownParts.flatMap(overviewPartFlags))];
 	} else if (kind === "meeting") {
@@ -4534,7 +4534,7 @@ export function parseTalkLivestream(raw) {
 
 /**
  * A livestream's row without the words it has for apps that show it as a talk (its title with the
- * names in it, "Livestream" as the speaker, "Not needed" for the others), so that none of them is
+ * names in it, "Branch programme" as the speaker, "Not needed" for the others), so that none of them is
  * shown, however long they are. A talk's row stays as it is.
  */
 export function talkRowWithoutLegacyWords(raw, livestream) {
@@ -8456,7 +8456,7 @@ export function publisherNoticeKindLabel(kind, target = "") {
 		case "field_service":
 			return "Field service meeting";
 		case "public_talk":
-			return /^talk:.+:(?:opening|closing)_prayer$/.test(String(target)) ? "Livestream" : "Public talk";
+			return /^talk:.+:(?:opening|closing)_prayer$/.test(String(target)) ? "Branch programme" : "Public talk";
 		default:
 			return "Schedule";
 	}

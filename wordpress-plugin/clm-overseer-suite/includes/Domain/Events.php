@@ -355,8 +355,8 @@ final class Events {
 			return $event + array(
 				'talkNotice' => sprintf(
 					$visit
-						? 'A livestream from the branch office is planned for %s, so the circuit overseer gives no public talk that day. If he does, change the livestream to a public talk.'
-						: 'A livestream from the branch office is planned for %s. The weekend meeting is cancelled, so its two prayers fall away.',
+						? 'A branch programme is planned for %s, so the circuit overseer gives no public talk that day. If he does, change the branch programme to a public talk.'
+						: 'A branch programme is planned for %s. The weekend meeting is cancelled, so its two prayers fall away.',
 					self::spoken_date( (string) $streams[0]['date'] )
 				),
 			);

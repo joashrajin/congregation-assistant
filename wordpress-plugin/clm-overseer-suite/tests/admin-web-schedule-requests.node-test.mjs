@@ -405,10 +405,10 @@ test('Admin Requests: a prayer of a livestream is under Livestream, open and han
 	await waitFor(() => harness.content.querySelector('[data-clm-more-target="requests"]') !== null, 'Requests in More');
 	harness.content.querySelector('[data-clm-more-target="requests"]').click();
 	await waitFor(() => harness.content.textContent.includes('1 open request'), 'the requests');
-	assert.ok(harness.content.textContent.includes('Livestream: 1'), harness.content.textContent);
+	assert.ok(harness.content.textContent.includes('Branch programme: 1'), harness.content.textContent);
 	const cards = [...harness.content.querySelectorAll('article')].map((card) => card.textContent);
 	assert.equal(cards.length, 2);
-	for (const card of cards) assert.match(card, /^Livestream \u2022 /);
+	for (const card of cards) assert.match(card, /^Branch programme \u2022 /);
 	assert.equal(harness.content.textContent.includes('Public talk'), false);
 	[...harness.content.querySelectorAll('button')].find((button) => button.textContent === 'Show in schedule').click();
 	await waitFor(() => harness.content.querySelector(`[data-clm-schedule-anchor="${noticeTargets[0]}"]`) !== null, 'the prayer in the schedule');

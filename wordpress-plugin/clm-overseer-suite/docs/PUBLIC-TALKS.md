@@ -204,10 +204,12 @@ loads the schedule again. A second talk of his for that weekend is refused (409
 moved. A visit weekend without a chairman is an open part on the administrators'
 Overview; one without a reader is not.
 
-## A livestream from the branch office
+## A branch programme, as a livestream or a recording
 
-Since plugin 0.1.337 (schema 1.0.94) a weekend can have a **livestream from the
-branch office** instead of a public talk and the Watchtower study. In WordPress it
+Since plugin 0.1.337 (schema 1.0.94) a weekend can have a programme from the branch
+office instead of a public talk and the Watchtower study: **Branch programme
+(livestream or recording)**, called "Livestream" before 0.1.338 and `livestream` in
+the code, the database and the API still. In WordPress it
 is chosen at the top of **Add talk** or **Edit**, under **Programme**. It is a row
 of `public_talks` with `kind` `livestream` (`talk` for every other row), and it has
 a title, two prayers and notes:
@@ -222,7 +224,7 @@ a title, two prayers and notes:
   same date is refused, and so is a livestream beside a talk (`409 talk_date_taken`).
 - Without a title it gets the name of a special event of that day (not of a circuit
   overseer's visit or the Memorial), of several the shortest one, otherwise
-  "Livestream from the branch office". On another date it gets the name of that date,
+  "Programme from the branch office". On another date it gets the name of that date,
   unless somebody chose its title.
 - The prayers are two different brothers, approved for prayer and free on the date,
   by the same rules as a chairman. A support duty on that weekend is no obstacle, as

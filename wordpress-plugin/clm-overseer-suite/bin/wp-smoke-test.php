@@ -3582,7 +3582,7 @@ try {
 		'expectedVersion'            => (int) $stream_talks()['rowVersion'],
 	);
 	$stream       = Mobile::update_public_talk_details( (string) $visiting_talk['id'], $stream_input );
-	if ( 'Livestream from the branch office' !== ( $stream['livestream']['title'] ?? null ) || $add_talk_chair !== $stream['livestream']['openingPrayerParticipantId']
+	if ( 'Programme from the branch office' !== ( $stream['livestream']['title'] ?? null ) || $add_talk_chair !== $stream['livestream']['openingPrayerParticipantId']
 		|| null !== $stream['livestream']['closingPrayerParticipantId'] || null !== $stream['talkNumber'] ) {
 		$fail( 'a talk did not become a livestream with its opening prayer.' );
 	}

@@ -132,9 +132,9 @@ final class PublicTalkLivestreamTest extends TestCase {
 
 	public function test_a_prayer_nobody_has_yet_says_so_and_nobody_else_is_missing(): void {
 		$sent = Public_Talks::mobile_projection( $this->row( $this->stream( self::SUNDAY, null, 'ben' ) ), true, true );
-		self::assertSame( 'Livestream from the branch office · Opening prayer: not assigned · Closing prayer: Ben Example (draft)', $sent['title'] );
+		self::assertSame( 'Programme from the branch office · Opening prayer: not assigned · Closing prayer: Ben Example (draft)', $sent['title'] );
 		self::assertSame( array( null, null, 'ben', 'Ben Example' ), array_slice( array_values( $sent['livestream'] ), 1 ) );
-		self::assertSame( array( 'Livestream', 'Not needed', 'Not needed' ), array( $sent['speakerName'], $sent['chairmanName'], $sent['watchtowerReaderName'] ) );
+		self::assertSame( array( 'Branch programme', 'Not needed', 'Not needed' ), array( $sent['speakerName'], $sent['chairmanName'], $sent['watchtowerReaderName'] ) );
 	}
 
 	public function test_an_ordinary_talk_is_sent_as_before(): void {
@@ -184,7 +184,7 @@ final class PublicTalkLivestreamTest extends TestCase {
 			$saved  = Public_Talks::update( $talk['id'], array( 'kind' => 'livestream', 'openingPrayerParticipantId' => 'fay' ) );
 			$after  = $this->stored( $talk );
 			self::assertSame( array( $talk['id'], $before['date'], 'livestream', 'planned' ), array( $after['id'], $after['date'], $after['kind'], $after['status'] ) );
-			self::assertSame( 'Livestream from the branch office', $after['title'] );
+			self::assertSame( 'Programme from the branch office', $after['title'] );
 			self::assertSame( array( 'fay', null ), array( $after['opening_prayer_participant_id'], $after['closing_prayer_participant_id'] ) );
 			$empty = array( 'talk_number', 'song_number', 'speaker_participant_id', 'chairman_participant_id', 'watchtower_reader_participant_id', 'outline_id', 'visiting_speaker_id' );
 			self::assertSame( array_fill_keys( $empty, null ), array_intersect_key( array_replace( array_flip( $empty ), $after ), array_flip( $empty ) ) );
@@ -216,7 +216,7 @@ final class PublicTalkLivestreamTest extends TestCase {
 	}
 
 	public function test_without_a_title_it_is_called_like_the_special_event_of_that_day(): void {
-		self::assertSame( 'Livestream from the branch office', $this->stream( self::SUNDAY )['title'] );
+		self::assertSame( 'Programme from the branch office', $this->stream( self::SUNDAY )['title'] );
 		self::assertSame( 'Our own title', $this->stream( self::NEXT, null, null, array( 'title' => 'Our own title' ) )['title'] );
 		$this->event( 'other', '2030-02-23', '2030-02-24', array( 'label' => 'Special program' ) );
 		$stream = $this->stream( '2030-02-24' );
@@ -227,7 +227,7 @@ final class PublicTalkLivestreamTest extends TestCase {
 		self::assertSame( 'Special program', Public_Talks::update( $stream['id'], array( 'title' => ' ' ) )['title'] );
 		// A circuit visit is not what a livestream is about.
 		$this->event( 'circuit-visit', '2030-03-05', '2030-03-10', array( 'label' => 'Visit of the circuit overseer' ) );
-		self::assertSame( 'Livestream from the branch office', $this->stream( '2030-03-10' )['title'] );
+		self::assertSame( 'Programme from the branch office', $this->stream( '2030-03-10' )['title'] );
 	}
 
 	public function test_of_several_events_the_shortest_names_the_livestream(): void {
@@ -247,7 +247,7 @@ final class PublicTalkLivestreamTest extends TestCase {
 		$move = static fn( string $date, array $more = array() ): string => Public_Talks::update( $id, array( 'date' => $date ) + $more )['title'];
 		self::assertSame( 'Special talk', $move( '2030-03-10' ) );
 		// The form sends the title it shows along.
-		self::assertSame( 'Livestream from the branch office', $move( self::NEXT, array( 'kind' => 'livestream', 'title' => 'Special talk' ) ) );
+		self::assertSame( 'Programme from the branch office', $move( self::NEXT, array( 'kind' => 'livestream', 'title' => 'Special talk' ) ) );
 		self::assertSame( 'Special program', $move( '2030-02-24' ) );
 		// A title that somebody chose stays, whether it is written with the new date or was there before.
 		self::assertSame( 'Our own title', $move( self::NEXT, array( 'title' => 'Our own title' ) ) );
@@ -330,7 +330,7 @@ final class PublicTalkLivestreamTest extends TestCase {
 		self::assertSame( $no, $taken( fn() => $this->stream( self::NEXT ) ) );
 		self::assertSame( $no, $taken( static fn() => Public_Talks::update( $stream['id'], array( 'date' => self::SUNDAY ) ) ) );
 		self::assertSame( $no, $taken( static fn() => Public_Talks::update( $talk['id'], array( 'date' => self::NEXT ) ) ) );
-		self::assertStringContainsString( 'livestream from the branch office', $this->refusal( fn() => $this->talk( self::NEXT ) )->getMessage() );
+		self::assertStringContainsString( 'branch programme', $this->refusal( fn() => $this->talk( self::NEXT ) )->getMessage() );
 		// Two talks on one date were possible before, but then neither can become a livestream.
 		$second = $this->talk( self::SUNDAY, array( 'speakerName' => 'Will Visitor' ) );
 		self::assertSame( $no, $taken( static fn() => Public_Talks::update( $second['id'], array( 'kind' => 'livestream' ) ) ) );
@@ -446,7 +446,7 @@ final class PublicTalkLivestreamTest extends TestCase {
 		self::assertSame( array( $stream['id'] . ':speaker', $stream['id'] . ':opening_prayer', $stream['id'] . ':closing_prayer' ), array_column( $picks, 'key' ) );
 		self::assertSame(
 			array(
-				array( self::SUNDAY, true, '', 'Special program', 'Livestream', '' ),
+				array( self::SUNDAY, true, '', 'Special program', 'Branch programme', '' ),
 				array( self::SUNDAY, true, 'ann', 'Ann Example', 'Opening prayer', 'Special program' ),
 				array( self::SUNDAY, true, 'ben', 'Ben Example', 'Closing prayer', 'Special program' ),
 			),
@@ -472,7 +472,7 @@ final class PublicTalkLivestreamTest extends TestCase {
 		$this->stream( self::SUNDAY, 'ann' );
 		$draft = static function (): array {
 			$detail = Schedule_Drafts::detail( 'publicTalks', '2030-02' );
-			$line   = array_column( $detail['picks'], null, 'label' )['Livestream'];
+			$line   = array_column( $detail['picks'], null, 'label' )['Branch programme'];
 			return array( $detail['people'], $detail['withoutApp'], $line['context'], $line['noApp'] );
 		};
 		self::assertSame( array( 2, 0, 'Fay Example does not conduct that day', false ), $draft() );
@@ -626,7 +626,7 @@ final class PublicTalkLivestreamTest extends TestCase {
 		$this->stream( self::SUNDAY, 'ann' );
 		$this->stream( self::NEXT, 'ben' );
 		$visit = Events::create( array( 'type' => 'circuit-visit', 'label' => 'Visit', 'startDate' => '2030-02-05', 'endDate' => self::SUNDAY, 'cancelsMidweek' => false, 'cancelsWeekend' => false ) );
-		self::assertStringContainsString( 'A livestream from the branch office is planned for', $visit['talkNotice'] );
+		self::assertStringContainsString( 'A branch programme is planned for', $visit['talkNotice'] );
 		self::assertStringContainsString( 'gives no public talk that day', $visit['talkNotice'] );
 		$assembly = Events::create( array( 'type' => 'other', 'label' => 'Hall closed', 'startDate' => '2030-02-16', 'endDate' => self::NEXT, 'cancelsMidweek' => false, 'cancelsWeekend' => true ) );
 		self::assertStringContainsString( 'its two prayers fall away', $assembly['talkNotice'] );
@@ -675,7 +675,7 @@ final class PublicTalkLivestreamTest extends TestCase {
 		$phone = $this->planner();
 		$added = $this->send( $phone, 'POST', '/public-talks', $change['create'] );
 		self::assertSame( 201, $added->status, $added->errorMessage );
-		self::assertSame( array( 'title' => 'Livestream from the branch office', 'openingPrayerParticipantId' => 'p-adam', 'openingPrayerName' => 'Adam Example', 'closingPrayerParticipantId' => 'p-ben', 'closingPrayerName' => 'Ben Sample' ), $added->json['talk']['livestream'] );
+		self::assertSame( array( 'title' => 'Programme from the branch office', 'openingPrayerParticipantId' => 'p-adam', 'openingPrayerName' => 'Adam Example', 'closingPrayerParticipantId' => 'p-ben', 'closingPrayerName' => 'Ben Sample' ), $added->json['talk']['livestream'] );
 		$id = $added->json['talk']['id'];
 
 		$changed = $this->send( $phone, 'PUT', "/public-talks/$id/details", array( 'expectedVersion' => 1 ) + $change['details'] );
@@ -810,7 +810,7 @@ final class PublicTalkLivestreamTest extends TestCase {
 		$away   = static fn( string $id ): array => Public_Talk_Away::create( array( 'date' => self::SUNDAY, 'participantId' => $id, 'destination' => 'Riverside' ) );
 		foreach ( array( 'ann', 'ben' ) as $id ) {
 			$error = $this->refusal( static fn() => $away( $id ) );
-			self::assertSame( array( 409, 'This brother has a prayer at the livestream on that date. Choose another brother for the prayer first, then save the away talk.' ), array( $error->status(), $error->getMessage() ) );
+			self::assertSame( array( 409, 'This brother has a prayer at the branch programme on that date. Choose another brother for the prayer first, then save the away talk.' ), array( $error->status(), $error->getMessage() ) );
 		}
 		Public_Talks::update( $stream['id'], array( 'closingPrayerParticipantId' => 'cal' ) );
 		self::assertSame( 'ben', $away( 'ben' )['participantId'] );
@@ -834,7 +834,7 @@ final class PublicTalkLivestreamTest extends TestCase {
 		$date   = Support_Digests::format_date( self::SUNDAY );
 		foreach ( array( 'ann' => 'Opening', 'ben' => 'Closing' ) as $id => $which ) {
 			$ready = Participants::departure_readiness( $id, '2030-01-10' );
-			self::assertSame( array( false, array( "$which prayer at the livestream — $date" ), array( 'talks' ) ), array( $ready['canDepart'], array_column( $ready['blockers'], 'label' ), array_column( $ready['blockers'], 'routeKey' ) ) );
+			self::assertSame( array( false, array( "$which prayer at the branch programme — $date" ), array( 'talks' ) ), array( $ready['canDepart'], array_column( $ready['blockers'], 'label' ), array_column( $ready['blockers'], 'routeKey' ) ) );
 			self::assertSame( 'participant_has_future_assignments', $this->refusal( static fn() => Participants::update( $id, array( 'active' => false, 'leaveDate' => '2030-01-10' ) ) )->error_code() );
 			self::assertSame( 'participant_has_history', $this->refusal( static fn() => Participants::delete( $id ) )->error_code() );
 		}
@@ -867,7 +867,7 @@ final class PublicTalkLivestreamTest extends TestCase {
 		$this->seen( $this->stream( self::SUNDAY, 'ann', 'ben', array( 'title' => 'Special program' ) ) );
 		$this->seen( $this->talk( self::NEXT, array( 'title' => 'Walk With God', 'chairmanParticipantId' => 'cal' ) ) );
 		$rows = $this->pdfRows();
-		self::assertSame( array( 'Sun 10 Feb', "Special program\nOpening prayer: Ann Example\nClosing prayer: Ben Example", 'Livestream', '', '', '' ), $rows[ self::SUNDAY ]['cells'] );
+		self::assertSame( array( 'Sun 10 Feb', "Special program\nOpening prayer: Ann Example\nClosing prayer: Ben Example", 'Branch programme', '', '', '' ), $rows[ self::SUNDAY ]['cells'] );
 		// The conductor has a column, which stays empty that day.
 		self::assertSame( array( '', 'Fay Example' ), array( $rows[ self::SUNDAY ]['conductor'], $rows[ self::NEXT ]['conductor'] ) );
 		self::assertArrayNotHasKey( 'draft', $rows[ self::SUNDAY ] );
@@ -882,7 +882,7 @@ final class PublicTalkLivestreamTest extends TestCase {
 
 	public function test_the_pdf_leaves_room_for_a_prayer_nobody_has_yet(): void {
 		$this->seen( $this->stream( self::SUNDAY, 'ann' ) );
-		self::assertSame( "Livestream from the branch office\nOpening prayer: Ann Example\nClosing prayer:", $this->pdfRows()[ self::SUNDAY ]['cells'][1] );
+		self::assertSame( "Programme from the branch office\nOpening prayer: Ann Example\nClosing prayer:", $this->pdfRows()[ self::SUNDAY ]['cells'][1] );
 	}
 
 	/** Only whoever plans the talks makes this PDF: it has the names that wait, as of a talk, and says so on every page. */

@@ -1386,10 +1386,10 @@ final class Participants {
 				$roles[] = 'Watchtower reader';
 			}
 			if ( (string) ( $row['opening_prayer_participant_id'] ?? '' ) === $id ) {
-				$roles[] = 'Opening prayer at the livestream';
+				$roles[] = 'Opening prayer at the branch programme';
 			}
 			if ( (string) ( $row['closing_prayer_participant_id'] ?? '' ) === $id ) {
-				$roles[] = 'Closing prayer at the livestream';
+				$roles[] = 'Closing prayer at the branch programme';
 			}
 			if ( array() === $roles ) {
 				$roles[] = 'Public talk duty';

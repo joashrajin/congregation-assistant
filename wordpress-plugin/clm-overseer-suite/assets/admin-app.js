@@ -7128,7 +7128,7 @@
 		if (!checklist.blockers.length) {
 			return node('section', { class: 'clm-move-out-section is-clear' }, [
 				node('h3', { text: 'Nothing to reassign first' }),
-				p(`No duties were found after ${checklist.leaveDateText} in: group overseer and assistant, midweek meeting parts, the support roster, the service schedule, public talks (speaker, chairman, Watchtower reader and the prayers at a livestream) and hosting visiting speakers.`)
+				p(`No duties were found after ${checklist.leaveDateText} in: group overseer and assistant, midweek meeting parts, the support roster, the service schedule, public talks (speaker, chairman, Watchtower reader and the prayers at a branch programme) and hosting visiting speakers.`)
 			]);
 		}
 		return node('section', { class: 'clm-move-out-section is-blocked' }, [
@@ -13712,7 +13712,7 @@
 		if (row?.watchtowerReaderParticipantId) labels.set(String(row.watchtowerReaderParticipantId), talkAssigneeBaseLabel(row.watchtowerReaderName));
 		if (row?.hospitalityHostId) labels.set(String(row.hospitalityHostId), talkAssigneeBaseLabel(row.hospitalityHost));
 		const localModeControl = select('isLocal', [['1', 'Local speaker'], ['0', 'Visiting speaker']], start.isLocal === false ? '0' : '1');
-		const kindControl = select('kind', [['talk', 'Public talk'], ['livestream', 'Livestream from the branch office']], wasLivestream ? 'livestream' : 'talk');
+		const kindControl = select('kind', [['talk', 'Public talk'], ['livestream', 'Branch programme (livestream or recording)']], wasLivestream ? 'livestream' : 'talk');
 		// The two prayers and the title of a livestream have no name in the form: the save adds them itself.
 		const livestreamTitleControl = node('input', { type: 'text', maxlength: 200, value: wasLivestream ? row.title || '' : '' });
 		const prayerControls = ['openingPrayer', 'closingPrayer'].map((role) => {
@@ -14134,7 +14134,7 @@
 			])
 		];
 		const livestreamOnly = [
-			talkSection('Livestream', [
+			talkSection('Branch programme', [
 				field('Title', livestreamTitleControl),
 				p('Left empty, it is called like the special event of that day.', 'clm-muted'),
 				div({ class: 'clm-form-grid' }, [
@@ -14166,7 +14166,7 @@
 				? ''
 				: livestream
 					? `Saving removes the speaker, chairman, Watchtower reader and hospitality of this talk${watchtowerConductorsEnabled ? ', and nobody conducts the Watchtower study that day' : ''}. Tell a visiting speaker yourself.`
-					: 'Saving removes the two prayers of this livestream.';
+					: 'Saving removes the two prayers of this branch programme.';
 			kindChangeStatus.replaceChildren(...(words ? [p(words, 'notice notice-warning inline clm-inline-note')] : []));
 		};
 		kindControl.addEventListener('change', applyKind);
@@ -14271,13 +14271,13 @@
 			refreshTalkCandidates().catch((error) => notice(error.message, 'error'));
 		});
 		applyKind();
-		openDialog(wasLivestream ? 'Edit livestream' : row ? 'Edit public talk' : 'Add public talk', content, async (form) => {
+		openDialog(wasLivestream ? 'Edit branch programme' : row ? 'Edit public talk' : 'Add public talk', content, async (form) => {
 			if (candidateRefreshPending || candidateRefreshFailed) {
 				throw new Error('Wait for the assignment choices to refresh successfully before saving.');
 			}
 			if (kindControl.value === 'livestream') {
 				if (!isWeekendMeetingDate(String(dateControl.value || ''))) {
-					throw new Error(`A livestream can only be planned on the configured ${meetingDayLabel('weekend')}.`);
+					throw new Error(`A branch programme can only be planned on the configured ${meetingDayLabel('weekend')}.`);
 				}
 				const { notes } = formJson(form);
 				await api(row ? `talks/${encodeURIComponent(row.id)}` : 'talks', {
@@ -14540,15 +14540,15 @@
 	async function deleteTalk(talk) {
 		const livestream = isLivestream(talk);
 		if (!(await openConfirmDialog({
-			title: livestream ? 'Delete livestream?' : 'Delete public talk?',
+			title: livestream ? 'Delete branch programme?' : 'Delete public talk?',
 			message: livestream
-				? `Permanently delete the livestream “${talk.title || talk.date}” and its two prayers? This cannot be undone.`
+				? `Permanently delete the branch programme “${talk.title || talk.date}” and its two prayers? This cannot be undone.`
 				: `Permanently delete the talk “${talk.title || talk.date}”, its invitations, confirmation, and private media? This cannot be undone.`,
-			confirmLabel: livestream ? 'Delete livestream' : 'Delete talk',
+			confirmLabel: livestream ? 'Delete branch programme' : 'Delete talk',
 			danger: true
 		}))) return;
 		await api(`talks/${encodeURIComponent(talk.id)}`, { method: 'DELETE' });
-		notice(livestream ? 'Livestream deleted.' : 'Public talk deleted.');
+		notice(livestream ? 'Branch programme deleted.' : 'Public talk deleted.');
 		await renderTalks();
 	}
 
@@ -14556,7 +14556,7 @@
 	function talkSpeakerCell(talk) {
 		if (isLivestream(talk)) {
 			return div({ class: 'clm-talk-speaker' }, [
-				...talkRoleName(talk, 'speaker', badge('Livestream', '')),
+				...talkRoleName(talk, 'speaker', badge('Branch programme', '')),
 				...[['openingPrayer', 'Opening prayer'], ['closingPrayer', 'Closing prayer']].map(([role, label]) => node('p', {}, [
 					`${label}: `,
 					...talkRoleName(talk, role, talk[`${role}Name`] || 'Unassigned')
@@ -14599,7 +14599,7 @@
 				field('Year', input('year', now.getFullYear(), 'number', { min: 2000, max: 2200, required: true })),
 				field('Months', select('months', [[1, '1 month'], [2, '2 months'], [3, '3 months']], 1, { required: true }))
 			]),
-			p('A PDF with every weekend meeting in those months: the talk, speaker, song, chairman and Watchtower reader, or the two prayers of a livestream. It is not stored in the Media Library.', 'clm-muted'),
+			p('A PDF with every weekend meeting in those months: the talk, speaker, song, chairman and Watchtower reader, or the two prayers of a branch programme. It is not stored in the Media Library.', 'clm-muted'),
 			watchtowerConductorsEnabled ? p('It also names the Watchtower conductor.', 'clm-muted') : null
 		]);
 		openDialog('Export public talk schedule', content, async (form) => {

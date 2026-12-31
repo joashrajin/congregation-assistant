@@ -51,10 +51,10 @@ final class Public_Talks {
 	public const LIVESTREAM = 'livestream';
 
 	/** What a livestream is called when it has no title and no special event names it. */
-	public const LIVESTREAM_TITLE = 'Livestream from the branch office';
+	public const LIVESTREAM_TITLE = 'Programme from the branch office';
 
 	/** Why an app or page that shows a livestream as a talk cannot change it. */
-	public const LIVESTREAM_HAS_PRAYERS_ONLY = 'That weekend has a livestream from the branch office, with only an opening and a closing prayer. Change it in WordPress or in the web app, or update this app.';
+	public const LIVESTREAM_HAS_PRAYERS_ONLY = 'That weekend has a branch programme, with only an opening and a closing prayer. Change it in WordPress or in the web app, or update this app.';
 
 	/** The names of a talk that can wait to be published: as draft_roles keeps them, in its order, and as the consoles and apps call them. */
 	private const DRAFT_ROLES = array(
@@ -123,7 +123,7 @@ final class Public_Talks {
 				ARRAY_A
 			);
 			if ( Db::has_error() || ! is_array( $rows ) ) {
-				throw new \RuntimeException( 'The livestreams could not be read safely.' );
+				throw new \RuntimeException( 'The branch programmes could not be read safely.' );
 			}
 			foreach ( $rows as $row ) {
 				if ( self::is_livestream( $row ) && ( $with_drafts || ! self::role_waits( $row, 'speaker' ) ) ) {
@@ -327,7 +327,7 @@ final class Public_Talks {
 					'participantId' => $visitor ? '' : (string) ( $row[ $role . '_participant_id' ] ?? '' ),
 					// The talk waits, also before somebody is chosen to give it.
 					'name'          => '' === $name && 'speaker' === $role ? 'No speaker yet' : $name,
-					'label'         => $stream ? 'Livestream' : ( $visitor ? 'Public talk' : $info[0] ),
+					'label'         => $stream ? 'Branch programme' : ( $visitor ? 'Public talk' : $info[0] ),
 					'context'       => $stream ? (string) ( $losing[ $date ]['context'] ?? '' ) : $info[1],
 					'changedAt'     => (string) ( empty( $row['updated_at'] ) ? $row['created_at'] : $row['updated_at'] ),
 				) + ( $stream ? $losing[ $date ] ?? array() : array() );
@@ -954,7 +954,7 @@ final class Public_Talks {
 		if ( ! self::is_weekend_date( $date ) ) {
 			$weekend_day = Congregation_Profile::weekday_label( (string) Congregation_Profile::values()['weekendMeetingDay'] );
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Profile weekday labels are allowlisted and the exception is serialized as JSON.
-			throw new Domain_Error( sprintf( 'A livestream can only be planned on the weekend meeting day, %s.', $weekend_day ), 409, 'talk_assignment_not_sunday' );
+			throw new Domain_Error( sprintf( 'A branch programme can only be planned on the weekend meeting day, %s.', $weekend_day ), 409, 'talk_assignment_not_sunday' );
 		}
 		$opening = (string) ( $state['opening_prayer_participant_id'] ?? '' );
 		if ( '' !== $opening && (string) ( $state['closing_prayer_participant_id'] ?? '' ) === $opening ) {
@@ -994,10 +994,10 @@ final class Public_Talks {
 			throw new \RuntimeException( 'The other talks of that date could not be read safely.' );
 		}
 		if ( $livestream && array() !== $others ) {
-			throw new Domain_Error( 'This date already has a public talk or a livestream. Edit that one instead.', 409, 'talk_date_taken' );
+			throw new Domain_Error( 'This date already has a public talk or a branch programme. Edit that one instead.', 409, 'talk_date_taken' );
 		}
 		if ( ! $livestream && array() !== array_filter( $others, array( self::class, 'is_livestream' ) ) ) {
-			throw new Domain_Error( 'This date has a livestream from the branch office. Edit that one instead.', 409, 'talk_date_taken' );
+			throw new Domain_Error( 'This date has a branch programme. Edit that one instead.', 409, 'talk_date_taken' );
 		}
 	}
 
@@ -1423,7 +1423,7 @@ final class Public_Talks {
 			array(
 				// The web app takes 200 characters, and the names matter most.
 				'title'                => mb_substr( mb_substr( $title, 0, max( 10, 200 - mb_strlen( $words ) ) ) . $words, 0, 200 ),
-				'speakerName'          => 'Livestream',
+				'speakerName'          => 'Branch programme',
 				// A visitor would be "Livestream (visiting)".
 				'isLocal'              => true,
 				'chairmanName'         => 'Not needed',
@@ -1534,7 +1534,7 @@ final class Public_Talks {
 					throw new Domain_Error( 'Invitations cannot be issued for a cancelled talk.', 409, 'talk_cancelled' );
 				}
 				if ( self::is_livestream( $locked ) ) {
-					throw new Domain_Error( 'A livestream has no speaker to invite.', 409, 'talk_livestream' );
+					throw new Domain_Error( 'A branch programme has no speaker to invite.', 409, 'talk_livestream' );
 				}
 				$next_version = self::current_row_version( $locked ) + 1;
 				$now          = current_datetime();

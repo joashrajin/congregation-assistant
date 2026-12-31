@@ -85,19 +85,19 @@ describe('a livestream on the Overview', () => {
 	const own = { ...contract.ownPart, occurrenceDate: contract.publisher.date, contextLabel: 'Sunday meeting', status: 'active', rescheduled: false, circuitVisit: false, previousDate: null };
 
 	it('says what the person does first, and then which livestream', () => {
-		expect(overviewOwnPart(own)).toMatchObject({ id: own.id, title: 'Opening prayer', roleLabel: 'Livestream: Special program' });
-		expect(overviewOwnPart({ ...own, role: 'closing_prayer', roleLabel: 'Closing prayer' })).toMatchObject({ title: 'Closing prayer', roleLabel: 'Livestream: Special program' });
+		expect(overviewOwnPart(own)).toMatchObject({ id: own.id, title: 'Opening prayer', roleLabel: 'Branch programme: Special program' });
+		expect(overviewOwnPart({ ...own, role: 'closing_prayer', roleLabel: 'Closing prayer' })).toMatchObject({ title: 'Closing prayer', roleLabel: 'Branch programme: Special program' });
 		expect(overviewOwnPart({ ...own, role: 'chairman', roleLabel: 'Chairman' }).roleLabel).toBe('Public talk: Special program');
 	});
 
 	it('is called a livestream in the row of the next talk, without a speaker', () => {
 		const entry = { kind: 'talk', key: 'talk:talk-livestream', date: contract.publisher.date, source: nextTalk(contract.publisher), ownParts: [] };
-		expect(overviewRowText(entry)).toMatchObject({ title: 'Livestream', line: 'Special program' });
-		expect(overviewRowText({ ...entry, ownParts: [own] })).toMatchObject({ title: 'Livestream', line: 'Your part, Opening prayer · Special program' });
+		expect(overviewRowText(entry)).toMatchObject({ title: 'Branch programme', line: 'Special program' });
+		expect(overviewRowText({ ...entry, ownParts: [own] })).toMatchObject({ title: 'Branch programme', line: 'Your part, Opening prayer · Special program' });
 	});
 
 	it('is what a request about one of its prayers is under', () => {
-		for (const target of contract.noticeTargets) expect(publisherNoticeKindLabel('public_talk', target)).toBe('Livestream');
+		for (const target of contract.noticeTargets) expect(publisherNoticeKindLabel('public_talk', target)).toBe('Branch programme');
 		expect(publisherNoticeKindLabel('public_talk', 'talk:talk-livestream:chairman')).toBe('Public talk');
 		expect(publisherNoticeKindLabel('public_talk')).toBe('Public talk');
 		expect(publisherNoticeKindLabel('midweek', 'meeting:one')).toBe('Midweek meeting');
@@ -166,9 +166,9 @@ describe('Public talks with livestreams', () => {
 	it('lists a livestream with its title and who prays, and nothing of a talk', async () => {
 		const { container } = await open([contract.planner, { ...TALK, date: '2027-01-17' }]);
 		const card = [...container.querySelectorAll('.clm-ops-card')].find((node) => node.querySelector('h3')?.textContent === 'Special program');
-		expect(texts(card)).toEqual(['2027-01-10', 'Special program', 'Livestream', 'Opening prayer: Adam Example', 'Closing prayer: Ben Sample']);
-		expect(buttonNames(card)).toEqual(['Edit livestream', 'Delete livestream']);
-		expect(container.textContent).toContain('1 upcoming talk and 1 upcoming livestream');
+		expect(texts(card)).toEqual(['2027-01-10', 'Special program', 'Branch programme', 'Opening prayer: Adam Example', 'Closing prayer: Ben Sample']);
+		expect(buttonNames(card)).toEqual(['Edit branch programme', 'Delete branch programme']);
+		expect(container.textContent).toContain('1 upcoming talk and 1 upcoming branch programme');
 		expect(container.textContent).not.toMatch(LEGACY_WORDS);
 		// A speaker of a livestream is nobody to be a host for.
 		expect(texts(container)).toContain('The visiting speaker has no host yet.');
@@ -177,7 +177,7 @@ describe('Public talks with livestreams', () => {
 	it('says who is not chosen yet, and has no buttons for somebody who only looks', async () => {
 		const { container } = await open([{ ...contract.planner, draftRoles: [], livestream: { ...contract.planner.livestream, closingPrayerParticipantId: null, closingPrayerName: null } }], { scopes: ['schedule:read', 'public-talks:candidates'] });
 		expect(texts(container)).toContain('Closing prayer: Not chosen yet');
-		expect(container.textContent).toContain('1 upcoming livestream');
+		expect(container.textContent).toContain('1 upcoming branch programme');
 		expect(container.textContent).not.toContain('upcoming talk');
 		expect(buttonNames(container).filter((name) => /livestream/.test(name))).toEqual([]);
 	});
@@ -189,7 +189,7 @@ describe('Public talks with livestreams', () => {
 		choose(date, contract.change.create.date);
 		await loaded(asked);
 		expect(labels().slice(0, 2)).toEqual(['Date', 'Programme']);
-		expect(optionsOf(field('Programme'))).toEqual(['Public talk', 'Livestream from the branch office']);
+		expect(optionsOf(field('Programme'))).toEqual(['Public talk', 'Branch programme (livestream or recording)']);
 		expect(labels()).toContain('Chairman (optional)');
 
 		choose(field('Programme'), 'livestream');
@@ -201,13 +201,13 @@ describe('Public talks with livestreams', () => {
 
 		choose(field('Opening prayer'), 'p-adam');
 		choose(field('Closing prayer'), 'p-adam');
-		press(dialog(), 'Add livestream');
+		press(dialog(), 'Add branch programme');
 		press(dialog(), 'Confirm add');
 		expect(dialog().textContent).toContain('Choose two different brothers for the opening and the closing prayer.');
 		expect(sent).toEqual([]);
 
 		choose(field('Closing prayer'), 'p-ben');
-		press(dialog(), 'Add livestream');
+		press(dialog(), 'Add branch programme');
 		press(dialog(), 'Confirm add');
 		await vi.waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]).toEqual({ method: 'POST', path: '/public-talks', body: contract.change.create });
@@ -224,7 +224,7 @@ describe('Public talks with livestreams', () => {
 		choose(field('Programme'), 'talk');
 		expect(labels()).toEqual(before);
 		expect(buttonNames(dialog())).toContain('Add talk');
-		expect(buttonNames(dialog())).not.toContain('Add livestream');
+		expect(buttonNames(dialog())).not.toContain('Add branch programme');
 	});
 
 	it('offers no livestream while a plugin from before them names nobody who may pray', async () => {
@@ -276,8 +276,8 @@ describe('Public talks with livestreams', () => {
 
 	it('edits one, and keeps the two who pray in the lists that leave them out', async () => {
 		const { container, sent, asked } = await open([contract.planner], { prayers: [BROTHERS[2]] });
-		press(container, 'Edit livestream');
-		expect(dialog().querySelector('h2, h3').textContent).toBe('Edit livestream');
+		press(container, 'Edit branch programme');
+		expect(dialog().querySelector('h2, h3').textContent).toBe('Edit branch programme');
 		expect(labels()).toEqual(['Title', 'Opening prayer', 'Closing prayer']);
 		await loaded(asked);
 		expect(field('Title').value).toBe('Special program');
@@ -285,7 +285,7 @@ describe('Public talks with livestreams', () => {
 			expect(field(label).value).toBe(id);
 			expect(optionsOf(field(label))).toEqual(['Not chosen yet', 'Adam Example', 'Ben Sample', 'Dan Sample']);
 		}
-		expect(dialog().textContent).toContain('To plan a public talk instead, delete this livestream and add the talk.');
+		expect(dialog().textContent).toContain('To plan a public talk instead, delete this branch programme and add the talk.');
 		expect(dialog().textContent).not.toContain('Whoever has a part in this talk');
 
 		field('Title').value = '😀'.repeat(201);
@@ -304,11 +304,11 @@ describe('Public talks with livestreams', () => {
 
 	it('deletes one only after asking', async () => {
 		const { container, sent } = await open([contract.planner]);
-		press(container, 'Delete livestream');
-		expect(dialog().querySelector('h2, h3').textContent).toBe('Delete livestream?');
+		press(container, 'Delete branch programme');
+		expect(dialog().querySelector('h2, h3').textContent).toBe('Delete branch programme?');
 		expect(dialog().textContent).toContain('“Special program”');
 		expect(sent).toEqual([]);
-		press(dialog(), 'Delete livestream');
+		press(dialog(), 'Delete branch programme');
 		await vi.waitFor(() => expect(sent).toHaveLength(1));
 		expect(sent[0]).toEqual({ method: 'POST', path: '/public-talks/talk-livestream/delete', body: { expectedVersion: 4 } });
 		await vi.waitFor(() => expect(dialog()).toBeNull());

@@ -2462,8 +2462,8 @@ test('a livestream under Coming up is one row with the own prayer, without a spe
 			temporaryPrefix: 'clm-participant-web-livestream-'
 		});
 		try {
-			assert.deepEqual(overviewRows(harness.overviewContent), [['Livestream', line]]);
-			const texts = dialogTexts(openRow(harness, 'Livestream'));
+			assert.deepEqual(overviewRows(harness.overviewContent), [['Branch programme', line]]);
+			const texts = dialogTexts(openRow(harness, 'Branch programme'));
 			assert.ok(texts.includes('Special program'));
 			assert.equal(texts.includes('Your part: Opening prayer'), own);
 			assert.equal(texts.some((text) => LIVESTREAM_AS_A_TALK.test(text) || /hospitality/i.test(text)), false, texts.join('|'));
@@ -8312,10 +8312,10 @@ test('a livestream from the branch office has its title and two prayers, and not
 	});
 	try {
 		await harness.openSchedule();
-		assert.ok(scheduleSectionTitles(harness.scheduleContent).includes('Sunday meeting \u2014 Livestream'), scheduleSectionTitles(harness.scheduleContent).join('|'));
-		const section = harness.scheduleContent.children.find((node) => node.className.includes('clm-schedule-section') && node.children[0].textContent.includes('Livestream'));
+		assert.ok(scheduleSectionTitles(harness.scheduleContent).includes('Sunday meeting \u2014 Branch programme'), scheduleSectionTitles(harness.scheduleContent).join('|'));
+		const section = harness.scheduleContent.children.find((node) => node.className.includes('clm-schedule-section') && node.children[0].textContent.includes('Branch programme'));
 		const texts = descendants(section).map((node) => node.textContent).filter(Boolean);
-		assert.ok(texts.includes('Livestream'));
+		assert.ok(texts.includes('Branch programme'));
 		assert.ok(texts.includes('Special program'));
 		assert.equal(texts.some((text) => LIVESTREAM_AS_A_TALK.test(text) || /hospitality|Song|Watchtower|Chairman/.test(text)), false, texts.join('|'));
 
@@ -8339,7 +8339,7 @@ test('a prayer nobody has is not assigned, a cancelled livestream says so, and t
 	});
 	const check = () => {
 		const texts = scheduleTexts(harness);
-		assert.ok(texts.includes('Livestream cancelled'), texts.join('|'));
+		assert.ok(texts.includes('Branch programme cancelled'), texts.join('|'));
 		for (const role of ['Opening prayer', 'Closing prayer']) assert.ok(nodeWithText(scheduleRowFor(harness.scheduleContent, role), 'Not assigned'), role);
 		assert.equal(texts.some((text) => /Not needed|Special program \u00b7/.test(text)), false);
 	};

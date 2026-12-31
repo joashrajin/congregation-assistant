@@ -2414,7 +2414,7 @@ test('a livestream has a card with its two prayers, and each can be given to som
 	});
 	await openScheduleTab(shell, 1);
 	const row = (anchor) => livestreamCard(shell).querySelector(`[data-clm-schedule-anchor="${anchor}"]`);
-	assert.deepEqual([...livestreamCard(shell).querySelectorAll('p')].map((line) => line.textContent), ['Livestream', 'Opening prayer', 'Alex Example', 'Closing prayer', 'Not assigned']);
+	assert.deepEqual([...livestreamCard(shell).querySelectorAll('p')].map((line) => line.textContent), ['Branch programme', 'Opening prayer', 'Alex Example', 'Closing prayer', 'Not assigned']);
 	assert.deepEqual(buttonsOf(livestreamCard(shell)), ['Change opening prayer', 'Assign closing prayer']);
 	assertOwnRow(row(OPENING_PRAYER));
 	assertNotOwnRow(row(CLOSING_PRAYER));
@@ -2445,10 +2445,10 @@ test('a livestream names nobody to conduct, and cancelled or only looked at it h
 		scheduleAnswer: (load) => json({ ...schedule, canManagePublicTalks: load === 1, publicTalks: [livestreamRow({}, { status: load === 1 ? 'cancelled' : 'planned' })] }),
 	});
 	await openScheduleTab(shell, 1);
-	assert.ok(livestreamCard(shell).textContent.includes('Livestream cancelled'));
+	assert.ok(livestreamCard(shell).textContent.includes('Branch programme cancelled'));
 	assert.deepEqual(buttonsOf(livestreamCard(shell)), []);
 	await shell.refresh();
-	await waitFor(() => shell.calls.schedule === 2 && !livestreamCard(shell).textContent.includes('cancelled'), 'the livestream that is held');
+	await waitFor(() => shell.calls.schedule === 2 && !livestreamCard(shell).textContent.includes('cancelled'), 'the branch programme that is held');
 	assert.deepEqual(buttonsOf(livestreamCard(shell)), []);
 	assert.doesNotMatch(livestreamCard(shell).textContent, LIVESTREAM_AS_A_TALK);
 
@@ -2485,10 +2485,10 @@ test('the own prayer in "Your own week" opens a dialog about the livestream, and
 		},
 	});
 	const [own, ...others] = shell.ownRows();
-	assert.equal(others.length, 0, 'the livestream and the prayer in it are one row');
-	assert.deepEqual(['.clm-row-title', '.clm-row-line'].map((part) => own.querySelector(part).textContent), ['Livestream', 'Your part, Opening prayer \u00b7 Special program']);
+	assert.equal(others.length, 0, 'the branch programme and the prayer in it are one row');
+	assert.deepEqual(['.clm-row-title', '.clm-row-line'].map((part) => own.querySelector(part).textContent), ['Branch programme', 'Your part, Opening prayer \u00b7 Special program']);
 	own.click();
-	assert.equal(shell.dialog().querySelector('h2').textContent, 'Livestream');
+	assert.equal(shell.dialog().querySelector('h2').textContent, 'Branch programme');
 	assert.ok(shell.dialog().textContent.includes('Your part: Opening prayer'));
 	assert.doesNotMatch(shell.dialog().textContent, LIVESTREAM_AS_A_TALK);
 	const press = (start) => [...shell.dialog().querySelectorAll('button')].find((button) => button.textContent.startsWith(start)).click();
@@ -2498,7 +2498,7 @@ test('the own prayer in "Your own week" opens a dialog about the livestream, and
 	await shell.openOverview();
 	shell.ownRows()[0].click();
 	press('Can\u2019t do this part?');
-	assert.ok(shell.dialog().querySelector('p').textContent.startsWith('Opening prayer (Livestream: Special program) on '), shell.dialog().querySelector('p').textContent);
+	assert.ok(shell.dialog().querySelector('p').textContent.startsWith('Opening prayer (Branch programme: Special program) on '), shell.dialog().querySelector('p').textContent);
 });
 
 test('a page that still holds an older core shows the livestream as WordPress words it for older apps', async (t) => {

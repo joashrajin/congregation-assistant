@@ -50,7 +50,7 @@ test('a new livestream asks only for a title and two prayers, and sends only tho
 	const page = await talksPage(t, []);
 	page.button('Add talk').click();
 	await waitFor(() => page.dialog(), 'the dialog');
-	assert.deepEqual(optionTexts(kind(page)), ['Public talk', 'Livestream from the branch office']);
+	assert.deepEqual(optionTexts(kind(page)), ['Public talk', 'Branch programme (livestream or recording)']);
 	assert.doesNotMatch(shown(page), /prayer/i, 'a talk has no prayers to choose');
 	page.set(field(page, 'Date'), '2027-01-10');
 	page.set(kind(page), 'livestream');
@@ -81,7 +81,7 @@ test('a talk that becomes a livestream says what is removed, and keeps its notes
 	page.set(kind(page), 'livestream');
 	assert.match(shown(page), /Saving removes the speaker, chairman, Watchtower reader and hospitality of this talk\. Tell a visiting speaker yourself\./);
 	const status = page.dialog().querySelector('select[name="status"]');
-	assert.equal(status.value, 'planned', 'nobody confirms a livestream');
+	assert.equal(status.value, 'planned', 'nobody confirms a branch programme');
 	assert.deepEqual([...status.options].filter((option) => !option.disabled).map((option) => option.value), ['planned', 'cancelled']);
 	submit(page);
 	await waitFor(() => page.writes().length === 1, 'the save');
@@ -96,7 +96,7 @@ test('changing the choice back leaves the talk as it was', async (t) => {
 	page.button('Edit').click();
 	await waitFor(() => page.dialog(), 'the dialog');
 	page.set(kind(page), 'livestream');
-	assert.equal(field(page, 'Status').value, 'planned', 'nobody confirms a livestream');
+	assert.equal(field(page, 'Status').value, 'planned', 'nobody confirms a branch programme');
 	page.set(kind(page), 'talk');
 	assert.equal(field(page, 'Status').value, 'confirmed');
 	assert.doesNotMatch(shown(page), /Saving removes/);
@@ -111,7 +111,7 @@ test('a livestream opens with its two brothers, also one who is no longer offere
 	const page = await talksPage(t, [livestream]);
 	page.button('Edit').click();
 	await waitFor(() => page.dialog(), 'the dialog');
-	assert.equal(page.dialog().querySelector('h2').textContent, 'Edit livestream');
+	assert.equal(page.dialog().querySelector('h2').textContent, 'Edit branch programme');
 	assert.equal(kind(page).value, 'livestream');
 	assert.equal(field(page, 'Title').value, 'Special program');
 	assert.deepEqual([field(page, 'Opening prayer').value, field(page, 'Closing prayer').value], ['abe', 'gone']);
@@ -125,9 +125,9 @@ test('a livestream opens with its two brothers, also one who is no longer offere
 	page.button('Edit').click();
 	await waitFor(() => page.dialog(), 'the dialog again');
 	page.set(kind(page), 'talk');
-	assert.match(shown(page), /Saving removes the two prayers of this livestream\./);
+	assert.match(shown(page), /Saving removes the two prayers of this branch programme\./);
 	assert.doesNotMatch(shown(page), /Speaker changed/, 'there was no speaker');
-	assert.equal(field(page, 'Title').value, '', 'the livestream’s title is not the talk’s');
+	assert.equal(field(page, 'Title').value, '', 'the branch programme’s title is not the talk’s');
 	page.set(page.dialog().querySelector('[name="isLocal"]'), '0');
 	page.set(page.dialog().querySelector('[name="speakerName"]'), 'Vic Visitor');
 	submit(page);
@@ -174,6 +174,6 @@ test('the list names both prayers and calls nobody unassigned', async (t) => {
 	assert.match(row, /Closing prayer: Gus Sample\s*Draft/);
 	assert.doesNotMatch(row, /Unassigned|to be announced/);
 	page.button('Delete').click();
-	await waitFor(() => /Delete livestream\?/.test(page.window.document.body.textContent), 'the question');
-	assert.match(page.window.document.body.textContent, /Permanently delete the livestream “Special program” and its two prayers\?/);
+	await waitFor(() => /Delete branch programme\?/.test(page.window.document.body.textContent), 'the question');
+	assert.match(page.window.document.body.textContent, /Permanently delete the branch programme “Special program” and its two prayers\?/);
 });
