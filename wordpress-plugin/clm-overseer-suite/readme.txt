@@ -633,6 +633,7 @@ The ten most recent releases are listed here. The full release history is in `ch
 * **Attendance** and **Hall cleaning** in WordPress warn you before you leave with something not saved. While they save, the page waits, so nothing typed in between gets lost. "Download S-88" asks first when there are counts that are not saved.
 * The iPhone and iPad web app stays connected and shows its saved copy when a firewall, or the hosting in front of the site, answers instead of WordPress.
 * When something is missing or wrong in a form of the web app, the field to correct is marked, and a screen reader says what is wrong. It also says which question a group of choices belongs to.
+* **Connect phones** in the web app for administrators now lists the connected phones and web apps your account looks after, and you can disconnect one there, as in the Android app.
 * A screen reader says how many results a search or a filter shows, once, when you stop typing.
 * The iPhone and iPad web app follows the text size that is set in the browser.
 * When a page of the web app for administrators cannot be loaded, it says why and offers "Try again", which loads only that page.
