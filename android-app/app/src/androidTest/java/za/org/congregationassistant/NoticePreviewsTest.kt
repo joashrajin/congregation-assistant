@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
@@ -30,6 +31,9 @@ import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -250,11 +254,14 @@ class NoticePreviewsTest {
         }
     }
 
+    /** As after Android ended the app: what the last start was still writing is done before the next one begins. */
     private fun startAgain(): AppViewModel {
+        val last = checkNotNull(shown)
         instrumentation.runOnMainSync {
             shown = null
             store.clear()
         }
+        runBlocking { withTimeout(WAIT_MILLIS) { last.viewModelScope.coroutineContext.job.join() } }
         return startApp()
     }
 
