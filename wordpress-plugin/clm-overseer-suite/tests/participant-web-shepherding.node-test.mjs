@@ -277,7 +277,7 @@ async function openShell(t, { answer = () => undefined, me = () => ({ canManageS
 	const subtitle = doc.querySelector('#clm-participant-subtitle');
 	await waitFor(() => subtitle.textContent.includes('Updated'), 'the Overview to load');
 	const content = doc.querySelector('#clm-shepherding-content');
-	const card = (title) => [...content.querySelectorAll('.clm-app-card:not([hidden])')].find((node) => node.querySelector('h3')?.textContent === title);
+	const card = (title) => [...content.querySelectorAll('.clm-app-card:not([hidden])')].find((node) => node.querySelector('h2')?.textContent === title);
 	const dialog = () => doc.querySelector('.clm-ops-dialog-overlay [role="dialog"]');
 	return {
 		dom,
@@ -641,7 +641,7 @@ test('Shepherding filter chips preserve keyboard focus across redraws including 
 const overviewFixture = fixture('mobile-shepherding-overview-v1.json');
 const elderOverview = { ...overviewFixture.overview, ownFamilyLeftOut: true };
 const overviewGets = (shell) => shell.requests.filter((r) => r.route === 'shepherding-calls/overview');
-const titles = (shell) => [...shell.content.querySelectorAll('.clm-app-card:not([hidden]) h3')].map((node) => node.textContent);
+const titles = (shell) => [...shell.content.querySelectorAll('.clm-app-card:not([hidden]) h2')].map((node) => node.textContent);
 
 test('the last visits are read when they are opened, and a call can be added for a publisher there', async (t) => {
 	const shell = await openShell(t, {
@@ -794,7 +794,7 @@ test('an elder skips a publisher who is due after a question, and undoes it', as
 	assert.equal(shell.dialog(), null);
 	assert.ok(shell.content.textContent.includes(skip.countText));
 	assert.deepEqual(titles(shell), ['Alan Elder', 'Dora Publisher']);
-	assert.equal(shell.doc.activeElement?.closest('.clm-app-card')?.querySelector('h3')?.textContent, 'Dora Publisher', 'the focus stays in the list');
+	assert.equal(shell.doc.activeElement?.closest('.clm-app-card')?.querySelector('h2')?.textContent, 'Dora Publisher', 'the focus stays in the list');
 	assert.equal(overviewGets(shell).length, 1, 'the answer is the new list');
 
 	buttonNamed(shell.content, 'Everyone').click();
@@ -876,7 +876,7 @@ test('shepherdingOverviewView toggles cards in place, keeps search caret across 
 	assert.equal(replaceCalls, 0);
 	assert.deepEqual([...list.querySelectorAll('article.clm-app-card')], initialCards);
 	assert.deepEqual(
-		[...list.querySelectorAll('article.clm-app-card:not([hidden]) h3')].map((h) => h.textContent),
+		[...list.querySelectorAll('article.clm-app-card:not([hidden]) h2')].map((h) => h.textContent),
 		['Sam Publisher']
 	);
 	assert.equal(list.hidden, false);
@@ -1100,4 +1100,42 @@ test('Mark done does not steal focus when the user moves focus away or switches 
 	await waitFor(() => shell.gets().length === 3 && shell.doc.querySelector('.clm-participant-shell').getAttribute('aria-busy') !== 'true', 'second reload to finish');
 	assert.equal(shell.doc.activeElement, shell.content.querySelector('[data-clm-shepherding-filter="completed"]'));
 });
+
+test('Shepherding Calls and Last visits cards use h2 headings and call actions include household-specific aria-labels', async (t) => {
+	const bundle = structuredClone(shepFixture.bundle);
+	bundle.canDelete = true;
+	const shell = await openShell(t, {
+		prefix: 'clm-shep-a11y-',
+		answer: ({ route, method }) => {
+			if (route === 'shepherding-calls' && method === 'GET') return json(bundle);
+			if (route === 'shepherding-calls/overview') return json(elderOverview);
+			return undefined;
+		},
+	});
+	await shell.openShepherding();
+
+	assert.equal(shell.content.querySelectorAll('h3').length, 0, 'Calls view should not skip from h1 to h3');
+	const doraCard = shell.card('Dora Publisher');
+	assert.ok(doraCard);
+	const doraHeading = doraCard.querySelector('h2.clm-assignment-title');
+	assert.equal(doraHeading?.textContent, 'Dora Publisher');
+
+	const doneBtn = shell.cardButton('Dora Publisher', 'Mark done');
+	const editBtn = shell.cardButton('Dora Publisher', 'Edit');
+	const deleteBtn = shell.cardButton('Dora Publisher', 'Delete');
+	assert.equal(doneBtn?.getAttribute('aria-label'), 'Mark done: Dora Publisher');
+	assert.equal(editBtn?.getAttribute('aria-label'), 'Edit: Dora Publisher');
+	assert.equal(deleteBtn?.getAttribute('aria-label'), 'Delete: Dora Publisher');
+
+	const tbdCard = shell.card(TBD_TITLE);
+	assert.ok(tbdCard?.querySelector('h2.clm-assignment-title'));
+	assert.equal(shell.cardButton(TBD_TITLE, 'Edit')?.getAttribute('aria-label'), `Edit: ${TBD_TITLE}`);
+	assert.equal(shell.cardButton(TBD_TITLE, 'Delete')?.getAttribute('aria-label'), `Delete: ${TBD_TITLE}`);
+
+	buttonNamed(shell.content, 'Last visits').click();
+	await waitFor(() => shell.content.textContent.includes(overviewFixture.countText), 'the last visits');
+	assert.equal(shell.content.querySelectorAll('h3').length, 0, 'Last visits view should not skip from h1 to h3');
+	assert.ok(shell.card('Alan Elder')?.querySelector('h2.clm-assignment-title'));
+});
+
 

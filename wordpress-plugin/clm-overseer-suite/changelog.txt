@@ -4,6 +4,10 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* **Accessibility:** Shepherding Calls, Last visits, and Territory Dashboard summary panels now use `h2` headings directly beneath the page `h1` with existing visual styling preserved, and Shepherding Call action buttons (**Mark done**, **Edit**, **Delete**) include household-specific accessible labels for screen readers.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.
