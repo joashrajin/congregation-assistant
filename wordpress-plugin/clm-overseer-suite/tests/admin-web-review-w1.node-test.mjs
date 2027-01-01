@@ -292,7 +292,11 @@ async function swapChairman(harness) {
 	assert.equal(swapFieldset.firstElementChild?.tagName, 'LEGEND');
 	assert.equal(swapFieldset.firstElementChild?.textContent, swapFieldset.closest('.clm-admin-dialog').querySelector('h3').textContent);
 	assert.match(swapFieldset.style.minWidth, /^0(px)?$/);
+	// Nothing chosen: the group of names is marked until one is.
+	harness.dialogButton('Review change').click();
+	assert.equal(swapFieldset.getAttribute('aria-invalid'), 'true');
 	swapRadios.find((radio) => radio.value === 'participant-blake').click();
+	assert.equal(swapFieldset.hasAttribute('aria-invalid'), false);
 	harness.dialogButton('Review change').click();
 	await waitFor(() => harness.dialogButton('Save change') !== undefined, 'the review step');
 	harness.dialogButton('Save change').click();

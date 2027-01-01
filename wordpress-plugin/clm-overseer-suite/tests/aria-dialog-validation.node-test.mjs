@@ -638,6 +638,13 @@ test('CSS and module boundary guardrails hold for aria-invalid and lazy-loaded o
 		assert.doesNotMatch(rule, /border(-left)?:|border-width|padding|margin/, 'a mark moves nothing around it');
 	}
 
+	// A group is never wider than its dialog, whatever is in it: large text on a narrow phone.
+	for (const name of ['clm-app-fieldset', 'clm-emergency-fieldset']) {
+		const rule = css.match(new RegExp(`\\n\\.${name} \\{[^}]*\\}`))[0];
+		assert.match(rule, /grid-template-columns: minmax\(0, 1fr\);/);
+		assert.match(rule, /min-width: 0;/);
+	}
+
 	const opsSrc = readFileSync(new URL('../assets/admin-web-ops.mjs', import.meta.url), 'utf8');
 	assert.doesNotMatch(opsSrc, /import\s+.*from\s+['"]\.\/participant-web-core-v1\.mjs['"]/, 'admin-web-ops.mjs has no static import from core');
 	assert.doesNotMatch(opsSrc, /import\s+.*from\s+['"]\.\/core['"]/, 'admin-web-ops.mjs has no static import from ./core');
