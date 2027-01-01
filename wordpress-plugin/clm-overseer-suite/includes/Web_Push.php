@@ -1782,31 +1782,6 @@ final class Web_Push {
 	}
 
 	/**
-	 * Build an RFC 8292 VAPID Authorization header (`vapid t=<jwt>, k=<pub>`).
-	 *
-	 * @param string      $endpoint      Push endpoint URL (`aud` origin is extracted from it).
-	 * @param string      $public_b64url Base64url uncompressed P-256 VAPID public key.
-	 * @param string      $private_pem   VAPID ES256 private key PEM.
-	 * @param string|null $subject       Optional VAPID `sub` URI; defaults to home_url('/').
-	 * @param int|null    $now           Optional Unix timestamp for tests.
-	 * @throws \RuntimeException When VAPID key loading or JWT signing fails.
-	 */
-	public static function build_vapid_header(
-		string $endpoint,
-		string $public_b64url,
-		string $private_pem,
-		?string $subject = null,
-		?int $now = null
-	): string {
-		$aud  = self::endpoint_origin( $endpoint );
-		$pkey = openssl_pkey_get_private( $private_pem );
-		if ( false === $pkey ) {
-			throw new \RuntimeException( 'VAPID private key could not be loaded.' );
-		}
-		return self::build_vapid_header_with_key( $aud, $public_b64url, $pkey, $subject, $now );
-	}
-
-	/**
 	 * Extract the lowercase `scheme://host` VAPID audience origin from a push endpoint URL.
 	 *
 	 * @param string $endpoint Push endpoint URL.

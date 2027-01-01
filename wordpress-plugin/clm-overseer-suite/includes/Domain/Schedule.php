@@ -3720,25 +3720,6 @@ final class Schedule {
 	}
 
 	/**
-	 * Return authoritative assignment slots for a privacy-safe schedule projection.
-	 *
-	 * Keeping mobile clients on this shared rule prevents a newly introduced part
-	 * type or assistant requirement from being guessed independently by the app.
-	 *
-	 * @param array<string,mixed> $part Meeting-part database row.
-	 * @return list<string> Required mutable assignment roles.
-	 */
-	public static function assignment_roles_for_projection( array $part ): array {
-		if (
-			true === ( $part['circuitVisitManaged'] ?? false )
-			&& 'serviceTalk' === ( $part['circuitVisitRole'] ?? null )
-		) {
-			return array();
-		}
-		return self::roles_for_part( $part );
-	}
-
-	/**
 	 * Determine whether a role and classroom combination is valid for a meeting part.
 	 *
 	 * @param array<string,mixed> $part      Meeting-part database row.

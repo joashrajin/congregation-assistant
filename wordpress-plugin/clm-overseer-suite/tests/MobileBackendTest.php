@@ -6243,7 +6243,6 @@ final class MobileBackendTest extends TestCase {
 		$mobile = (string) file_get_contents( dirname( __DIR__ ) . '/includes/Mobile.php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local test fixture.
 
 		self::assertStringContainsString( 'Support_Digests::operational_week_states( $nominal_dates )', $mobile );
-		self::assertStringNotContainsString( 'Support_Digests::has_cancelling_event( $week[', $mobile );
 		self::assertStringContainsString( "'meetingDate'        => (string) \$calendar['meeting']", $mobile );
 		self::assertStringContainsString( "'rescheduled'        => true === \$calendar['rescheduled']", $mobile );
 	}

@@ -2269,9 +2269,11 @@ final class ScheduleDomainTest extends TestCase {
 		);
 		self::assertSame( 'livingVideo', $stored['part_type'] );
 		self::assertSame( 'living', $stored['section'] );
+		$roles_for_part = new ReflectionMethod( Schedule::class, 'roles_for_part' );
 		self::assertSame(
 			array( 'speaker' ),
-			Schedule::assignment_roles_for_projection(
+			$roles_for_part->invoke(
+				null,
 				array(
 					'part_type'          => 'livingVideo',
 					'requires_assistant' => 0,
@@ -2338,9 +2340,11 @@ final class ScheduleDomainTest extends TestCase {
 		self::assertSame( 'whatWouldYouSay', $stored['part_type'] );
 		self::assertSame( 0, $stored['requires_assistant'] );
 		self::assertSame( 1, $stored['min_rating'] );
+		$roles_for_part = new ReflectionMethod( Schedule::class, 'roles_for_part' );
 		self::assertSame(
 			array( 'speaker' ),
-			Schedule::assignment_roles_for_projection(
+			$roles_for_part->invoke(
+				null,
 				array(
 					'part_type'          => 'whatWouldYouSay',
 					'requires_assistant' => 0,
