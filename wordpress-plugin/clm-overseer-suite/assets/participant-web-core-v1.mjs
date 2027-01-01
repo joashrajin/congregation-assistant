@@ -1535,6 +1535,22 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 	let busy = false;
 	let generation = 0;
 	let buttons = [];
+	const filterStatus = createFilterStatusRegion(doc);
+
+	const replaceContent = (...nodes) => {
+		if (filterStatus.node.parentNode !== container) {
+			container.replaceChildren(filterStatus.node, ...nodes);
+			return;
+		}
+		const children = container.childNodes ? [...container.childNodes] : [...(container.children || [])];
+		for (const child of children) {
+			if (child !== filterStatus.node) {
+				if (typeof child.remove === "function") child.remove();
+				else if (typeof container.removeChild === "function") container.removeChild(child);
+			}
+		}
+		container.append(...nodes);
+	};
 
 	const what = (shift) => `${shift.locationName}, ${overviewSiteDate(shift.date)}, ${witnessingTimesText(shift)}`;
 
@@ -1579,7 +1595,7 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 	}
 
 	/** Draws what is known. focusKey: the shift whose button takes the focus, as the pressed one is drawn anew. */
-	function draw(focusKey = null) {
+	function draw(focusKey = null, { announce = false } = {}) {
 		if (bundle === null) return;
 		buttons = [];
 		const bar = overviewNode(doc, "div", "clm-ops-segmented clm-ops-segmented--fit");
@@ -1593,7 +1609,7 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 			choice.addEventListener("click", () => {
 				if (id === filter || busy) return;
 				filter = id;
-				draw(id);
+				draw(id, { announce: true });
 			});
 			buttons.push(choice);
 			bar.append(choice);
@@ -1608,14 +1624,22 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 			}
 			nodes.push(shiftCard(shift));
 		}
+		const emptyText = {
+			all: "There are no shifts in the next four weeks.",
+			free: "There is no shift with a free place you can book.",
+			mine: "You have not booked a shift.",
+		}[filter];
 		if (shown.length === 0) {
-			nodes.push(overviewNode(doc, "p", "clm-empty-state", {
-				all: "There are no shifts in the next four weeks.",
-				free: "There is no shift with a free place you can book.",
-				mine: "You have not booked a shift.",
-			}[filter]));
+			nodes.push(overviewNode(doc, "p", "clm-empty-state", emptyText));
 		}
-		container.replaceChildren(...nodes);
+		replaceContent(...nodes);
+		if (announce) {
+			filterStatus.announceNow(
+				shown.length === 0
+					? emptyText
+					: (shown.length === 1 ? "1 shift shown." : `${shown.length} shifts shown.`)
+			);
+		}
 		if (focusKey === null) return;
 		const same = buttons.find((control) => control.dataset.clmPwShift === focusKey || control.dataset.clmPwFilter === focusKey);
 		(same || buttons.find((control) => control.dataset.clmPwFilter === filter))?.focus?.({ preventScroll: true });
@@ -1725,6 +1749,7 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 		bundle = null;
 		filter = "all";
 		buttons = [];
+		filterStatus.clear();
 		container.replaceChildren();
 	}
 
@@ -12091,6 +12116,7 @@ export function shepherdingHouseholdPicker(
 	householdSearch.type = "search";
 	householdSearch.placeholder = "Type a name or family";
 	householdSearch.autocomplete = "off";
+	const filterStatus = createFilterStatusRegion(doc);
 	const householdList = overviewNode(doc, "div", "clm-household-list");
 	const memberItems = [];
 	const groupItems = [];
@@ -12131,7 +12157,7 @@ export function shepherdingHouseholdPicker(
 		groupItems.push({ groupCb, labelKey: normSearch(section.label), members, wrap });
 	}
 
-	const syncHouseholds = () => {
+	const syncHouseholds = (announce = false) => {
 		const q = normSearch(householdSearch.value);
 		for (const item of memberItems) {
 			item.row.hidden = Boolean(q) && !item.cb.checked && !item.key.includes(q);
@@ -12145,19 +12171,28 @@ export function shepherdingHouseholdPicker(
 			group.groupCb.checked = count === group.members.length;
 			group.groupCb.indeterminate = count > 0 && count < group.members.length;
 		}
+		if (announce) {
+			const visibleCount = memberItems.filter((item) => !item.row.hidden).length;
+			filterStatus.announceDebounced(
+				visibleCount === 0
+					? "No publishers or families match."
+					: (visibleCount === 1 ? "1 publisher matches." : `${visibleCount} publishers match.`)
+			);
+		}
 		onChange(memberItems.filter((m) => m.cb.checked).map((m) => m.entry.id));
 	};
 
-	householdSearch.addEventListener("input", syncHouseholds);
-	for (const item of memberItems) item.cb.addEventListener("change", syncHouseholds);
+	householdSearch.addEventListener("input", () => syncHouseholds(true));
+	for (const item of memberItems) item.cb.addEventListener("change", () => syncHouseholds(false));
 	for (const group of groupItems) {
 		group.groupCb.addEventListener("change", () => {
 			for (const m of group.members) m.cb.checked = group.groupCb.checked;
-			syncHouseholds();
+			syncHouseholds(false);
 		});
 	}
-	syncHouseholds();
-	householdField.append(coreLabeledControl(doc, "Filter publishers or families", householdSearch), householdList);
+	syncHouseholds(false);
+	householdField.append(coreLabeledControl(doc, "Filter publishers or families", householdSearch), filterStatus.node, householdList);
+	householdField.clmCancelFilterStatus = () => filterStatus.cancel();
 	return householdField;
 }
 
@@ -13094,8 +13129,9 @@ export function shepherdingLastVisitText(person) {
  */
 export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onSkip = null }) {
 	const root = overviewNode(doc, "div", "clm-dialog-stack clm-last-visits");
-	const count = overviewNode(doc, "p", "");
-	count.setAttribute("role", "status");
+	const countStatus = createFilterStatusRegion(doc, { visible: true });
+	const count = countStatus.node;
+	const filterStatus = createFilterStatusRegion(doc);
 	const list = overviewNode(doc, "div", "clm-dialog-stack");
 	const emptyState = overviewNode(doc, "p", "clm-empty-state");
 	emptyState.hidden = true;
@@ -13113,11 +13149,10 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		const inGroup = filters.group === null
 			? overview.publishers
 			: overview.publishers.filter((person) => person.groupName === filters.group);
-		const text = shepherdingDueText(inGroup);
-		if (count.textContent !== text) count.textContent = text;
+		countStatus.announceNow(shepherdingDueText(inGroup));
 	};
 
-	const applyFilters = () => {
+	const applyFilters = ({ announce = null } = {}) => {
 		const query = key(filters.query);
 		const showAll = filters.view === "all";
 		let visibleCount = 0;
@@ -13131,9 +13166,22 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		const hasVisible = visibleCount > 0;
 		list.hidden = !hasVisible;
 		emptyState.hidden = hasVisible;
-		if (!hasVisible) {
-			const emptyText = query === "" ? "No one is due for a visit." : "No publishers match.";
-			if (emptyState.textContent !== emptyText) emptyState.textContent = emptyText;
+		const emptyText = query === "" ? "No one is due for a visit." : "No publishers match.";
+		if (!hasVisible && emptyState.textContent !== emptyText) {
+			emptyState.textContent = emptyText;
+		}
+		if (announce === "now") {
+			filterStatus.announceNow(
+				hasVisible
+					? (visibleCount === 1 ? "1 publisher shown." : `${visibleCount} publishers shown.`)
+					: emptyText
+			);
+		} else if (announce === "debounced") {
+			filterStatus.announceDebounced(
+				hasVisible
+					? (visibleCount === 1 ? "1 publisher matches." : `${visibleCount} publishers match.`)
+					: emptyText
+			);
 		}
 	};
 
@@ -13200,9 +13248,10 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		const button = overviewNode(doc, "button", "", label);
 		button.type = "button";
 		button.addEventListener("click", () => {
+			if (filters.view === id) return;
 			filters.view = id;
 			markView();
-			applyFilters();
+			applyFilters({ announce: "now" });
 		});
 		views.append(button);
 		return [id, button];
@@ -13218,7 +13267,7 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		const index = Number(groupSelect.value);
 		filters.group = index > 0 ? groups[index - 1] : null;
 		updateDueCount();
-		applyFilters();
+		applyFilters({ announce: "now" });
 	});
 
 	const search = doc.createElement("input");
@@ -13228,12 +13277,12 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 	search.value = filters.query;
 	search.addEventListener("input", () => {
 		filters.query = search.value;
-		applyFilters();
+		applyFilters({ announce: "debounced" });
 	});
 
 	const intro = overviewNode(doc, "p", "clm-help");
 	const searchField = coreLabeledControl(doc, "Find a publisher", search);
-	root.append(intro, count, views, searchField, list, emptyState);
+	root.append(intro, count, views, searchField, filterStatus.node, list, emptyState);
 
 	root.clmShowOverview = (next) => {
 		const focused = list.contains(doc.activeElement) ? doc.activeElement.dataset : {};
@@ -13273,5 +13322,88 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		if (!target) count.setAttribute("tabindex", "-1");
 		(target || count).focus({ preventScroll: true });
 	};
+	root.clmCancelFilterStatus = () => {
+		countStatus.cancel();
+		filterStatus.cancel();
+	};
 	return root;
+}
+
+export const FILTER_STATUS_DEBOUNCE_MS = 275;
+
+/**
+ * Creates a polite role="status" live region for dynamic search and filter updates
+ * (WCAG 2.2 SC 4.1.3 / Technique ARIA22). Mount `node` in the DOM (inside the active
+ * aria-modal="true" dialog for modal pickers) before the first filter interaction.
+ *
+ * @param {Document} [doc] Target document (defaults to global document).
+ * @param {object} [options]
+ * @param {boolean} [options.visible] Render visibly instead of `.clm-sr-only`.
+ * @param {string} [options.className] Class name when visible (or extra classes).
+ * @param {number} [options.debounceMs] Debounce delay in ms for `announceDebounced`.
+ * @returns {{ node: HTMLParagraphElement, announceNow: (text: string) => void, announceDebounced: (text: string) => void, cancel: () => void, clear: () => void }}
+ */
+export function createFilterStatusRegion(
+	doc = typeof document !== "undefined" ? document : null,
+	{
+		visible = false,
+		className = "",
+		debounceMs = FILTER_STATUS_DEBOUNCE_MS,
+	} = {}
+) {
+	const targetDoc = doc || document;
+	const node = targetDoc.createElement("p");
+	if (visible) {
+		if (className) node.className = className;
+	} else {
+		node.className = className ? `clm-sr-only ${className}` : "clm-sr-only";
+	}
+	node.setAttribute("role", "status");
+	node.setAttribute("aria-live", "polite");
+	node.setAttribute("aria-atomic", "true");
+	node.textContent = "";
+
+	let timer = null;
+	let lastAnnounced = "";
+
+	const cancel = () => {
+		if (timer !== null) {
+			clearTimeout(timer);
+			timer = null;
+		}
+	};
+
+	const write = (text) => {
+		const nextText = String(text ?? "");
+		if (!node.isConnected && !visible) return;
+		if (nextText === lastAnnounced && node.textContent === nextText) return;
+		lastAnnounced = nextText;
+		node.textContent = nextText;
+	};
+
+	const announceNow = (text) => {
+		cancel();
+		write(text);
+	};
+
+	const announceDebounced = (text) => {
+		cancel();
+		const nextText = String(text ?? "");
+		if (!node.isConnected && !visible) return;
+		timer = setTimeout(() => {
+			timer = null;
+			if (!node.isConnected) return;
+			if (nextText === lastAnnounced && node.textContent === nextText) return;
+			lastAnnounced = nextText;
+			node.textContent = nextText;
+		}, debounceMs);
+	};
+
+	const clear = () => {
+		cancel();
+		lastAnnounced = "";
+		node.textContent = "";
+	};
+
+	return { node, announceNow, announceDebounced, cancel, clear };
 }

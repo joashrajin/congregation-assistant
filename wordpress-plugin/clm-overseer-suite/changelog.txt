@@ -4,6 +4,12 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* With a screen reader, live searches and filter controls across the participant web app, administrator web app, and WordPress console now announce match counts and empty states politely without moving focus, including inside modal pickers.
+* Outline searches now show a clear empty-state message when no outlines match.
+* Goes with Android app 0.100.0 and earlier. The database does not change.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.

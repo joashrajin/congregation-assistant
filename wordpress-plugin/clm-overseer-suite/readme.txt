@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.344
+Stable tag: 0.1.345
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -623,6 +623,12 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.345 =
+
+* With a screen reader, live searches and filter controls across the participant web app, administrator web app, and WordPress console now announce match counts and empty states politely without moving focus, including inside modal pickers.
+* Outline searches now show a clear empty-state message when no outlines match.
+* Goes with Android app 0.100.0 and earlier. The database does not change.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.
@@ -686,7 +692,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * The apps and WordPress now say "family" everywhere, no longer "household".
 * Small repairs in WordPress: the preview of **Auto-fill** for talks and the page with the hall cleaning plan no longer show the word "null", and on a phone a page with a table is no longer wider than the screen.
 * Goes with Android app 0.99.0. The database does not change.
-
-= 0.1.335 =
-
-* The examples in the documentation and in this change history use made-up names. Nothing works differently.

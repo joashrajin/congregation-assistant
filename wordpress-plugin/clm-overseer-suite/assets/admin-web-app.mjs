@@ -7062,7 +7062,64 @@ export async function mountAdminShell(handover) {
 		});
 	}
 
+	function fallbackCreateFilterStatusRegion(doc = document, { visible = false, className = "", debounceMs = 275 } = {}) {
+		const targetDoc = doc || document;
+		const node = targetDoc.createElement("p");
+		if (visible) {
+			if (className) node.className = className;
+		} else {
+			node.className = className ? `clm-sr-only ${className}` : "clm-sr-only";
+		}
+		node.setAttribute("role", "status");
+		node.setAttribute("aria-live", "polite");
+		node.setAttribute("aria-atomic", "true");
+		node.textContent = "";
+		let timer = null;
+		let lastAnnounced = "";
+		const cancel = () => {
+			if (timer !== null) {
+				clearTimeout(timer);
+				timer = null;
+			}
+		};
+		const write = (text) => {
+			const nextText = String(text ?? "");
+			if (!node.isConnected && !visible) return;
+			if (nextText === lastAnnounced && node.textContent === nextText) return;
+			lastAnnounced = nextText;
+			node.textContent = nextText;
+		};
+		const announceNow = (text) => {
+			cancel();
+			write(text);
+		};
+		const announceDebounced = (text) => {
+			cancel();
+			const nextText = String(text ?? "");
+			if (!node.isConnected && !visible) return;
+			timer = setTimeout(() => {
+				timer = null;
+				if (!node.isConnected) return;
+				if (nextText === lastAnnounced && node.textContent === nextText) return;
+				lastAnnounced = nextText;
+				node.textContent = nextText;
+			}, debounceMs);
+		};
+		const clear = () => {
+			cancel();
+			lastAnnounced = "";
+			node.textContent = "";
+		};
+		return { node, announceNow, announceDebounced, cancel, clear };
+	}
+
+	function makeFilterStatusRegion(doc = document, options = {}) {
+		const shared = coreFn("createFilterStatusRegion");
+		return shared ? shared(doc, options) : fallbackCreateFilterStatusRegion(doc, options);
+	}
+
 	function openAdminMyOutlinesDialog() {
+		let activeFilterStatus = null;
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", "My public talk outlines"));
 			overlay.append(element("p", "clm-help", "Suggest changes to the talk outlines you can give. Nothing changes until the public talk overseer accepts the list."));
@@ -7071,6 +7128,8 @@ export async function mountAdminShell(handover) {
 			overlay.append(body);
 
 			const drawOutlines = (raw) => {
+				activeFilterStatus?.cancel();
+				activeFilterStatus = null;
 				body.replaceChildren();
 				if (raw?.enabled === false) {
 					body.append(element("p", "clm-app-notice", "Talk outline suggestions are turned off in this congregation."));
@@ -7090,6 +7149,8 @@ export async function mountAdminShell(handover) {
 					body.append(element("p", "clm-help", "No active public talk outlines are available."));
 					return;
 				}
+				const filterStatus = makeFilterStatusRegion(document);
+				activeFilterStatus = filterStatus;
 				const search = document.createElement("input");
 				search.type = "search";
 				search.placeholder = "Search outlines";
@@ -7107,12 +7168,24 @@ export async function mountAdminShell(handover) {
 					list.append(label);
 					return { box, label };
 				});
+				const emptyState = element("p", "clm-empty-state", "No outlines match.");
+				emptyState.hidden = true;
+				list.append(emptyState);
 
 				search.addEventListener("input", () => {
 					const query = search.value.trim().toLowerCase();
+					let visibleCount = 0;
 					for (const row of rows) {
-						row.label.hidden = query !== "" && !row.label.textContent.toLowerCase().includes(query);
+						const hide = query !== "" && !row.label.textContent.toLowerCase().includes(query);
+						row.label.hidden = hide;
+						if (!hide) visibleCount += 1;
 					}
+					emptyState.hidden = visibleCount > 0;
+					filterStatus.announceDebounced(
+						visibleCount === 0
+							? "No outlines match."
+							: (visibleCount === 1 ? "1 outline matches." : `${visibleCount} outlines match.`)
+					);
 				});
 
 				const saveBtn = element("button", "clm-button clm-button--primary", pending !== null ? "Replace pending suggestion" : "Send to overseer");
@@ -7133,7 +7206,7 @@ export async function mountAdminShell(handover) {
 					}
 				});
 
-				body.append(searchWrap, list, saveBtn);
+				body.append(searchWrap, filterStatus.node, list, saveBtn);
 			};
 
 			let loadGen = 0;
@@ -7157,6 +7230,9 @@ export async function mountAdminShell(handover) {
 					});
 			};
 			loadOutlines(false);
+		}, () => {
+			activeFilterStatus?.cancel();
+			activeFilterStatus = null;
 		});
 	}
 
@@ -16708,6 +16784,7 @@ export async function mountAdminShell(handover) {
 		householdSearch.type = "search";
 		householdSearch.placeholder = "Type a name or family";
 		householdSearch.autocomplete = "off";
+		const filterStatus = makeFilterStatusRegion(doc);
 		const householdList = element("div", "clm-household-list");
 		const memberItems = [];
 		const groupItems = [];
@@ -16746,7 +16823,7 @@ export async function mountAdminShell(handover) {
 			householdList.append(wrap);
 			groupItems.push({ groupCb, labelKey: normSearch(section.label), members, wrap });
 		}
-		const syncHouseholds = () => {
+		const syncHouseholds = (announce = false) => {
 			const q = normSearch(householdSearch.value);
 			for (const item of memberItems) {
 				item.row.hidden = Boolean(q) && !item.cb.checked && !item.key.includes(q);
@@ -16760,18 +16837,27 @@ export async function mountAdminShell(handover) {
 				group.groupCb.checked = count === group.members.length;
 				group.groupCb.indeterminate = count > 0 && count < group.members.length;
 			}
+			if (announce) {
+				const visibleCount = memberItems.filter((item) => !item.row.hidden).length;
+				filterStatus.announceDebounced(
+					visibleCount === 0
+						? "No publishers or families match."
+						: (visibleCount === 1 ? "1 publisher matches." : `${visibleCount} publishers match.`)
+				);
+			}
 			onChange(memberItems.filter((m) => m.cb.checked).map((m) => m.entry.id));
 		};
-		householdSearch.addEventListener("input", syncHouseholds);
-		for (const item of memberItems) item.cb.addEventListener("change", syncHouseholds);
+		householdSearch.addEventListener("input", () => syncHouseholds(true));
+		for (const item of memberItems) item.cb.addEventListener("change", () => syncHouseholds(false));
 		for (const group of groupItems) {
 			group.groupCb.addEventListener("change", () => {
 				for (const m of group.members) m.cb.checked = group.groupCb.checked;
-				syncHouseholds();
+				syncHouseholds(false);
 			});
 		}
-		syncHouseholds();
-		householdField.append(labeledControl("Filter publishers or families", householdSearch), householdList);
+		syncHouseholds(false);
+		householdField.append(labeledControl("Filter publishers or families", householdSearch), filterStatus.node, householdList);
+		householdField.clmCancelFilterStatus = () => filterStatus.cancel();
 		return householdField;
 	}
 
@@ -16821,6 +16907,7 @@ export async function mountAdminShell(handover) {
 		let opened = shepherdingCallDraft(original, bundle, person);
 		const draft = shepherdingCallDraft(original, bundle, person);
 
+		let activeHouseholdField = null;
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", original ? "Edit shepherding call" : "Add shepherding call"));
 			// Ticked in the list below, which may be too long to show it.
@@ -16829,6 +16916,8 @@ export async function mountAdminShell(handover) {
 			overlay.append(body);
 
 			const drawForm = () => {
+				activeHouseholdField?.clmCancelFilterStatus?.();
+				activeHouseholdField = null;
 				body.replaceChildren();
 				const dateField = element("div", "clm-app-field");
 				const dateInput = document.createElement("input");
@@ -16886,6 +16975,7 @@ export async function mountAdminShell(handover) {
 						draft.householdParticipantId = ids[0] ?? null;
 					},
 				});
+				activeHouseholdField = householdField;
 
 				const statusSelect = buildSelectControl([
 					{ value: "planned", label: "Planned" },
@@ -16958,6 +17048,9 @@ export async function mountAdminShell(handover) {
 			};
 
 			drawForm();
+		}, () => {
+			activeHouseholdField?.clmCancelFilterStatus?.();
+			activeHouseholdField = null;
 		});
 	}
 
