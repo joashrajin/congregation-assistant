@@ -31,7 +31,7 @@ before commit creation. The hooks in that folder also run a `pre-commit` or
 | `android-app/` | The native Android app (Kotlin, Jetpack Compose). It talks only to the plugin's mobile API. See `android-app/README.md` and `DISTRIBUTION.md`. |
 | `contracts/fixtures/` | JSON fixtures of the mobile API. The plugin's PHPUnit and JS tests and the Android unit tests all read them, so a change to the API changes a fixture and both sides. |
 | `docs/` | `WORDPRESS-ARCHITECTURE.md`, the plugin's architecture and threat model. |
-| Root `package.json`, `package-lock.json`, `eslint.config.mjs`, `tsconfig.wordpress-tests.json`, `vitest.wordpress.config.ts` | JavaScript tooling for the plugin's assets and tests only. The plugin's Vitest tests read files relative to the repository root, so these stay at the root. |
+| Root `package.json`, `package-lock.json`, `eslint.config.mjs`, `tsconfig.wordpress-tests.json`, `vitest.wordpress.config.ts` | JavaScript tooling for the plugin's assets, tests, `bin/` scripts, and root ESLint configuration. The plugin's Vitest tests read files relative to the repository root, so these stay at the root. |
 | `.github/workflows/` | `wordpress-plugin.yml`, `android-app.yml`, and `privacy-guardrails.yml`. |
 
 ## Running the checks
@@ -45,8 +45,10 @@ GitHub Actions runs every check on a pull request. On your own computer:
   `python3 -m unittest discover -s scripts -p 'test_*.py'`.
 
 - JavaScript, from the repository root: `npm ci --ignore-scripts`, then `npm
-  run lint`, `npm run typecheck`, `npm run test:wordpress-js` (keep that
-  script name: CI and
+  run lint` (enforces zero warnings across plugin assets, tests, `bin/`
+  scripts, and root ESLint configuration; keep that script name because CI and
+  `wordpress-plugin/clm-overseer-suite/bin/release-gate.sh` call it), `npm run
+  typecheck`, `npm run test:wordpress-js` (keep that script name: CI and
   `wordpress-plugin/clm-overseer-suite/bin/release-gate.sh` call it) and `npm
   run test:node`.
 - PHP, in `wordpress-plugin/clm-overseer-suite`: `composer install`, then
