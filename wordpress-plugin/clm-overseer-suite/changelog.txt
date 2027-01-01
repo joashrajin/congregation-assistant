@@ -14,6 +14,7 @@ The full release history of Congregation Assistant, newest first. The readme lis
 * **Attendance** and **Hall cleaning** in WordPress warn you before you leave with something not saved. While they save, the page waits, so nothing typed in between gets lost. "Download S-88" asks first when there are counts that are not saved.
 * The iPhone and iPad web app stays connected and shows its saved copy when a firewall, or the hosting in front of the site, answers instead of WordPress.
 * The iPhone and iPad web app follows the text size that is set in the browser.
+* When a page of the web app for administrators cannot be loaded, it says why and offers "Try again", which loads only that page.
 * In the web app, the windows of **Hall cleaning** and **Territories** stay open with what you typed until WordPress has saved it. If that fails, the window says why.
 * In the web app, approving a territory request for the service group works again. Dates in the territory windows are chosen from a calendar, and the circuit overseer's name is only asked for when it is needed.
 * The points on a territory map in WordPress can be used with a screen reader.
