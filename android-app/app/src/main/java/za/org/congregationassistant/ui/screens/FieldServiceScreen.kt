@@ -1253,21 +1253,23 @@ private fun ShareReportButton(
                 Text("Share $periodLabel report")
             },
             text = {
-                Column(modifier = Modifier.selectableGroup()) {
+                ScrollingDialogBody(problem = null) {
                     Text(
                         "A PDF in the secretary's layout, from the reports saved for $periodLabel. " +
                             "It lists publisher names and remarks, so send it only to the secretary.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    choices.forEach { choice ->
-                        SelectableChoiceRow(
-                            title = choice.title,
-                            explanation = null,
-                            selected = (choice.groupId ?: ALL_GROUPS_KEY) == chosenGroup,
-                            enabled = true,
-                            onSelect = { chosenGroup = choice.groupId ?: ALL_GROUPS_KEY },
-                        )
+                    Column(modifier = Modifier.selectableGroup()) {
+                        choices.forEach { choice ->
+                            SelectableChoiceRow(
+                                title = choice.title,
+                                explanation = null,
+                                selected = (choice.groupId ?: ALL_GROUPS_KEY) == chosenGroup,
+                                enabled = true,
+                                onSelect = { chosenGroup = choice.groupId ?: ALL_GROUPS_KEY },
+                            )
+                        }
                     }
                 }
             },

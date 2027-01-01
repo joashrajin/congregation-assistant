@@ -683,11 +683,15 @@ private fun OfflineMapsCard(
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spaceSm)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spaceSm),
+                verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
+            ) {
                 OutlinedButton(
                     onClick = onSave,
                     enabled = enabled,
-                    modifier = Modifier.weight(1f).heightIn(min = Dimens.buttonHeight),
+                    modifier = Modifier.heightIn(min = Dimens.buttonHeight),
                 ) {
                     Text(if (state.savedCount > 0) "Update" else "Save maps offline")
                 }
@@ -859,15 +863,16 @@ private fun TerritoryRequestCard(
             TerritoryLabelValue("Decided", friendlyDate(territoryRequestDay(it, timeZone)))
         }
         if (canManage && request.status == "open") {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Dimens.spaceSm),
+                verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
             ) {
                 if (approvalBlock == null) {
                     Button(
                         onClick = onApprove,
                         enabled = !actionSaving,
-                        modifier = Modifier.weight(1f).heightIn(min = Dimens.buttonHeight),
+                        modifier = Modifier.heightIn(min = Dimens.buttonHeight),
                     ) {
                         Text(if (actionSaving) "Working…" else "Approve")
                     }
@@ -875,7 +880,7 @@ private fun TerritoryRequestCard(
                 OutlinedButton(
                     onClick = onDecline,
                     enabled = !actionSaving,
-                    modifier = Modifier.weight(1f).heightIn(min = Dimens.buttonHeight),
+                    modifier = Modifier.heightIn(min = Dimens.buttonHeight),
                 ) {
                     Text("Decline")
                 }
@@ -1812,26 +1817,28 @@ private fun ZoomableTerritoryCard(
                 },
             )
         }
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(Dimens.spaceSm),
+            verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
         ) {
             OutlinedButton(
                 onClick = { updateZoom(TERRITORY_ZOOM_STEP) },
                 enabled = scale < TERRITORY_MAX_ZOOM,
-                modifier = Modifier.weight(1f).heightIn(min = Dimens.buttonHeight)
+                modifier = Modifier.heightIn(min = Dimens.buttonHeight)
                     .testTag(TERRITORY_ZOOM_IN_TAG),
             ) { Text("Zoom in") }
             OutlinedButton(
                 onClick = { updateZoom(1f / TERRITORY_ZOOM_STEP) },
                 enabled = scale > TERRITORY_MIN_ZOOM,
-                modifier = Modifier.weight(1f).heightIn(min = Dimens.buttonHeight)
+                modifier = Modifier.heightIn(min = Dimens.buttonHeight)
                     .testTag(TERRITORY_ZOOM_OUT_TAG),
             ) { Text("Zoom out") }
         }
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(Dimens.spaceSm),
+            verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
         ) {
             OutlinedButton(
                 onClick = {
@@ -1839,13 +1846,13 @@ private fun ZoomableTerritoryCard(
                     offset = Offset.Zero
                 },
                 enabled = scale > TERRITORY_MIN_ZOOM || offset != Offset.Zero,
-                modifier = Modifier.weight(1f).heightIn(min = Dimens.buttonHeight)
+                modifier = Modifier.heightIn(min = Dimens.buttonHeight)
                     .testTag(TERRITORY_ZOOM_RESET_TAG),
             ) { Text("Reset view") }
             onFullScreen?.let { openFullScreen ->
                 Button(
                     onClick = openFullScreen,
-                    modifier = Modifier.weight(1f).heightIn(min = Dimens.buttonHeight)
+                    modifier = Modifier.heightIn(min = Dimens.buttonHeight)
                         .testTag(TERRITORY_FULL_SCREEN_TAG),
                 ) { Text("Full screen") }
             }
