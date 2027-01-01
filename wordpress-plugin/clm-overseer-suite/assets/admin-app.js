@@ -29296,14 +29296,65 @@
 		submitAuthorizedExport(authorized);
 	}
 
+	const validRecordsViews = new Set(['publishers', 'branch', 'attendance', 'analysis', 'delegates']);
 	let recordsView = 'publishers';
+	let recordsPopstateBound = false;
+
+	function readRecordsViewFromUrl() {
+		if (config.canManageCongregationRecords !== true) return 'publishers';
+		const raw = new URLSearchParams(window.location?.search || '').get('view') || '';
+		return validRecordsViews.has(raw) ? raw : 'publishers';
+	}
+
+	function syncRecordsViewUrl(view, mode = 'push') {
+		if (!window.history || !window.location?.href) return;
+		const url = new URL(window.location.href);
+		const currentView = url.searchParams.get('view');
+		if (config.canManageCongregationRecords !== true) {
+			if (!url.searchParams.has('view')) return;
+			url.searchParams.delete('view');
+		} else {
+			if (currentView === view) return;
+			url.searchParams.set('view', view);
+		}
+		const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+		if (mode === 'replace') {
+			if (typeof window.history.replaceState === 'function') {
+				window.history.replaceState({ recordsView: view }, '', nextUrl);
+			}
+		} else if (typeof window.history.pushState === 'function') {
+			window.history.pushState({ recordsView: view }, '', nextUrl);
+		}
+	}
+
+	function handleRecordsPopstate() {
+		if (!mount.isConnected) {
+			window.removeEventListener('popstate', handleRecordsPopstate);
+			recordsPopstateBound = false;
+			return;
+		}
+		const nextView = readRecordsViewFromUrl();
+		if (nextView === recordsView) return;
+		recordsView = nextView;
+		renderRecords().catch(fail);
+	}
 
 	async function renderRecords() {
+		if (!recordsPopstateBound) {
+			recordsPopstateBound = true;
+			recordsView = readRecordsViewFromUrl();
+			const rawView = new URLSearchParams(window.location?.search || '').get('view');
+			if (rawView !== null && rawView !== recordsView) {
+				syncRecordsViewUrl(recordsView, 'replace');
+			}
+			if (typeof window.addEventListener === 'function') {
+				window.addEventListener('popstate', handleRecordsPopstate);
+			}
+		}
 		if (recordsView === 'attendance' && config.canManageCongregationRecords === true) return renderAttendance();
 		if (recordsView === 'analysis' && config.canManageCongregationRecords === true) return renderAnalysisReport();
 		if (recordsView === 'branch' && config.canManageCongregationRecords === true) return renderBranchReport();
 		if (recordsView === 'delegates' && config.canManageCongregationRecords === true) return renderReportDelegates();
-		if (recordsView === 'statistics' && config.canManageCongregationRecords === true) return renderStatistics();
 		loading('Loading congregation records…');
 		const preferences = await getUiPreferences();
 		const latestServiceYear = currentServiceYear(preferences?.siteDate);
@@ -29543,7 +29594,12 @@
 		if (config.canManageCongregationRecords !== true) return document.createDocumentFragment();
 		const tab = (key, label) => {
 			const control = button(label, () => {
+				if (key === active) {
+					syncRecordsViewUrl(key, 'push');
+					return;
+				}
 				recordsView = key;
+				syncRecordsViewUrl(key, 'push');
 				renderRecords().catch(fail);
 			}, key !== active);
 			control.setAttribute('aria-pressed', String(key === active));
@@ -29554,7 +29610,6 @@
 			tab('branch', 'Branch report (S-1)'),
 			tab('attendance', 'Meeting attendance (S-88)'),
 			tab('analysis', 'Analysis report (S-10)'),
-			tab('statistics', 'Statistics'),
 			tab('delegates', 'Report for someone else')
 		]);
 	}
@@ -29656,7 +29711,6 @@
 				}
 			});
 			mount.replaceChildren(
-				recordsTabs('statistics'),
 				p('Statistics from field-service reports. Months with hours but no auxiliary-pioneer mark count as pioneer months; the pioneer list uses each publisher’s current pioneer status.', 'clm-muted'),
 				div({ class: 'clm-toolbar' }, [field('Service year', yearSelect)]),
 				node('h2', { text: 'Monthly totals' }),

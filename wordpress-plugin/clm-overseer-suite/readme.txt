@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.344
+Stable tag: 0.1.345
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -623,6 +623,11 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.345 =
+
+* **Reports & Analysis:** **Statistics** is now a single top-level tab for the Coordinator, the Secretary and the Service Overseer, without a second Statistics button inside **Congregation Records**.
+* **Congregation Records:** switching between Publisher records (S-21), Branch report (S-1), Meeting attendance (S-88), Analysis report (S-10) and Report for someone else now keeps the chosen view in the page address (`view=…`), so reloading the page or using browser Back and Forward restores the same screen.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.
@@ -686,7 +691,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * The apps and WordPress now say "family" everywhere, no longer "household".
 * Small repairs in WordPress: the preview of **Auto-fill** for talks and the page with the hall cleaning plan no longer show the word "null", and on a phone a page with a table is no longer wider than the screen.
 * Goes with Android app 0.99.0. The database does not change.
-
-= 0.1.335 =
-
-* The examples in the documentation and in this change history use made-up names. Nothing works differently.

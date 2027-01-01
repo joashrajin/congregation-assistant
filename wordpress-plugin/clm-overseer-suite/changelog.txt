@@ -4,6 +4,11 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* **Reports & Analysis:** **Statistics** is now a single top-level tab for the Coordinator, the Secretary and the Service Overseer, without a second Statistics button inside **Congregation Records**.
+* **Congregation Records:** switching between Publisher records (S-21), Branch report (S-1), Meeting attendance (S-88), Analysis report (S-10) and Report for someone else now keeps the chosen view in the page address (`view=…`), so reloading the page or using browser Back and Forward restores the same screen.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.
