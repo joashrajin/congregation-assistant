@@ -187,11 +187,11 @@ function servantWith(edit) {
 test('a territory servant gets the Maps tab even without a territory scope', async (t) => {
 	const { admin } = await loadModules(t);
 	const labels = (tabs) => tabs.map((tab) => tab.label);
-	assert.deepEqual(labels(admin.tabsForScopes(['schedule:read'])), ['Overview', 'Schedule', 'Notice board', 'Hall cleaning', 'Settings']);
-	assert.deepEqual(labels(admin.tabsForScopes(['schedule:read'], [], { territoryServant: true })), ['Overview', 'Schedule', 'Maps', 'Notice board', 'Hall cleaning', 'Settings']);
+	assert.deepEqual(labels(admin.tabsForScopes(['schedule:read'])), ['Overview', 'Schedule', 'Notice board', 'Hall cleaning', 'Connect phones', 'Settings']);
+	assert.deepEqual(labels(admin.tabsForScopes(['schedule:read'], [], { territoryServant: true })), ['Overview', 'Schedule', 'Maps', 'Notice board', 'Hall cleaning', 'Connect phones', 'Settings']);
 	assert.deepEqual(labels(admin.tabsForScopes(['schedule:read'], [], { territoryServant: true, connectLinks: true })), ['Overview', 'Schedule', 'Maps', 'Notice board', 'Hall cleaning', 'Connect phones', 'Settings']);
 	// One Maps tab when both say yes.
-	assert.deepEqual(labels(admin.tabsForScopes(['schedule:read', 'territories:cards:read'], [], { territoryServant: true })), ['Overview', 'Schedule', 'Maps', 'Notice board', 'Hall cleaning', 'Settings']);
+	assert.deepEqual(labels(admin.tabsForScopes(['schedule:read', 'territories:cards:read'], [], { territoryServant: true })), ['Overview', 'Schedule', 'Maps', 'Notice board', 'Hall cleaning', 'Connect phones', 'Settings']);
 });
 
 test('the servant writes need only a scope every device has', async (t) => {

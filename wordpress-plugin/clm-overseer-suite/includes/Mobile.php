@@ -3351,18 +3351,16 @@ final class Mobile {
 	}
 
 	/**
-	 * The signed administrator phone, when its account may manage connected
-	 * devices as on WordPress's Mobile App page.
+	 * The signed administrator device (Android phone or web app), when its account
+	 * may manage connected devices as on WordPress's Mobile App page.
 	 *
 	 * @return array<string,mixed> The authenticated device.
 	 * @throws Domain_Error For participant devices and accounts WordPress refuses.
 	 */
 	private static function device_connection_manager(): array {
 		$device = self::require_device();
-		// The Android app's administrator phones only: the iPhone/iPad web app
-		// has no such screen, and its browser key is not hardware-backed.
-		if ( 'admin' !== (string) ( $device['mode'] ?? '' ) || 'android' !== (string) ( $device['platform'] ?? '' ) ) {
-			throw new Domain_Error( 'Only an administrator phone can manage app connections.', 403, 'forbidden' );
+		if ( 'admin' !== (string) ( $device['mode'] ?? '' ) ) {
+			throw new Domain_Error( 'Only an administrator device can manage app connections.', 403, 'forbidden' );
 		}
 		self::require_mobile_admin();
 		return $device;
