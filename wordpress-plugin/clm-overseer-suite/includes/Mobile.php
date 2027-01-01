@@ -9246,11 +9246,9 @@ final class Mobile {
 	 * @return array<string,mixed>
 	 */
 	public static function public_talk_programme(): array {
-		return Access::with_provisioning_lock(
-			static function (): array {
-				Security::require_fresh_cap( Capabilities::MANAGE_PUBLIC_TALKS );
-				return Public_Talk_Outlines::bundle( true ) + array( 'awayTalks' => Public_Talk_Away::list() );
-			}
+		Security::require_fresh_cap( Capabilities::MANAGE_PUBLIC_TALKS );
+		return Db::read_snapshot(
+			static fn(): array => Public_Talk_Outlines::bundle( true ) + array( 'awayTalks' => Public_Talk_Away::list() )
 		);
 	}
 

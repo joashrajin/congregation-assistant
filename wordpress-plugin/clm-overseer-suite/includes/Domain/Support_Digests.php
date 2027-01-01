@@ -750,17 +750,6 @@ final class Support_Digests {
 	}
 
 	/**
-	 * Whether a configured cancelling event overlaps any day covered by the roster.
-	 *
-	 * @param array{start:string,end:string,meeting:string,weekend?:string,sunday?:string} $dates Week dates.
-	 * @throws \RuntimeException When event state cannot be read safely.
-	 */
-	public static function has_cancelling_event( array $dates ): bool {
-		$states = self::operational_week_states( array( 'week' => $dates ) );
-		return true === $states['week']['cancelled'];
-	}
-
-	/**
 	 * Resolve cancellation state for a bounded collection of meeting weeks.
 	 *
 	 * @param array<string|int,array<string,mixed>> $dates_by_key Week dates keyed by caller-owned identifier.

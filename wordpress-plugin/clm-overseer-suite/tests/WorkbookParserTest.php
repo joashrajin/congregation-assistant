@@ -8,8 +8,9 @@ use CLM\OverseerSuite\Domain\Settings;
 use PHPUnit\Framework\TestCase;
 
 final class WorkbookRatingsWpdb {
-	public string $prefix = 'wp_';
-	public int $queries = 0;
+	public string $prefix     = 'wp_';
+	public string $last_error = '';
+	public int $queries       = 0;
 
 	public function prepare(string $query, mixed ...$args): string {
 		unset($args);

@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import java.time.LocalDate
-import java.time.format.DateTimeParseException
 import za.org.congregationassistant.data.EmergencyDeletionRequestDetail
 import za.org.congregationassistant.data.EmergencyFamilyDetail
 import za.org.congregationassistant.data.EmergencyFamilyWriteRequest
@@ -140,27 +139,12 @@ internal fun EmergencyManageDialogsHost(
 
 internal const val EMERGENCY_INVITE_EXPIRY_DATE_TAG = "emergency-invite-expiry-date"
 internal const val EMERGENCY_INVITE_EXPIRY_CLEAR_TAG = "emergency-invite-expiry-clear"
-internal const val EMERGENCY_INVITE_EXPIRY_ERROR = "Enter the date as YYYY-MM-DD."
 
 private const val EMERGENCY_INVITE_EXPIRY_MAX_YEARS = 5L
 
 /** Selectable range for an optional family invite expiry date, starting from [today]. */
 internal fun emergencyInviteExpiryBounds(today: LocalDate = LocalDate.now()): ClosedRange<LocalDate> =
     today..today.plusYears(EMERGENCY_INVITE_EXPIRY_MAX_YEARS)
-
-/** What was typed for an invite's last day: [date] is null when the field was left empty. */
-internal data class EmergencyInviteExpiryInput(val date: String?, val error: String?)
-
-/** The server takes a plain YYYY-MM-DD date, or none (it then chooses the date). */
-internal fun parseEmergencyInviteExpiry(typed: String): EmergencyInviteExpiryInput {
-    val text = typed.trim()
-    if (text.isEmpty()) return EmergencyInviteExpiryInput(date = null, error = null)
-    return try {
-        EmergencyInviteExpiryInput(date = LocalDate.parse(text).toString(), error = null)
-    } catch (_: DateTimeParseException) {
-        EmergencyInviteExpiryInput(date = null, error = EMERGENCY_INVITE_EXPIRY_ERROR)
-    }
-}
 
 /** The server allows 1 to [MAX_EMERGENCY_INVITE_USES] uses; nothing typed means 1. */
 internal fun emergencyInviteMaxUses(typed: String): Int =

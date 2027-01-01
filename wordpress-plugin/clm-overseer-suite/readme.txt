@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.349
+Stable tag: 0.1.350
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -627,6 +627,16 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.350 =
+
+* **Less waiting in WordPress and the apps:** Field Service Meetings, Group Visits, the Service Schedule, Cart Witnessing, Public Talks and the group list as a PDF open without waiting for a large save by somebody else or for the hourly job. Shepherding does too, for the Coordinator and in WordPress. Who may see what is still checked every time.
+* **Meeting Program:** filling a month automatically is faster, and others wait less for it.
+* **WordPress pages** open faster after you sign in again, because the browser keeps the plugin's script and stylesheet until the next update.
+* **Web app:** on a first visit its two main scripts load side by side.
+* **Field service and Directory in the web app:** typing in the search box stays quick in a large congregation. What you typed on a report stays there when a search hides it, also when you tap **Refresh list** while a save is still on its way.
+* When the website's database stops answering in the middle of a clean-up or of erasing somebody's data, that is now reported as failed instead of passed over.
+* Tidying inside the plugin, with no change in how it works. The database does not change.
+
 = 0.1.349 =
 
 * **Connected phones:** a phone or web app no longer loses its connection when the website's database has a short problem just while it checks the login. The app keeps the login and tries again. Before, WordPress could answer as if the login had ended, and the app then asked for a new code. Works with the apps people have now.
@@ -701,10 +711,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 
 * A public talk's private notes are no longer erased when a visiting speaker's name, congregation or email is corrected, in WordPress or from a phone.
 * In the web app, correcting a visiting speaker's name or congregation no longer removes the publisher who hosts them.
-
-= 0.1.340 =
-
-* **A report that was just sent is no longer replaced from an open page.** When a publisher sends a report while **Monthly Reports** is open in WordPress, or **Field service** in the web app, saving that page used to put the older figures over it. Now nothing is saved, the page shows the new report and says whose it is, and what you typed for the others stays.
-* **Reporting for the family:** sending one report no longer empties the other forms you were filling in, in the publishers' app on iPhone and iPad and under **My report** for administrators. The message says whose report was sent.
-* **Typing on while a save is on its way:** in the web app, figures you enter for other publishers under **Field service**, or for another meeting under **Attendance**, are no longer wiped when the save is done. The reports being saved are closed until the answer is there.
-* Goes with Android app 0.99.3 and earlier, which saves reports as before. The database does not change.

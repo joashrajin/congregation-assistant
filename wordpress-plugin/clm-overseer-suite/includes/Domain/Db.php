@@ -40,6 +40,61 @@ final class Db {
 	 */
 	private static array $after_commit_callbacks = array();
 
+	/**
+	 * Request-scoped positive cache for database table availability,
+	 * keyed by wpdb instance ID and resolved table name.
+	 *
+	 * @var array<string,bool>
+	 */
+	private static array $table_exists_cache = array();
+
+	/** Reset the request-scoped table availability cache (for tests). */
+	public static function reset_table_exists_cache(): void {
+		self::$table_exists_cache = array();
+	}
+
+	/**
+	 * Check whether a database table exists.
+	 *
+	 * When caching is enabled, positive lookups are cached for the current PHP
+	 * request, keyed by wpdb instance ID and table name. Missing tables and
+	 * database errors are never cached.
+	 *
+	 * @param string $table          Fully qualified table name.
+	 * @param bool   $cached         Whether to use the request-scoped positive cache.
+	 * @param bool   $throw_on_error Whether to throw on database errors.
+	 * @return bool Whether the table exists.
+	 * @throws \RuntimeException When $throw_on_error is true and the lookup fails.
+	 */
+	public static function table_exists( string $table, bool $cached = true, bool $throw_on_error = false ): bool {
+		global $wpdb;
+		if (
+			! is_object( $wpdb )
+			|| ! method_exists( $wpdb, 'get_var' )
+			|| ! method_exists( $wpdb, 'prepare' )
+			|| ! method_exists( $wpdb, 'esc_like' )
+		) {
+			return false;
+		}
+		$cache_key = spl_object_id( $wpdb ) . ':' . $table;
+		if ( $cached && isset( self::$table_exists_cache[ $cache_key ] ) ) {
+			return true;
+		}
+		self::clear_error();
+		$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
+		if ( self::has_error() || self::is_unavailable() ) {
+			if ( $throw_on_error ) {
+				throw new \RuntimeException( 'Plugin table availability could not be verified.' );
+			}
+			return false;
+		}
+		$exists = is_string( $found ) && $found === $table;
+		if ( $cached && $exists ) {
+			self::$table_exists_cache[ $cache_key ] = true;
+		}
+		return $exists;
+	}
+
 	/** Whether the current domain call stack is inside a managed transaction. */
 	public static function in_transaction(): bool {
 		return self::$transaction_depth > 0;
@@ -308,6 +363,54 @@ final class Db {
 					$on_release_failure( 'database_error', $error );
 				}
 			}
+		}
+	}
+
+	/**
+	 * Run a multi-query read on one unchanging view of the database, without a lock.
+	 *
+	 * For reads only. It is no READ ONLY transaction, because a stored text that
+	 * cannot be decrypted is recorded in the audit log while it is read, and that
+	 * record must stay, also when the read then fails.
+	 *
+	 * When already inside a managed transaction, runs the callback directly so
+	 * MySQL/MariaDB does not implicitly commit the outer transaction.
+	 *
+	 * @template T
+	 * @param callable(): T $callback The reads.
+	 * @return T Callback result.
+	 *
+	 * @throws \RuntimeException When the snapshot transaction cannot be started or committed.
+	 */
+	public static function read_snapshot( callable $callback ): mixed {
+		global $wpdb;
+		if ( self::in_transaction() ) {
+			return $callback();
+		}
+		self::clear_error();
+		$started = $wpdb->query( 'START TRANSACTION' );
+		if ( false === $started || self::has_error() ) {
+			throw new \RuntimeException( 'Snapshot transaction could not be started.' );
+		}
+		++self::$transaction_depth;
+		try {
+			$result = $callback();
+			--self::$transaction_depth;
+			self::clear_error();
+			$committed = $wpdb->query( 'COMMIT' );
+			if ( false === $committed || self::has_error() ) {
+				throw new \RuntimeException( 'Snapshot transaction could not be committed.' );
+			}
+			return $result;
+		} catch ( \Throwable $error ) {
+			self::$transaction_depth = 0;
+			try {
+				// Nothing to undo: only the record of a failed read may have been written.
+				$wpdb->query( 'COMMIT' );
+			} catch ( \Throwable ) {
+				do_action( 'clm_overseer_internal_error', 'db_read_snapshot_end', 'failed' );
+			}
+			throw $error;
 		}
 	}
 

@@ -122,9 +122,9 @@ final class Group_Visits {
 	 * @throws Domain_Error When the range is invalid or holds too many visits.
 	 */
 	public static function bundle( mixed $from_input = null, mixed $to_input = null ): array {
-		return Access::with_provisioning_lock(
+		self::require_manager();
+		return Db::read_snapshot(
 			static function () use ( $from_input, $to_input ): array {
-				self::require_manager();
 				// The rows are every group's visits, an inactive group's too, so
 				// none is left counting toward MAX_VISITS where nobody can change it.
 				$today         = Input::today();
@@ -160,9 +160,9 @@ final class Group_Visits {
 	 * @return array{from:string,to:string,visits:list<array{id:string,groupId:int,groupName:string,startDate:string,endDate:string,status:string}>}
 	 */
 	public static function for_export( mixed $from_input = null, mixed $to_input = null ): array {
-		return Access::with_provisioning_lock(
+		self::require_manager();
+		return Db::read_snapshot(
 			static function () use ( $from_input, $to_input ): array {
-				self::require_manager();
 				$today        = Input::today();
 				$default_from = $today;
 				$default_to   = self::add_days( $today, self::DEFAULT_FUTURE_DAYS );

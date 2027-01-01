@@ -11,6 +11,7 @@
 
 namespace CLM\OverseerSuite;
 
+use CLM\OverseerSuite\Domain\Db;
 use CLM\OverseerSuite\Domain\Domain_Error;
 use CLM\OverseerSuite\Domain\Schedule;
 
@@ -562,9 +563,8 @@ final class Workbook_Parser {
 		}
 		self::$stored_ratings_cache = array();
 		global $wpdb;
-		$table  = Installer::table( 'settings' );
-		$exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
-		if ( $exists !== $table ) {
+		$table = Installer::table( 'settings' );
+		if ( ! Db::table_exists( $table, cached: false ) ) {
 			return self::$stored_ratings_cache;
 		}
 		$value = $wpdb->get_var(

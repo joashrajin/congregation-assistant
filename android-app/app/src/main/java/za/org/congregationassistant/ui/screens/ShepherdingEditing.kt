@@ -382,17 +382,6 @@ internal fun groupShepherdingHouseholds(
         .mapNotNull { it.second }
 }
 
-/** Publishers whose name, group or family holds every word typed. */
-internal fun filterHouseholds(households: List<ShepherdingHousehold>, query: String): List<ShepherdingHousehold> {
-    val words = searchWords(query)
-    if (words.isEmpty()) return households
-    return households.filter { household ->
-        "${household.displayName} ${household.groupName.orEmpty()} ${household.familyName.orEmpty()}"
-            .lowercase(Locale.ROOT)
-            .let { text -> words.all(text::contains) }
-    }
-}
-
 /** Filters household sections while keeping ticked publishers visible. */
 internal fun filterHouseholdSections(
     sections: List<ShepherdingHouseholdSection>,

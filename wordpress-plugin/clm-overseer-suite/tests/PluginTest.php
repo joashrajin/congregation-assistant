@@ -23,7 +23,7 @@ final class PluginTest extends TestCase {
 		self::assertSame(1, preg_match("/CLM_OVERSEER_SUITE_VERSION : '([0-9.]+)'/", $publicForm, $publicFallback));
 		self::assertSame(1, preg_match("/CLM_OVERSEER_SUITE_VERSION : '([0-9.]+)'/", $participantWebApp, $participantWebAppFallback));
 		self::assertSame(
-			array_fill(0, 7, '0.1.349'),
+			array_fill(0, 7, '0.1.350'),
 			array($header[1], $constant[1], $stable[1], $changelog[1], $adminFallback[1], $publicFallback[1], $participantWebAppFallback[1])
 		);
 	}
@@ -221,8 +221,8 @@ final class PluginTest extends TestCase {
 		self::assertIsString($readme);
 		self::assertStringContainsString('Tested up to: 7.0', $readme);
 		self::assertStringNotContainsString('Tested up to: 7.0.1', $readme);
-		self::assertStringContainsString('Version: 0.1.349', $source);
-		self::assertStringContainsString("define( 'CLM_OVERSEER_SUITE_VERSION', '0.1.349' );", $source);
+		self::assertStringContainsString('Version: 0.1.350', $source);
+		self::assertStringContainsString("define( 'CLM_OVERSEER_SUITE_VERSION', '0.1.350' );", $source);
 
 		$boot = new ReflectionMethod(Plugin::class, 'boot');
 		$bootSource = file_get_contents($boot->getFileName());
@@ -274,13 +274,16 @@ final class PluginTest extends TestCase {
 		self::assertStringContainsString("private const ASSET_ACTION = 'clm_overseer_admin_asset'", $admin);
 		self::assertStringContainsString("add_action( 'wp_ajax_' . self::ASSET_ACTION", $admin);
 		self::assertStringContainsString("admin_url( 'admin-ajax.php' )", $admin);
-		self::assertStringContainsString("'_ajax_nonce' => wp_create_nonce( self::ASSET_ACTION )", $admin);
-		self::assertStringContainsString('check_ajax_referer( self::ASSET_ACTION )', $admin);
+		self::assertStringNotContainsString("'_ajax_nonce' => wp_create_nonce( self::ASSET_ACTION )", $admin);
+		self::assertStringNotContainsString('check_ajax_referer( self::ASSET_ACTION )', $admin);
 		self::assertStringContainsString("'admin-app.js' => array(", $admin);
 		self::assertStringContainsString("'admin.css'    => array(", $admin);
 		self::assertStringContainsString('isset( $assets[ $asset ] )', $admin);
 		self::assertStringContainsString('current_user_can( Capabilities::MANAGE_ACCESS )', $admin);
 		self::assertStringContainsString('current_user_can( Capabilities::ACCESS_CONSOLE )', $admin);
+		self::assertStringContainsString("header( 'Cross-Origin-Resource-Policy: same-origin', true );", $admin);
+		self::assertStringNotContainsString("header( 'Content-Length:", $admin);
+		self::assertMatchesRegularExpression("/'action' => self::ASSET_ACTION,[^)]*'ver' +=> \\\$version,/", $admin);
 		self::assertStringContainsString("'mobileTerritoryAccess'         => \$mobile_territory_access", $admin);
 		self::assertStringContainsString("'siteDate'                      => current_datetime()->format( 'Y-m-d' )", $admin);
 		self::assertStringContainsString('Mobile::territory_pairing_access_mode()', $admin);
@@ -303,6 +306,12 @@ final class PluginTest extends TestCase {
 		$expectedBody = (string) file_get_contents($assetPath);
 		$expectedEtag = '"' . hash('sha256', $expectedBody) . '"';
 
+		$assertNoContentLength = static function (array $headers, string $context = ''): void {
+			foreach ($headers as $headerLine) {
+				self::assertStringStartsNotWith('Content-Length:', $headerLine, $context);
+			}
+		};
+
 		try {
 			// Unauthorized caller receives 403 and empty body.
 			$GLOBALS['clm_test_current_user_id'] = 7701;
@@ -320,7 +329,7 @@ final class PluginTest extends TestCase {
 			self::assertContains('HTTP-Status: 403', $GLOBALS['clm_test_sent_headers']);
 			self::assertSame(array(), $GLOBALS['clm_test_ajax_referer_checks']);
 
-			// Authorized caller receives 200, strong ETag, private cache headers, and full body.
+			// Authorized caller receives 200, strong ETag, private cache headers, CORP, no Content-Length, and full body.
 			$GLOBALS['clm_test_current_user_id'] = 7702;
 			$GLOBALS['clm_test_users'][7702] = new WP_User(
 				7702,
@@ -334,13 +343,15 @@ final class PluginTest extends TestCase {
 			$dispatch->invoke(null);
 			$fullBody = ob_get_clean();
 			self::assertSame($expectedBody, $fullBody);
-			self::assertSame(array('clm_overseer_admin_asset'), $GLOBALS['clm_test_ajax_referer_checks']);
+			self::assertSame(array(), $GLOBALS['clm_test_ajax_referer_checks']);
 			self::assertContains('HTTP-Status: 200', $GLOBALS['clm_test_sent_headers']);
 			self::assertContains('ETag: ' . $expectedEtag, $GLOBALS['clm_test_sent_headers']);
 			self::assertContains('Cache-Control: private, max-age=3600, must-revalidate', $GLOBALS['clm_test_sent_headers']);
 			self::assertContains('Vary: Accept-Encoding', $GLOBALS['clm_test_sent_headers']);
+			self::assertContains('Cross-Origin-Resource-Policy: same-origin', $GLOBALS['clm_test_sent_headers']);
 			self::assertContains('Content-Type: text/css; charset=UTF-8', $GLOBALS['clm_test_sent_headers']);
 			self::assertContains('X-Content-Type-Options: nosniff', $GLOBALS['clm_test_sent_headers']);
+			$assertNoContentLength($GLOBALS['clm_test_sent_headers'], '200 response must omit raw Content-Length');
 
 			// Matching If-None-Match (exact, weak W/ proxy form, and comma-separated list) returns 304 and empty body.
 			foreach (
@@ -361,10 +372,12 @@ final class PluginTest extends TestCase {
 				self::assertContains('ETag: ' . $expectedEtag, $GLOBALS['clm_test_sent_headers'], $ifNoneMatch);
 				self::assertContains('Cache-Control: private, max-age=3600, must-revalidate', $GLOBALS['clm_test_sent_headers'], $ifNoneMatch);
 				self::assertContains('Vary: Accept-Encoding', $GLOBALS['clm_test_sent_headers'], $ifNoneMatch);
+				self::assertContains('Cross-Origin-Resource-Policy: same-origin', $GLOBALS['clm_test_sent_headers'], $ifNoneMatch);
 				self::assertNotContains('HTTP-Status: 200', $GLOBALS['clm_test_sent_headers'], $ifNoneMatch);
+				$assertNoContentLength($GLOBALS['clm_test_sent_headers'], $ifNoneMatch);
 			}
 
-			// Non-matching If-None-Match returns 200 and full body.
+			// Non-matching If-None-Match returns 200 and full body without raw Content-Length.
 			$GLOBALS['clm_test_sent_headers'] = array();
 			$_SERVER['HTTP_IF_NONE_MATCH'] = '"stale-etag"';
 			ob_start();
@@ -372,6 +385,8 @@ final class PluginTest extends TestCase {
 			$refreshedBody = ob_get_clean();
 			self::assertSame($expectedBody, $refreshedBody);
 			self::assertContains('HTTP-Status: 200', $GLOBALS['clm_test_sent_headers']);
+			self::assertContains('Cross-Origin-Resource-Policy: same-origin', $GLOBALS['clm_test_sent_headers']);
+			$assertNoContentLength($GLOBALS['clm_test_sent_headers'], 'Refreshed 200 response must omit raw Content-Length');
 		} finally {
 			$GLOBALS['clm_test_current_user_id'] = $originalUserId;
 			$GLOBALS['clm_test_users'] = $originalUsers;
