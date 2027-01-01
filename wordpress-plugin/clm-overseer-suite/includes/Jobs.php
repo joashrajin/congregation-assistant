@@ -2059,8 +2059,7 @@ final class Jobs {
 	 * @return bool Whether the table exists.
 	 */
 	private static function table_exists( string $table ): bool {
-		global $wpdb;
-		return $table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
+		return Db::table_exists( $table, cached: false );
 	}
 
 	/**

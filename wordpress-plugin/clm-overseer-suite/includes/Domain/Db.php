@@ -40,6 +40,61 @@ final class Db {
 	 */
 	private static array $after_commit_callbacks = array();
 
+	/**
+	 * Request-scoped positive cache for database table availability,
+	 * keyed by wpdb instance ID and resolved table name.
+	 *
+	 * @var array<string,bool>
+	 */
+	private static array $table_exists_cache = array();
+
+	/** Reset the request-scoped table availability cache (for tests). */
+	public static function reset_table_exists_cache(): void {
+		self::$table_exists_cache = array();
+	}
+
+	/**
+	 * Check whether a database table exists.
+	 *
+	 * When caching is enabled, positive lookups are cached for the current PHP
+	 * request, keyed by wpdb instance ID and table name. Missing tables and
+	 * database errors are never cached.
+	 *
+	 * @param string $table          Fully qualified table name.
+	 * @param bool   $cached         Whether to use the request-scoped positive cache.
+	 * @param bool   $throw_on_error Whether to throw on database errors.
+	 * @return bool Whether the table exists.
+	 * @throws \RuntimeException When $throw_on_error is true and the lookup fails.
+	 */
+	public static function table_exists( string $table, bool $cached = true, bool $throw_on_error = false ): bool {
+		global $wpdb;
+		if (
+			! is_object( $wpdb )
+			|| ! method_exists( $wpdb, 'get_var' )
+			|| ! method_exists( $wpdb, 'prepare' )
+			|| ! method_exists( $wpdb, 'esc_like' )
+		) {
+			return false;
+		}
+		$cache_key = spl_object_id( $wpdb ) . ':' . $table;
+		if ( $cached && isset( self::$table_exists_cache[ $cache_key ] ) ) {
+			return true;
+		}
+		self::clear_error();
+		$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
+		if ( self::has_error() ) {
+			if ( $throw_on_error ) {
+				throw new \RuntimeException( 'Plugin table availability could not be verified.' );
+			}
+			return false;
+		}
+		$exists = is_string( $found ) && $found === $table;
+		if ( $cached && $exists ) {
+			self::$table_exists_cache[ $cache_key ] = true;
+		}
+		return $exists;
+	}
+
 	/** Whether the current domain call stack is inside a managed transaction. */
 	public static function in_transaction(): bool {
 		return self::$transaction_depth > 0;
