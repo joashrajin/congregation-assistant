@@ -2606,7 +2606,10 @@ test('only an upload failure about the file itself is shown on the file field', 
 			[reply(409, plain), plain],
 			[reply(429, unavailable), unavailable],
 			[reply(503, unavailable), unavailable],
-			[() => { throw new harness.window.TypeError('Connection lost'); }, 'Connection lost'],
+			[
+				() => { throw new harness.window.TypeError('Connection lost'); },
+				'This device is offline or could not reach WordPress. Check the connection, then try again.',
+			],
 		];
 		for (const [answer, expected] of notAboutTheFile) {
 			uploadReply = answer;
