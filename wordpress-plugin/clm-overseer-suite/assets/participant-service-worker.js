@@ -9,8 +9,8 @@
 const SHELL_CACHE = "clm-app-shell-v1";
 // Every version of this cache starts with this; nothing else on the site is ours to delete.
 const SHELL_CACHE_PREFIX = "clm-app-shell-";
-// How long the first request of a page load waits for the network before the saved copy answers.
-const SHELL_NETWORK_TIMEOUT_MS = 4000;
+// Keep concurrent shell fetches bounded so shared hosts do not refuse them with HTTP 429.
+const REFRESH_CONCURRENCY = 3;
 // How long after a page was answered a request with no page of its own is taken to belong to it.
 const LOAD_CLAIM_MS = 30000;
 const MAX_REMEMBERED_LOADS = 20;
@@ -105,37 +105,84 @@ async function fetchForSaving(href, answered) {
   return isCacheableShellResponse(response) ? response : null;
 }
 
+/**
+ * Run an async worker over `items` with at most `limit` operations in flight.
+ * When `stopOnNull` is true, a falsy result stops new work and resolves to null.
+ */
+async function mapBounded(items, limit, worker, { stopOnNull = false } = {}) {
+  const results = new Array(items.length);
+  let nextIndex = 0;
+  let stopped = false;
+
+  async function runWorker() {
+    while (!stopped && nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      const result = await worker(items[index], index);
+      if (stopOnNull && !result) {
+        stopped = true;
+        return;
+      }
+      results[index] = result;
+    }
+  }
+
+  const workerCount = Math.min(limit, items.length);
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  return stopped ? null : results;
+}
+
 /*
  * Bring the saved shell up to date as one set. The page and its scripts are
- * fetched one at a time (the hosting provider refuses an address with about
- * ten requests in progress, and the page is sending its own), and are saved
- * only when every one of them was fetched: a newer script saved beside an
- * older core would not start offline. `shellAnswer` is the shell page's
- * network answer when the caller already has it.
+ * fetched with bounded concurrency (the hosting provider refuses an address
+ * with about ten requests in progress, and the page is sending its own), and
+ * are saved only when every one of them was fetched: a newer script saved
+ * beside an older core would not start offline. `shellAnswer` is the shell
+ * page's network answer when the caller already has it.
  */
 async function refreshShell(shellAnswer) {
   const scope = self.registration?.scope || self.location.href;
   const cache = await caches.open(SHELL_CACHE);
-  // The administrator script is part of the set only on a device that has
-  // loaded it (an administrator's, or one set up before plugin 0.1.266). The
-  // `admin-ops` script is always part of it: the participant script imports
-  // it for Pioneer hours, the auxiliary pioneer application and a group
-  // overseer's reports, so it must never be left older than the core.
+  // Both administrator scripts are part of the set only on a device that has
+  // loaded them (an administrator, a pioneer or overseer who opened an
+  // embedded operations section, or a device set up before they became lazy).
   let hasCachedAdmin = false;
   try {
     hasCachedAdmin = Boolean(await cache.match(new URL("admin", scope).href));
   } catch {
     hasCachedAdmin = false;
   }
-  const rels = hasCachedAdmin
-    ? ["", "app", "core", "admin", "admin-ops", "manifest"]
-    : ["", "app", "core", "admin-ops", "manifest"];
+  let hasCachedAdminOps = false;
+  try {
+    hasCachedAdminOps = Boolean(await cache.match(new URL("admin-ops", scope).href));
+  } catch {
+    hasCachedAdminOps = false;
+  }
+  const rels = ["", "app", "core"];
+  if (hasCachedAdmin) rels.push("admin");
+  if (hasCachedAdminOps) rels.push("admin-ops");
+  rels.push("manifest");
   const urls = rels.map((rel) => new URL(rel, scope).href);
-  const fetched = [];
-  for (const href of urls) {
-    const response = await fetchForSaving(href, fetched.length === 0 ? shellAnswer : undefined);
-    if (!response) return;
-    fetched.push(response);
+  let fetched;
+  if (shellAnswer) {
+    const first = await fetchForSaving(urls[0], shellAnswer);
+    if (!first) return;
+    const rest = await mapBounded(
+      urls.slice(1),
+      REFRESH_CONCURRENCY,
+      (href) => fetchForSaving(href),
+      { stopOnNull: true }
+    );
+    if (!rest) return;
+    fetched = [first, ...rest];
+  } else {
+    fetched = await mapBounded(
+      urls,
+      REFRESH_CONCURRENCY,
+      (href) => fetchForSaving(href),
+      { stopOnNull: true }
+    );
+    if (!fetched) return;
   }
   let linked = [];
   try {
@@ -148,14 +195,14 @@ async function refreshShell(shellAnswer) {
     await cache.put(urls[index], fetched[index]);
   }
   // The stylesheet and icons do not have to match the scripts: each is saved as it arrives.
-  for (const href of linked) {
+  await mapBounded(linked, REFRESH_CONCURRENCY, async (href) => {
     try {
       const response = await fetchForSaving(href);
       if (response) await cache.put(href, response);
     } catch {
       // Keep whatever was saved before.
     }
-  }
+  });
 }
 
 /** The saved answer for a shell request, or undefined when there is none. */
@@ -227,30 +274,15 @@ function loadDecision(clientId) {
 }
 
 /*
- * The first request of a page load: network first. The saved copy answers
- * when the network fails, refuses, or has not answered within a few seconds
- * (a weak signal, or Wi-Fi with no way out). `copy` is the network answer to
- * save, when it is the one handed back.
+ * The first request of a page load: serve the saved copy immediately when one
+ * exists (while the caller brings the saved set up to date in the background),
+ * and fall back to the network when nothing is saved yet. `copy` is the
+ * network answer to save, when it is the one handed back.
  */
 async function firstAnswer(request, network) {
   const saved = await savedShellResponse(request);
-  let response = null;
-  if (!saved) {
-    response = await network;
-  } else {
-    let timer = null;
-    const slow = new Promise((resolve) => {
-      timer = setTimeout(() => resolve(null), SHELL_NETWORK_TIMEOUT_MS);
-    });
-    try {
-      response = await Promise.race([network, slow]);
-    } catch {
-      response = null;
-    } finally {
-      clearTimeout(timer);
-    }
-    if (!response || isRefusal(response)) return { response: saved, fromSaved: true, copy: null };
-  }
+  if (saved) return { response: saved, fromSaved: true, copy: null };
+  const response = await network;
   return { response, fromSaved: false, copy: isCacheableShellResponse(response) ? response.clone() : null };
 }
 
@@ -319,6 +351,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   const network = fetch(request);
+  // Prevent unhandled-rejection warnings if `network` fails while `savedShellResponse()` resolves.
+  network.catch(() => {});
   const answer = firstAnswer(request, network);
   rememberLoad(
     isPage ? event.resultingClientId : event.clientId,

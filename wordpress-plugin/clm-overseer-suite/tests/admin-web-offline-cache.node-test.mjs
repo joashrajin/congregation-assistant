@@ -818,6 +818,8 @@ const SHELL_HTML = `<!doctype html><html><head>
 	<link rel="icon" href="${origin}/wp-content/plugins/clm-overseer-suite/assets/participant-app-icon.svg" type="image/svg+xml">
 	<link rel="apple-touch-icon" sizes="180x180" href="${origin}/wp-content/plugins/clm-overseer-suite/assets/participant-app-icon-180.png">
 	<link rel="stylesheet" href="${origin}/wp-content/plugins/clm-overseer-suite/assets/participant-web-app.css?ver=0.1.217">
+	<link rel="modulepreload" nonce="test-nonce" href="${origin}/clm/app/app">
+	<link rel="modulepreload" nonce="test-nonce" href="${origin}/clm/app/core">
 	<link rel="stylesheet" href="https://elsewhere.example/assets/participant-web-app.css">
 	<link rel="stylesheet" href="${origin}/wp-content/themes/some-theme/style.css">
 	</head><body><a href="#clm-participant-content">Skip</a>
@@ -886,6 +888,7 @@ function loadServiceWorker() {
 			net.inFlight += 1;
 			net.mostInFlight = Math.max(net.mostInFlight, net.inFlight);
 			try {
+				await Promise.resolve();
 				if (net.hold) await net.hold;
 				if (net.holds.has(url)) await net.holds.get(url);
 				if (!net.online) throw new TypeError('Network offline');
@@ -1022,19 +1025,19 @@ test('service worker caches allowlisted shell assets offline and never touches A
 	assert.equal(cachedCss.status, 200);
 });
 
-test('service worker install alone saves everything a participant offline start needs and skips only the administrator script', async () => {
+test('service worker install alone saves everything a participant offline start needs and skips admin and admin-ops', async () => {
 	const worker = loadServiceWorker();
 	await worker.install();
 	assert.equal(worker.net.fetched.includes(`${origin}/clm/app/admin`), false, 'a new install must not fetch admin');
+	assert.equal(worker.net.fetched.includes(`${origin}/clm/app/admin-ops`), false, 'a new install must not fetch admin-ops');
 	const shellCache = worker.cacheStore.get('clm-app-shell-v1');
 	assert.equal(shellCache.has(`${origin}/clm/app/admin`), false);
+	assert.equal(shellCache.has(`${origin}/clm/app/admin-ops`), false);
 	worker.net.online = false;
 	const assets = `${origin}/wp-content/plugins/clm-overseer-suite/assets`;
 	for (const url of [
 		`${origin}/clm/app/app`,
 		`${origin}/clm/app/core`,
-		// Publishers use this one too (Pioneer hours, a group overseer's reports).
-		`${origin}/clm/app/admin-ops`,
 		`${origin}/clm/app/manifest`,
 		`${assets}/participant-web-app.css?ver=0.1.217`,
 		`${assets}/participant-app-icon.svg`,
@@ -1048,17 +1051,18 @@ test('service worker install alone saves everything a participant offline start 
 	assert.equal(page.url, `${origin}/clm/app/`);
 });
 
-test('service worker saves the administrator script on demand and then keeps it up to date with the set', async () => {
+test('service worker saves admin and admin-ops on demand and then keeps them up to date with the set', async () => {
 	const worker = loadServiceWorker();
 	await worker.install();
 	const admin = `${origin}/clm/app/admin`;
 	const adminOps = `${origin}/clm/app/admin-ops`;
 	const core = `${origin}/clm/app/core`;
 
-	// A new install saves admin-ops with the set, but not the administrator script.
+	// A new install skips both admin and admin-ops.
 	assert.equal(worker.net.fetched.includes(admin), false);
+	assert.equal(worker.net.fetched.includes(adminOps), false);
 	assert.equal(worker.savedSerial(admin), undefined);
-	assert.ok(worker.savedSerial(adminOps) > 0);
+	assert.equal(worker.savedSerial(adminOps), undefined);
 
 	// Paired admin device imports ./admin and ./admin-ops on demand.
 	const adminFetch = worker.get(admin, 'cors', 'admin-page');
@@ -1074,11 +1078,11 @@ test('service worker saves the administrator script on demand and then keeps it 
 	assert.ok(cachedAdminSerial > 0);
 	assert.ok(cachedAdminOpsSerial > 0);
 
-	// Subsequent refreshShell() (e.g., SW update) detects cached admin and refreshes admin + admin-ops atomically.
+	// Subsequent refreshShell() (e.g., SW update) detects cached admin and admin-ops and refreshes them with bounded concurrency.
 	worker.net.fetched.length = 0;
 	worker.net.mostInFlight = 0;
 	await worker.install();
-	assert.equal(worker.net.mostInFlight, 1, 'refresh remains sequential');
+	assert.ok(worker.net.mostInFlight >= 2 && worker.net.mostInFlight <= 3, `expected bounded concurrency 2-3, got ${worker.net.mostInFlight}`);
 	assert.equal(worker.net.fetched.includes(admin), true);
 	assert.equal(worker.net.fetched.includes(adminOps), true);
 	assert.ok(worker.savedSerial(admin) > cachedAdminSerial);
@@ -1098,9 +1102,9 @@ test('service worker saves the administrator script on demand and then keeps it 
 	assert.equal((await worker.get(adminOps, 'cors', 'offline-admin').answer).status, 200);
 });
 
-test('a publisher device keeps admin-ops in step with the core across a plugin update', async () => {
-	// A publisher never loads ./admin, but the participant script imports ./admin-ops for
-	// Pioneer hours, the auxiliary pioneer application and a group overseer's reports.
+test('a publisher device skips admin-ops until used, then keeps it in step with the core across a plugin update', async () => {
+	// A publisher never loads ./admin, and only loads ./admin-ops when opening
+	// Pioneer hours, the auxiliary pioneer application or a group overseer's reports.
 	const worker = loadServiceWorker();
 	await worker.install();
 	const shell = `${origin}/clm/app/`;
@@ -1108,21 +1112,35 @@ test('a publisher device keeps admin-ops in step with the core across a plugin u
 	const core = `${origin}/clm/app/core`;
 	const admin = `${origin}/clm/app/admin`;
 	const adminOps = `${origin}/clm/app/admin-ops`;
+	assert.equal(worker.savedSerial(admin), undefined);
+	assert.equal(worker.savedSerial(adminOps), undefined);
+
+	// Before admin-ops is opened, a background refresh does not fetch admin or admin-ops.
+	worker.net.fetched.length = 0;
+	const regularVisit = worker.get(shell, 'navigate', 'regular-publisher');
+	await regularVisit.answer;
+	await regularVisit.settled;
+	assert.equal(worker.net.fetched.includes(admin), false, 'regular publisher refresh must not fetch admin');
+	assert.equal(worker.net.fetched.includes(adminOps), false, 'regular publisher refresh must not fetch admin-ops');
+
+	// Once the publisher opens an embedded operations section, ./admin-ops is fetched and cached on demand.
+	const opsDemand = worker.get(adminOps, 'cors', 'regular-publisher');
+	assert.equal((await opsDemand.answer).status, 200);
+	await opsDemand.settled;
 	const before = { app: worker.savedSerial(app), core: worker.savedSerial(core), ops: worker.savedSerial(adminOps) };
 	assert.ok(before.ops > 0);
 	assert.equal(worker.savedSerial(admin), undefined);
 
-	// After a plugin update the page is opened with a weak signal: the saved copy answers.
+	// After a plugin update the page is opened with a weak signal: the saved copy answers immediately.
 	const slow = gate();
 	worker.net.holds.set(shell, slow.closed);
 	worker.net.fetched.length = 0;
 	const pageRequest = worker.get(shell, 'navigate', 'publisher-page');
-	await worker.runTimers();
 	assert.equal((await pageRequest.answer).serial, worker.savedSerial(shell));
 	// That load gets the saved admin-ops, as it gets the saved core.
 	assert.equal((await worker.get(adminOps, 'cors', 'publisher-page').answer).serial, before.ops);
 
-	// When the network answers, admin-ops is brought up to date together with the script and the core.
+	// When the network answers, admin-ops is brought up to date atomically with the script and the core.
 	slow.open();
 	await pageRequest.settled;
 	assert.ok(worker.savedSerial(app) > before.app);
@@ -1161,18 +1179,16 @@ test('service worker activate deletes only its own older caches', async () => {
 	assert.deepEqual([...worker.cacheStore.keys()].sort(), ['another-plugin-offline-pages', 'clm-app-shell-v1']);
 });
 
-test('service worker still answers from the network when the answer cannot be saved', async () => {
+test('service worker still answers from the network when an uncached answer cannot be saved', async () => {
 	const worker = loadServiceWorker();
-	await worker.install();
-	const before = worker.cacheStore.get('clm-app-shell-v1').get(`${origin}/clm/app/app`);
 	worker.net.failPut = true;
 	const request = worker.get(`${origin}/clm/app/app`);
 	const response = await request.answer;
 	await request.settled;
-	assert.ok(response.serial > before.serial, 'the fresh network answer, not the older saved one');
+	assert.equal(response.status, 200, 'the fresh network answer is still returned when cache.put fails');
 });
 
-test('service worker answers from the saved shell when the network is silent, and saves the late answer', async () => {
+test('service worker answers immediately from the saved shell when the network is silent, and saves the late answer', async () => {
 	const worker = loadServiceWorker();
 	await worker.install();
 	const url = `${origin}/clm/app/app`;
@@ -1182,9 +1198,8 @@ test('service worker answers from the saved shell when the network is silent, an
 		release = resolve;
 	});
 	const request = worker.get(url);
-	await worker.runTimers();
 	const response = await request.answer;
-	assert.equal(response.serial, saved.serial, 'the saved copy answers once the wait runs out');
+	assert.equal(response.serial, saved.serial, 'the saved copy answers immediately without waiting for a timeout');
 
 	release();
 	await request.settled;
@@ -1197,7 +1212,7 @@ test('service worker answers from the saved shell when the network is silent, an
 		releaseFresh = resolve;
 	});
 	const first = fresh.get(url);
-	await fresh.runTimers();
+	assert.equal(await hasSettled(first.answer), false, 'an uncached request waits for the network');
 	releaseFresh();
 	assert.equal((await first.answer).url, url);
 });
@@ -1208,12 +1223,15 @@ for (const client of ['page-1', '']) {
 	test(`service worker: a page loaded from the network waits for the network for its scripts (${named})`, async () => {
 		const worker = loadServiceWorker();
 		await worker.install();
+		const shell = `${origin}/clm/app/`;
 		const app = `${origin}/clm/app/app`;
 		const core = `${origin}/clm/app/core`;
 		const savedApp = worker.savedSerial(app);
 		const savedCore = worker.savedSerial(core);
 
-		const page = await worker.get(`${origin}/clm/app/`, 'navigate', client).answer;
+		// When the HTML shell is not cached, the page loads from the network and its scripts follow it.
+		worker.cacheStore.get('clm-app-shell-v1').delete(shell);
+		const page = await worker.get(shell, 'navigate', client).answer;
 		assert.ok(page.serial > savedApp, 'the page came from the network');
 		const newApp = await worker.get(app, 'cors', client).answer;
 		assert.ok(newApp.serial > savedApp, 'the app script came from the network');
@@ -1243,11 +1261,10 @@ for (const client of ['page-1', '']) {
 		const core = `${origin}/clm/app/core`;
 		const saved = { shell: worker.savedSerial(shell), app: worker.savedSerial(app), core: worker.savedSerial(core) };
 
-		// The page waits out the timer; the app script would then be answered by the network at once.
+		// With a populated cache, the saved copy answers immediately even while the network is held.
 		const slow = gate();
 		worker.net.holds.set(shell, slow.closed);
 		const pageRequest = worker.get(shell, 'navigate', client);
-		await worker.runTimers();
 		assert.equal((await pageRequest.answer).serial, saved.shell);
 		worker.net.fetched.length = 0;
 		assert.equal((await worker.get(app, 'cors', client).answer).serial, saved.app, 'the saved app script, though the network would answer');
@@ -1257,16 +1274,17 @@ for (const client of ['page-1', '']) {
 		// When the page's own request is answered at last, the whole saved set is brought up to date.
 		slow.open();
 		await pageRequest.settled;
-		for (const url of [shell, app, core, `${origin}/clm/app/admin-ops`, `${origin}/clm/app/manifest`]) {
+		for (const url of [shell, app, core, `${origin}/clm/app/manifest`]) {
 			assert.ok(worker.savedSerial(url) > saved.core, url);
 		}
 		assert.equal(worker.savedSerial(`${origin}/clm/app/admin`), undefined);
+		assert.equal(worker.savedSerial(`${origin}/clm/app/admin-ops`), undefined);
 		assert.equal(worker.net.fetched.filter((url) => url === app).length, 1);
 		assert.equal(worker.net.fetched.includes(shell), false, 'the page is not asked for a second time');
 	});
 }
 
-test('service worker install fetches one file at a time and sends a refused one again', async () => {
+test('service worker install fetches with bounded concurrency and sends a refused file again', async () => {
 	const worker = loadServiceWorker();
 	const core = `${origin}/clm/app/core`;
 	let refusals = 1;
@@ -1279,13 +1297,14 @@ test('service worker install fetches one file at a time and sends a refused one 
 	// The pause before the refused file is sent again.
 	await worker.runTimers();
 	await installing;
-	assert.equal(worker.net.mostInFlight, 1);
+	assert.ok(worker.net.mostInFlight >= 2 && worker.net.mostInFlight <= 3, `expected bounded concurrency 2-3, got ${worker.net.mostInFlight}`);
 	assert.equal(worker.net.fetched.filter((url) => url === core).length, 2);
 	const shellCache = worker.cacheStore.get('clm-app-shell-v1');
-	for (const rel of ['', 'app', 'core', 'admin-ops', 'manifest']) {
+	for (const rel of ['', 'app', 'core', 'manifest']) {
 		assert.equal(shellCache.get(`${origin}/clm/app/${rel}`)?.status, 200, rel);
 	}
 	assert.equal(shellCache.has(`${origin}/clm/app/admin`), false);
+	assert.equal(shellCache.has(`${origin}/clm/app/admin-ops`), false);
 });
 
 test('service worker install keeps the saved set when one of its files cannot be fetched', async () => {
@@ -1321,6 +1340,7 @@ test('service worker answers from the saved copy when the server refuses or fail
 	const saved = { shell: worker.savedSerial(shell), core: worker.savedSerial(core) };
 
 	// A page loaded from the network whose core is answered 503.
+	worker.cacheStore.get('clm-app-shell-v1').delete(shell);
 	await worker.get(shell, 'navigate', 'page-1').answer;
 	worker.net.statusFor = (url) => (url === core ? 503 : 200);
 	const answer = await worker.get(core, 'cors', 'page-1').answer;
@@ -1328,6 +1348,7 @@ test('service worker answers from the saved copy when the server refuses or fail
 	assert.equal(answer.serial, saved.core);
 
 	// A page the hosting provider refuses opens from the saved copy, scripts included.
+	worker.cacheStore.get('clm-app-shell-v1').set(shell, { status: 200, type: 'basic', url: shell, serial: saved.shell });
 	worker.net.statusFor = () => 429;
 	const pageRequest = worker.get(shell, 'navigate', 'page-2');
 	const page = await pageRequest.answer;

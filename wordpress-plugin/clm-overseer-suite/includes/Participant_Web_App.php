@@ -465,6 +465,11 @@ final class Participant_Web_App {
 		return self::secure_same_origin_url( home_url( self::SCRIPT_PATH ) );
 	}
 
+	/** Return the canonical participant shared core module URL. */
+	public static function core_url(): string {
+		return self::secure_same_origin_url( home_url( self::CORE_PATH ) );
+	}
+
 	/** Return the canonical signed mobile API namespace for the participant app. */
 	public static function rest_root_url(): string {
 		return self::secure_rest_root_url( rest_url( 'clm-mobile/v1/' ) );
