@@ -9,6 +9,7 @@ final class JobsTest extends TestCase {
 	private mixed $originalWpdb;
 
 	protected function setUp(): void {
+		Jobs::set_clock_for_tests(null);
 		$this->originalWpdb = $GLOBALS['wpdb'];
 		$GLOBALS['clm_test_actions'] = array();
 		$GLOBALS['clm_test_scheduled'] = array();
@@ -46,6 +47,7 @@ final class JobsTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
+		Jobs::set_clock_for_tests(null);
 		$GLOBALS['wpdb'] = $this->originalWpdb;
 		$GLOBALS['clm_test_users'] = array();
 		$GLOBALS['clm_test_user_can_overrides'] = array();
@@ -1885,6 +1887,92 @@ final class JobsTest extends TestCase {
 		$this->expectException(RuntimeException::class);
 		$this->expectExceptionMessage('reminder_quarantine_failed');
 		$quarantine->invoke(null, 'wp_clm_message_log');
+	}
+
+	public function test_hourly_job_runs_web_push_after_pre_push_maintenance_and_before_smtp_tasks(): void {
+		$method = new ReflectionMethod(Jobs::class, 'run_hourly');
+		$lines = file((string) $method->getFileName());
+		self::assertIsArray($lines);
+		$source = implode(
+			'',
+			array_slice(
+				$lines,
+				$method->getStartLine() - 1,
+				$method->getEndLine() - $method->getStartLine() + 1
+			)
+		);
+
+		preg_match_all("/'([a-z_]+)'\\s*=>/", $source, $matches);
+		$tasks = $matches[1];
+
+		self::assertSame(
+			array(
+				'public_session_cleanup',
+				'mobile_cleanup',
+				'territory_reminders',
+				'schedule_drafts',
+				'request_notices',
+				'public_witnessing',
+				'field_service_turns',
+				'web_push_reminders',
+				'support_digest',
+				'talk_reminders',
+			),
+			$tasks
+		);
+	}
+
+	public function test_talk_reminders_stop_when_batch_budget_expires_and_resume_on_next_run(): void {
+		if (! in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+			self::markTestSkipped('PDO SQLite is required for the reminder-budget regression test.');
+		}
+
+		$pdo = $this->reminderDatabase(array('talk-1', 'talk-2', 'talk-3', 'talk-4'));
+		$wpdb = new JobsTestWpdb($pdo);
+		$wpdb->useSqlitePersistence = true;
+		$GLOBALS['wpdb'] = $wpdb;
+
+		$clock = 1000.0;
+		Jobs::set_clock_for_tests(
+			static function () use (&$clock): float {
+				return $clock;
+			}
+		);
+		// Two mails consume the 20-second budget so the remaining talks wait for the next hourly pass.
+		$GLOBALS['clm_test_wp_mail']['on_call'] = static function () use (&$clock): void {
+			$clock += (float) (Jobs::TALK_REMINDER_BATCH_BUDGET / 2);
+		};
+
+		Jobs::send_due_talk_reminders(25);
+
+		self::assertCount(2, $GLOBALS['clm_test_wp_mail']['calls']);
+		$firstPassLogs = $pdo->query('SELECT talk_id, state FROM clm_message_log ORDER BY talk_id ASC')->fetchAll(PDO::FETCH_ASSOC);
+		self::assertSame(
+			array(
+				array('talk_id' => 'talk-1', 'state' => 'sent'),
+				array('talk_id' => 'talk-2', 'state' => 'sent'),
+			),
+			$firstPassLogs
+		);
+		self::assertNull($pdo->query("SELECT reminded1_at FROM clm_public_talks WHERE id = 'talk-3'")->fetchColumn());
+		self::assertNull($pdo->query("SELECT reminded1_at FROM clm_public_talks WHERE id = 'talk-4'")->fetchColumn());
+
+		// The next hourly pass resumes from the unclaimed talks without re-sending the first two.
+		Jobs::send_due_talk_reminders(25);
+
+		self::assertCount(4, $GLOBALS['clm_test_wp_mail']['calls']);
+		$secondPassLogs = $pdo->query('SELECT talk_id, state FROM clm_message_log ORDER BY talk_id ASC')->fetchAll(PDO::FETCH_ASSOC);
+		self::assertSame(
+			array(
+				array('talk_id' => 'talk-1', 'state' => 'sent'),
+				array('talk_id' => 'talk-2', 'state' => 'sent'),
+				array('talk_id' => 'talk-3', 'state' => 'sent'),
+				array('talk_id' => 'talk-4', 'state' => 'sent'),
+			),
+			$secondPassLogs
+		);
+		self::assertNotNull($pdo->query("SELECT reminded1_at FROM clm_public_talks WHERE id = 'talk-3'")->fetchColumn());
+		self::assertNotNull($pdo->query("SELECT reminded1_at FROM clm_public_talks WHERE id = 'talk-4'")->fetchColumn());
 	}
 
 	/** @return array{accepted:bool,error_code:?string} */
