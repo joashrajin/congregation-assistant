@@ -4,7 +4,7 @@
   "groups": [
     { "title": "Meetings", "rows": ["Requests", "Public talks", "Attendance", "Special events"] },
     { "title": "Field service", "rows": ["Reports", "Field service meetings", "Public witnessing"] },
-    { "title": "Congregation", "rows": ["Notice board", "Hall cleaning", "Shepherding"] },
+    { "title": "Congregation", "rows": ["Notice board", "Hall cleaning", "Maintenance", "Shepherding"] },
     {
       "title": "For you",
       "rows": ["My report", "Away dates", "Talk outlines", "Pioneer hours", "Auxiliary pioneer", "My territory cards", "Emergency info"]

@@ -25,7 +25,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * code is responsible for transactional cascades and integrity checks.
  */
 final class Installer {
-	public const SCHEMA_VERSION          = '1.0.94';
+	public const SCHEMA_VERSION          = '1.0.95';
 	public const DB_VERSION_OPTION       = 'clm_overseer_suite_db_version';
 	public const REWRITE_VERSION         = '5';
 	public const REWRITE_VERSION_OPTION  = 'clm_overseer_suite_rewrite_version';
@@ -154,6 +154,9 @@ final class Installer {
 			'public_witnessing_locations'           => $base . 'public_witnessing_locations',
 			'public_witnessing_shifts'              => $base . 'public_witnessing_shifts',
 			'public_witnessing_reservations'        => $base . 'public_witnessing_reservations',
+			'maintenance_cards'                     => $base . 'maintenance_cards',
+			'maintenance_assignments'               => $base . 'maintenance_assignments',
+			'maintenance_helper_requests'           => $base . 'maintenance_helper_requests',
 		);
 	}
 
@@ -3903,6 +3906,83 @@ final class Installer {
 			KEY shift_date (shift_date)
 		) $collate;";
 
+		// Maintenance task cards (schema 1.0.95). plan_settled_month is the last month a card needs nothing more for; skipped_months lists the months (YYYY-MM) a manager skipped.
+		$sql[] = "CREATE TABLE {$tables['maintenance_cards']} (
+			id varchar(64) NOT NULL,
+			code varchar(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+			title varchar(800) NOT NULL,
+			category varchar(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'general',
+			frequency_months smallint(5) unsigned NOT NULL DEFAULT 12,
+			scheduled_months varchar(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+			plan_settled_month char(7) CHARACTER SET ascii COLLATE ascii_bin NULL,
+			skipped_months varchar(500) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+			is_high_risk tinyint(1) unsigned NOT NULL DEFAULT 0,
+			congregation_id tinyint(3) unsigned NULL,
+			reminders_json longtext NULL,
+			checklist_json longtext NULL,
+			source_media_id varchar(64) NULL,
+			active tinyint(1) unsigned NOT NULL DEFAULT 1,
+			sort_order smallint(5) unsigned NOT NULL DEFAULT 0,
+			row_version int(10) unsigned NOT NULL DEFAULT 1,
+			created_by bigint(20) unsigned NULL,
+			created_at datetime NOT NULL,
+			updated_at datetime NOT NULL,
+			PRIMARY KEY  (id),
+			KEY active_category (active,category),
+			KEY congregation_active (congregation_id,active),
+			KEY code (code)
+		) $collate;";
+
+		$sql[] = "CREATE TABLE {$tables['maintenance_assignments']} (
+			id varchar(64) NOT NULL,
+			card_id varchar(64) NOT NULL,
+			card_snapshot_json longtext NOT NULL,
+			main_assignee_id varchar(64) NOT NULL,
+			congregation_id tinyint(3) unsigned NULL,
+			helper_ids_json longtext NULL,
+			due_date date NULL,
+			scheduled_month char(7) CHARACTER SET ascii COLLATE ascii_bin NULL,
+			instructions_note longtext NULL,
+			status varchar(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'assigned',
+			checklist_state_json longtext NULL,
+			completed_date date NULL,
+			duration_minutes int(10) unsigned NULL,
+			volunteer_count smallint(5) unsigned NULL,
+			repair_notes longtext NULL,
+			completed_by_participant_id varchar(64) NULL,
+			completed_at datetime NULL,
+			recorded_by bigint(20) unsigned NULL,
+			recorded_by_participant_id varchar(64) NULL,
+			recorded_at datetime NULL,
+			row_version int(10) unsigned NOT NULL DEFAULT 1,
+			created_by bigint(20) unsigned NULL,
+			created_by_participant_id varchar(64) NULL,
+			created_at datetime NOT NULL,
+			updated_at datetime NOT NULL,
+			PRIMARY KEY  (id),
+			KEY card_status (card_id,status),
+			KEY main_assignee_status (main_assignee_id,status),
+			KEY congregation_month (congregation_id,scheduled_month),
+			KEY status_due (status,due_date),
+			KEY scheduled_month (scheduled_month)
+		) $collate;";
+
+		$sql[] = "CREATE TABLE {$tables['maintenance_helper_requests']} (
+			id varchar(64) NOT NULL,
+			assignment_id varchar(64) NOT NULL,
+			requested_by_participant_id varchar(64) NOT NULL,
+			requested_participant_ids_json longtext NULL,
+			request_note longtext NULL,
+			status varchar(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'open',
+			handled_by bigint(20) unsigned NULL,
+			handled_by_participant_id varchar(64) NULL,
+			handled_at datetime NULL,
+			created_at datetime NOT NULL,
+			PRIMARY KEY  (id),
+			KEY assignment_status (assignment_id,status),
+			KEY status_created (status,created_at)
+		) $collate;";
+
 		// IDs and other 64-character protocol identifiers are byte-exact inputs
 		// to AEAD context. A case-insensitive site collation would let a route ID
 		// with different casing match a row and then authenticate under different
@@ -5523,6 +5603,9 @@ final class Installer {
 			'public_witnessing_locations'           => array( 'id' ),
 			'public_witnessing_shifts'              => array( 'id', 'location_id', 'parent_shift_id' ),
 			'public_witnessing_reservations'        => array( 'id', 'shift_id', 'participant_id' ),
+			'maintenance_cards'                     => array( 'id', 'source_media_id' ),
+			'maintenance_assignments'               => array( 'id', 'card_id', 'main_assignee_id', 'completed_by_participant_id', 'recorded_by_participant_id', 'created_by_participant_id' ),
+			'maintenance_helper_requests'           => array( 'id', 'assignment_id', 'requested_by_participant_id', 'handled_by_participant_id' ),
 		);
 
 		foreach ( $columns as $table_key => $column_names ) {

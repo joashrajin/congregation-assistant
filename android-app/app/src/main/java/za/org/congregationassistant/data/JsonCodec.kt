@@ -18,6 +18,7 @@ import java.util.Locale
 
 private val STATE_TOKEN_PATTERN = Regex("[a-f0-9]{64}")
 private val INBOX_CODE_PATTERN = Regex("[a-z_]{1,32}")
+private val INBOX_ASSIGNMENT_PATTERN = Regex("[A-Za-z0-9_-]{1,64}")
 private val YEAR_MONTH_PATTERN = Regex("\\d{4}-(?:0[1-9]|1[0-2])")
 /** A schedule covers about four months, of four schedules: far below these, which only keep a broken answer small. */
 private const val MAX_DRAFT_MONTHS = 60
@@ -467,6 +468,8 @@ object JsonCodec {
             personalTerritories = json.opt("personalTerritories") == true,
             // From plugin 0.1.308, once this publisher is approved for public witnessing.
             publicWitnessing = json.opt("publicWitnessing") == true,
+            // From plugin 0.1.346, when assigned a maintenance card or managing maintenance.
+            maintenance = json.opt("maintenance") == true,
             canDecideAuxiliaryPioneer = mode == DeviceMode.ADMIN && json.opt("canDecideAuxiliaryPioneer") == true,
         )
     }
@@ -2285,6 +2288,8 @@ object JsonCodec {
             previousDate = previousDate,
             month = month,
             year = year,
+            // Without one this app can use, the message opens the list.
+            assignmentId = (json.opt("assignmentId") as? String)?.takeIf(INBOX_ASSIGNMENT_PATTERN::matches),
             createdAt = validatedInboxTimestamp(json.requiredString("createdAt", "notification time"), "notification"),
             readAt = json.optionalString("readAt", "read time")?.let {
                 validatedInboxTimestamp(it, "read")
@@ -2627,6 +2632,208 @@ object JsonCodec {
         }
         fill.pattern.forEach { hallDutyChoiceValue(it) }
         return fill
+    }
+
+    // ---- Maintenance task cards (plugin 0.1.346) --------------------------------------
+    // contracts/fixtures/mobile-maintenance-v1.json.
+
+    private val MAINTENANCE_MONTH_PATTERN = Regex("^\\d{4}-(0[1-9]|1[0-2])$")
+
+    /** "2026-10", as a planned month is sent. */
+    internal fun checkedMaintenanceMonth(month: String): String {
+        require(MAINTENANCE_MONTH_PATTERN.matches(month)) { "Invalid month" }
+        return month
+    }
+
+    fun maintenanceCandidates(raw: String): List<MaintenancePerson> {
+        val json = strictObject(raw)
+        return parseMaintenancePeople(json.optJSONArray("candidates"))
+    }
+
+    fun maintenanceAssignment(raw: String): MaintenanceAssignment = parseMaintenanceAssignment(strictObject(raw))
+
+    fun maintenanceOverview(raw: String): MaintenanceOverview {
+        val json = strictObject(raw)
+        val contactsJson = json.optJSONObject("contacts") ?: JSONObject()
+        val contacts = MaintenanceContacts(
+            khcId = contactsJson.optString("khcId").takeIf { it.isNotBlank() && it != "null" },
+            khcName = contactsJson.optString("khcName").takeIf { it.isNotBlank() && it != "null" },
+            khcActive = contactsJson.optBoolean("khcActive", false),
+            assistantId = contactsJson.optString("assistantId").takeIf { it.isNotBlank() && it != "null" },
+            assistantName = contactsJson.optString("assistantName").takeIf { it.isNotBlank() && it != "null" },
+            assistantActive = contactsJson.optBoolean("assistantActive", false),
+        )
+        val categoriesArr = json.optJSONArray("categories") ?: JSONArray()
+        val categories = (0 until categoriesArr.length()).mapNotNull { idx ->
+            val obj = categoriesArr.optJSONObject(idx) ?: return@mapNotNull null
+            val key = obj.optString("key")
+            if (key.isBlank()) null else MaintenanceCategory(key = key, label = obj.optString("label", key))
+        }
+        val congregationsArr = json.optJSONArray("congregations") ?: JSONArray()
+        val congregations = (0 until congregationsArr.length()).mapNotNull { idx ->
+            val obj = congregationsArr.optJSONObject(idx) ?: return@mapNotNull null
+            val id = obj.optInt("id", 0)
+            val name = obj.optString("name").trim()
+            if (id <= 0 || name.isBlank()) null else MaintenanceCongregation(id = id, name = name)
+        }
+        val myArr = json.optJSONArray("myAssignments") ?: JSONArray()
+        val managedArr = json.optJSONArray("managedAssignments") ?: JSONArray()
+        val dueArr = json.optJSONArray("dueCards") ?: JSONArray()
+        val reqArr = json.optJSONArray("openRequests") ?: JSONArray()
+        val cardsArr = json.optJSONArray("cards") ?: JSONArray()
+        return MaintenanceOverview(
+            currentMonth = json.optString("currentMonth"),
+            isManager = json.optBoolean("isManager", false),
+            canPickHelperNames = json.optBoolean("canPickHelperNames", false),
+            contacts = contacts,
+            categories = categories,
+            congregations = congregations,
+            // An older plugin also sends the cancelled ones here.
+            myAssignments = (0 until myArr.length()).mapNotNull { myArr.optJSONObject(it)?.let(::parseMaintenanceAssignment) }
+                .filter { it.status != "cancelled" },
+            dueCards = (0 until dueArr.length()).mapNotNull { idx ->
+                val obj = dueArr.optJSONObject(idx) ?: return@mapNotNull null
+                val cardId = obj.optString("cardId")
+                if (cardId.isBlank()) return@mapNotNull null
+                MaintenanceDueCard(
+                    cardId = cardId,
+                    code = obj.optString("code"),
+                    title = obj.optString("title", "Task card"),
+                    category = obj.optString("category", "general"),
+                    categoryLabel = obj.optString("categoryLabel", "General"),
+                    frequencyMonths = obj.optInt("frequencyMonths", 12),
+                    isHighRisk = obj.optBoolean("isHighRisk", false),
+                    scheduledMonth = obj.optString("scheduledMonth"),
+                    lastCompleted = obj.optString("lastCompleted").takeIf { it.isNotBlank() && it != "null" },
+                    dueMonth = obj.optString("dueMonth").takeIf(MAINTENANCE_MONTH_PATTERN::matches),
+                    overdue = obj.opt("overdue") == true,
+                    assignedTo = obj.optString("assignedTo").takeIf { it.isNotBlank() && it != "null" },
+                    assignmentId = obj.optString("assignmentId").takeIf { it.isNotBlank() && it != "null" },
+                    rowVersion = obj.optInt("rowVersion").takeIf { it > 0 },
+                )
+            },
+            managedAssignments = (0 until managedArr.length()).mapNotNull { managedArr.optJSONObject(it)?.let(::parseMaintenanceAssignment) },
+            openRequests = (0 until reqArr.length()).mapNotNull { reqArr.optJSONObject(it)?.let(::parseMaintenanceHelperRequest) },
+            cards = (0 until cardsArr.length()).mapNotNull { idx ->
+                val obj = cardsArr.optJSONObject(idx) ?: return@mapNotNull null
+                val id = obj.optString("id")
+                if (id.isBlank()) return@mapNotNull null
+                MaintenanceCardSummary(
+                    id = id,
+                    code = obj.optString("code"),
+                    title = obj.optString("title", "Task card"),
+                    category = obj.optString("category", "general"),
+                    categoryLabel = obj.optString("categoryLabel", "General"),
+                    frequencyMonths = obj.optInt("frequencyMonths", 12),
+                    isHighRisk = obj.optBoolean("isHighRisk", false),
+                    hasSourcePdf = obj.optBoolean("hasSourcePdf", false),
+                    active = obj.optBoolean("active", true),
+                    congregationId = if (obj.isNull("congregationId")) null else obj.optInt("congregationId").takeIf { it > 0 },
+                    congregationName = obj.optString("congregationName").takeIf { it.isNotBlank() && it != "null" },
+                    rowVersion = obj.optInt("rowVersion").takeIf { it > 0 },
+                )
+            },
+        )
+    }
+
+    private fun parseMaintenancePeople(array: JSONArray?): List<MaintenancePerson> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { idx ->
+            val obj = array.optJSONObject(idx) ?: return@mapNotNull null
+            val id = obj.optString("participantId")
+            if (id.isBlank()) null else MaintenancePerson(id, obj.optString("displayName", "Publisher"))
+        }
+    }
+
+    private fun parseMaintenanceHelperRequest(obj: JSONObject): MaintenanceHelperRequest = MaintenanceHelperRequest(
+        id = obj.optString("id"),
+        assignmentId = obj.optString("assignmentId"),
+        requestedById = obj.optString("requestedById"),
+        requestedByName = obj.optString("requestedByName", "Publisher"),
+        requestedPeople = parseMaintenancePeople(obj.optJSONArray("requestedPeople")),
+        note = obj.optString("note"),
+        status = obj.optString("status", "open"),
+        handledAt = obj.optString("handledAt").takeIf { it.isNotBlank() && it != "null" },
+        createdAt = obj.optString("createdAt"),
+    )
+
+    private fun parseMaintenanceAssignment(obj: JSONObject): MaintenanceAssignment {
+        val checklistArr = obj.optJSONArray("checklist") ?: JSONArray()
+        val checklist = (0 until checklistArr.length()).mapNotNull { idx ->
+            val sec = checklistArr.optJSONObject(idx) ?: return@mapNotNull null
+            val itemsArr = sec.optJSONArray("items") ?: JSONArray()
+            val items = (0 until itemsArr.length()).mapNotNull { itemIdx ->
+                val item = itemsArr.optJSONObject(itemIdx) ?: return@mapNotNull null
+                val itemId = item.optString("id")
+                if (itemId.isBlank()) null else MaintenanceChecklistItem(itemId, item.optString("text"))
+            }
+            val notesArr = sec.optJSONArray("notes") ?: JSONArray()
+            val notes = (0 until notesArr.length()).mapNotNull { nIdx ->
+                notesArr.optString(nIdx).takeIf { it.isNotBlank() }
+            }
+            MaintenanceChecklistSection(
+                heading = sec.optString("heading", "GENERAL"),
+                items = items,
+                notes = notes,
+            )
+        }
+        val stateObj = obj.optJSONObject("checklistState") ?: JSONObject()
+        val stateMap = linkedMapOf<String, MaintenanceChecklistEntry>()
+        val keys = stateObj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val entry = stateObj.optJSONObject(key)
+            if (entry != null) {
+                stateMap[key] = MaintenanceChecklistEntry(
+                    status = entry.optString("status"),
+                    updatedAt = entry.optString("updatedAt").takeIf { it.isNotBlank() && it != "null" },
+                    participantId = entry.optString("participantId").takeIf { it.isNotBlank() && it != "null" },
+                )
+            }
+        }
+        val remindersArr = obj.optJSONArray("reminders") ?: JSONArray()
+        val reminders = (0 until remindersArr.length()).mapNotNull { idx ->
+            remindersArr.optString(idx).takeIf { it.isNotBlank() }
+        }
+        val reqsArr = obj.optJSONArray("helperRequests") ?: JSONArray()
+        return MaintenanceAssignment(
+            id = obj.optString("id"),
+            cardId = obj.optString("cardId"),
+            cardCode = obj.optString("cardCode"),
+            cardTitle = obj.optString("cardTitle", "Task card"),
+            category = obj.optString("category", "general"),
+            frequencyMonths = obj.optInt("frequencyMonths", 12),
+            isHighRisk = obj.optBoolean("isHighRisk", false),
+            reminders = reminders,
+            checklist = checklist,
+            checklistState = stateMap,
+            progressTicked = obj.optInt("progressTicked", 0),
+            progressTotal = obj.optInt("progressTotal", 0),
+            hasSourcePdf = obj.optBoolean("hasSourcePdf", false),
+            mainAssigneeId = obj.optString("mainAssigneeId"),
+            mainAssigneeName = obj.optString("mainAssigneeName", "Publisher"),
+            congregationId = if (obj.isNull("congregationId")) null else obj.optInt("congregationId").takeIf { it > 0 },
+            congregationName = obj.optString("congregationName").takeIf { it.isNotBlank() && it != "null" },
+            helpers = parseMaintenancePeople(obj.optJSONArray("helpers")),
+            dueDate = obj.optString("dueDate").takeIf { it.isNotBlank() && it != "null" },
+            scheduledMonth = obj.optString("scheduledMonth").takeIf { it.isNotBlank() && it != "null" },
+            instructionsNote = obj.optString("instructionsNote"),
+            status = obj.optString("status", "assigned"),
+            completedDate = obj.optString("completedDate").takeIf { it.isNotBlank() && it != "null" },
+            durationMinutes = if (obj.isNull("durationMinutes")) null else obj.optInt("durationMinutes"),
+            volunteerCount = if (obj.isNull("volunteerCount")) null else obj.optInt("volunteerCount"),
+            repairNotes = obj.optString("repairNotes"),
+            completedAt = obj.optString("completedAt").takeIf { it.isNotBlank() && it != "null" },
+            recordedAt = obj.optString("recordedAt").takeIf { it.isNotBlank() && it != "null" },
+            canTickChecklist = obj.optBoolean("canTickChecklist", false),
+            canComplete = obj.optBoolean("canComplete", false),
+            canRequestHelp = obj.optBoolean("canRequestHelp", false),
+            canRecord = obj.optBoolean("canRecord", false),
+            helperRequests = (0 until reqsArr.length()).mapNotNull { reqsArr.optJSONObject(it)?.let(::parseMaintenanceHelperRequest) },
+            rowVersion = obj.optInt("rowVersion", 1),
+            createdAt = obj.optString("createdAt"),
+            updatedAt = obj.optString("updatedAt"),
+        )
     }
 
     // ---- Public witnessing shifts (plugin 0.1.308) ------------------------------------

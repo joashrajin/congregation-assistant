@@ -27,6 +27,7 @@ final class AuditLabelsTest extends TestCase {
 		'Exports.php|$action'                     => array( 'emergency.export', 'export.stream' ),
 		'Internal_Error_Log.php|$stage'           => array( 'system.internal_error' ),
 		'Jobs.php|$action'                        => array(),
+		'Maintenance.php|\'maintenance.helper_request_\' . $decision' => array( 'maintenance.helper_request_approve', 'maintenance.helper_request_decline' ),
 		'Mobile.php|$action'                      => array(),
 		'Participants.php|\'participant.bulk_\' . $operation' => array( 'participant.bulk_update', 'participant.bulk_delete', 'participant.bulk_confirm_group' ),
 		'Privacy.php|$action'                     => array(),
@@ -271,7 +272,7 @@ PHP;
 
 		$result = self::run_isolated_php( $script );
 		self::assertGreaterThan( 400, $result['calls_after_first'] );
-		self::assertLessThanOrEqual( 450, $result['calls_after_first'] );
+		self::assertLessThanOrEqual( 500, $result['calls_after_first'] );
 		self::assertSame( $result['calls_after_first'], $result['calls_after_repeat'], 'Repeated lookups in the same locale must not invoke __() again.' );
 		self::assertSame( 'en:Phone sign-in refused', $result['first']['actionLabel'] );
 		self::assertSame( 'fr:Phone sign-in refused', $result['fr']['actionLabel'] );

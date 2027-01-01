@@ -2265,3 +2265,10 @@ same named media mutex used by uploads and cleanup is held continuously across
 the private-directory purge and every plugin-table drop. An active upload or
 unavailable mutex therefore aborts the destructive uninstall instead of
 allowing ciphertext to appear after its metadata table has been removed.
+
+## Maintenance Task Cards
+
+- **Appointment and live checks:** `maintenanceContacts` (up to one Kingdom Hall Contact and one optional Assistant) is encrypted at rest (`maintenance.contacts`) and editable only by an exact congregation-wide Coordinator or Secretary covering every active group. Access is verified live against active status, active group, and leave date.
+- **Encrypted fields and files:** Assignment instructions (`maintenance.instructions_note`), completion repair notes (`maintenance.repair_notes`), and helper request notes (`maintenance.request_note`) are encrypted with distinct AEAD contexts bound to each row ID. Optional original PDFs (up to 4 MB each) are encrypted under `CLM_PRIVATE_MEDIA_PATH` via `Private_Media` (`owner_type = 'maintenance_card'`).
+- **Publisher name minimization:** Only managers and live-checked Elders / Ministerial Servants who are the main assignee receive name-only publisher candidates (`{ participantId, displayName }`). All other publishers receive HTTP `403` on `/maintenance/candidates` and on `requestedParticipantIds` and submit a plain-text note instead. Names somebody asked for are shown only to that publisher and to managers.
+- **Retention and deletion:** Completed, recorded and cancelled assignments (and their helper requests) are deleted 18 months after their last change by the daily job (`Jobs::run_daily()`). Deleting a publisher removes them from `maintenanceContacts`, helper lists, checklist ticks and helper requests, cancels the task cards they had not finished, and anonymizes historical references; if that fails, the publisher is not deleted.

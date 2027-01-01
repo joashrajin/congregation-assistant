@@ -104,6 +104,11 @@ final class Admin {
 			'capability' => 'clm_access_console',
 			'permission' => array( Domain\Hall_Duties::class, 'screen_permission' ),
 		),
+		'maintenance'            => array(
+			'title'      => 'Maintenance',
+			'capability' => 'clm_access_console',
+			'permission' => array( Domain\Maintenance::class, 'screen_permission' ),
+		),
 		'emergency'              => array(
 			'title'      => 'Emergency',
 			'capability' => 'clm_view_emergency',
@@ -179,7 +184,7 @@ final class Admin {
 		),
 		'meetings'      => array(
 			'page' => 'clm-overseer-meetings',
-			'tabs' => array( 'schedule', 'talks', 'support', 'hall-duties' ),
+			'tabs' => array( 'schedule', 'talks', 'support', 'hall-duties', 'maintenance' ),
 		),
 		'territories'   => array(
 			'page' => 'clm-overseer-territories',
@@ -473,6 +478,7 @@ final class Admin {
 			'mobile' => __( 'Mobile App', 'clm-overseer-suite' ),
 			'talks' => __( 'Public Talks', 'clm-overseer-suite' ),
 			'hall-duties' => __( 'Hall Cleaning', 'clm-overseer-suite' ),
+			'maintenance' => __( 'Maintenance', 'clm-overseer-suite' ),
 			'emergency' => __( 'Emergency', 'clm-overseer-suite' ),
 			'territory-dashboard' => __( 'Territory Dashboard', 'clm-overseer-suite' ),
 			'territory-progress' => __( 'Territory Progress', 'clm-overseer-suite' ),
@@ -511,7 +517,7 @@ final class Admin {
 			return;
 		}
 
-		$version   = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.345';
+		$version   = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.346';
 		$asset_url = add_query_arg(
 			array(
 				'action'      => self::ASSET_ACTION,
@@ -688,6 +694,11 @@ final class Admin {
 		if ( null !== $ui_preferences ) {
 			$data['uiPreferences'] = $ui_preferences;
 		}
+		$data['maintenanceAssets'] = array(
+			'importerUrl'  => add_query_arg( 'asset', 'maintenance-pdf-import.mjs', $asset_url ),
+			'pdfJsUrl'     => add_query_arg( 'asset', 'pdfjs/pdf.min.mjs', $asset_url ),
+			'pdfWorkerUrl' => add_query_arg( 'asset', 'pdfjs/pdf.worker.min.mjs', $asset_url ),
+		);
 
 		wp_add_inline_script(
 			'clm-overseer-admin',
@@ -860,10 +871,10 @@ final class Admin {
 		}
 		check_ajax_referer( self::ASSET_ACTION );
 
-		$asset  = isset( $_GET['asset'] ) && is_string( $_GET['asset'] )
+		$asset   = isset( $_GET['asset'] ) && is_string( $_GET['asset'] )
 			? wp_unslash( $_GET['asset'] ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Used only as an exact allowlist key.
 			: '';
-		$assets = array(
+		$assets  = array(
 			'admin-app.js' => array(
 				'file' => dirname( __DIR__ ) . '/assets/admin-app.js',
 				'type' => 'application/javascript; charset=UTF-8',
@@ -871,6 +882,20 @@ final class Admin {
 			'admin.css'    => array(
 				'file' => dirname( __DIR__ ) . '/assets/admin.css',
 				'type' => 'text/css; charset=UTF-8',
+			),
+		);
+		$assets += array(
+			'maintenance-pdf-import.mjs' => array(
+				'file' => dirname( __DIR__ ) . '/assets/maintenance-pdf-import.mjs',
+				'type' => 'application/javascript; charset=UTF-8',
+			),
+			'pdfjs/pdf.min.mjs'          => array(
+				'file' => dirname( __DIR__ ) . '/assets/pdfjs/pdf.min.mjs',
+				'type' => 'application/javascript; charset=UTF-8',
+			),
+			'pdfjs/pdf.worker.min.mjs'   => array(
+				'file' => dirname( __DIR__ ) . '/assets/pdfjs/pdf.worker.min.mjs',
+				'type' => 'application/javascript; charset=UTF-8',
 			),
 		);
 		if ( ! isset( $assets[ $asset ] ) || ! is_readable( $assets[ $asset ]['file'] ) ) {

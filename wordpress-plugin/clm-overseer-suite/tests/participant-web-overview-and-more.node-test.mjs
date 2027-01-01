@@ -1083,7 +1083,7 @@ test('More has the rows that are this person\'s, with what is known about them, 
 
 	const pioneer = { ...pioneerFixture.overview, today: '2026-12-13' };
 	const everything = await openApp(t, {
-		me: { canManageShepherding: true, pioneerHours: true, personalTerritories: true },
+		me: { canManageShepherding: true, pioneerHours: true, personalTerritories: true, maintenance: true },
 		answers: {
 			'my-territories': fixture('mobile-personal-territories-v1.json').list,
 			assignments: assignmentsAnswer({
@@ -1100,7 +1100,7 @@ test('More has the rows that are this person\'s, with what is known about them, 
 	await settle();
 	const december = pioneer.months.find((month) => month.month === 12);
 	assert.deepEqual(everything.moreRows(), {
-		Congregation: ['Notice board: 2 up now', 'Hall cleaning: Group 1', 'Shepherding'],
+		Congregation: ['Notice board: 2 up now', 'Hall cleaning: Group 1', 'Maintenance', 'Shepherding'],
 		'For you': ['Away dates', 'Talk outlines', `Pioneer hours: ${Math.floor((december.minutes + december.creditMinutes) / 60)} of 50`, 'Emergency info: Your family'],
 		'This app': ['Reminders: Off', 'Text size: Default', 'Settings'],
 	});
@@ -1126,8 +1126,8 @@ test('More has the same headings in the same order for everyone, and no Reports 
 			['Notice board', 'Emergency info', 'Reminders', 'Text size', 'Settings'],
 		],
 		elder: [
-			{ canManageShepherding: true, canViewAttendance: true, canEditAttendance: true, publicWitnessing: true },
-			['Attendance', 'Public witnessing', 'Notice board', 'Shepherding', 'Emergency info', 'Reminders', 'Text size', 'Settings'],
+			{ canManageShepherding: true, canViewAttendance: true, canEditAttendance: true, publicWitnessing: true, maintenance: true },
+			['Attendance', 'Public witnessing', 'Notice board', 'Maintenance', 'Shepherding', 'Emergency info', 'Reminders', 'Text size', 'Settings'],
 		],
 	};
 	for (const [who, [me, rows]] of Object.entries(people)) {
@@ -3424,4 +3424,98 @@ test('when the saved record cannot be read after a refusal, the typing stays and
 	app.save();
 	await waitFor(() => app.said() === 'Family emergency info saved.', 'the save');
 	assert.equal(app.site.record().payload.contactPhone, '082 555 0000');
+});
+
+const maintenanceFixture = fixture('mobile-maintenance-v1.json');
+const maintenanceAnswers = { maintenance: maintenanceFixture.overview, 'maintenance/candidates': maintenanceFixture.candidates };
+
+for (const keepCopy of [true, false]) {
+	test(`repair notes typed on a task card outlive a refresh that failed, ${keepCopy ? 'over' : 'without'} a saved copy`, async (t) => {
+		const app = await openApp(t, { me: { maintenance: true }, answers: maintenanceAnswers, keepCopy });
+		const page = app.doc.querySelector('#clm-maintenance-content');
+		const notes = () => page.querySelector('[data-clm-maint-key="repair-notes"]');
+		await app.open('maintenance');
+		page.querySelector('[data-clm-maint-key="open:asg-1"]').click();
+		notes().value = 'The example gate squeaks.';
+		notes().dispatchEvent(new app.dom.window.Event('input'));
+		app.show('overview');
+		const { assignments } = app.all;
+		app.all.assignments = failed;
+		await app.tapRefresh();
+		await waitFor(() => page.textContent === '', 'the refresh to fail');
+		await settle();
+		app.all.assignments = assignments;
+		await app.refresh();
+		await app.open('maintenance');
+		assert.equal(notes().value, 'The example gate squeaks.');
+
+		// WordPress says that he has no card any more: nothing is kept.
+		app.all.me = { ...app.all.me, maintenance: false };
+		app.show('overview');
+		await app.refresh();
+		app.all.me = { ...app.all.me, maintenance: true };
+		await app.refresh();
+		await app.open('maintenance');
+		assert.equal(notes(), null);
+	});
+}
+
+test('the message of somebody\'s first task card opens it, and one that is gone is said to be', async (t) => {
+	const item = { ...fixture('mobile-inbox-v1.json').inbox.items[1], id: 'item-task', kind: 'maintenance_assigned', category: 'maintenance', targetTab: 'assignments', title: 'Maintenance task assigned', body: 'Example gate check', occurrenceDate: null, readAt: '2030-01-09T08:00:00Z' };
+	const app = await openApp(t, { answers: { ...maintenanceAnswers, inbox: { items: [item], unreadCount: 0, version: 'a'.repeat(64) } } });
+	app.show('inbox');
+	await settle();
+	const row = () => app.doc.querySelector('[data-clm-inbox-id="item-task"]');
+	row().click();
+	await settle();
+	assert.equal(app.title(), 'Inbox');
+	assert.ok(app.said().includes('You have no task cards right now.'));
+	app.all.me = failed;
+	row().click();
+	await settle();
+	assert.ok(!app.said().includes('You have no task cards right now.'), 'no answer is not a no');
+	app.all.me = { deviceId: 'new-device', mode: 'participant', scopes: ['session:self', 'assignments:self'], participant: { participantId: 'participant-self', displayName: 'Thandi Test' }, maintenance: true };
+	row().click();
+	await settle();
+	assert.equal(app.title(), 'Maintenance');
+	assert.ok(app.doc.querySelector('#clm-maintenance-content [data-clm-maint-key="open:asg-1"]'));
+	assert.ok(!app.said().includes('Loading task cards'));
+});
+
+test('a message about a task card opens exactly that card; without the card the list, with a message', async (t) => {
+	const item = { ...fixture('mobile-inbox-v1.json').inbox.items[1], id: 'item-task', kind: 'maintenance_assigned', category: 'maintenance', targetTab: 'assignments', title: 'Maintenance task assigned', body: 'Example gate check', occurrenceDate: null, readAt: '2030-01-09T08:00:00Z', assignmentId: 'asg-1' };
+	const gone = { ...item, id: 'item-gone', assignmentId: 'asg-gone' };
+	const app = await openApp(t, { me: { maintenance: true }, answers: { ...maintenanceAnswers, inbox: { items: [item, gone], unreadCount: 0, version: 'a'.repeat(64) } } });
+	const page = app.doc.querySelector('#clm-maintenance-content');
+	const press = async (id) => {
+		app.show('inbox');
+		await settle();
+		app.doc.querySelector(`[data-clm-inbox-id="${id}"]`).click();
+		await settle();
+	};
+	await press('item-task');
+	assert.equal(app.title(), 'Maintenance');
+	assert.equal(app.doc.activeElement.textContent, 'Example gate check (EX-02)');
+	assert.ok(page.contains(app.doc.activeElement));
+	await press('item-gone');
+	assert.ok(page.querySelector('[data-clm-maint-key="open:asg-1"]'));
+	assert.ok(app.said().includes('That task card is not here any more.'));
+});
+
+test('the Inbox is read again once a helper request is answered', async (t) => {
+	const item = { ...fixture('mobile-inbox-v1.json').inbox.items[1], id: 'item-help', kind: 'maintenance_helper_request', category: 'maintenance', targetTab: 'assignments', title: 'Helpers requested', body: 'Example gate check', occurrenceDate: null, readAt: null };
+	const app = await openApp(t, {
+		me: { maintenance: true },
+		answers: { ...maintenanceAnswers, inbox: { items: [item], unreadCount: 1, version: 'a'.repeat(64) }, 'maintenance/helper-requests/req-1/handle': {} },
+	});
+	await app.open('maintenance');
+	const page = app.doc.querySelector('#clm-maintenance-content');
+	page.querySelector('[data-clm-maint-key="tab:manage"]').click();
+	await settle();
+	const before = app.reads('inbox');
+	assert.ok(before > 0);
+	app.all.inbox = { items: [], unreadCount: 0, version: 'b'.repeat(64) };
+	page.querySelector('[data-clm-maint-key="approve:req-1"]').click();
+	await waitFor(() => app.reads('inbox') === before + 1, 'the Inbox to be read again');
+	await settle();
 });

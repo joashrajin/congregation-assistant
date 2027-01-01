@@ -9,6 +9,7 @@ export default defineConfig([
   globalIgnores([
     "android-app/**/build/**",
     "wordpress-plugin/**/vendor/**",
+    "wordpress-plugin/clm-overseer-suite/assets/pdfjs/**",
     "wordpress-plugin/dist/**",
   ]),
   ...tseslint.configs.recommended,

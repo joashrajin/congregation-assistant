@@ -4,6 +4,17 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.346 =
+
+* **Maintenance:** a new page under **Meetings** in WordPress for the yearly maintenance plan of the Kingdom Hall. The Coordinator or Secretary chooses a Kingdom Hall Contact and an optional Assistant. In the Android app and the web app they give out cards, take a card back, answer requests for helpers, skip a month, and mark cards as done and recorded, without a WordPress login. Cards are added, imported and changed in WordPress, and so is the team of a card that was given out.
+* **Task cards:** the plan starts empty. Add your own cards, or import PDF cards you have: the PDF is read in your own browser and shown for you to check before anything is saved. When a PDF can't be kept, its text is saved and the page says why.
+* **Due and overdue:** a planned month that was not done stays on the **Due** list, marked overdue with its month, until the card is done or the month is skipped, also when somebody has the card. The Contact and the Assistant get one Inbox reminder a month. A card is not overdue for months before it was added.
+* **Work through a card together:** the person responsible and the helpers tick the same checklist in the app, under **More**. Only the person responsible and those who look after Maintenance can report it done and write what still needs repair. After that, only those who look after Maintenance can change the ticks.
+* **Asking for helpers:** elders and ministerial servants can ask for somebody by name; other publishers describe whom they need. Whoever asked gets an Inbox message with the answer. When a card is taken back, its team is told too, and so is somebody who is taken off the team.
+* **Print:** a task card as it was filled in, and the yearly plan, where a month that was skipped has its own mark.
+* **Shared Kingdom Halls:** a card can be given to another congregation from **Other congregations at the Kingdom Hall** in Settings. It then sends no reminders here.
+* Goes with Android app 0.101.0. Older apps keep working. Upgrades the database to schema 1.0.95.
+
 = 0.1.345 =
 
 * Notifications on phones no longer wait for emails. Every hour they go out first, and sending reminders for public talks stops after 20 seconds when the mail server is slow. What is left is sent an hour later.
