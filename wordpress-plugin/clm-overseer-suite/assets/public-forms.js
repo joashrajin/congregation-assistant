@@ -19,6 +19,9 @@
 	const MAX_SESSION_EXTENSIONS = 10;
 	const SESSION_EXPIRED_MESSAGE =
 		"Your secure session has expired. Reopen your invitation link to start a new session and submit your information.";
+	// The words of UNREACHABLE_MESSAGE in assets/participant-web-app.mjs.
+	const UNREACHABLE_MESSAGE = "This device is offline or could not reach WordPress. Check the connection, then try again.";
+	const REOPEN_LINK_MESSAGE = "Reopen your invitation link to start again.";
 	const PHONE_PATTERN = /^[0-9+().\-\s]{5,40}$/;
 	const PHONE_FIELDS = new Set(["contactPhone", "emergencyContactPhone"]);
 	const PHONE_ERROR_MESSAGE = "Use digits, spaces, or + ( ) . - only (5 to 40 characters).";
@@ -37,7 +40,7 @@
 		"longitude",
 	];
 	const CLEARED_MESSAGE =
-		"For your privacy, this form was cleared when you left the page. Reopen your invitation link to start again.";
+		`For your privacy, this form was cleared when you left the page. ${REOPEN_LINK_MESSAGE}`;
 	let transportKey = null;
 	let transportAad = "";
 	let csrf = "";
@@ -386,9 +389,28 @@
 		window.addEventListener("resize", syncSessionBannerOffset);
 	}
 
+	function isTypeError(error) {
+		return error instanceof TypeError || Boolean(error && typeof error === "object" && error.name === "TypeError");
+	}
+
+	function translatePublicHttpError(status, serverMessage) {
+		if (serverMessage) return serverMessage;
+		if (status === 429) return "This site is busy right now. Wait a moment, then try again.";
+		if (status >= 500) return "This site is temporarily unavailable. Wait a moment, then try again.";
+		return "The secure request could not be completed. Try again.";
+	}
+
 	function failureMessage(error) {
 		if (isSessionExpired()) return SESSION_EXPIRED_MESSAGE;
-		return error instanceof Error ? error.message : "The secure request could not be completed.";
+		// Any other TypeError is a fault in this page, not a lost connection, and its words are the browser's own.
+		const isPageFault = isTypeError(error) && error.code !== "local_network_unavailable";
+		return error instanceof Error && error.message && !isPageFault ? error.message : translatePublicHttpError(0, "");
+	}
+
+	/** The link's key is gone from the page once it was read, so "try again" here means opening the link again. */
+	function startFailureMessage(error) {
+		const text = failureMessage(error);
+		return isTypeError(error) || error?.withoutServerMessage ? `${text} ${REOPEN_LINK_MESSAGE}` : text;
 	}
 
 	function setButtonBusy(button, busyLabel = "Encrypting and submitting…") {
@@ -460,20 +482,34 @@
 		const endpoint = secureSameOriginUrl(url);
 		const headers = { "Content-Type": "application/json" };
 		if (csrfValue) headers["X-CLM-CSRF"] = csrfValue;
-		const response = await fetch(endpoint, {
-			method: "POST",
-			headers,
-			body: JSON.stringify(body),
-			credentials: "same-origin",
-			cache: "no-store",
-			referrerPolicy: "no-referrer",
-			redirect: "error",
-		});
-		const data = await response.json().catch(() => ({}));
+		let response;
+		try {
+			response = await fetch(endpoint, {
+				method: "POST",
+				headers,
+				body: JSON.stringify(body),
+				credentials: "same-origin",
+				cache: "no-store",
+				referrerPolicy: "no-referrer",
+				redirect: "error",
+			});
+		} catch (error) {
+			if (isTypeError(error)) {
+				throw Object.assign(new TypeError(UNREACHABLE_MESSAGE), {
+					code: "local_network_unavailable",
+					cause: error,
+				});
+			}
+			throw error;
+		}
+		const rawData = await response.json().catch(() => ({}));
+		const data = rawData && typeof rawData === "object" && !Array.isArray(rawData) ? rawData : {};
 		if (!response.ok) {
-			const error = new Error(typeof data.message === "string" ? data.message : "The secure request could not be completed.");
+			const serverMessage = typeof data.message === "string" && data.message.trim() ? data.message.trim() : "";
+			const error = new Error(translatePublicHttpError(response.status, serverMessage));
 			if (typeof data.code === "string") error.code = data.code;
 			error.status = response.status;
+			error.withoutServerMessage = !serverMessage;
 			const rawFields = data?.data?.fields ?? data?.fields;
 			if (rawFields && typeof rawFields === "object" && !Array.isArray(rawFields)) {
 				const fields = {};
@@ -1218,6 +1254,6 @@
 	start().catch((error) => {
 		if (cleared) return;
 		if (summary) summary.textContent = "Invitation unavailable";
-		setMessage(error instanceof Error ? error.message : "This secure link is unavailable.", "error");
+		setMessage(startFailureMessage(error), "error");
 	});
 })();

@@ -948,6 +948,42 @@
 		};
 	}
 
+	// The words of ADMIN_UNREACHABLE_MESSAGE in assets/admin-web-app.mjs.
+	const ADMIN_UNREACHABLE_MESSAGE = 'This device is offline or could not reach WordPress. Check the connection, then try again.';
+	// WordPress ties this page's security key to the sign-in it was loaded with, so neither trying
+	// again nor signing in again in another tab helps: only loading the page again brings a new key.
+	const ADMIN_SESSION_EXPIRED_MESSAGE = 'This page was open for too long, or you are no longer signed in. Copy anything you have not saved, then reload the page.';
+
+	function isTypeError(error) {
+		return error instanceof TypeError || Boolean(error && typeof error === 'object' && error.name === 'TypeError');
+	}
+
+	function translateAdminHttpError(status, code, serverMessage, rawBody) {
+		if (
+			code === 'rest_cookie_invalid_nonce'
+			|| ((status === 401 || status === 403) && /cookie\s+check\s+failed/i.test(serverMessage || rawBody || ''))
+		) {
+			return ADMIN_SESSION_EXPIRED_MESSAGE;
+		}
+		if (serverMessage) return serverMessage;
+		if (status === 429) return 'WordPress is busy right now. Wait a moment, then try again.';
+		if (status >= 500) return 'WordPress is temporarily unavailable. Wait a moment, then try again.';
+		return 'The request could not be completed. Try again.';
+	}
+
+	/** fetch(), with plain words in place of the browser's own when there is no answer. An aborted request stays an AbortError. */
+	async function fetchFromWordPress(url, options) {
+		try {
+			return await fetch(url, options);
+		} catch (error) {
+			if (!isTypeError(error)) throw error;
+			throw Object.assign(new TypeError(ADMIN_UNREACHABLE_MESSAGE), {
+				code: 'local_network_unavailable',
+				cause: error
+			});
+		}
+	}
+
 	async function api(path, options = {}) {
 		const headers = new Headers(options.headers || {});
 		headers.set('Accept', 'application/json');
@@ -962,20 +998,26 @@
 		const saveFailed = () => {
 			if (!['GET', 'HEAD'].includes(String(options.method || 'GET').toUpperCase())) invalidateUiPreferences();
 		};
-		const response = await fetch(endpoint.href, {
+		const response = await fetchFromWordPress(endpoint.href, {
 			...options, credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers
 		}).catch((error) => {
 			saveFailed();
 			throw error;
 		});
-		const type = response.headers.get('content-type') || '';
+		const type = (response.headers.get('content-type') || '').toLowerCase();
 		const data = type.includes('json') ? await response.json().catch(() => ({})) : await response.text();
 		if (!response.ok) {
 			saveFailed();
-			const error = new Error(data?.message || data?.error || `Request failed (${response.status})`);
-			error.code = data?.code || '';
+			const payload = data && typeof data === 'object' ? data : null;
+			const code = typeof payload?.code === 'string' ? payload.code : '';
+			const serverMessage = typeof payload?.message === 'string' && payload.message.trim()
+				? payload.message.trim()
+				: (typeof payload?.error === 'string' && payload.error.trim() ? payload.error.trim() : '');
+			const rawBody = typeof data === 'string' ? data : '';
+			const error = new Error(translateAdminHttpError(response.status, code, serverMessage, rawBody));
+			error.code = code;
 			error.status = response.status;
-			error.data = data?.data || null;
+			error.data = payload?.data || null;
 			throw error;
 		}
 		return data;
@@ -1202,7 +1244,7 @@
 		for (const [name, value] of Object.entries(fields)) {
 			body.append(name, String(value));
 		}
-		const response = await fetch(target.href, {
+		const response = await fetchFromWordPress(target.href, {
 			method: 'POST',
 			credentials: 'same-origin',
 			cache: 'no-store',
@@ -3149,7 +3191,7 @@
 				}
 				if (failure === 'uncertain') {
 					needsRedrawOnClose = true;
-					// Without an answer the browser has only its own words, such as "Failed to fetch".
+					// Without an answer there is no status, and the draft was just read again: say how it stands.
 					return verifyStatus((error?.status && error.message) || 'The draft is still waiting to be published. Look at it again.');
 				}
 				throw error;
@@ -35041,7 +35083,7 @@
 		}
 		const formData = new FormData();
 		for (const [name, value] of Object.entries(fields)) formData.append(name, String(value));
-		const response = await fetch(target.href, {
+		const response = await fetchFromWordPress(target.href, {
 			method: 'POST',
 			credentials: 'same-origin',
 			body: formData
