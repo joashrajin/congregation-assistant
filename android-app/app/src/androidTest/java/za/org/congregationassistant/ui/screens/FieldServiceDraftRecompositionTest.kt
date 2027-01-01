@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicInteger
@@ -163,11 +164,14 @@ class FieldServiceDraftRecompositionTest {
         assertEquals(summaryAfterFirstChar, summaryCompositions.get())
         assertEquals("Hello", draftState.drafts["p-david"]?.remarks)
 
+        // With the keyboard open, the list goes back to the field that is being typed in.
+        Espresso.closeSoftKeyboard()
         // Search filtering hides David's card; clearing search restores the edited text.
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag(FIELD_SERVICE_SEARCH_TAG))
         composeRule.onNodeWithTag(FIELD_SERVICE_SEARCH_TAG).performTextReplacement("Sarah")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(FIELD_SERVICE_SEARCH_TAG).performTextReplacement("")
+        Espresso.closeSoftKeyboard()
         composeRule.waitForIdle()
         composeRule.onNode(hasScrollAction()).performScrollToNode(davidCard)
         composeRule.onNode(hasAnyAncestor(davidCard) and hasText("Hello")).assertIsDisplayed()

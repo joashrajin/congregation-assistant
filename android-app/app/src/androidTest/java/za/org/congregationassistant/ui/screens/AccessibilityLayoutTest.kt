@@ -109,6 +109,7 @@ import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -1223,7 +1224,9 @@ class AccessibilityLayoutTest {
             }
         }
 
-        composeRule.onNode(hasText("Replace: Living as Christians") and isHeading()).assertIsDisplayed()
+        val heading = composeRule.onNode(hasText("Replace: Living as Christians") and isHeading())
+        // A dialog has a window of its own, which a slow phone puts on the screen a moment later.
+        composeRule.waitUntil(timeoutMillis = 5_000) { heading.isDisplayed() }
         composeRule.onNodeWithText("Currently assigned: Current Participant").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Clear assignment").assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").assertIsDisplayed()
@@ -3872,6 +3875,8 @@ class AccessibilityLayoutTest {
         composeRule.onNodeWithTag(MESSAGE_FIELD_TAG).performScrollTo().performTextInput("Bring a friend on Sunday.")
         send.performScrollTo().assertIsNotEnabled()
         title.performScrollTo().performTextInput("Sunday")
+        // While the keyboard opens, the page moves, and a tap can land beside the button.
+        Espresso.closeSoftKeyboard()
         // One group: which one has to be said.
         composeRule.onNode(hasText("Field service group") and hasClickAction()).performScrollTo().performClick()
         send.performScrollTo().assertIsNotEnabled()
@@ -3907,6 +3912,7 @@ class AccessibilityLayoutTest {
         composeRule.onNode(change).performClick()
         composeRule.onNode(hasText("Change this notice") and isHeading()).assertIsDisplayed().assertIsFocused()
         composeRule.onNodeWithTag(MESSAGE_FIELD_TAG).performScrollTo().performTextReplacement("Meeting moved to 6 pm.")
+        Espresso.closeSoftKeyboard()
         composeRule.onNode(hasText("Keep the end date") and hasClickAction()).performScrollTo().assertIsSelected()
         composeRule.onNodeWithText(CHANGE_WAITS_HELP).performScrollTo().assertIsDisplayed()
         send.performScrollTo().performClick()
@@ -8524,6 +8530,8 @@ class AccessibilityLayoutTest {
 
         dialogList.performScrollToNode(hasText("Circuit overseer's name") and hasSetTextAction())
         composeRule.onNode(hasText("Circuit overseer's name") and hasSetTextAction()).performTextReplacement("Brother Visiting")
+        // While the keyboard opens, the page moves, and a tap can land beside the button.
+        Espresso.closeSoftKeyboard()
         // The calendar starts on the congregation's today, and no later day can be chosen.
         dialogList.performScrollToNode(hasTestTag(TERRITORY_GIVE_OUT_DATE_TAG))
         composeRule.onNodeWithTag(TERRITORY_GIVE_OUT_DATE_TAG).performClick()
