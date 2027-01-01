@@ -35,6 +35,7 @@ import {
 	fieldServiceOverseerDates,
 	focusElement,
 	focusSectionHeading,
+	formFieldset,
 	groupReportsTitle,
 	hallDutyChoice,
 	hallDutyOptions,
@@ -5818,7 +5819,24 @@ describe("shared UI builders", () => {
 		});
 	});
 
-	describe("shepherdingHouseholdPicker and shepherdingVisitorPicker", () => {
+	describe("formFieldset, shepherdingHouseholdPicker, and shepherdingVisitorPicker", () => {
+		it("builds a native fieldset with legend as first child and optional inlineReset", () => {
+			const plain = formFieldset(document, "Group label");
+			expect(plain.tagName).toBe("FIELDSET");
+			expect(plain.className).toBe("clm-app-fieldset");
+			expect(plain.firstElementChild.tagName).toBe("LEGEND");
+			expect(plain.firstElementChild.textContent).toBe("Group label");
+			expect(plain.style.border).toBe("");
+
+			const reset = formFieldset(document, "Reset group", {
+				legendClassName: "clm-ops-dialog-sub",
+				inlineReset: true,
+			});
+			expect(reset.firstElementChild.className).toBe("clm-ops-dialog-sub");
+			expect(reset.style.minWidth).toMatch(/^0(px)?$/);
+			expect(reset.firstElementChild.style.padding).toMatch(/^0(px)?$/);
+		});
+
 		it("supports NFD diacritic search, tri-state family checkboxes, and inlineReset", () => {
 			const changes = [];
 			const sections = [
@@ -5880,8 +5898,15 @@ describe("shared UI builders", () => {
 					{ participantId: "v-old", name: "Old Brother", appointment: "elder" },
 				],
 				selectedIds: ["v-old", "v-1"],
+				inlineReset: true,
 				onChange: (ids) => changes.push(ids),
 			});
+
+			expect(picker.tagName).toBe("FIELDSET");
+			expect(picker.className).toBe("clm-app-fieldset");
+			expect(picker.firstElementChild.tagName).toBe("LEGEND");
+			expect(picker.firstElementChild.textContent).toBe("Visiting brothers (2, at least one elder)");
+			expect(picker.style.minWidth).toMatch(/^0(px)?$/);
 
 			const checkboxes = [...picker.querySelectorAll("input[type='checkbox']")];
 			expect(checkboxes.map((cb) => cb.value)).toEqual(["v-old", "v-1", "v-2"]);

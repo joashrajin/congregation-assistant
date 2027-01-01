@@ -561,8 +561,18 @@ test('the shepherding dialog names each field once: no nested labels, the date r
 	assert.equal(search.labels[0].textContent.trim(), 'Filter publishers or families');
 	const group = search.closest('fieldset');
 	assert.equal(group.className, 'clm-app-fieldset');
+	assert.equal(group.firstElementChild?.tagName, 'LEGEND');
 	assert.equal(group.querySelector(':scope > legend')?.textContent, 'Publishers / families visited (sorted by surname)');
 	assert.ok(group.querySelectorAll('.clm-household-list input[type="checkbox"]').length > 0, 'the tick boxes are in the group');
+
+	const visitorList = dlg.querySelector('.clm-visitor-list');
+	const visitorGroup = visitorList.closest('fieldset');
+	assert.ok(visitorGroup, 'visiting brothers checkboxes sit inside a fieldset');
+	assert.equal(visitorGroup.className, 'clm-app-fieldset');
+	assert.equal(visitorGroup.firstElementChild?.tagName, 'LEGEND');
+	assert.equal(visitorGroup.firstElementChild?.textContent, 'Visiting brothers (2, at least one elder)');
+	assert.ok(visitorGroup.querySelectorAll('.clm-visitor-list input[type="checkbox"]').length > 0);
+
 	const css = readFileSync(new URL('../assets/participant-web-app.css', import.meta.url), 'utf8');
 	assert.match(css, /\.clm-app-fieldset \{[^}]*border: 0;[^}]*min-width: 0;/);
 });

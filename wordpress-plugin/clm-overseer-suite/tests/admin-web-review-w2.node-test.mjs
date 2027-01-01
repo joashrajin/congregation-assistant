@@ -951,6 +951,12 @@ test('Generate schedule shows and saves a preview only for the choices it was ma
 	await waitFor(() => harness.content.textContent.includes('Group 4') && harness.idle(), 'group visits drawn');
 	harness.pageButton('Generate schedule').click();
 	await waitFor(() => harness.dialogButton('Preview schedule') !== undefined, 'generate dialog');
+	const groupVisitsFieldset = harness.dialog().querySelector('.clm-rotation-list input[type="checkbox"]').closest('fieldset');
+	assert.ok(groupVisitsFieldset, 'service group checkboxes sit inside a fieldset');
+	assert.equal(groupVisitsFieldset.className, 'clm-app-fieldset');
+	assert.equal(groupVisitsFieldset.firstElementChild?.tagName, 'LEGEND');
+	assert.equal(groupVisitsFieldset.firstElementChild?.textContent, 'Groups to visit');
+	assert.match(groupVisitsFieldset.style.minWidth, /^0(px)?$/);
 	harness.dialogButton('Preview schedule').click();
 	await waitFor(() => harness.dialogButton('Save schedule') !== undefined && harness.idle(), 'preview shown');
 

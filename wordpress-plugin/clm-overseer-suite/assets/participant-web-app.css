@@ -4513,12 +4513,19 @@ html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm
 }
 
 .clm-app-fieldset {
+  position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
   margin: 0;
   padding: 0;
   border: 0;
   min-width: 0;
+}
+
+/* What stood in the dialog itself before it was a group keeps the dialog's own distance. */
+:is(.clm-ops-dialog, .clm-admin-dialog) > .clm-app-fieldset {
+  gap: 0.75rem;
 }
 
 .clm-app-fieldset > legend {
@@ -4643,6 +4650,9 @@ html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm
 }
 
 .clm-emergency-fieldset {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: 0;
   border: 1px solid var(--clm-app-control-border);
   border-radius: 12px;
   padding: 0.75rem 0.9rem;
@@ -5650,11 +5660,11 @@ html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm
   box-shadow: inset 0 0 0 2px var(--clm-app-error);
 }
 
-:is(fieldset, [role="group"], .clm-app-field, [type="checkbox"])[aria-invalid="true"] {
+:is(fieldset, [type="checkbox"])[aria-invalid="true"] {
   box-shadow: none;
 }
 
-:is(fieldset, [role="group"], .clm-app-field, [type="checkbox"])[aria-invalid="true"]:not(:focus-visible) {
+:is(fieldset, [type="checkbox"])[aria-invalid="true"]:not(:focus-visible) {
   outline: 2px dashed var(--clm-app-error);
   outline-offset: 0.25rem;
 }

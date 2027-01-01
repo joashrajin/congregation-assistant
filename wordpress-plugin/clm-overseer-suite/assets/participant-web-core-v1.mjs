@@ -12063,6 +12063,41 @@ export function shepherdingVisitorText(name, appointment, eligible) {
 }
 
 /**
+ * Builds a native `<fieldset>` with a `<legend>` as its first child, optionally
+ * applying inline reset styles so pre-update cached stylesheets do not draw
+ * browser default borders or overflow narrow mobile viewports.
+ *
+ * @param {Document} doc The page document.
+ * @param {string} legendText Group label text for the `<legend>`.
+ * @param {object} [options]
+ * @param {string} [options.className] Class name for the `<fieldset>` (defaults to `"clm-app-fieldset"`).
+ * @param {string} [options.legendClassName] Optional class name for the `<legend>`.
+ * @param {boolean} [options.inlineReset] Apply inline fieldset/legend style resets for cached stylesheets.
+ * @returns {HTMLFieldSetElement}
+ */
+export function formFieldset(
+	doc,
+	legendText,
+	{
+		className = "clm-app-fieldset",
+		legendClassName = "",
+		inlineReset = false,
+	} = {}
+) {
+	const fieldset = overviewNode(doc, "fieldset", className);
+	const legend = overviewNode(doc, "legend", legendClassName, legendText);
+	if (inlineReset) {
+		// Also set here, not only in the stylesheet: a page that was open before an
+		// update loads the shell new beside the stylesheet it already had, which has
+		// no rule for the group and would draw the browser's own border around it.
+		fieldset.style.cssText = "border:0;margin:0;padding:0;min-width:0";
+		legend.style.cssText = "padding:0;margin:0 0 0.35rem;font:inherit";
+	}
+	fieldset.append(legend);
+	return fieldset;
+}
+
+/**
  * Builds the shepherding household search and tri-state family group tree fieldset.
  *
  * @param {Document} doc The page document.
@@ -12082,16 +12117,7 @@ export function shepherdingHouseholdPicker(
 		inlineReset = false,
 	} = {}
 ) {
-	const householdField = overviewNode(doc, "fieldset", "clm-app-fieldset");
-	const householdLegend = overviewNode(doc, "legend", "", "Publishers / families visited (sorted by surname)");
-	if (inlineReset) {
-		// Also set here, not only in the stylesheet: a page that was open before an
-		// update loads the shell new beside the stylesheet it already had, which has
-		// no rule for the group and would draw the browser's own border around it.
-		householdField.style.cssText = "border:0;margin:0;padding:0;min-width:0";
-		householdLegend.style.cssText = "padding:0;margin:0 0 0.35rem;font:inherit";
-	}
-	householdField.append(householdLegend);
+	const householdField = formFieldset(doc, "Publishers / families visited (sorted by surname)", { inlineReset });
 
 	const householdSearch = doc.createElement("input");
 	householdSearch.type = "search";
@@ -12177,7 +12203,8 @@ export function shepherdingHouseholdPicker(
  * @param {Array} [options.storedVisitors] Visitors stored on an existing call.
  * @param {string[]} [options.selectedIds] Initially selected visitor participant IDs.
  * @param {(ids: string[]) => void} [options.onChange] Called whenever selection changes.
- * @returns {HTMLDivElement}
+ * @param {boolean} [options.inlineReset] Apply inline fieldset/legend style resets for pre-update cached stylesheets.
+ * @returns {HTMLFieldSetElement}
  */
 export function shepherdingVisitorPicker(
 	doc,
@@ -12186,10 +12213,10 @@ export function shepherdingVisitorPicker(
 		storedVisitors = [],
 		selectedIds = [],
 		onChange = () => {},
+		inlineReset = false,
 	} = {}
 ) {
-	const visitorsField = overviewNode(doc, "div", "clm-app-field");
-	visitorsField.append(overviewNode(doc, "span", "", "Visiting brothers (2, at least one elder)"));
+	const visitorsField = formFieldset(doc, "Visiting brothers (2, at least one elder)", { inlineReset });
 	const visitorList = overviewNode(doc, "div", "clm-visitor-list");
 	// Someone the call has who can no longer be chosen (no longer an elder or ministerial
 	// servant, or gone) is listed first, ticked, under the name the call has, so he can

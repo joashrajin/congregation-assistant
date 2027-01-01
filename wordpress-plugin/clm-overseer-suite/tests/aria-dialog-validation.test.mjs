@@ -294,7 +294,8 @@ describe("admin-web-ops openParticipantDialog ARIA validation", () => {
 		const textInputs = [...dialog.querySelectorAll('input[type="text"]')];
 		const firstInput = textInputs[0];
 		const lastInput = textInputs[1];
-		const genderGroup = dialog.querySelector('[role="group"]');
+		const genderGroup = dialog.querySelector('fieldset');
+		expect(dialog.querySelector('[role="group"]')).toBeNull();
 		const radios = [...genderGroup.querySelectorAll('input[type="radio"]')];
 		const submitBtn = [...dialog.querySelectorAll("button")].find((b) => b.textContent.trim() === "Add publisher");
 

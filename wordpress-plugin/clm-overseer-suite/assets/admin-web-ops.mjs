@@ -3903,13 +3903,9 @@ function openParticipantDialog(h, ctx, shell, groups, entry, onSaved) {
   let sisterInput = null;
   let genderGroup = null;
   if (!entry) {
-    const genderHeading = h.text('h4', 'clm-ops-dialog-sub', 'Brother or sister');
-    genderHeading.id = 'clm-ops-gender-heading';
-    dialog.appendChild(genderHeading);
-    genderGroup = document.createElement('div');
-    genderGroup.className = 'clm-ops-radio-group';
-    genderGroup.setAttribute('role', 'group');
-    genderGroup.setAttribute('aria-labelledby', genderHeading.id);
+    genderGroup = makeOpsFieldset(h, 'Brother or sister', {
+      legendClassName: 'clm-ops-dialog-sub',
+    });
     const choices = [
       ['M', 'Brother \u2014 can be given every kind of part'],
       ['F', 'Sister \u2014 not given parts for brothers only'],
@@ -4334,10 +4330,13 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
   const notesField = emergencyFieldInput(h, 'Notes (optional)', isEdit ? (existingDetail.notes || '') : '', { multiline: true, rows: 2, maxLength: EMERGENCY_FAMILY_NOTES_MAX });
   dialog.appendChild(notesField.wrap);
 
-  dialog.appendChild(h.text('h4', 'clm-ops-dialog-sub', 'Family members'));
+  const membersFieldset = makeOpsFieldset(h, 'Family members', {
+    legendClassName: 'clm-ops-dialog-sub',
+  });
   const membersWrap = document.createElement('div');
   membersWrap.appendChild(loadingRow(h, 'Loading publishers\u2026'));
-  dialog.appendChild(membersWrap);
+  membersFieldset.appendChild(membersWrap);
+  dialog.appendChild(membersFieldset);
 
   const memberState = new Map();
   // Members of this family who have left or are no longer active (current is false).
@@ -4383,13 +4382,18 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
       cb.type = 'checkbox';
       cb.checked = current.checked;
       checkWrap.appendChild(cb);
-      let labelName = String(p.lastName || '') + (p.firstName ? ', ' + String(p.firstName) : '');
+      const memberName = String(p.lastName || '') + (p.firstName ? ', ' + String(p.firstName) : '');
+      let labelName = memberName;
       if (notCurrent.has(pid)) labelName += ' (no longer current)';
       else if (p.active === false) labelName += ' (Inactive)';
       checkWrap.appendChild(h.text('span', 'clm-ops-check-label', labelName));
       row.appendChild(checkWrap);
 
-      const detailBox = document.createElement('div');
+      const detailBox = makeOpsFieldset(h, memberName.trim() || 'Member', {
+        className: 'clm-ops-member-details',
+        // His name stands right above, beside the tick box.
+        legendClassName: 'clm-sr-only',
+      });
       detailBox.hidden = !current.checked;
 
       const relField = emergencyFieldInput(h, 'Relationship', current.relationship || 'member', { maxLength: EMERGENCY_RELATIONSHIP_MAX });
@@ -9245,6 +9249,23 @@ function makeOpsField(h, labelText, control) {
   wrap.appendChild(h.text('span', 'clm-ops-field-label', labelText));
   wrap.appendChild(control);
   return wrap;
+}
+
+function makeOpsFieldset(h, legendText, options) {
+  const opts = options || {};
+  const className = opts.className || 'clm-app-fieldset';
+  const legendClassName = opts.legendClassName || '';
+  const fieldset = document.createElement('fieldset');
+  fieldset.className = className;
+  const legend = h.text('legend', legendClassName, legendText);
+  // Also set here, not only in the stylesheet: a page that was open before an
+  // update loads this module beside the stylesheet it already had, which has
+  // no rule for the group and would draw the browser's own border around it.
+  fieldset.style.cssText = 'position:relative;border:0;margin:0;padding:0;min-width:0';
+  // As the heading it replaces: bold, and as far from what follows as the rest of the dialog.
+  if (legendClassName !== 'clm-sr-only') legend.style.cssText = 'padding:0;margin:0 0 0.75rem;font:inherit;font-weight:700';
+  fieldset.appendChild(legend);
+  return fieldset;
 }
 
 /**

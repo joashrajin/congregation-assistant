@@ -609,8 +609,9 @@ test('Administrator Web App links openTerritoryApproveDialog and openGenerateGro
 	assert.match(genAlert.id, /^clm-admin-dialog-alert-\d+$/);
 	assert.notEqual(genAlert.id, approveAlert.id);
 
-	const groupList = genDialog.querySelector('[role="group"].clm-rotation-list');
-	assert.ok(groupList, 'group list has role="group"');
+	const groupList = genDialog.querySelector('.clm-rotation-list').closest('fieldset');
+	assert.ok(groupList, 'the groups are a native group');
+	assert.equal(genDialog.querySelector('[role="group"]'), null, 'and only one');
 	for (const cb of groupList.querySelectorAll('input[type="checkbox"]')) {
 		if (cb.checked) {
 			cb.checked = false;
