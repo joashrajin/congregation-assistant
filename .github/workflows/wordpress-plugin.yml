@@ -42,7 +42,7 @@ permissions:
 
 concurrency:
   group: wordpress-plugin-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   php-quality:
