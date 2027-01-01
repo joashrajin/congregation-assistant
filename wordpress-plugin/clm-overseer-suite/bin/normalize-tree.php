@@ -8,15 +8,18 @@
 
 declare(strict_types=1);
 
-if ( 'cli' !== PHP_SAPI || 3 !== $argc ) {
+// Not $argv: PHPStan on GitHub calls it undefined with PHP 8.5.
+// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Command line arguments of a build script outside WordPress.
+$arguments = array_values( (array) ( $_SERVER['argv'] ?? array() ) );
+if ( 'cli' !== PHP_SAPI || 3 !== count( $arguments ) ) {
 	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- CLI-only STDERR usage message outside WordPress.
 	fwrite( STDERR, "Usage: normalize-tree.php <directory> <unix-epoch>\n" );
 	exit( 2 );
 }
 
-$root  = $argv[1];
+$root  = (string) $arguments[1];
 $epoch = filter_var(
-	$argv[2],
+	$arguments[2],
 	FILTER_VALIDATE_INT,
 	array(
 		'options' => array(

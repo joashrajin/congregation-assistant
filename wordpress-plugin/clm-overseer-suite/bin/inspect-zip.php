@@ -33,7 +33,9 @@ function clm_archive_contains_private_key( string $content ): bool {
 	);
 }
 
-$clm_arguments = array_slice( $argv, 1 );
+// Not $argv: PHPStan on GitHub calls it undefined with PHP 8.5.
+// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Command line arguments of a build script outside WordPress.
+$clm_arguments = array_slice( (array) ( $_SERVER['argv'] ?? array() ), 1 );
 $clm_wporg     = false;
 if ( array( '--wporg' ) === array_slice( $clm_arguments, 0, 1 ) ) {
 	$clm_wporg     = true;
