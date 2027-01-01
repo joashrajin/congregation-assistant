@@ -4,6 +4,10 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* **Territory cards in the administrator web app:** **Mark complete** and **Approve request** now use native date pickers instead of text boxes, and **Circuit overseer name** is shown only when approving a card for a circuit overseer.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.

@@ -13223,11 +13223,9 @@ export async function mountAdminShell(handover) {
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", `Mark territory ${detail.number} complete?`));
 			overlay.append(element("p", "clm-help", "The card leaves your open list. Managers can still correct the date in WordPress."));
-			const dateLabel = element("label", "", "Completion date (YYYY-MM-DD)");
+			const dateLabel = element("label", "", "Completion date");
 			const date = document.createElement("input");
-			date.type = "text";
-			date.inputMode = "numeric";
-			date.maxLength = 10;
+			date.type = "date";
 			date.value = deviceIsoDate();
 			dateLabel.append(date);
 			overlay.append(dateLabel);
@@ -13236,7 +13234,7 @@ export async function mountAdminShell(handover) {
 			confirm.addEventListener("click", () => {
 				const normalized = date.value.trim();
 				if (!ISO_DATE_PATTERN.test(normalized) || !isValidIsoDate(normalized)) {
-					message("Enter the completion date as YYYY-MM-DD.", "error", true);
+					message("Choose a completion date.", "error", true);
 					return;
 				}
 				closeDialog();
@@ -13260,30 +13258,33 @@ export async function mountAdminShell(handover) {
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", `Approve ${requestTitle(request)}?`));
 			overlay.append(element("p", "clm-help", "The service year defaults to the congregation\u2019s current one."));
-			const groupChoice = document.createElement("label");
-			const groupRadio = document.createElement("input");
-			groupRadio.type = "radio";
-			groupRadio.name = "clm-assignee-type";
-			groupRadio.checked = true;
-			groupRadio.addEventListener("change", () => { assigneeType = "group"; });
-			groupChoice.append(groupRadio, document.createTextNode("Service group \u2014 assign the card to the requesting group"));
-			const overseerChoice = document.createElement("label");
-			const overseerRadio = document.createElement("input");
-			overseerRadio.type = "radio";
-			overseerRadio.name = "clm-assignee-type";
-			overseerRadio.addEventListener("change", () => { assigneeType = "circuit_overseer"; });
-			overseerChoice.append(overseerRadio, document.createTextNode("Circuit overseer \u2014 record a visiting circuit overseer by name"));
-			overlay.append(groupChoice, overseerChoice);
 			const nameLabel = element("label", "", "Circuit overseer name");
 			const name = document.createElement("input");
 			name.type = "text";
 			name.maxLength = 190;
 			nameLabel.append(name);
-			overlay.append(nameLabel);
-			const dateLabel = element("label", "", "Date assigned (YYYY-MM-DD)");
+			nameLabel.hidden = true;
+			const setAssigneeType = (nextType) => {
+				assigneeType = nextType;
+				nameLabel.hidden = assigneeType !== "circuit_overseer";
+			};
+			const groupChoice = document.createElement("label");
+			const groupRadio = document.createElement("input");
+			groupRadio.type = "radio";
+			groupRadio.name = "clm-assignee-type";
+			groupRadio.checked = true;
+			groupRadio.addEventListener("change", () => { setAssigneeType("group"); });
+			groupChoice.append(groupRadio, document.createTextNode("Service group \u2014 assign the card to the requesting group"));
+			const overseerChoice = document.createElement("label");
+			const overseerRadio = document.createElement("input");
+			overseerRadio.type = "radio";
+			overseerRadio.name = "clm-assignee-type";
+			overseerRadio.addEventListener("change", () => { setAssigneeType("circuit_overseer"); });
+			overseerChoice.append(overseerRadio, document.createTextNode("Circuit overseer \u2014 record a visiting circuit overseer by name"));
+			overlay.append(groupChoice, overseerChoice, nameLabel);
+			const dateLabel = element("label", "", "Date assigned");
 			const dateAssigned = document.createElement("input");
-			dateAssigned.type = "text";
-			dateAssigned.maxLength = 10;
+			dateAssigned.type = "date";
 			dateAssigned.value = deviceIsoDate();
 			dateLabel.append(dateAssigned);
 			overlay.append(dateLabel);
@@ -13292,7 +13293,7 @@ export async function mountAdminShell(handover) {
 			confirm.addEventListener("click", () => {
 				const assigned = dateAssigned.value.trim();
 				if (!ISO_DATE_PATTERN.test(assigned) || !isValidIsoDate(assigned)) {
-					message("Enter the assignment date as YYYY-MM-DD.", "error", true);
+					message("Choose an assignment date.", "error", true);
 					return;
 				}
 				if (assigneeType === "circuit_overseer" && name.value.trim() === "") {
@@ -13305,7 +13306,7 @@ export async function mountAdminShell(handover) {
 					path: `territory-requests/${encodeURIComponent(request.id)}/approve`,
 					build: () => ({
 						assigneeType,
-						circuitOverseerName: name.value.trim() === "" ? null : name.value.trim(),
+						circuitOverseerName: assigneeType === "circuit_overseer" ? name.value.trim() : null,
 						dateAssigned: assigned,
 					}),
 					successMessage: "Request approved.",
