@@ -4,6 +4,12 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* **Meeting attendance** in WordPress now warns before leaving the page, switching records tabs, or changing the month, year, or service year when unsaved edits exist, and disables **Save attendance** while a save is in flight to prevent duplicate requests.
+* **Hall cleaning** in WordPress now warns before leaving the page, shifting weeks, running **Fill unplanned weeks**, changing the view-only link, or downloading the rota PDF when unsaved week changes exist.
+* Goes with Android app 0.100.0 and earlier. The database does not change.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.

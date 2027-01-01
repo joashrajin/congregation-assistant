@@ -515,7 +515,7 @@ final class Admin {
 			return;
 		}
 
-		$version   = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.344';
+		$version   = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.345';
 		$asset_url = add_query_arg(
 			array(
 				'action'      => self::ASSET_ACTION,

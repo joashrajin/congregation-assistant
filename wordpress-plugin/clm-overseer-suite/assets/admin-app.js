@@ -29297,9 +29297,20 @@
 	}
 
 	let recordsView = 'publishers';
+	let attendanceUnloadCleanup = null;
+	let confirmLeaveRecordsView = null;
+
+	function releaseAttendanceUnloadGuard() {
+		if (typeof attendanceUnloadCleanup !== 'function') return;
+		const cleanup = attendanceUnloadCleanup;
+		attendanceUnloadCleanup = null;
+		cleanup();
+	}
 
 	async function renderRecords() {
 		if (recordsView === 'attendance' && config.canManageCongregationRecords === true) return renderAttendance();
+		releaseAttendanceUnloadGuard();
+		confirmLeaveRecordsView = null;
 		if (recordsView === 'analysis' && config.canManageCongregationRecords === true) return renderAnalysisReport();
 		if (recordsView === 'branch' && config.canManageCongregationRecords === true) return renderBranchReport();
 		if (recordsView === 'delegates' && config.canManageCongregationRecords === true) return renderReportDelegates();
@@ -29542,7 +29553,11 @@
 		// groups' S-21 cards.
 		if (config.canManageCongregationRecords !== true) return document.createDocumentFragment();
 		const tab = (key, label) => {
-			const control = button(label, () => {
+			const control = button(label, async () => {
+				if (key === active) return;
+				if (typeof confirmLeaveRecordsView === 'function' && !(await confirmLeaveRecordsView())) return;
+				releaseAttendanceUnloadGuard();
+				confirmLeaveRecordsView = null;
 				recordsView = key;
 				renderRecords().catch(fail);
 			}, key !== active);
@@ -29892,12 +29907,16 @@
 	}
 
 	async function renderAttendance() {
+		releaseAttendanceUnloadGuard();
+		confirmLeaveRecordsView = null;
 		loading('Loading meeting attendance…');
 		const preferences = await getUiPreferences();
 		const period = sitePeriod(preferences?.siteDate);
 		const latestServiceYear = currentServiceYear(preferences?.siteDate);
 		let serviceYear = latestServiceYear;
 		const draw = async () => {
+			releaseAttendanceUnloadGuard();
+			confirmLeaveRecordsView = null;
 			loading('Loading meeting attendance…');
 			const [data, summary] = await Promise.all([
 				api(`attendance?month=${period.month}&year=${period.year}`),
@@ -29967,35 +29986,53 @@
 				p('The total of both counts goes on the S-88. Leave Online blank if nobody was counted online; blank does not mean 0. Meetings that an event cancels (such as a convention) are skipped automatically. Enter a count to record a meeting that was held anyway, or tick Skip to leave a meeting out of the S-88 with a reason.', 'clm-muted'),
 				status
 			);
+			const meetingState = (meeting, index) => {
+				const typed = (name) => {
+					const raw = form.elements[`a${index}_${name}`]?.value.trim() ?? '';
+					return raw === '' ? null : Number(raw);
+				};
+				const inPersonAttendance = typed('inPerson');
+				const onlineAttendance = typed('online');
+				const split = inPersonAttendance !== null || onlineAttendance !== null;
+				const attendance = split ? (inPersonAttendance ?? 0) + (onlineAttendance ?? 0) : typed('total');
+				const skipped = Boolean(form.elements[`a${index}_skipped`]?.checked);
+				const skipReason = form.elements[`a${index}_skipReason`]?.value.trim() ?? '';
+				const shown = {
+					attendance: meeting.attendance ?? null,
+					inPersonAttendance: meeting.inPersonAttendance ?? null,
+					onlineAttendance: meeting.onlineAttendance ?? null,
+					skipped: Boolean(meeting.manualSkip),
+					skipReason: meeting.skipReason || ''
+				};
+				const entered = { attendance, inPersonAttendance, onlineAttendance, skipped, skipReason };
+				const changed = Object.keys(shown).some((key) => shown[key] !== entered[key]);
+				return { shown, entered, changed };
+			};
+			const isAttendanceDirty = () => form.isConnected && meetings.some((meeting, index) => meetingState(meeting, index).changed);
+			const confirmDiscardAttendance = async (message) => !isAttendanceDirty() || openConfirmDialog({
+				title: 'Discard unsaved changes?',
+				message,
+				confirmLabel: 'Discard changes',
+				danger: true
+			});
+			attendanceUnloadCleanup = registerBeforeUnloadGuard(isAttendanceDirty);
+			confirmLeaveRecordsView = () => confirmDiscardAttendance('Discard unsaved attendance changes and leave Meeting attendance?');
+			let saving = false;
+			const saveButton = button('Save attendance', () => form.requestSubmit());
+			saveButton.dataset.clmRefocus = 'attendance-save';
 			form.addEventListener('submit', async (event) => {
 				event.preventDefault();
+				if (saving) return;
 				const payload = [];
 				for (const [index, meeting] of meetings.entries()) {
-					const typed = (name) => {
-						const raw = form.elements[`a${index}_${name}`]?.value.trim() ?? '';
-						return raw === '' ? null : Number(raw);
-					};
-					const inPersonAttendance = typed('inPerson');
-					const onlineAttendance = typed('online');
-					const split = inPersonAttendance !== null || onlineAttendance !== null;
-					const attendance = split ? (inPersonAttendance ?? 0) + (onlineAttendance ?? 0) : typed('total');
-					const skipped = form.elements[`a${index}_skipped`].checked;
-					const skipReason = form.elements[`a${index}_skipReason`].value.trim();
-					if (skipped && attendance !== null) {
+					const { shown, entered, changed } = meetingState(meeting, index);
+					if (entered.skipped && entered.attendance !== null) {
 						clearStatus();
-						form.elements[`a${index}_${inPersonAttendance !== null ? 'inPerson' : (onlineAttendance !== null ? 'online' : 'total')}`].focus();
+						form.elements[`a${index}_${entered.inPersonAttendance !== null ? 'inPerson' : (entered.onlineAttendance !== null ? 'online' : 'total')}`].focus();
 						notice(`${attendanceMeetingLabel(meeting)} cannot be both skipped and counted.`, 'error');
 						return;
 					}
-					const shown = {
-						attendance: meeting.attendance ?? null,
-						inPersonAttendance: meeting.inPersonAttendance ?? null,
-						onlineAttendance: meeting.onlineAttendance ?? null,
-						skipped: Boolean(meeting.manualSkip),
-						skipReason: meeting.skipReason || ''
-					};
-					const entered = { attendance, inPersonAttendance, onlineAttendance, skipped, skipReason };
-					if (Object.keys(shown).some((key) => shown[key] !== entered[key])) {
+					if (changed) {
 						payload.push({ kind: meeting.kind, weekStart: meeting.weekStart, ...entered, expected: shown });
 					}
 				}
@@ -30006,23 +30043,49 @@
 					return;
 				}
 				clearStatus();
+				const activeBeforeSave = document.activeElement;
+				saving = true;
+				saveButton.disabled = true;
+				saveButton.setAttribute('aria-busy', 'true');
+				form.setAttribute('aria-busy', 'true');
 				try {
 					await api('attendance', { method: 'PUT', body: JSON.stringify({ month: period.month, year: period.year, meetings: payload }) });
 				} catch (error) {
+					saving = false;
+					saveButton.disabled = false;
+					saveButton.removeAttribute('aria-busy');
+					form.removeAttribute('aria-busy');
 					notice(error?.message || 'Meeting attendance could not be saved.', 'error');
 					return;
 				}
+				releaseAttendanceUnloadGuard();
+				confirmLeaveRecordsView = null;
 				notice('Meeting attendance saved.');
-				await preserveFocusAcrossRedraw(mount, draw, {
-					fallback: () => mount.querySelector('[data-clm-refocus="attendance-save"]')
-						|| mount.querySelector('[data-clm-notice="true"]')
-				});
+				try {
+					await preserveFocusAcrossRedraw(mount, draw, {
+						element: activeBeforeSave,
+						fallback: () => mount.querySelector('[data-clm-refocus="attendance-save"]')
+							|| mount.querySelector('[data-clm-notice="true"]')
+					});
+				} catch (error) {
+					saving = false;
+					saveButton.disabled = false;
+					saveButton.removeAttribute('aria-busy');
+					form.removeAttribute('aria-busy');
+					throw error;
+				}
 			});
 			const monthSelect = select('attendanceMonth', Array.from({ length: 12 }, (_, i) => [i + 1, recordMonthNames[i + 1]]), period.month, {
 				'data-clm-refocus': 'attendance-month',
-				onchange: (event) => {
+				onchange: async (event) => {
+					const nextMonth = Number(event.target.value);
+					if (nextMonth === period.month) return;
+					if (isAttendanceDirty() && !(await confirmDiscardAttendance('Discard unsaved attendance changes and load another month?'))) {
+						event.target.value = String(period.month);
+						return;
+					}
 					clearStatus();
-					period.month = Number(event.target.value);
+					period.month = nextMonth;
 					preserveFocusAcrossRedraw(mount, draw).catch(fail);
 				}
 			});
@@ -30030,9 +30093,15 @@
 				min: 2000,
 				max: 2200,
 				'data-clm-refocus': 'attendance-year',
-				onchange: (event) => {
+				onchange: async (event) => {
+					const nextYear = Number(event.target.value);
+					if (nextYear === period.year) return;
+					if (isAttendanceDirty() && !(await confirmDiscardAttendance('Discard unsaved attendance changes and load another year?'))) {
+						event.target.value = String(period.year);
+						return;
+					}
 					clearStatus();
-					period.year = Number(event.target.value);
+					period.year = nextYear;
 					preserveFocusAcrossRedraw(mount, draw).catch(fail);
 				}
 			});
@@ -30041,9 +30110,15 @@
 				return [year, serviceYearLabel(year)];
 			}), serviceYear, {
 				'data-clm-refocus': 'attendance-service-year',
-				onchange: (event) => {
+				onchange: async (event) => {
+					const nextServiceYear = Number(event.target.value);
+					if (nextServiceYear === serviceYear) return;
+					if (isAttendanceDirty() && !(await confirmDiscardAttendance('Discard unsaved attendance changes and load another service year?'))) {
+						event.target.value = String(serviceYear);
+						return;
+					}
 					clearStatus();
-					serviceYear = Number(event.target.value);
+					serviceYear = nextServiceYear;
 					preserveFocusAcrossRedraw(mount, draw).catch(fail);
 				}
 			});
@@ -30051,8 +30126,6 @@
 			const memorialYear = select('memorialYear', Array.from({ length: 11 }, (_, index) => [thisYear - index, String(thisYear - index)]), thisYear);
 			const memorialButton = button('Open', () => memorialAttendanceDialog(Number(memorialYear.value)).catch((error) => notice(error.message, 'error')), true);
 			memorialButton.setAttribute('aria-label', 'Open Memorial attendance for the chosen year');
-			const saveButton = button('Save attendance', () => form.requestSubmit());
-			saveButton.dataset.clmRefocus = 'attendance-save';
 			const months = Array.isArray(summary?.months) ? summary.months : [];
 			const cell = (value) => (value == null ? '—' : String(value));
 			const summaryRows = months.map((month) => [
@@ -30704,12 +30777,13 @@
 	}
 
 	/** The view-only link for congregations without their own site: names and dates only. */
-	function hallViewLinkSection(plan) {
+	function hallViewLinkSection(plan, confirmDiscard = null) {
 		const section = node('section', { class: 'clm-card', 'aria-labelledby': 'clm-hall-view-link-title' });
 		const status = node('p', { class: 'clm-muted', role: 'status', 'aria-live': 'polite' });
 		const manage = plan.canManageViewLink === true;
 		const link = plan.viewLink && typeof plan.viewLink.url === 'string' ? plan.viewLink : null;
 		const act = async (method, question) => {
+			if (typeof confirmDiscard === 'function' && !(await confirmDiscard())) return;
 			if (question && !(await openConfirmDialog({
 				title: method === 'DELETE' ? 'Turn off view-only link?' : 'Renew view-only link?',
 				message: question,
@@ -30758,7 +30832,7 @@
 	}
 
 	/** The rotation helper: fill unplanned weeks with a repeating pattern of groups and congregations. */
-	function hallRotationSection(plan) {
+	function hallRotationSection(plan, confirmDiscard = null) {
 		const details = node('details', { class: 'clm-card clm-hall-rotation' });
 		const weeks = Array.isArray(plan.weeks) ? plan.weeks : [];
 		const startOptions = weeks.map((week) => [week.weekStart, hallDutyWeekLabel(week.weekStart)]);
@@ -30787,6 +30861,7 @@
 				status.textContent = 'Choose 1 to 60 weeks.';
 				return;
 			}
+			if (typeof confirmDiscard === 'function' && !(await confirmDiscard())) return;
 			fill.disabled = true;
 			try {
 				const result = await api('hall-duties/fill', {
@@ -30823,7 +30898,16 @@
 		return details;
 	}
 
+	let hallDutiesUnloadCleanup = null;
+	function releaseHallDutiesUnloadGuard() {
+		if (typeof hallDutiesUnloadCleanup !== 'function') return;
+		const cleanup = hallDutiesUnloadCleanup;
+		hallDutiesUnloadCleanup = null;
+		cleanup();
+	}
+
 	async function renderHallDuties(from = '') {
+		releaseHallDutiesUnloadGuard();
 		loading('Loading the hall cleaning plan…');
 		const plan = await api(`hall-duties${from ? `?from=${encodeURIComponent(from)}` : ''}`);
 		const congregations = Array.isArray(plan?.congregations) ? plan.congregations : [];
@@ -30846,6 +30930,7 @@
 			return [label, ...cells];
 		});
 		const status = node('span', { class: 'clm-muted', role: 'status', 'aria-live': 'polite' });
+		const dirtyWeekCount = () => new Set(controls.filter((item) => item.control.value !== item.initial).map((item) => item.week)).size;
 		const saveButton = button('Save changes', async () => {
 			const changed = new Set(controls.filter((item) => item.control.value !== item.initial).map((item) => item.week));
 			if (!changed.size) {
@@ -30860,6 +30945,7 @@
 			saveButton.disabled = true;
 			try {
 				await api('hall-duties', { method: 'PUT', body: JSON.stringify({ weeks: payload }) });
+				releaseHallDutiesUnloadGuard();
 				await renderHallDuties(plan.from);
 				notice(changed.size === 1 ? 'Saved 1 week.' : `Saved ${changed.size} weeks.`);
 			} catch (error) {
@@ -30867,12 +30953,26 @@
 				notice(error.message, 'error', true);
 			}
 		});
+		const isHallDutiesDirty = () => saveButton.isConnected && dirtyWeekCount() > 0;
+		const confirmDiscardHallDuties = async (message) => !isHallDutiesDirty() || openConfirmDialog({
+			title: 'Discard unsaved changes?',
+			message,
+			confirmLabel: 'Discard changes',
+			danger: true
+		});
+		hallDutiesUnloadCleanup = registerBeforeUnloadGuard(isHallDutiesDirty);
 		const updateStatus = () => {
-			const count = new Set(controls.filter((item) => item.control.value !== item.initial).map((item) => item.week)).size;
+			const count = dirtyWeekCount();
 			status.textContent = count ? `${count === 1 ? '1 week' : `${count} weeks`} not saved yet.` : '';
 		};
 		for (const item of controls) item.control.addEventListener('change', updateStatus);
 		const pdfButton = button('Download rota (PDF)', async () => {
+			if (isHallDutiesDirty() && !(await openConfirmDialog({
+				title: 'Continue without unsaved changes?',
+				message: 'You have unsaved changes. The PDF lists only saved weeks. Continue without them?',
+				confirmLabel: 'Download PDF',
+				warningBox: true
+			}))) return;
 			pdfButton.disabled = true;
 			try {
 				await downloadHallRota(plan, weeks.length || 26);
@@ -30889,15 +30989,24 @@
 				? p('Tip: list the other congregations that use your Kingdom Hall under Settings & Privacy → “Other congregations at the Kingdom Hall”.', 'clm-muted')
 				: null,
 			div({ class: 'clm-toolbar' }, [
-				button('Earlier weeks', () => renderHallDuties(hallDutyShiftWeek(plan.from, -weeks.length)).catch(fail), true),
-				button('This week', () => renderHallDuties().catch(fail), true),
-				button('Later weeks', () => renderHallDuties(hallDutyShiftWeek(plan.from, weeks.length)).catch(fail), true),
+				button('Earlier weeks', async () => {
+					if (isHallDutiesDirty() && !(await confirmDiscardHallDuties('Discard unsaved hall cleaning changes and load earlier weeks?'))) return;
+					renderHallDuties(hallDutyShiftWeek(plan.from, -weeks.length)).catch(fail);
+				}, true),
+				button('This week', async () => {
+					if (isHallDutiesDirty() && !(await confirmDiscardHallDuties('Discard unsaved hall cleaning changes and load this week?'))) return;
+					renderHallDuties().catch(fail);
+				}, true),
+				button('Later weeks', async () => {
+					if (isHallDutiesDirty() && !(await confirmDiscardHallDuties('Discard unsaved hall cleaning changes and load later weeks?'))) return;
+					renderHallDuties(hallDutyShiftWeek(plan.from, weeks.length)).catch(fail);
+				}, true),
 				pdfButton
 			]),
 			table(['Week (Monday to Sunday)', 'Hall cleaning', 'Gardening'], rows, 'There are no weeks to show.'),
 			div({ class: 'clm-toolbar' }, [saveButton, status]),
-			hallRotationSection(plan),
-			hallViewLinkSection(plan)
+			hallRotationSection(plan, () => confirmDiscardHallDuties('Discard unsaved hall cleaning changes and fill unplanned weeks?')),
+			hallViewLinkSection(plan, () => confirmDiscardHallDuties('Discard unsaved hall cleaning changes and update the view-only link?'))
 		].filter(Boolean));
 	}
 
