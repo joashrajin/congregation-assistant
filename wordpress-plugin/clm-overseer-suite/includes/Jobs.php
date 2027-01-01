@@ -48,6 +48,9 @@ final class Jobs {
 	/** Maximum time a bounded maintenance cycle may remain marked as running. */
 	public const RUNNING_STALE_AFTER = 30 * MINUTE_IN_SECONDS;
 
+	/** Seconds one hourly pass may spend sending talk reminders; the rest waits for the next pass. */
+	public const TALK_REMINDER_BATCH_BUDGET = 20;
+
 	/** Privacy-safe mail states stored in the message log. */
 	private const MAIL_ERROR_CODES = array(
 		'delivery_outcome_unknown',
@@ -72,6 +75,13 @@ final class Jobs {
 		'wp_mail_smtp_not_ready',
 		'wp_mail_smtp_unavailable',
 	);
+
+	/**
+	 * Replacement clock for the talk-reminder budget, used by the unit tests only.
+	 *
+	 * @var (callable():float)|null
+	 */
+	private static $clock = null;
 
 	/** Register execution hooks. */
 	public static function register(): void {
@@ -231,10 +241,6 @@ final class Jobs {
 			'hourly',
 			self::HOURLY_HEALTH_OPTION,
 			array(
-				'support_digest'         => array( self::class, 'send_due_support_digest' ),
-				'talk_reminders'         => static function (): void {
-					self::send_due_talk_reminders( 25 );
-				},
 				'public_session_cleanup' => array( self::class, 'purge_public_sessions' ),
 				'mobile_cleanup'         => array( Mobile::class, 'purge_expired' ),
 				'territory_reminders'    => static function (): void {
@@ -262,6 +268,11 @@ final class Jobs {
 					}
 				},
 				'web_push_reminders'     => array( Web_Push::class, 'run_hourly_job' ),
+				// After web push so slow external SMTP never delays phone reminders.
+				'support_digest'         => array( self::class, 'send_due_support_digest' ),
+				'talk_reminders'         => static function (): void {
+					self::send_due_talk_reminders( 25 );
+				},
 			)
 		);
 	}
@@ -732,8 +743,12 @@ final class Jobs {
 		$sent_window = self::talk_reminder_sent_window( $now );
 		$limit       = max( 1, min( 100, $limit ) );
 		$rows        = self::due_talks( $talks, $log, $dates, $sent_window, $limit );
+		$deadline    = self::now() + self::TALK_REMINDER_BATCH_BUDGET;
 
 		foreach ( $rows as $talk ) {
+			if ( self::now() >= $deadline ) {
+				break;
+			}
 			$talk_id = is_string( $talk['id'] ?? null ) ? $talk['id'] : '';
 			if ( '' === $talk_id ) {
 				continue;
@@ -750,6 +765,21 @@ final class Jobs {
 				);
 			}
 		}
+	}
+
+	/**
+	 * Replace the clock the talk-reminder budget is measured with. For the unit tests only.
+	 *
+	 * @internal
+	 * @param (callable():float)|null $clock Clock that returns Unix time in seconds, or null for the real one.
+	 */
+	public static function set_clock_for_tests( ?callable $clock ): void {
+		self::$clock = $clock;
+	}
+
+	/** Unix time in seconds, as the talk-reminder budget sees it. */
+	private static function now(): float {
+		return null === self::$clock ? microtime( true ) : (float) ( self::$clock )();
 	}
 
 	/**
