@@ -187,6 +187,7 @@ internal fun HallDutiesScreen(
     onFillWeeks: () -> Unit = {},
     onShareRota: () -> Unit = {},
     rotaPdfBusy: Boolean = false,
+    loadError: String? = null,
 ) {
     AppPullToRefreshBox(
         isRefreshing = loading,
@@ -213,7 +214,7 @@ internal fun HallDutiesScreen(
                     } else {
                         LoadErrorPanel(
                             title = "Hall cleaning unavailable",
-                            message = "Couldn’t load hall cleaning. Check your connection and try again.",
+                            message = loadError ?: "Couldn’t load hall cleaning. Check your connection and try again.",
                             loading = false,
                             onRetry = onRefresh,
                         )

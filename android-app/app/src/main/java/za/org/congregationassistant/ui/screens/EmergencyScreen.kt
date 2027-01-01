@@ -101,6 +101,7 @@ fun EmergencyScreen(
     onResolveDeletionRequest: (String, Boolean) -> Unit = { _, _ -> },
     onDismissDeletionRequest: () -> Unit = {},
     onDismissManageMessage: () -> Unit = {},
+    loadError: String? = null,
 ) {
     contacts?.let { state ->
         EmergencyContactsDialog(
@@ -178,7 +179,7 @@ fun EmergencyScreen(
                     } else {
                         LoadErrorPanel(
                             title = "Emergency info unavailable",
-                            message = "Couldn’t load emergency info. Check your connection and try again.",
+                            message = loadError ?: "Couldn’t load emergency info. Check your connection and try again.",
                             loading = false,
                             onRetry = onRefresh,
                         )

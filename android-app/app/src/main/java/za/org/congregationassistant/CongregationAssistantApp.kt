@@ -1314,7 +1314,8 @@ private fun ConnectedSessionApp(
                 }
                 AppTab.HALL_DUTIES -> HallDutiesScreen(
                     plan = state.hallDuties,
-                    loading = state.loading,
+                    loading = state.loading || AppTab.HALL_DUTIES in state.secondaryTabsLoading,
+                    loadError = state.secondaryTabErrors[AppTab.HALL_DUTIES],
                     onRefresh = viewModel::refresh,
                     onEditWeek = viewModel::openHallWeek,
                     onFillWeeks = viewModel::openHallDutyFill,
@@ -1433,7 +1434,8 @@ private fun ConnectedSessionApp(
                         TerritoriesScreen(
                             portfolio = portfolio,
                             detailState = state.territoryDetail,
-                            loading = state.loading,
+                            loading = state.loading || AppTab.TERRITORIES in state.secondaryTabsLoading,
+                            loadError = state.secondaryTabErrors[AppTab.TERRITORIES],
                             onRefresh = viewModel::refresh,
                             onOpenCard = viewModel::openTerritoryCard,
                             onCloseCard = viewModel::closeTerritoryCard,
@@ -1571,7 +1573,8 @@ private fun ConnectedSessionApp(
                 }
                 AppTab.DIRECTORY -> DirectoryScreen(
                     directory = state.directory,
-                    loading = state.loading,
+                    loading = state.loading || AppTab.DIRECTORY in state.secondaryTabsLoading,
+                    loadError = state.secondaryTabErrors[AppTab.DIRECTORY],
                     onRefresh = viewModel::refresh,
                     canWrite = hasDirectoryWriteScope(state),
                     saving = state.directorySaving,
@@ -1591,7 +1594,8 @@ private fun ConnectedSessionApp(
                 )
                 AppTab.EMERGENCY -> EmergencyScreen(
                     overview = state.emergency,
-                    loading = state.loading,
+                    loading = state.loading || AppTab.EMERGENCY in state.secondaryTabsLoading,
+                    loadError = state.secondaryTabErrors[AppTab.EMERGENCY],
                     onRefresh = viewModel::refresh,
                     contacts = state.emergencyContacts,
                     onShowContacts = viewModel::openEmergencyContacts,

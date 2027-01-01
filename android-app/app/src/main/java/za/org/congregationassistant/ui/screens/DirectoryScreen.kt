@@ -259,6 +259,7 @@ fun DirectoryScreen(
     onSave: (entryId: String, input: ParticipantInput) -> Unit = { _, _ -> },
     /** Adds a publisher, with brother or sister chosen; WordPress changes that afterwards. */
     onAdd: (NewParticipantInput) -> Unit = {},
+    loadError: String? = null,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var openGroups by rememberSaveable { mutableStateOf(emptyList<Int>()) }
@@ -295,7 +296,7 @@ fun DirectoryScreen(
                     } else {
                         LoadErrorPanel(
                             title = "Directory unavailable",
-                            message = "Couldn’t load the publisher directory. Check your connection and try again.",
+                            message = loadError ?: "Couldn’t load the publisher directory. Check your connection and try again.",
                             loading = false,
                             onRetry = onRefresh,
                             modifier = Modifier.padding(top = Dimens.screenPaddingVertical),

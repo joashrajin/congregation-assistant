@@ -187,6 +187,7 @@ fun TerritoriesScreen(
     personalTerritories: PersonalTerritoriesState? = null,
     onReturnPersonalCard: (territoryId: String, dateCompleted: String) -> Unit = { _, _ -> },
     onRequestPersonalTerritory: (note: String?) -> Unit = {},
+    loadError: String? = null,
 ) {
     val effectiveSaving = actionSaving || dialogState?.saving == true
     val dialogError = dialogState?.error
@@ -218,6 +219,7 @@ fun TerritoriesScreen(
             onOpenRecord = onOpenRecord,
             personalTerritories = personalTerritories,
             onShowPersonalRequestDialog = { onOpenDialog(TerritoryDialog.RequestPersonal) },
+            loadError = loadError,
         )
         when (val activeDialog = dialogState?.dialog) {
             TerritoryDialog.RequestPersonal -> if (personalTerritories != null) {
@@ -374,6 +376,7 @@ private fun TerritoryPortfolioContent(
     onOpenRecord: () -> Unit,
     personalTerritories: PersonalTerritoriesState? = null,
     onShowPersonalRequestDialog: () -> Unit = {},
+    loadError: String? = null,
 ) {
     val requestsMessage = cardRequestsMessage(cardRequests, requests)
     val typesInUse = remember(portfolio) { territoryTypesInUse(portfolio?.cards.orEmpty()) }
@@ -581,7 +584,7 @@ private fun TerritoryPortfolioContent(
                     } else {
                         LoadErrorPanel(
                             title = "Territory cards unavailable",
-                            message = "Couldn’t load territory cards. Check your connection and try again.",
+                            message = loadError ?: "Couldn’t load territory cards. Check your connection and try again.",
                             loading = false,
                             onRetry = onRefresh,
                         )

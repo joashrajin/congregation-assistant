@@ -1097,6 +1097,10 @@ data class AppUiState(
     val directoryDialogError: String? = null,
     val tab: AppTab = AppTab.SCHEDULE,
     val loading: Boolean = false,
+    /** Secondary tabs whose deferred Wave 2 or tab-scoped refresh is currently in flight. */
+    val secondaryTabsLoading: Set<AppTab> = emptySet(),
+    /** Scoped load failures from deferred Wave 2 or tab-scoped refreshes, keyed by tab. */
+    val secondaryTabErrors: Map<AppTab, String> = emptyMap(),
     /**
      * The first load since the app opened, or since this phone connected (or came back from a
      * locked credential), is running; a start screen with nothing to show then shows the start-up
@@ -4955,6 +4959,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             recheckGroupLeaderScreenLock()
             val opened = previousTab != AppTab.FIELD_SERVICE || state.fieldService == null
             if (opened && state.groupMonthWantedOnPage()) refreshGroupFieldService()
+        }
+        if (
+            tab == AppTab.FIELD_SERVICE &&
+            state.session?.mode == DeviceMode.ADMIN &&
+            state.fieldService == null &&
+            canViewFieldService(scopes) &&
+            AppTab.FIELD_SERVICE !in state.secondaryTabsLoading
+        ) {
+            refreshGroupFieldService()
+        }
+        if (tab == AppTab.TERRITORIES && AppTab.TERRITORIES !in state.secondaryTabsLoading) {
+            val needsPortfolio = canViewTerritoryCards(scopes) && state.territories == null && state.territoryServant == null
+            if (needsPortfolio) refreshTerritoriesTab()
+        }
+        if (tab == AppTab.DIRECTORY && state.directory == null && canViewDirectory(scopes) && AppTab.DIRECTORY !in state.secondaryTabsLoading) {
+            refreshDirectoryTab()
+        }
+        if (tab == AppTab.EMERGENCY && state.emergency == null && canViewEmergency(scopes) && AppTab.EMERGENCY !in state.secondaryTabsLoading) {
+            refreshEmergencyTab()
+        }
+        if (tab == AppTab.HALL_DUTIES && state.hallDuties == null && AppTab.HALL_DUTIES !in state.secondaryTabsLoading) {
+            refreshHallDutiesTab()
         }
         if (tab == AppTab.CONNECT) refreshConnect()
         if (tab == AppTab.REQUESTS) refreshRequests()
@@ -12936,74 +12962,42 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val loadPlan = connectedLoadPlan(priorEffectiveScopes).let { plan ->
                         if (scheduleOnly) plan.afterScheduleEdit(withFieldService) else plan
                     }
+                    val wantSelfReports = if (!scheduleOnly && loadPlan.ownAssignments && reportPromptWanted()) {
+                        true
+                    } else {
+                        false
+                    }
+                    val wavePlan = adminStartupWavePlan(
+                        loadPlan = loadPlan,
+                        scheduleOnly = scheduleOnly,
+                        withFieldService = withFieldService,
+                        wantSelfReports = wantSelfReports,
+                    )
+                    if (!scheduleOnly) {
+                        jobs.cancel(ViewModelJobSlot.SECONDARY_LOAD)
+                    }
+                    // Wave 1: at most MAX_PARALLEL_REQUESTS (4) critical requests so Overview and
+                    // Schedule commit in one network round trip before secondary tabs settle.
                     val profileRequest = async { captureRequest { fetchProfile(session.deviceId) } }
-                    val scheduleRequest = if (loadPlan.schedule) {
+                    val scheduleRequest = if (wavePlan.wave1Schedule) {
                         async { captureRequest { fetchSchedule(session.deviceId, from, to, scheduleRead) } }
                     } else {
                         null
                     }
-                    val assignmentsRequest = if (loadPlan.ownAssignments) {
+                    val assignmentsRequest = if (wavePlan.wave1OwnAssignments) {
                         async { captureRequest { fetchOwnAssignments(session.deviceId, from, to) } }
                     } else {
                         null
                     }
                     // Among the first four, which go at once: the pinned notice's files come after it.
-                    val messagesRequest = if (scheduleOnly) {
-                        null
-                    } else {
+                    val messagesRequest = if (wavePlan.wave1Messages) {
                         async { captureRequest { messagesIfChanged(session.server) } }
-                    }
-                    val territoriesRequest = if (loadPlan.territoryCards) {
-                        async { captureRequest { api.territoryPortfolio() } }
                     } else {
                         null
                     }
                     val fieldServiceAsk = fieldServiceRequest(state, YearMonth.now())
-                    val fieldServiceRequest = if (loadPlan.fieldService) {
+                    val fieldServiceRequest = if (wavePlan.wave1FieldService) {
                         async { captureRequest { fetchFieldService(fieldServiceAsk.period) } }
-                    } else {
-                        null
-                    }
-                    val territoryRequestsRequest = if (loadPlan.territoryRequests) {
-                        async { captureRequest { api.territoryRequests() } }
-                    } else {
-                        null
-                    }
-                    val directoryRequest = if (loadPlan.directory) {
-                        async { captureRequest { api.directory() } }
-                    } else {
-                        null
-                    }
-                    val emergencyRequest = if (loadPlan.emergency) {
-                        async { captureRequest { api.emergencyFamilies() } }
-                    } else {
-                        null
-                    }
-                    val inboxTicket = inboxFeedOrder.ticket()
-                    val inboxRequest = if (!scheduleOnly && loadPlan.ownAssignments) {
-                        async { captureRequest { inboxIfChanged(session.server, session.deviceId) } }
-                    } else {
-                        null
-                    }
-                    val hallDutiesRequest = if (scheduleOnly) {
-                        null
-                    } else {
-                        async { captureRequest { api.hallDuties() } }
-                    }
-                    val territoryServantRequest = if (scheduleOnly) {
-                        null
-                    } else {
-                        async { captureRequest { api.territoryServant() } }
-                    }
-                    // Asked only when GET /me offers it, so other congregations send nothing extra.
-                    val personalTerritoriesRequest = if (!scheduleOnly && loadPlan.ownAssignments) {
-                        async { personalTerritoriesIfOffered(profileRequest.await()) }
-                    } else {
-                        null
-                    }
-                    // An administrator linked to a publisher gets the Overview's report card too.
-                    val selfReportsRequest = if (!scheduleOnly && loadPlan.ownAssignments && reportPromptWanted()) {
-                        async { captureRequest { api.selfReports() } }
                     } else {
                         null
                     }
@@ -13012,17 +13006,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     noteStartupMeter { it.copy(scheduleSettled = true) }
                     val assignmentsResult = assignmentsRequest?.await()
                     noteStartupMeter { it.copy(assignmentsSettled = true) }
-                    val territoriesResult = territoriesRequest?.await()
-                    val fieldServiceResult = fieldServiceRequest?.await()
-                    val territoryRequestsResult = territoryRequestsRequest?.await()
-                    val directoryResult = directoryRequest?.await()
-                    val emergencyResult = emergencyRequest?.await()
                     val messagesResult = messagesRequest?.await()
-                    val inboxResult = inboxRequest?.await()
-                    val hallDutiesResult = hallDutiesRequest?.await()
-                    val territoryServantResult = territoryServantRequest?.await()
-                    val personalTerritoriesResult = personalTerritoriesRequest?.await()
-                    val selfReportsResult = selfReportsRequest?.await()
+                    val fieldServiceResult = fieldServiceRequest?.await()
                     val remindersRead = readRemindersForLoad(session.deviceId, assignmentsResult)
                     val current = api.currentSession()
                     if (current == null) {
@@ -13050,13 +13035,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val territoriesPermitted = canViewTerritoryCards(effectiveScopes)
                     val fieldServicePermitted = canViewFieldService(effectiveScopes)
                     val territoryRequestsPermitted = canRequestTerritories(effectiveScopes)
-                    val territoryFailure = territoriesResult?.exceptionOrNull()
-                    val territoryAuthorizationLost = territoryFailure is ApiException &&
-                        (
-                            territoryFailure.status == 401 ||
-                                territoryFailure.status == 403 ||
-                                territoryFailure.status == 404
-                        )
                     val fieldServiceFailure = fieldServiceResult?.exceptionOrNull()
                     val fieldServiceAuthorizationLost = fieldServiceFailure is ApiException &&
                         (
@@ -13064,54 +13042,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 fieldServiceFailure.status == 403 ||
                                 fieldServiceFailure.status == 404
                         )
-                    val territoryRequestsFailure = territoryRequestsResult?.exceptionOrNull()
-                    val territoryRequestsAuthorizationLost = territoryRequestsFailure is ApiException &&
-                        (
-                            territoryRequestsFailure.status == 401 ||
-                                territoryRequestsFailure.status == 403 ||
-                                territoryRequestsFailure.status == 404
-                        )
                     val directoryPermitted = canViewDirectory(effectiveScopes)
                     val emergencyPermitted = canViewEmergency(effectiveScopes)
-                    val directoryFailure = directoryResult?.exceptionOrNull()
-                    val directoryAuthorizationLost = directoryFailure is ApiException &&
-                        (
-                            directoryFailure.status == 401 ||
-                                directoryFailure.status == 403 ||
-                                directoryFailure.status == 404
-                        )
-                    val emergencyFailure = emergencyResult?.exceptionOrNull()
-                    val emergencyAuthorizationLost = emergencyFailure is ApiException &&
-                        (
-                            emergencyFailure.status == 401 ||
-                                emergencyFailure.status == 403 ||
-                                emergencyFailure.status == 404
-                        )
-                    val loadedTerritories = territoriesResult?.getOrNull()
-                        ?.takeIf { territoriesPermitted }
-                    val detailStillAllocated = territoryDetailStillAllocated(
-                        portfolio = loadedTerritories,
-                        detail = state.territoryDetail,
-                    )
-                    val territoryServant = loadedTerritoryServant(territoryServantResult, servantGeneration)
-                    val cardRequestsResult = if (territoryServant != null) territoryServantResult else territoryRequestsResult
-                    val personalTerritories = loadedPersonalTerritories(personalTerritoriesResult, personalGeneration)
-                    // A territory servant's open card stays while it is still in the servant's list.
                     val openPersonalId = state.territoryDetail?.territoryId
                     val personalDetailKept = openPersonalId != null &&
-                        personalTerritories?.cards?.any { it.territoryId == openPersonalId } == true
+                        state.personalTerritories?.cards?.any { it.territoryId == openPersonalId } == true
                     val territoryDetailKept = when {
-                        territoryServant != null -> territoryDetailStillAllocated(territoryServant.portfolio, state.territoryDetail)
+                        state.territoryServant != null -> territoryDetailStillAllocated(state.territoryServant!!.portfolio, state.territoryDetail)
                         personalDetailKept -> true
-                        else -> territoriesPermitted &&
-                            !territoryAuthorizationLost &&
-                            !(territoriesResult?.isSuccess == true && !detailStillAllocated)
+                        else -> territoriesPermitted
                     }
                     if (!territoryDetailKept) {
                         disposeTerritoryDetail(cancelRequest = true)
-                    }
-                    if (territoryServant == null) {
-                        jobs.cancel(ViewModelJobSlot.TERRITORY_RECORD)
                     }
 
                     // A load sent later, after a choice say, is shown already: this one's schedule and
@@ -13130,11 +13072,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         } ?: assignments
                     }
                     val firstFailure = listOf(
-                        territoryFailure,
-                        territoryRequestsFailure,
                         fieldServiceFailure,
-                        directoryFailure,
-                        emergencyFailure,
                         assignmentsResult?.exceptionOrNull().takeUnless { olderAssignments },
                         scheduleResult?.exceptionOrNull().takeUnless { olderSchedule },
                         profileResult.exceptionOrNull(),
@@ -13143,32 +13081,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val loadedMessages = messagesResult?.getOrNull()
                     val noticesMissing = noticesMissingAfterLoad(state.noticesMissing, messagesResult)
                     if (loadedMessages != null) messagesReadStartedAt = loadStartedAt
-                    // The hall cleaning plan is extra too, and an older plugin has none.
-                    val hallDuties = hallDutiesAfterLoad(state.hallDuties, hallDutiesResult)
                     val scheduleAfterLoad = when {
                         !schedulePermitted -> null
                         loadedSchedule != null -> loadedSchedule
                         else -> state.schedule
                     }
-                    // As withFullLoadFieldService keeps it below: it says whether a phone without a schedule arranges meetings.
+                    // Keep existing secondary state between Wave 1 and Wave 2 unless scope was revoked.
                     val fieldServiceAfterLoad = when {
                         !fieldServicePermitted || fieldServiceAuthorizationLost -> null
                         else -> fieldServiceResult?.getOrNull() ?: state.fieldService
                     }
-                    val emergencyAfterLoad = when {
-                        !emergencyPermitted || emergencyAuthorizationLost -> null
-                        else -> emergencyResult?.getOrNull() ?: state.emergency
-                    }
+                    val emergencyAfterWave1 = if (emergencyPermitted) state.emergency else null
                     val available = availableTabs(
                         effectiveScopes,
                         loadedMessages?.canSend ?: state.canSendMessages(),
                         current.mode == DeviceMode.ADMIN,
-                        canPlanHallDuties = hallDuties?.canEdit == true,
+                        canPlanHallDuties = state.hallDuties?.canEdit == true,
                         // Without this a reload hid the Coordinator's or Secretary's connect links.
                         canManageConnectLinks = current.mode == DeviceMode.ADMIN &&
                             (loadedProfile ?: state.profile)?.appRole in CONNECT_LINK_ROLES,
-                        isTerritoryServant = territoryServant != null,
-                        hasPersonalTerritories = personalTerritories != null,
+                        isTerritoryServant = state.territoryServant != null,
+                        hasPersonalTerritories = state.personalTerritories != null,
                         canUsePublicWitnessing = (loadedProfile ?: state.profile)?.publicWitnessing == true,
                         canUseMaintenance = (loadedProfile ?: state.profile)?.maintenance == true,
                         // Requests stays while WordPress still sends this phone notices with the
@@ -13203,9 +13136,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         canReadNotices = loadedMessages != null ||
                             state.copy(noticesMissing = noticesMissing).canReadNotices(effectiveScopes),
                         // Without this a reload moved the account off Families.
-                        canManageFamilies = emergencyAfterLoad?.canManageEmergency == true,
+                        canManageFamilies = emergencyAfterWave1?.canManageEmergency == true,
                     )
                     val nextProfile = loadedProfile ?: state.profile
+                    val wave2Tabs = if (wavePlan.hasWave2) wavePlan.wave2Tabs else emptySet()
                     state = state.withAttendanceFor(
                         administrator = current.mode == DeviceMode.ADMIN,
                         scopes = effectiveScopes,
@@ -13233,57 +13167,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                                 contextualAssignmentsResult.getOrNull()
                             else -> state.ownAssignments.afterFailedRead(loadedProfile)
                         },
-                        territories = when {
-                            !territoriesPermitted || territoryAuthorizationLost -> null
-                            territoriesResult?.isSuccess == true -> loadedTerritories
-                            else -> state.territories
-                        },
-                        territoryRequests = when {
-                            !territoryRequestsPermitted || territoryRequestsAuthorizationLost -> null
-                            territoryRequestsResult?.isSuccess == true ->
-                                territoryRequestsResult.getOrNull()?.requests
-                            else -> state.territoryRequests
-                        },
-                        territoryRequestCards = when {
-                            !territoryRequestsPermitted || territoryRequestsAuthorizationLost -> null
-                            territoryRequestsResult?.isSuccess == true ->
-                                territoryRequestsResult.getOrNull()?.cards
-                            else -> state.territoryRequestCards
-                        },
-                        directory = when {
-                            !directoryPermitted || directoryAuthorizationLost -> null
-                            directoryResult?.isSuccess == true ->
-                                directoryResult.getOrNull()
-                            else -> state.directory
-                        },
-                        emergency = emergencyAfterLoad,
-                        emergencyManage = if (emergencyAfterLoad?.canManageEmergency == true) {
+                        territories = state.territories.takeIf { territoriesPermitted },
+                        territoryRequests = state.territoryRequests.takeIf { territoryRequestsPermitted },
+                        territoryRequestCards = state.territoryRequestCards.takeIf { territoryRequestsPermitted },
+                        directory = state.directory.takeIf { directoryPermitted },
+                        emergency = emergencyAfterWave1,
+                        emergencyManage = if (emergencyAfterWave1?.canManageEmergency == true) {
                             state.emergencyManage
                         } else {
                             EmergencyManageUiState()
                         },
                         families = state.families.takeIf { AppTab.FAMILIES in available },
                         territoryDetail = state.territoryDetail.takeIf { territoryDetailKept },
-                        territoryServant = territoryServant,
-                        // A schedule edit's reload does not ask, so it leaves this as it was.
-                        territoryServantUnanswered = if (scheduleOnly) {
-                            state.territoryServantUnanswered
-                        } else {
-                            territoryServantUnanswered(territoryServantResult)
-                        },
-                        cardRequests = state.cardRequests.afterLoad(read = cardRequestsResult?.isSuccess == true),
-                        personalTerritories = personalTerritories,
-                        territoryRecord = state.territoryRecord.takeIf { territoryServant != null },
-                        selfReports = selfReportsAfterLoad(
-                            state.selfReports,
-                            selfReportsResult,
-                            canSendOwnReports(effectiveScopes),
-                        ),
-                        hallDuties = hallDuties,
-                        editingHallWeek = state.editingHallWeek.takeIf { week ->
-                            hallDuties?.canEdit == true && hallDuties.weeks.any { it.weekStart == week }
-                        },
-                        hallDutyFill = state.hallDutyFill.takeIf { hallDuties?.canEdit == true },
                         editingPublicTalkId = state.editingPublicTalkId.takeIf { id ->
                             scheduleAfterLoad?.canManagePublicTalks == true &&
                                 scheduleAfterLoad.publicTalks.any { it.id == id }
@@ -13315,6 +13210,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             ?: defaultTab(effectiveScopes, administrator = current.mode == DeviceMode.ADMIN),
                         loading = false,
                         startupLoad = false,
+                        fieldServiceLoading = if (wavePlan.wave2FieldService) true else state.fieldServiceLoading,
+                        secondaryTabsLoading = state.secondaryTabsLoading + wave2Tabs,
+                        secondaryTabErrors = state.secondaryTabErrors - wave2Tabs,
                         pairing = false,
                         error = if (keepError) {
                             state.error
@@ -13347,17 +13245,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     ).withNumbersRead(
                         *numbersLoaded(
                             schedule = scheduleLoaded,
-                            hallCleaning = hallDutiesResult?.isSuccess == true,
-                            // A servant's list that was changed or read meanwhile is newer than this load's.
-                            cardRequests = cardRequestsResult?.isSuccess == true &&
-                                (territoryServant == null || territoryServantGeneration == servantGeneration),
+                            hallCleaning = false,
+                            cardRequests = false,
                         ),
                         sent = sent,
                     ).withNumbersMissed(
                         AdminNumber.SCHEDULE to scheduleResult?.takeUnless { olderSchedule },
-                        AdminNumber.HALL_CLEANING to hallDutiesResult,
-                        AdminNumber.CARD_REQUESTS to
-                            (territoryServantResult?.takeIf(::territoryServantUnanswered) ?: cardRequestsResult),
                         AdminNumber.NOTICE_BOARD to messagesResult,
                     ).withValidatedTerritoryDialog().withValidatedDirectoryDialog()
                     if (!(fieldServicePermitted && !fieldServiceAuthorizationLost)) {
@@ -13371,7 +13264,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         state = state.withGroupReportsRead(sent).withoutOldReminders(System.currentTimeMillis())
                     }
                     loadedMessages?.let { showMessages(current.deviceId, it, sent) }
-                    inboxResult?.getOrNull()?.let { showInbox(current.deviceId, it, inboxTicket) }
                     // Connect opened before the profile said this phone makes connect links.
                     if (state.connectLinksStillToLoad()) refreshConnectLinks()
                     if (state.attendanceStillToLoad(attendanceWeek(), LocalDate.now())) loadAttendanceMonths(force = false)
@@ -13399,14 +13291,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     if (shiftsChanged && assignmentsPermitted) viewModelScope.launch { rereadOwnAssignments(session) }
-                    syncReportReminderAfterLoad(current.deviceId, selfReportsResult, remindersRead?.accessState)
                     if (state.session?.deviceId != current.deviceId) return@coroutineScope
-                    if (!scheduleOnly) {
-                        syncOfflineMaps(
-                            deviceId = current.deviceId,
-                            territoriesPermitted = territoriesPermitted && !territoryAuthorizationLost,
-                            loadedTerritories = loadedTerritories.takeIf { territoriesResult?.isSuccess == true },
-                        )
+                    // Wave 2: non-blocking secondary tab load after Wave 1 commits.
+                    if (wavePlan.hasWave2) {
+                        val secondaryJob = viewModelScope.launch {
+                            loadAdminSecondaryData(
+                                session = current,
+                                loadPlan = loadPlan,
+                                scheduleOnly = scheduleOnly,
+                                fieldServiceAsk = fieldServiceAsk,
+                                wavePlan = wavePlan,
+                                profileResult = profileResult,
+                                servantGeneration = servantGeneration,
+                                personalGeneration = personalGeneration,
+                                sent = sent,
+                                automatic = automatic,
+                                remindersAccessState = remindersRead?.accessState,
+                            )
+                        }
+                        jobs.replace(ViewModelJobSlot.SECONDARY_LOAD, secondaryJob)
                     }
                 }
             }
@@ -13428,6 +13331,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     session = current.toAppSession(),
                     loading = false,
                     startupLoad = false,
+                    secondaryTabsLoading = emptySet(),
                     pairing = false,
                     error = error.takeUnless { it is IOException }?.let { loadFailureMessage(it, automatic) },
                     offlineMessage = (error as? IOException)?.let { loadFailureMessage(it, automatic) },
@@ -13438,6 +13342,587 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (current != null && state.session != null) {
                 syncOfflineMaps(current.deviceId, canViewTerritoryCards(current.scopes), loadedTerritories = null)
+            }
+        }
+    }
+
+    /**
+     * Wave 2 of an administrator load: fetches secondary tabs and background feeds without
+     * blocking Wave 1's Overview/Schedule commit. Failures stay scoped to their own tabs and
+     * never disturb primary screens or active user edits.
+     */
+    private suspend fun loadAdminSecondaryData(
+        session: MobileSession,
+        loadPlan: ConnectedLoadPlan,
+        scheduleOnly: Boolean,
+        fieldServiceAsk: FieldServiceRequest,
+        wavePlan: StartupWavePlan,
+        profileResult: Result<DeviceProfile>,
+        servantGeneration: Long,
+        personalGeneration: Long,
+        sent: Int,
+        automatic: Boolean,
+        remindersAccessState: BackgroundCredentialAccessState?,
+    ) {
+        val wave2Tabs = wavePlan.wave2Tabs
+        try {
+            coroutineScope {
+                val territoriesRequest = if (wavePlan.wave2Territories) {
+                    async { captureRequest { api.territoryPortfolio() } }
+                } else {
+                    null
+                }
+                val fieldServiceRequest = if (wavePlan.wave2FieldService) {
+                    async { captureRequest { fetchFieldService(fieldServiceAsk.period) } }
+                } else {
+                    null
+                }
+                val territoryRequestsRequest = if (wavePlan.wave2TerritoryRequests) {
+                    async { captureRequest { api.territoryRequests() } }
+                } else {
+                    null
+                }
+                val directoryRequest = if (wavePlan.wave2Directory) {
+                    async { captureRequest { api.directory() } }
+                } else {
+                    null
+                }
+                val emergencyRequest = if (wavePlan.wave2Emergency) {
+                    async { captureRequest { api.emergencyFamilies() } }
+                } else {
+                    null
+                }
+                val inboxTicket = inboxFeedOrder.ticket()
+                val inboxRequest = if (!scheduleOnly && loadPlan.ownAssignments) {
+                    async { captureRequest { inboxIfChanged(session.server, session.deviceId) } }
+                } else {
+                    null
+                }
+                val hallDutiesRequest = if (wavePlan.wave2HallDuties) {
+                    async { captureRequest { api.hallDuties() } }
+                } else {
+                    null
+                }
+                val territoryServantRequest = if (wavePlan.wave2TerritoryServant) {
+                    async { captureRequest { api.territoryServant() } }
+                } else {
+                    null
+                }
+                val personalTerritoriesRequest = if (wavePlan.wave2PersonalTerritories) {
+                    async { personalTerritoriesIfOffered(profileResult) }
+                } else {
+                    null
+                }
+                val selfReportsRequest = if (wavePlan.wave2SelfReports) {
+                    async { captureRequest { api.selfReports() } }
+                } else {
+                    null
+                }
+                val territoriesResult = territoriesRequest?.await()
+                val fieldServiceResult = fieldServiceRequest?.await()
+                val territoryRequestsResult = territoryRequestsRequest?.await()
+                val directoryResult = directoryRequest?.await()
+                val emergencyResult = emergencyRequest?.await()
+                val inboxResult = inboxRequest?.await()
+                val hallDutiesResult = hallDutiesRequest?.await()
+                val territoryServantResult = territoryServantRequest?.await()
+                val personalTerritoriesResult = personalTerritoriesRequest?.await()
+                val selfReportsResult = selfReportsRequest?.await()
+
+                val current = api.currentSession()
+                if (current == null) {
+                    disposeTerritoryDetail(cancelRequest = true)
+                    clearConnectionLocalData()
+                    state = AppUiState(
+                        textScale = state.textScale,
+                        error = api.startupRecoveryError?.userMessage
+                            ?: MOBILE_PAIRING_REQUIRED_MESSAGE,
+                    )
+                    return@coroutineScope
+                }
+                if (current.deviceId != session.deviceId) return@coroutineScope
+                if (adminAccess.blocksOnceAsked(session.mode)) return@coroutineScope
+
+                val effectiveScopes = state.profile?.scopes ?: current.scopes
+                val territoriesPermitted = canViewTerritoryCards(effectiveScopes)
+                val fieldServicePermitted = canViewFieldService(effectiveScopes)
+                val territoryRequestsPermitted = canRequestTerritories(effectiveScopes)
+                val directoryPermitted = canViewDirectory(effectiveScopes)
+                val emergencyPermitted = canViewEmergency(effectiveScopes)
+                val territoryFailure = territoriesResult?.exceptionOrNull()
+                val territoryAuthorizationLost = territoryFailure is ApiException &&
+                    (
+                        territoryFailure.status == 401 ||
+                            territoryFailure.status == 403 ||
+                            territoryFailure.status == 404
+                    )
+                val fieldServiceFailure = fieldServiceResult?.exceptionOrNull()
+                val fieldServiceAuthorizationLost = fieldServiceFailure is ApiException &&
+                    (
+                        fieldServiceFailure.status == 401 ||
+                            fieldServiceFailure.status == 403 ||
+                            fieldServiceFailure.status == 404
+                    )
+                val territoryRequestsFailure = territoryRequestsResult?.exceptionOrNull()
+                val territoryRequestsAuthorizationLost = territoryRequestsFailure is ApiException &&
+                    (
+                        territoryRequestsFailure.status == 401 ||
+                            territoryRequestsFailure.status == 403 ||
+                            territoryRequestsFailure.status == 404
+                    )
+                val directoryFailure = directoryResult?.exceptionOrNull()
+                val directoryAuthorizationLost = directoryFailure is ApiException &&
+                    (
+                        directoryFailure.status == 401 ||
+                            directoryFailure.status == 403 ||
+                            directoryFailure.status == 404
+                    )
+                val emergencyFailure = emergencyResult?.exceptionOrNull()
+                val emergencyAuthorizationLost = emergencyFailure is ApiException &&
+                    (
+                        emergencyFailure.status == 401 ||
+                            emergencyFailure.status == 403 ||
+                            emergencyFailure.status == 404
+                    )
+                val loadedTerritories = territoriesResult?.getOrNull()
+                    ?.takeIf { territoriesPermitted }
+                val detailStillAllocated = territoryDetailStillAllocated(
+                    portfolio = loadedTerritories,
+                    detail = state.territoryDetail,
+                )
+                val territoryServant = loadedTerritoryServant(territoryServantResult, servantGeneration)
+                val cardRequestsResult = if (territoryServant != null) territoryServantResult else territoryRequestsResult
+                val personalTerritories = loadedPersonalTerritories(personalTerritoriesResult, personalGeneration)
+                val openPersonalId = state.territoryDetail?.territoryId
+                val personalDetailKept = openPersonalId != null &&
+                    personalTerritories?.cards?.any { it.territoryId == openPersonalId } == true
+                val territoryDetailKept = when {
+                    territoryServant != null -> territoryDetailStillAllocated(territoryServant.portfolio, state.territoryDetail)
+                    personalDetailKept -> true
+                    else -> territoriesPermitted &&
+                        !territoryAuthorizationLost &&
+                        !(territoriesResult?.isSuccess == true && !detailStillAllocated)
+                }
+                if (!territoryDetailKept) {
+                    disposeTerritoryDetail(cancelRequest = true)
+                }
+                if (territoryServant == null) {
+                    jobs.cancel(ViewModelJobSlot.TERRITORY_RECORD)
+                }
+                val hallDuties = hallDutiesAfterLoad(state.hallDuties, hallDutiesResult)
+                val scheduleAfterLoad = state.schedule
+                val currentMonth = YearMonth.now()
+                val fieldServicePeriodUnchanged =
+                    fieldServiceRequest(state, currentMonth).period == fieldServiceAsk.period
+                val effectiveFieldServiceResult = fieldServiceResult.takeIf { fieldServicePeriodUnchanged }
+                val fieldServiceAfterLoad = when {
+                    !fieldServicePermitted || fieldServiceAuthorizationLost -> null
+                    else -> effectiveFieldServiceResult?.getOrNull() ?: state.fieldService
+                }
+                val emergencyAfterLoad = when {
+                    !emergencyPermitted || emergencyAuthorizationLost -> null
+                    else -> emergencyResult?.getOrNull() ?: state.emergency
+                }
+                val available = availableTabs(
+                    effectiveScopes,
+                    state.canSendMessages(),
+                    current.mode == DeviceMode.ADMIN,
+                    canPlanHallDuties = hallDuties?.canEdit == true,
+                    canManageConnectLinks = current.mode == DeviceMode.ADMIN &&
+                        state.profile?.appRole in CONNECT_LINK_ROLES,
+                    isTerritoryServant = territoryServant != null,
+                    hasPersonalTerritories = personalTerritories != null,
+                    canUsePublicWitnessing = state.profile?.publicWitnessing == true,
+                    canUseMaintenance = state.profile?.maintenance == true,
+                    canSeeRequests = requestsShownAfterLoad(
+                        administrator = current.mode == DeviceMode.ADMIN,
+                        scopes = effectiveScopes,
+                        schedule = scheduleAfterLoad,
+                        profile = state.profile,
+                        overview = state.adminOverview,
+                    ),
+                    canManageConnections = current.mode == DeviceMode.ADMIN,
+                    canManageFieldServiceMeetings = current.mode == DeviceMode.ADMIN &&
+                        (
+                            scheduleAfterLoad?.canManageFieldServiceMeetings == true ||
+                                fieldServiceAfterLoad?.canManageFieldServiceMeetings == true
+                            ),
+                    canManageShepherding = shepherdingAccess(
+                        administrator = current.mode == DeviceMode.ADMIN,
+                        profileSays = state.profile?.canManageShepherding == true,
+                        scheduleSays = scheduleAfterLoad?.canManageShepherding == true,
+                        deviceSecure = state.deviceSecure,
+                    ) != ShepherdingAccess.NONE,
+                    canManageGroupVisits = current.mode == DeviceMode.ADMIN && scheduleAfterLoad?.canManageGroupVisits == true,
+                    canViewAttendance = state.profile.opensAttendance(),
+                    canManageSpecialEvents = current.mode == DeviceMode.ADMIN && scheduleAfterLoad?.canManageSpecialEvents == true,
+                    canReadNotices = state.canReadNotices(effectiveScopes),
+                    canManageFamilies = emergencyAfterLoad?.canManageEmergency == true,
+                )
+                val tabErrorUpdates = buildMap<AppTab, String?> {
+                    if (territoriesResult != null || territoryRequestsResult != null) {
+                        val failure = territoryFailure.takeUnless { territoryAuthorizationLost }
+                            ?: territoryRequestsFailure.takeUnless { territoryRequestsAuthorizationLost }
+                        put(AppTab.TERRITORIES, failure?.let { loadFailureMessage(it, automatic) })
+                    }
+                    if (effectiveFieldServiceResult != null) {
+                        val failure = fieldServiceFailure.takeUnless { fieldServiceAuthorizationLost }
+                        put(AppTab.FIELD_SERVICE, failure?.let { loadFailureMessage(it, automatic) })
+                    }
+                    if (directoryResult != null) {
+                        val failure = directoryFailure.takeUnless { directoryAuthorizationLost }
+                        put(AppTab.DIRECTORY, failure?.let { loadFailureMessage(it, automatic) })
+                    }
+                    if (emergencyResult != null) {
+                        val failure = emergencyFailure.takeUnless { emergencyAuthorizationLost }
+                        put(AppTab.EMERGENCY, failure?.let { loadFailureMessage(it, automatic) })
+                    }
+                    if (hallDutiesResult != null) {
+                        val hallFailure = hallDutiesResult.exceptionOrNull()
+                            ?.takeUnless { it is ApiException && it.status == 404 }
+                        put(AppTab.HALL_DUTIES, hallFailure?.let { loadFailureMessage(it, automatic) })
+                    }
+                }
+                state = state.copy(
+                    territories = when {
+                        !territoriesPermitted || territoryAuthorizationLost -> null
+                        territoriesResult?.isSuccess == true -> loadedTerritories
+                        else -> state.territories
+                    },
+                    territoryRequests = when {
+                        !territoryRequestsPermitted || territoryRequestsAuthorizationLost -> null
+                        territoryRequestsResult?.isSuccess == true ->
+                            territoryRequestsResult.getOrNull()?.requests
+                        else -> state.territoryRequests
+                    },
+                    territoryRequestCards = when {
+                        !territoryRequestsPermitted || territoryRequestsAuthorizationLost -> null
+                        territoryRequestsResult?.isSuccess == true ->
+                            territoryRequestsResult.getOrNull()?.cards
+                        else -> state.territoryRequestCards
+                    },
+                    directory = when {
+                        !directoryPermitted || directoryAuthorizationLost -> null
+                        directoryResult?.isSuccess == true ->
+                            directoryResult.getOrNull()
+                        else -> state.directory
+                    },
+                    emergency = emergencyAfterLoad,
+                    emergencyManage = if (emergencyAfterLoad?.canManageEmergency == true) {
+                        state.emergencyManage
+                    } else {
+                        EmergencyManageUiState()
+                    },
+                    families = state.families.takeIf { AppTab.FAMILIES in available },
+                    territoryDetail = state.territoryDetail.takeIf { territoryDetailKept },
+                    territoryServant = territoryServant,
+                    territoryServantUnanswered = territoryServantUnanswered(territoryServantResult),
+                    cardRequests = state.cardRequests.afterLoad(read = cardRequestsResult?.isSuccess == true),
+                    personalTerritories = personalTerritories,
+                    territoryRecord = state.territoryRecord.takeIf { territoryServant != null },
+                    selfReports = selfReportsAfterLoad(
+                        state.selfReports,
+                        selfReportsResult,
+                        canSendOwnReports(effectiveScopes),
+                    ),
+                    hallDuties = hallDuties,
+                    editingHallWeek = state.editingHallWeek.takeIf { week ->
+                        hallDuties?.canEdit == true && hallDuties.weeks.any { it.weekStart == week }
+                    },
+                    hallDutyFill = state.hallDutyFill.takeIf { hallDuties?.canEdit == true },
+                    fieldServiceMeetings = state.fieldServiceMeetings.takeIf { AppTab.FIELD_SERVICE_MEETINGS in available },
+                    tab = resolveSecondaryWaveTab(
+                        currentTab = state.tab,
+                        available = available,
+                        scopes = effectiveScopes,
+                        administrator = current.mode == DeviceMode.ADMIN,
+                    ),
+                    fieldServiceLoading = if (wavePlan.wave2FieldService) false else state.fieldServiceLoading,
+                    secondaryTabsLoading = state.secondaryTabsLoading - wave2Tabs,
+                    secondaryTabErrors = mergeSecondaryTabErrors(state.secondaryTabErrors, tabErrorUpdates),
+                ).withFullLoadFieldService(
+                    allowed = fieldServicePermitted && !fieldServiceAuthorizationLost,
+                    answer = effectiveFieldServiceResult,
+                    picked = fieldServiceAsk.picked,
+                    drafts = fieldServiceDraftState,
+                ).withNumbersRead(
+                    *numbersLoaded(
+                        schedule = false,
+                        hallCleaning = hallDutiesResult?.isSuccess == true,
+                        // A servant's list that was changed or read meanwhile is newer than this load's.
+                        cardRequests = cardRequestsResult?.isSuccess == true &&
+                            (territoryServant == null || territoryServantGeneration == servantGeneration),
+                    ),
+                    sent = sent,
+                ).withNumbersMissed(
+                    AdminNumber.HALL_CLEANING to hallDutiesResult,
+                    AdminNumber.CARD_REQUESTS to
+                        (territoryServantResult?.takeIf(::territoryServantUnanswered) ?: cardRequestsResult),
+                ).withValidatedTerritoryDialog().withValidatedDirectoryDialog()
+                if (!(fieldServicePermitted && !fieldServiceAuthorizationLost)) {
+                    if (fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
+                } else {
+                    effectiveFieldServiceResult?.getOrNull()?.let { fieldServiceDraftState = fieldServiceDraftState.prunedFor(it) }
+                }
+                if (effectiveFieldServiceResult?.isSuccess == true) {
+                    state = state.withGroupReportsRead(sent).withoutOldReminders(System.currentTimeMillis())
+                }
+                inboxResult?.getOrNull()?.let { showInbox(current.deviceId, it, inboxTicket) }
+                if (state.tab == AppTab.FAMILIES && AppTab.FAMILIES in available && state.families == null) {
+                    refreshFamilies()
+                }
+                syncReportReminderAfterLoad(current.deviceId, selfReportsResult, remindersAccessState)
+                if (state.session?.deviceId != current.deviceId) return@coroutineScope
+                syncOfflineMaps(
+                    deviceId = current.deviceId,
+                    territoriesPermitted = territoriesPermitted && !territoryAuthorizationLost,
+                    loadedTerritories = loadedTerritories.takeIf { territoriesResult?.isSuccess == true },
+                )
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } finally {
+            if (state.session?.deviceId == session.deviceId && (wave2Tabs.any { it in state.secondaryTabsLoading } || (wavePlan.wave2FieldService && state.fieldServiceLoading))) {
+                state = state.copy(
+                    fieldServiceLoading = if (wavePlan.wave2FieldService) false else state.fieldServiceLoading,
+                    secondaryTabsLoading = state.secondaryTabsLoading - wave2Tabs,
+                )
+            }
+        }
+    }
+
+    /** Loads territory portfolio/requests/servant on demand when Territories opens before Wave 2 settles. */
+    private fun refreshTerritoriesTab() {
+        val session = api.currentSession() ?: return
+        if (blockInsecureAdminAccess(session.mode)) return
+        if (state.loading || AppTab.TERRITORIES in state.secondaryTabsLoading) return
+        val scopes = state.effectiveScopes()
+        val servantGeneration = territoryServantGeneration
+        val personalGeneration = personalTerritoriesGeneration
+        val sent = state.adminOverview.changes
+        state = state.copy(
+            secondaryTabsLoading = state.secondaryTabsLoading + AppTab.TERRITORIES,
+            secondaryTabErrors = state.secondaryTabErrors - AppTab.TERRITORIES,
+        )
+        viewModelScope.launch {
+            try {
+                coroutineScope {
+                    val territoriesRequest = if (canViewTerritoryCards(scopes)) {
+                        async { captureRequest { api.territoryPortfolio() } }
+                    } else {
+                        null
+                    }
+                    val requestsRequest = if (canRequestTerritories(scopes)) {
+                        async { captureRequest { api.territoryRequests() } }
+                    } else {
+                        null
+                    }
+                    val servantRequest = async { captureRequest { api.territoryServant() } }
+                    val territoriesResult = territoriesRequest?.await()
+                    val requestsResult = requestsRequest?.await()
+                    val servantResult = servantRequest.await()
+                    val current = api.currentSession()
+                    if (current == null || current.deviceId != session.deviceId) return@coroutineScope
+                    if (adminAccess.blocksOnceAsked(session.mode)) return@coroutineScope
+                    val effectiveScopes = state.profile?.scopes ?: current.scopes
+                    val permitted = canViewTerritoryCards(effectiveScopes)
+                    val requestsPermitted = canRequestTerritories(effectiveScopes)
+                    val failure = territoriesResult?.exceptionOrNull()
+                    val authLost = failure is ApiException && (failure.status == 401 || failure.status == 403 || failure.status == 404)
+                    val reqFailure = requestsResult?.exceptionOrNull()
+                    val reqAuthLost = reqFailure is ApiException && (reqFailure.status == 401 || reqFailure.status == 403 || reqFailure.status == 404)
+                    val loadedTerritories = territoriesResult?.getOrNull()?.takeIf { permitted }
+                    val territoryServant = loadedTerritoryServant(servantResult, servantGeneration)
+                    val cardRequestsResult = if (territoryServant != null) servantResult else requestsResult
+                    val personalTerritories = state.personalTerritories
+                    val openPersonalId = state.territoryDetail?.territoryId
+                    val personalDetailKept = openPersonalId != null &&
+                        personalTerritories?.cards?.any { it.territoryId == openPersonalId } == true
+                    val detailStillAllocated = territoryDetailStillAllocated(loadedTerritories, state.territoryDetail)
+                    val territoryDetailKept = when {
+                        territoryServant != null -> territoryDetailStillAllocated(territoryServant.portfolio, state.territoryDetail)
+                        personalDetailKept -> true
+                        else -> permitted && !authLost && !(territoriesResult?.isSuccess == true && !detailStillAllocated)
+                    }
+                    if (!territoryDetailKept) disposeTerritoryDetail(cancelRequest = true)
+                    if (territoryServant == null) jobs.cancel(ViewModelJobSlot.TERRITORY_RECORD)
+                    val tabError = (failure.takeUnless { authLost } ?: reqFailure.takeUnless { reqAuthLost })
+                        ?.let { loadFailureMessage(it, automatic = false) }
+                    val keepPersonal = personalTerritories.takeIf { personalTerritoriesGeneration == personalGeneration }
+                        ?: state.personalTerritories
+                    state = state.copy(
+                        territories = when {
+                            !permitted || authLost -> null
+                            territoriesResult?.isSuccess == true -> loadedTerritories
+                            else -> state.territories
+                        },
+                        territoryRequests = when {
+                            !requestsPermitted || reqAuthLost -> null
+                            requestsResult?.isSuccess == true -> requestsResult.getOrNull()?.requests
+                            else -> state.territoryRequests
+                        },
+                        territoryRequestCards = when {
+                            !requestsPermitted || reqAuthLost -> null
+                            requestsResult?.isSuccess == true -> requestsResult.getOrNull()?.cards
+                            else -> state.territoryRequestCards
+                        },
+                        territoryDetail = state.territoryDetail.takeIf { territoryDetailKept },
+                        territoryServant = territoryServant,
+                        territoryServantUnanswered = territoryServantUnanswered(servantResult),
+                        cardRequests = state.cardRequests.afterLoad(read = cardRequestsResult?.isSuccess == true),
+                        personalTerritories = keepPersonal,
+                        territoryRecord = state.territoryRecord.takeIf { territoryServant != null },
+                        secondaryTabsLoading = state.secondaryTabsLoading - AppTab.TERRITORIES,
+                        secondaryTabErrors = mergeSecondaryTabErrors(
+                            state.secondaryTabErrors,
+                            mapOf(AppTab.TERRITORIES to tabError),
+                        ),
+                    ).withNumbersRead(
+                        *numbersLoaded(
+                            schedule = false,
+                            hallCleaning = false,
+                            cardRequests = cardRequestsResult?.isSuccess == true &&
+                                (territoryServant == null || territoryServantGeneration == servantGeneration),
+                        ),
+                        sent = sent,
+                    ).withValidatedTerritoryDialog()
+                }
+            } finally {
+                if (state.session?.deviceId == session.deviceId && AppTab.TERRITORIES in state.secondaryTabsLoading) {
+                    state = state.copy(secondaryTabsLoading = state.secondaryTabsLoading - AppTab.TERRITORIES)
+                }
+            }
+        }
+    }
+
+    /** Loads the publisher directory on demand when Directory opens before Wave 2 settles. */
+    private fun refreshDirectoryTab() {
+        val session = api.currentSession() ?: return
+        if (blockInsecureAdminAccess(session.mode)) return
+        if (state.loading || AppTab.DIRECTORY in state.secondaryTabsLoading) return
+        if (!canViewDirectory(state.effectiveScopes())) return
+        state = state.copy(
+            secondaryTabsLoading = state.secondaryTabsLoading + AppTab.DIRECTORY,
+            secondaryTabErrors = state.secondaryTabErrors - AppTab.DIRECTORY,
+        )
+        viewModelScope.launch {
+            try {
+                val result = captureRequest { api.directory() }
+                val current = api.currentSession()
+                if (current == null || current.deviceId != session.deviceId) return@launch
+                if (adminAccess.blocksOnceAsked(session.mode)) return@launch
+                val permitted = canViewDirectory(state.profile?.scopes ?: current.scopes)
+                val failure = result.exceptionOrNull()
+                val authLost = failure is ApiException && (failure.status == 401 || failure.status == 403 || failure.status == 404)
+                val tabError = failure.takeUnless { authLost }?.let { loadFailureMessage(it, automatic = false) }
+                state = state.copy(
+                    directory = when {
+                        !permitted || authLost -> null
+                        result.isSuccess -> result.getOrNull()
+                        else -> state.directory
+                    },
+                    secondaryTabsLoading = state.secondaryTabsLoading - AppTab.DIRECTORY,
+                    secondaryTabErrors = mergeSecondaryTabErrors(
+                        state.secondaryTabErrors,
+                        mapOf(AppTab.DIRECTORY to tabError),
+                    ),
+                ).withValidatedDirectoryDialog()
+            } finally {
+                if (state.session?.deviceId == session.deviceId && AppTab.DIRECTORY in state.secondaryTabsLoading) {
+                    state = state.copy(secondaryTabsLoading = state.secondaryTabsLoading - AppTab.DIRECTORY)
+                }
+            }
+        }
+    }
+
+    /** Loads emergency families on demand when Emergency opens before Wave 2 settles. */
+    private fun refreshEmergencyTab() {
+        val session = api.currentSession() ?: return
+        if (blockInsecureAdminAccess(session.mode)) return
+        if (state.loading || AppTab.EMERGENCY in state.secondaryTabsLoading) return
+        if (!canViewEmergency(state.effectiveScopes())) return
+        state = state.copy(
+            secondaryTabsLoading = state.secondaryTabsLoading + AppTab.EMERGENCY,
+            secondaryTabErrors = state.secondaryTabErrors - AppTab.EMERGENCY,
+        )
+        viewModelScope.launch {
+            try {
+                val result = captureRequest { api.emergencyFamilies() }
+                val current = api.currentSession()
+                if (current == null || current.deviceId != session.deviceId) return@launch
+                if (adminAccess.blocksOnceAsked(session.mode)) return@launch
+                val permitted = canViewEmergency(state.profile?.scopes ?: current.scopes)
+                val failure = result.exceptionOrNull()
+                val authLost = failure is ApiException && (failure.status == 401 || failure.status == 403 || failure.status == 404)
+                val emergencyAfter = when {
+                    !permitted || authLost -> null
+                    else -> result.getOrNull() ?: state.emergency
+                }
+                val tabError = failure.takeUnless { authLost }?.let { loadFailureMessage(it, automatic = false) }
+                state = state.copy(
+                    emergency = emergencyAfter,
+                    emergencyManage = if (emergencyAfter?.canManageEmergency == true) {
+                        state.emergencyManage
+                    } else {
+                        EmergencyManageUiState()
+                    },
+                    secondaryTabsLoading = state.secondaryTabsLoading - AppTab.EMERGENCY,
+                    secondaryTabErrors = mergeSecondaryTabErrors(
+                        state.secondaryTabErrors,
+                        mapOf(AppTab.EMERGENCY to tabError),
+                    ),
+                )
+            } finally {
+                if (state.session?.deviceId == session.deviceId && AppTab.EMERGENCY in state.secondaryTabsLoading) {
+                    state = state.copy(secondaryTabsLoading = state.secondaryTabsLoading - AppTab.EMERGENCY)
+                }
+            }
+        }
+    }
+
+    /** Loads the hall cleaning plan on demand when Hall duties opens before Wave 2 settles. */
+    private fun refreshHallDutiesTab() {
+        val session = api.currentSession() ?: return
+        if (blockInsecureAdminAccess(session.mode)) return
+        if (state.loading || AppTab.HALL_DUTIES in state.secondaryTabsLoading) return
+        val sent = state.adminOverview.changes
+        state = state.copy(
+            secondaryTabsLoading = state.secondaryTabsLoading + AppTab.HALL_DUTIES,
+            secondaryTabErrors = state.secondaryTabErrors - AppTab.HALL_DUTIES,
+        )
+        viewModelScope.launch {
+            try {
+                val result = captureRequest { api.hallDuties() }
+                val current = api.currentSession()
+                if (current == null || current.deviceId != session.deviceId) return@launch
+                if (adminAccess.blocksOnceAsked(session.mode)) return@launch
+                val hallDuties = hallDutiesAfterLoad(state.hallDuties, result)
+                val tabError = result.exceptionOrNull()
+                    ?.takeUnless { it is ApiException && it.status == 404 }
+                    ?.let { loadFailureMessage(it, automatic = false) }
+                state = state.copy(
+                    hallDuties = hallDuties,
+                    editingHallWeek = state.editingHallWeek.takeIf { week ->
+                        hallDuties?.canEdit == true && hallDuties.weeks.any { it.weekStart == week }
+                    },
+                    hallDutyFill = state.hallDutyFill.takeIf { hallDuties?.canEdit == true },
+                    secondaryTabsLoading = state.secondaryTabsLoading - AppTab.HALL_DUTIES,
+                    secondaryTabErrors = mergeSecondaryTabErrors(
+                        state.secondaryTabErrors,
+                        mapOf(AppTab.HALL_DUTIES to tabError),
+                    ),
+                ).withNumbersRead(
+                    *numbersLoaded(
+                        schedule = false,
+                        hallCleaning = result.isSuccess,
+                        cardRequests = false,
+                    ),
+                    sent = sent,
+                ).withNumbersMissed(AdminNumber.HALL_CLEANING to result)
+            } finally {
+                if (state.session?.deviceId == session.deviceId && AppTab.HALL_DUTIES in state.secondaryTabsLoading) {
+                    state = state.copy(secondaryTabsLoading = state.secondaryTabsLoading - AppTab.HALL_DUTIES)
+                }
             }
         }
     }
@@ -13724,40 +14209,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         scheduleOnly: Boolean = false,
     ) = coroutineScope {
         val loadStartedAt = lastLoadStartedAt
+        val wavePlan = participantStartupWavePlan(
+            includeOwnAssignments = includeOwnAssignments,
+            scheduleOnly = scheduleOnly,
+            wantSelfReports = reportPromptWanted(),
+        )
+        if (!scheduleOnly) {
+            jobs.cancel(ViewModelJobSlot.SECONDARY_LOAD)
+        }
         // Which group-leader refusals had come in when GET /me answered (see [groupLeaderRefusals]).
         var refusalsWhenProfileAnswered = groupLeaderRefusals
+        // Wave 1: at most 4 critical requests so Overview and Schedule render in one network wave.
         val profileRequest = async {
             captureRequest { fetchProfile(deviceId) }.also { refusalsWhenProfileAnswered = groupLeaderRefusals }
         }
         val scheduleRequest = async { captureRequest { fetchSchedule(deviceId, from, to, scheduleRead) } }
-        val assignmentsRequest = if (includeOwnAssignments) {
+        val assignmentsRequest = if (wavePlan.wave1OwnAssignments) {
             async { captureRequest { fetchOwnAssignments(deviceId, from, to) } }
         } else {
             null
         }
         val messagesRequest = async {
             captureRequest { messagesIfChanged(requireNotNull(api.currentSession()).server) }
-        }
-        val inboxTicket = inboxFeedOrder.ticket()
-        val inboxRequest = if (includeOwnAssignments) {
-            async {
-                captureRequest { inboxIfChanged(requireNotNull(api.currentSession()).server, deviceId) }
-            }
-        } else {
-            null
-        }
-        val territoryServantRequest = async { captureRequest { api.territoryServant() } }
-        val personalTerritoriesRequest = if (includeOwnAssignments) {
-            async { personalTerritoriesIfOffered(profileRequest.await()) }
-        } else {
-            null
-        }
-        // A cleaning coordinator plans hall cleaning on a participant phone too.
-        val hallDutiesRequest = async { captureRequest { api.hallDuties() } }
-        val selfReportsRequest = if (includeOwnAssignments && reportPromptWanted()) {
-            async { captureRequest { api.selfReports() } }
-        } else {
-            null
         }
         val profileResult = profileRequest.await()
         val scheduleResult = scheduleRequest.await()
@@ -13766,11 +14239,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         noteStartupMeter { it.copy(assignmentsSettled = true) }
         val messagesResult = messagesRequest.await()
         if (messagesResult.isSuccess) messagesReadStartedAt = loadStartedAt
-        val inboxResult = inboxRequest?.await()
-        val territoryServantResult = territoryServantRequest.await()
-        val personalTerritoriesResult = personalTerritoriesRequest?.await()
-        val hallDutiesResult = hallDutiesRequest.await()
-        val selfReportsResult = selfReportsRequest?.await()
         val remindersRead = readRemindersForLoad(deviceId, assignmentsResult)
         val current = api.currentSession()
         if (current == null) {
@@ -13801,25 +14269,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             scheduleResult.exceptionOrNull().takeUnless { olderSchedule },
             profileResult.exceptionOrNull(),
         ).firstOrNull { it != null }
-        // A publisher ticked as territory servant gets Territories on this participant phone.
-        val territoryServant = loadedTerritoryServant(territoryServantResult, servantGeneration)
-        val personalTerritories = loadedPersonalTerritories(personalTerritoriesResult, personalGeneration)
-        val openPersonalId = state.territoryDetail?.territoryId
-        val personalDetailKept = openPersonalId != null &&
-            personalTerritories?.cards?.any { it.territoryId == openPersonalId } == true
-        if (
-            !personalDetailKept && (
-                territoryServant == null ||
-                    !territoryDetailStillAllocated(territoryServant.portfolio, state.territoryDetail)
-                )
-        ) {
-            disposeTerritoryDetail(cancelRequest = true)
-        }
-        if (territoryServant == null) {
-            jobs.cancel(ViewModelJobSlot.TERRITORY_RECORD)
-        }
         val noticesMissing = noticesMissingAfterLoad(state.noticesMissing, messagesResult)
-        val hallDuties = hallDutiesAfterLoad(state.hallDuties, hallDutiesResult)
         // A group's overseer or assistant sees its reports once GET /me has said he leads it, and
         // only while the phone has a screen lock, read as this load ends; a failed /me keeps the
         // profile shown. The month itself is not part of this load: the Field service page reads
@@ -13842,6 +14292,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!groupReportsAllowed && state.holdsGroupReports()) dropGroupReports(dropLeadership = false)
         if (!groupReportsAllowed && fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
         // An active elder's Shepherding calls, as GET /me says, only while the phone has a screen lock.
+        // Preserve previously known secondary-tab visibility while Wave 2 is in flight so open tabs
+        // do not jump or close between Wave 1 and Wave 2.
         val shepherdingAfterLoad = shepherdingAccess(
             administrator = current.mode == DeviceMode.ADMIN,
             profileSays = nextProfile?.canManageShepherding == true,
@@ -13852,9 +14304,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             participantScopes,
             messagesResult.getOrNull()?.canSend ?: state.canSendMessages(),
             current.mode == DeviceMode.ADMIN,
-            canPlanHallDuties = hallDuties?.canEdit == true,
-            isTerritoryServant = territoryServant != null,
-            hasPersonalTerritories = personalTerritories != null,
+            canPlanHallDuties = state.hallDuties?.canEdit == true,
+            isTerritoryServant = state.territoryServant != null,
+            hasPersonalTerritories = state.personalTerritories != null,
             canUsePublicWitnessing = nextProfile?.publicWitnessing == true,
             canUseMaintenance = nextProfile?.maintenance == true,
             canManageShepherding = shepherdingAfterLoad != ShepherdingAccess.NONE,
@@ -13868,11 +14320,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             profile = nextProfile,
         ).copy(
             session = current.toAppSession(),
-            hallDuties = hallDuties,
-            editingHallWeek = state.editingHallWeek.takeIf { week ->
-                hallDuties?.canEdit == true && hallDuties.weeks.any { it.weekStart == week }
-            },
-            hallDutyFill = state.hallDutyFill.takeIf { hallDuties?.canEdit == true },
             editingPublicTalkId = state.editingPublicTalkId.takeIf { id ->
                 val nextSchedule = loadedSchedule ?: state.schedule
                 nextSchedule?.canManagePublicTalks == true &&
@@ -13885,11 +14332,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             publicTalkProgramme = state.publicTalkProgramme.takeIf {
                 (loadedSchedule ?: state.schedule)?.canManagePublicTalkProgramme == true
             },
-            selfReports = selfReportsAfterLoad(state.selfReports, selfReportsResult, canSendOwnReports(participantScopes)),
-            territoryServant = territoryServant,
-            cardRequests = state.cardRequests.afterLoad(read = territoryServantResult.isSuccess),
-            personalTerritories = personalTerritories,
-            territoryRecord = state.territoryRecord.takeIf { territoryServant != null },
             // The calls and their notes leave memory with the elder's access or the screen lock.
             shepherding = state.shepherding.takeIf { shepherdingAfterLoad == ShepherdingAccess.SHOWN },
             publicWitnessing = state.publicWitnessing.takeIf { AppTab.PUBLIC_WITNESSING in available },
@@ -13918,6 +14360,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             },
             loading = false,
             startupLoad = false,
+            secondaryTabsLoading = if (wavePlan.hasWave2) {
+                state.secondaryTabsLoading + wavePlan.wave2Tabs
+            } else {
+                state.secondaryTabsLoading
+            },
             pairing = false,
             error = if (keepError) {
                 state.error
@@ -13945,21 +14392,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .withNumbersRead(
                 *numbersLoaded(
                     schedule = scheduleLoaded,
-                    hallCleaning = hallDutiesResult.isSuccess,
-                    cardRequests = territoryServantResult.isSuccess && territoryServantGeneration == servantGeneration,
+                    hallCleaning = false,
+                    cardRequests = false,
                 ),
                 sent = sent,
             )
             .withNumbersMissed(
                 AdminNumber.SCHEDULE to scheduleResult.takeUnless { olderSchedule },
-                AdminNumber.HALL_CLEANING to hallDutiesResult,
-                AdminNumber.CARD_REQUESTS to territoryServantResult,
                 AdminNumber.NOTICE_BOARD to messagesResult,
             )
             .withValidatedTerritoryDialog()
             .withValidatedDirectoryDialog()
         messagesResult.getOrNull()?.let { showMessages(current.deviceId, it, sent) }
-        inboxResult?.getOrNull()?.let { showInbox(current.deviceId, it, inboxTicket) }
         if (assignmentsResult?.isSuccess == true && !olderAssignments) {
             onAssignmentsRead(current.deviceId, remindersRead?.accessState)
             val loadedOwn = loadedOwnAssignments(assignmentsResult.getOrNull(), from, to)
@@ -13968,7 +14412,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         if (shiftsChanged && includeOwnAssignments) viewModelScope.launch { rereadOwnAssignments(current) }
-        syncReportReminderAfterLoad(current.deviceId, selfReportsResult, remindersRead?.accessState)
         if (state.session?.deviceId != current.deviceId) return@coroutineScope
         // A full reload (back to the app, say) brings an open Shepherding page up to date too.
         if (!scheduleOnly && state.tab == AppTab.SHEPHERDING && state.canManageShepherding()) refreshShepherding()
@@ -13983,6 +14426,174 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val refusedBefore = groupMonthRefusedBeforeLoad
         groupMonthRefusedBeforeLoad = false
         groupMonthReadPending = !refusedBefore && (groupMonthReadPending || state.groupMonthWantedOnPage())
+        if (wavePlan.hasWave2) {
+            loadParticipantSecondaryData(
+                deviceId = current.deviceId,
+                server = current.server,
+                includeOwnAssignments = includeOwnAssignments,
+                automatic = automatic,
+                servantGeneration = servantGeneration,
+                personalGeneration = personalGeneration,
+                sent = sent,
+                profileResult = profileResult,
+                accessState = remindersRead?.accessState,
+                wavePlan = wavePlan,
+            )
+        }
+    }
+
+    /**
+     * Wave 2 of participant startup: loads deferred secondary endpoints (inbox, territory servant,
+     * personal territories, hall duties, self reports) without blocking the landing Overview or
+     * Schedule screens. Cancellable via [ViewModelJobSlot.SECONDARY_LOAD] on session changes.
+     */
+    private fun loadParticipantSecondaryData(
+        deviceId: String,
+        server: String,
+        includeOwnAssignments: Boolean,
+        automatic: Boolean,
+        servantGeneration: Long,
+        personalGeneration: Long,
+        sent: Int,
+        profileResult: Result<DeviceProfile>,
+        accessState: BackgroundCredentialAccessState?,
+        wavePlan: StartupWavePlan,
+    ) {
+        jobs.replace(
+            ViewModelJobSlot.SECONDARY_LOAD,
+            viewModelScope.launch {
+                try {
+                    coroutineScope {
+                        val inboxTicket = inboxFeedOrder.ticket()
+                        val inboxRequest = if (includeOwnAssignments) {
+                            async { captureRequest { inboxIfChanged(server, deviceId) } }
+                        } else {
+                            null
+                        }
+                        val territoryServantRequest = if (wavePlan.wave2TerritoryServant) {
+                            async { captureRequest { api.territoryServant() } }
+                        } else {
+                            null
+                        }
+                        val personalTerritoriesRequest = if (wavePlan.wave2PersonalTerritories) {
+                            async { personalTerritoriesIfOffered(profileResult) }
+                        } else {
+                            null
+                        }
+                        // A cleaning coordinator plans hall cleaning on a participant phone too.
+                        val hallDutiesRequest = if (wavePlan.wave2HallDuties) {
+                            async { captureRequest { api.hallDuties() } }
+                        } else {
+                            null
+                        }
+                        val selfReportsRequest = if (includeOwnAssignments && reportPromptWanted()) {
+                            async { captureRequest { api.selfReports() } }
+                        } else {
+                            null
+                        }
+                        val inboxResult = inboxRequest?.await()
+                        val territoryServantResult = territoryServantRequest?.await()
+                        val personalTerritoriesResult = personalTerritoriesRequest?.await()
+                        val hallDutiesResult = hallDutiesRequest?.await()
+                        val selfReportsResult = selfReportsRequest?.await()
+
+                        val current = api.currentSession()
+                        if (current == null || current.deviceId != deviceId || state.session?.deviceId != deviceId) {
+                            return@coroutineScope
+                        }
+                        // A publisher ticked as territory servant gets Territories on this participant phone.
+                        val territoryServant = loadedTerritoryServant(territoryServantResult, servantGeneration)
+                        val personalTerritories = loadedPersonalTerritories(personalTerritoriesResult, personalGeneration)
+                        val openPersonalId = state.territoryDetail?.territoryId
+                        val personalDetailKept = openPersonalId != null &&
+                            personalTerritories?.cards?.any { it.territoryId == openPersonalId } == true
+                        if (
+                            !personalDetailKept && (
+                                territoryServant == null ||
+                                    !territoryDetailStillAllocated(territoryServant.portfolio, state.territoryDetail)
+                                )
+                        ) {
+                            disposeTerritoryDetail(cancelRequest = true)
+                        }
+                        if (territoryServant == null) {
+                            jobs.cancel(ViewModelJobSlot.TERRITORY_RECORD)
+                        }
+                        val hallDuties = hallDutiesAfterLoad(state.hallDuties, hallDutiesResult)
+                        val participantScopes = state.profile?.scopes ?: current.scopes
+                        val shepherdingAfterLoad = shepherdingAccess(
+                            administrator = current.mode == DeviceMode.ADMIN,
+                            profileSays = state.profile?.canManageShepherding == true,
+                            scheduleSays = false,
+                            deviceSecure = state.deviceSecure,
+                        )
+                        val available = availableTabs(
+                            participantScopes,
+                            state.canSendMessages(),
+                            current.mode == DeviceMode.ADMIN,
+                            canPlanHallDuties = hallDuties?.canEdit == true,
+                            isTerritoryServant = territoryServant != null,
+                            hasPersonalTerritories = personalTerritories != null,
+                            canUsePublicWitnessing = state.profile?.publicWitnessing == true,
+                            canUseMaintenance = state.profile?.maintenance == true,
+                            canManageShepherding = shepherdingAfterLoad != ShepherdingAccess.NONE,
+                            canViewAttendance = state.profile.opensAttendance(),
+                            canReadNotices = state.canReadNotices(participantScopes),
+                        )
+                        val secondaryTabOutcomes = buildMap<AppTab, String?> {
+                            if (hallDutiesRequest != null) {
+                                put(
+                                    AppTab.HALL_DUTIES,
+                                    hallDutiesResult?.exceptionOrNull()?.let { loadFailureMessage(it, automatic) },
+                                )
+                            }
+                            if (territoryServantRequest != null || personalTerritoriesRequest != null) {
+                                val territoriesFailure = territoryServantResult?.exceptionOrNull()
+                                    ?: personalTerritoriesResult?.exceptionOrNull()
+                                put(
+                                    AppTab.TERRITORIES,
+                                    territoriesFailure?.let { loadFailureMessage(it, automatic) },
+                                )
+                            }
+                        }
+                        state = state.copy(
+                            hallDuties = hallDuties,
+                            editingHallWeek = state.editingHallWeek.takeIf { week ->
+                                hallDuties?.canEdit == true && hallDuties.weeks.any { it.weekStart == week }
+                            },
+                            hallDutyFill = state.hallDutyFill.takeIf { hallDuties?.canEdit == true },
+                            selfReports = selfReportsAfterLoad(state.selfReports, selfReportsResult, canSendOwnReports(participantScopes)),
+                            territoryServant = territoryServant,
+                            cardRequests = state.cardRequests.afterLoad(read = territoryServantResult?.isSuccess == true),
+                            personalTerritories = personalTerritories,
+                            territoryRecord = state.territoryRecord.takeIf { territoryServant != null },
+                            tab = resolveSecondaryWaveTab(
+                                currentTab = state.tab,
+                                available = available,
+                                scopes = participantScopes,
+                                administrator = current.mode == DeviceMode.ADMIN,
+                            ),
+                            secondaryTabErrors = mergeSecondaryTabErrors(state.secondaryTabErrors, secondaryTabOutcomes),
+                        ).withNumbersRead(
+                            *numbersLoaded(
+                                schedule = false,
+                                hallCleaning = hallDutiesResult?.isSuccess == true,
+                                cardRequests = territoryServantResult?.isSuccess == true && territoryServantGeneration == servantGeneration,
+                            ),
+                            sent = sent,
+                        ).withNumbersMissed(
+                            AdminNumber.HALL_CLEANING to hallDutiesResult,
+                            AdminNumber.CARD_REQUESTS to territoryServantResult,
+                        ).withValidatedTerritoryDialog()
+                        inboxResult?.getOrNull()?.let { showInbox(current.deviceId, it, inboxTicket) }
+                        syncReportReminderAfterLoad(current.deviceId, selfReportsResult, accessState)
+                    }
+                } finally {
+                    if (state.session?.deviceId == deviceId) {
+                        state = state.copy(secondaryTabsLoading = state.secondaryTabsLoading - wavePlan.wave2Tabs)
+                    }
+                }
+            },
+        )
     }
 
     /** The reminder switches a load read, and the answer about the keys the rest of that load goes by. */
