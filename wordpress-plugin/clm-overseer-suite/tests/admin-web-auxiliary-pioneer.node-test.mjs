@@ -885,6 +885,51 @@ test('an administrator who is a special pioneer has Pioneer hours without a goal
 	assert.deepEqual([sent().body.hours, sent().body.creditHours], [60, 7.5]);
 });
 
+test('My report keeps what is typed in the other forms when one report is sent, and says whose it was', async (t) => {
+	let reports = structuredClone(selfReports.overview);
+	const harness = await mountShell(t, {
+		profile: me(SECRETARY_SCOPES),
+		answer: ({ route, method, body }) => {
+			if (route !== 'reports') return undefined;
+			if (method === 'PUT') {
+				reports = structuredClone(reports);
+				reports.people.find((person) => person.participantId === body.participantId)
+					.reports.find((entry) => entry.month === body.month)
+					.report = { ...body, creditHours: null, sentBy: 'you', locked: false };
+			}
+			return json(reports);
+		},
+	});
+	const document = harness.dom.window.document;
+	await waitFor(() => harness.content.querySelector('[data-clm-overview-part="own-week"]') !== null, 'the Overview');
+	document.querySelector('[data-clm-admin-view="slot:more"]').click();
+	await waitFor(() => harness.content.querySelector('[data-clm-more-target="my-report"]') !== null, 'More');
+	harness.content.querySelector('[data-clm-more-target="my-report"]').click();
+	await waitFor(() => document.querySelector('.clm-report-form') !== null, 'the report forms');
+	const form = (person, month) => [...document.querySelectorAll('.clm-admin-dialog .clm-app-card')]
+		.find((card) => card.querySelector('h3').textContent === person)
+		.querySelectorAll('.clm-report-month')[month].querySelector('form');
+	const studies = (person, month) => form(person, month).querySelector('input[type="number"]');
+	const said = (text) => [...document.querySelectorAll('p, span')].some((node) => node.textContent === text);
+	const send = (person, month) => form(person, month).dispatchEvent(new harness.dom.window.Event('submit', { bubbles: true, cancelable: true }));
+	const sent = () => harness.routes('reports').filter(({ method }) => method === 'PUT');
+	const own = studies('Your report', 0);
+	own.value = '4';
+	const family = studies('Anele Moyo', 0);
+	family.value = '3';
+
+	send('Your report', 0);
+	await waitFor(() => sent().length === 1 && studies('Your report', 0) !== own, 'the own report to be sent');
+	assert.equal(studies('Anele Moyo', 0), family, 'the other form is the one that was being filled in');
+	assert.equal(family.value, '3');
+	assert.equal(studies('Your report', 0).value, '4');
+	assert.ok(harness.messages.includes('Your report for October 2026 sent.') || said('Your report for October 2026 sent.'));
+
+	send('Anele Moyo', 0);
+	await waitFor(() => sent().length === 2, 'the other report to be sent');
+	assert.deepEqual([sent()[1].body.participantId, sent()[1].body.bibleStudies], ['p-anele', 3]);
+});
+
 for (const [label, answerBody] of [
 	['is no longer approved', hours.notEligible],
 	['gets an answer this page does not know', { ...hours.auxiliaryOverview, mode: 'special' }],

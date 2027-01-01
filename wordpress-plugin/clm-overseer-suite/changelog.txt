@@ -4,6 +4,31 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.343 =
+
+* Retiring or deactivating a service group no longer blocks the midweek and support months that its people have a part in. Their parts go to the group each of them is in now, as when groups are combined, so names stay visible and the month can still be assigned, cleared, auto-filled and printed. For a month that is already blocked: activate the old group and deactivate it once more.
+
+= 0.1.342 =
+
+* When an overseer saves a family or its emergency details, what the family itself or another overseer saved meanwhile is no longer replaced. The save is refused with a message, in WordPress, in the web app and in the Android app, and what was typed stays on the screen to copy.
+
+= 0.1.341 =
+
+* A public talk's private notes are no longer erased when a visiting speaker's name, congregation or email is corrected, in WordPress or from a phone.
+* In the web app, correcting a visiting speaker's name or congregation no longer removes the publisher who hosts them.
+
+= 0.1.340 =
+
+* **A report that was just sent is no longer replaced from an open page.** When a publisher sends a report while **Monthly Reports** is open in WordPress, or **Field service** in the web app, saving that page used to put the older figures over it. Now nothing is saved, the page shows the new report and says whose it is, and what you typed for the others stays.
+* **Reporting for the family:** sending one report no longer empties the other forms you were filling in, in the publishers' app on iPhone and iPad and under **My report** for administrators. The message says whose report was sent.
+* **Typing on while a save is on its way:** in the web app, figures you enter for other publishers under **Field service**, or for another meeting under **Attendance**, are no longer wiped when the save is done. The reports being saved are closed until the answer is there.
+* Goes with Android app 0.99.3 and earlier, which saves reports as before. The database does not change.
+
+= 0.1.339 =
+
+* **Service duties in the web app can be changed again.** On an iPhone, iPad or computer, changing a **cart group** was always refused, and so was giving a field service lead to a brother from another group. The app now sends the group of whoever you choose, as WordPress and the Android app do.
+* Goes with Android app 0.99.3 and earlier. The database does not change.
+
 = 0.1.338 =
 
 * **Branch programme:** what was called **Livestream from the branch office** is now **Branch programme (livestream or recording)**, because a congregation may watch the recording. The apps, the schedule and the PDF say **Branch programme** instead of Livestream.

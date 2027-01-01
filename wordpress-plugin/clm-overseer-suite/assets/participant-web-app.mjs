@@ -8073,8 +8073,10 @@ if (root) {
 			setMessage(`Sending ${person.isSelf ? "your" : `${person.displayName}’s`} report for ${label}…`);
 			authenticatedJson("PUT", "reports", {}, body)
 				.then((updated) => {
-					renderReports(validReportOverview(updated));
-					setMessage(`Report for ${label} sent.`, "success", true);
+					const overview = validReportOverview(updated);
+					// What is typed in the other forms, and not sent, stays.
+					renderReports(overview, { keepUnsent: true, sent: reportMonthKey(person.participantId, entry) });
+					setMessage(`${reportSentSubject(person, overview.people)} for ${label} sent.`, "success", true);
 					// A group overseer's own report (or one he sent for his family) is in his
 					// group's month too: read it again so the card shows it as sent.
 					reloadGroupReports();
@@ -8107,6 +8109,12 @@ if (root) {
 		return section;
 	}
 
+	/** Whose report was sent: said by name once there is more than one person to send for. */
+	function reportSentSubject(person, people) {
+		if (people.length < 2) return "Report";
+		return person.isSelf ? "Your report" : `${person.displayName}’s report`;
+	}
+
 	/** Which person and month one section of the report cards is for. */
 	function reportMonthKey(participantId, entry) {
 		return `${participantId}|${entry.year}|${entry.month}`;
@@ -8116,9 +8124,10 @@ if (root) {
 	 * keepUnsent (a Refresh): a month the person has typed in but not sent stays exactly as it
 	 * is, as long as WordPress says the same about it as when its form was drawn. A month that
 	 * has since been sent or corrected from another device, or closed by the secretary, is
-	 * drawn from what WordPress says now, and what was typed for it is dropped.
+	 * drawn from what WordPress says now, and what was typed for it is dropped. So is the month
+	 * just sent from here (sent, a reportMonthKey).
 	 */
-	function renderReports(overview, { keepUnsent = false } = {}) {
+	function renderReports(overview, { keepUnsent = false, sent = null } = {}) {
 		if (!(reportContent instanceof HTMLElement)) return;
 		const months = new Map();
 		const cards = overview.people.map((person) => {
@@ -8126,7 +8135,7 @@ if (root) {
 			card.append(element("h2", "clm-section-title", person.isSelf ? "My field service report" : `Report for ${person.displayName}`));
 			for (const entry of person.reports) {
 				const key = reportMonthKey(person.participantId, entry);
-				const shown = keepUnsent ? reportViewMonths.get(key) : undefined;
+				const shown = keepUnsent && key !== sent ? reportViewMonths.get(key) : undefined;
 				const state = shown ? reportFormStates.get(shown) : undefined;
 				const section = state && state.unsent() && state.signature === reportFormSignature(person, entry)
 					? shown

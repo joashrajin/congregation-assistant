@@ -218,7 +218,10 @@ final class Emergency {
 		$notes              = (string) ( self::get_family_private( $row )['notes'] ?? '' );
 		// The notes are private, so opening them is audited as get_family() is.
 		Security::require_audit( 'emergency.family.reveal', 'emergency_family', $id, $group_id );
-		return self::directory_family_entry( $row, $members ) + array( 'notes' => '' === $notes ? null : $notes );
+		return self::directory_family_entry( $row, $members ) + array(
+			'notes'         => '' === $notes ? null : $notes,
+			'checksVersion' => true,
+		);
 	}
 
 	/**
@@ -333,13 +336,15 @@ final class Emergency {
 		$family_private = self::get_family_private( $row );
 		Security::require_audit( 'emergency.family.reveal', 'emergency_family', $id, $group_id );
 		return array(
-			'id'        => $row['id'],
-			'groupId'   => (int) $row['group_id'],
-			'name'      => $row['name'],
-			'notes'     => '' === (string) ( $family_private['notes'] ?? '' ) ? null : $family_private['notes'],
-			'createdAt' => $row['created_at'],
-			'updatedAt' => $row['updated_at'],
-			'members'   => array_map(
+			'id'            => $row['id'],
+			'groupId'       => (int) $row['group_id'],
+			'name'          => $row['name'],
+			'notes'         => '' === (string) ( $family_private['notes'] ?? '' ) ? null : $family_private['notes'],
+			'createdAt'     => $row['created_at'],
+			'updatedAt'     => $row['updated_at'],
+			// A change and a record may say which version they change (expectedUpdatedAt). An app asks only a plugin that says so.
+			'checksVersion' => true,
+			'members'       => array_map(
 				static fn( array $m ): array => array(
 					'id'                 => $m['id'],
 					'participantId'      => $m['participant_id'],
@@ -351,7 +356,7 @@ final class Emergency {
 				),
 				$member_rows
 			),
-			'record'    => $record ? array(
+			'record'        => $record ? array(
 				'id'             => $record['id'],
 				'source'         => $record['source'],
 				'consentVersion' => $record['consent_version'],
@@ -361,7 +366,7 @@ final class Emergency {
 				'createdAt'      => $record['created_at'],
 				'updatedAt'      => $record['updated_at'],
 			) : null,
-			'invites'   => array_map(
+			'invites'       => array_map(
 				static fn( array $i ): array => array(
 					'id'         => $i['id'],
 					'label'      => $i['label'],
@@ -462,9 +467,14 @@ final class Emergency {
 	/**
 	 * Check and store changes to a family.
 	 *
+	 * With expectedUpdatedAt, the updatedAt the editor read, a family somebody
+	 * changed since is left as it is (409 stale_row). Apps from before plugin
+	 * 0.1.342 do not send it.
+	 *
 	 * @param string              $id    Family identifier.
 	 * @param array<string,mixed> $input Changed family values.
 	 * @return string The family's identifier.
+	 * @throws Domain_Error When the family was changed since, or the change is not allowed.
 	 */
 	private static function store_family_changes( string $id, array $input ): string {
 		global $wpdb;
@@ -473,6 +483,9 @@ final class Emergency {
 		$old_group = (int) $row['group_id'];
 		Security::require_group( $old_group, 'clm_manage_emergency' );
 		self::require_session_or_mobile();
+		if ( array_key_exists( 'expectedUpdatedAt', $input ) ) {
+			$input['expectedUpdatedAt'] = Input::expected_updated_at( $input['expectedUpdatedAt'] );
+		}
 		$requested_group = isset( $input['groupId'] )
 			? Input::integer( $input['groupId'], 1, PHP_INT_MAX, 'groupId' )
 			: null;
@@ -498,12 +511,15 @@ final class Emergency {
 						$new_group = null !== $requested_group ? $requested_group : $old_group;
 						Security::require_group( $new_group, 'clm_manage_emergency' );
 						Security::lock_active_group_for_write( $new_group, 'clm_manage_emergency' );
+						if ( array_key_exists( 'expectedUpdatedAt', $input ) && $input['expectedUpdatedAt'] !== (string) $locked['updated_at'] ) {
+							throw new Domain_Error( 'This family was changed after you opened it, so nothing was saved. If you wrote something, copy it first. Then close this, open the family again, and make your change.', 409, 'stale_row' );
+						}
 						if ( $new_group !== $old_group && self::has_group_bound_data( $id ) ) {
 							throw new Domain_Error( 'A family with members or emergency information cannot change its group here. To move the whole family, go to Groups in WordPress, choose Group builder and move all its members together.', 409, 'rekey_required' );
 						}
 						$data = array(
 							'group_id'   => $new_group,
-							'updated_at' => Input::now(),
+							'updated_at' => Input::now_after( (string) $locked['updated_at'] ),
 						);
 						if ( array_key_exists( 'name', $input ) ) {
 							$data['name'] = Input::text( $input['name'], 140, 'name', true );
@@ -601,9 +617,15 @@ final class Emergency {
 	/**
 	 * Create or update a manual emergency record.
 	 *
+	 * With expectedUpdatedAt, the updatedAt of the record the editor opened (null
+	 * when there was none), what the family itself or another overseer saved since
+	 * is never replaced (409 stale_row). Apps from before plugin 0.1.342 do not
+	 * send it.
+	 *
 	 * @param string              $family_id Family identifier.
 	 * @param array<string,mixed> $input     Protected record values.
 	 * @return array<string,mixed> Record write result.
+	 * @throws Domain_Error When the record was changed since, or holds the family's own consent.
 	 */
 	public static function upsert_record( string $family_id, array $input ): array {
 		global $wpdb;
@@ -612,10 +634,13 @@ final class Emergency {
 		$group_id  = (int) $family['group_id'];
 		Security::require_group( $group_id, 'clm_manage_emergency' );
 		self::require_session_or_mobile();
+		$versioned = array_key_exists( 'expectedUpdatedAt', $input );
+		$expected  = Input::expected_updated_at( $input['expectedUpdatedAt'] ?? null );
+		unset( $input['expectedUpdatedAt'] );
 		$payload = self::overseer_payload( $input['payload'] ?? $input );
 		$table   = Tables::name( 'emergency_records' );
 		return Db::transaction(
-			static function () use ( $wpdb, $family_id, &$group_id, $payload, $table ): array {
+			static function () use ( $wpdb, $family_id, &$group_id, $payload, $table, $versioned, $expected ): array {
 				$families      = Tables::name( 'emergency_families' );
 				$locked_family = $wpdb->get_row( $wpdb->prepare( 'SELECT id, group_id FROM %i WHERE id = %s FOR UPDATE', $families, $family_id ), ARRAY_A );
 				if ( ! $locked_family ) {
@@ -623,9 +648,12 @@ final class Emergency {
 				}
 				$group_id = (int) $locked_family['group_id'];
 				Security::require_group( $group_id, 'clm_manage_emergency' );
-				$existing               = self::locked_record_for_manual_update( $family_id );
+				$existing = self::locked_record_for_manual_update( $family_id );
+				if ( $versioned && ! self::is_record_version( $existing, $expected ) ) {
+					throw new Domain_Error( 'The family, or another overseer, saved newer emergency details after you opened these, so nothing was saved. If you wrote something, copy it first. Then close this, open the details again, and make your change.', 409, 'stale_row' );
+				}
 				$id                     = $existing ? (string) $existing['id'] : Input::uuid();
-				$now                    = Input::now();
+				$now                    = Input::now_after( $existing ? (string) $existing['updated_at'] : null );
 				$payload['entrySource'] = 'overseer_entry';
 				$payload['receivedAt']  = gmdate( DATE_ATOM );
 				$encrypted              = Security::encrypt_json( $payload, 'emergency_record', $id, $group_id );
@@ -877,10 +905,7 @@ final class Emergency {
 		if ( ! array_key_exists( 'expectedUpdatedAt', $input ) ) {
 			throw new Domain_Error( 'expectedUpdatedAt is required.' );
 		}
-		$expected = $input['expectedUpdatedAt'];
-		if ( null !== $expected && ( ! is_string( $expected ) || 1 !== preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $expected ) ) ) {
-			throw new Domain_Error( 'expectedUpdatedAt is invalid.' );
-		}
+		$expected = Input::expected_updated_at( $input['expectedUpdatedAt'] );
 		unset( $input['expectedUpdatedAt'] );
 		return \CLM\OverseerSuite\Access::with_provisioning_lock(
 			static fn(): array => Db::transaction(
@@ -916,7 +941,7 @@ final class Emergency {
 					}
 					$payload = self::overseer_payload( $input );
 					$id      = null !== $existing ? (string) $existing['id'] : Input::uuid();
-					$now     = self::next_updated_at( null === $existing ? null : (string) $existing['updated_at'] );
+					$now     = Input::now_after( null === $existing ? null : (string) $existing['updated_at'] );
 					$consent = array(
 						'consent_version' => null,
 						'consent_hash'    => null,
@@ -1054,7 +1079,7 @@ final class Emergency {
 						throw new Domain_Error( 'Someone else changed this. Refresh and try again.', 409, 'stale_row' );
 					}
 					$id  = (string) $existing['id'];
-					$now = self::next_updated_at( (string) $existing['updated_at'] );
+					$now = Input::now_after( (string) $existing['updated_at'] );
 					Db::assert_write( $wpdb->update( $table, array( 'updated_at' => $now ), array( 'id' => $id ) ) );
 					Security::require_audit( 'mobile.emergency.self_confirm', 'emergency_record', $id, $group_id, 'success' );
 					Emergency_Info_Request::note_family_answer( $family_id );
@@ -1146,23 +1171,6 @@ final class Emergency {
 			$out[ $key ] = $blank( $value );
 		}
 		return $out;
-	}
-
-	/**
-	 * A new record version that always differs from the one it replaces.
-	 *
-	 * The column has whole seconds, so two saves in one second would otherwise
-	 * share a version and the stale-write check could not tell them apart.
-	 *
-	 * @param string|null $previous Version being replaced.
-	 */
-	private static function next_updated_at( ?string $previous ): string {
-		$now = Input::now();
-		if ( null !== $previous && $now <= $previous ) {
-			$time = strtotime( $previous . ' UTC' );
-			$now  = gmdate( 'Y-m-d H:i:s', ( false === $time ? time() : $time ) + 1 );
-		}
-		return $now;
 	}
 
 	/**
@@ -1840,7 +1848,7 @@ final class Emergency {
 		global $wpdb;
 		$table = Tables::name( 'emergency_records' );
 		$row   = $wpdb->get_row(
-			$wpdb->prepare( 'SELECT id, source, consent_hash FROM %i WHERE family_id = %s FOR UPDATE', $table, $family_id ),
+			$wpdb->prepare( 'SELECT id, source, consent_hash, updated_at, deleted_at FROM %i WHERE family_id = %s FOR UPDATE', $table, $family_id ),
 			ARRAY_A
 		);
 		if ( $row && ( 'public_form' === (string) $row['source'] || null !== ( $row['consent_hash'] ?? null ) ) ) {
@@ -1851,5 +1859,19 @@ final class Emergency {
 			);
 		}
 		return is_array( $row ) ? $row : null;
+	}
+
+	/**
+	 * Whether a record is still the one an editor opened.
+	 *
+	 * @param array<string,mixed>|null $row      The locked record, or null when there is none.
+	 * @param string|null              $expected The updatedAt the editor read, or null when it saw no record.
+	 */
+	private static function is_record_version( ?array $row, ?string $expected ): bool {
+		if ( null === $row ) {
+			return null === $expected;
+		}
+		// A row that waits for deletion is no record to the apps, though the family's detail still names it.
+		return (string) $row['updated_at'] === $expected || ( null === $expected && null !== $row['deleted_at'] );
 	}
 }

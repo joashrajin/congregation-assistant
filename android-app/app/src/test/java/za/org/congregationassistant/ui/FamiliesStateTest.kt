@@ -135,6 +135,19 @@ class FamiliesStateTest {
     }
 
     @Test
+    fun `a family that somebody else changed is not said to be gone`() {
+        val said = "This family was changed after you opened it, so nothing was saved."
+        for (code in listOf("stale_row", "clm_stale_row")) {
+            val changed = familyWriteRefusal(ApiException(409, code, said), letsMembersReport = false)
+            assertEquals(said, changed.message)
+            assertTrue(changed.reload)
+            assertFalse(changed.accessLost)
+        }
+        val gone = familyWriteRefusal(ApiException(404, "not_found", "Family not found."), letsMembersReport = false)
+        assertEquals("This family is no longer there. The list has been refreshed.", gone.message)
+    }
+
+    @Test
     fun `an account that may no longer manage families keeps nothing of them`() {
         val still = EmergencyOverview(listOf(TerritoryGroup(1, "North")), emptyList(), canManageEmergency = true)
         assertEquals(manager.copy(emergency = still), manager.withEmergencyFamilies(still))

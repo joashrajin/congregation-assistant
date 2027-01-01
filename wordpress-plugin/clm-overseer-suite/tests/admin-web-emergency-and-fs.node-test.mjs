@@ -168,8 +168,8 @@ test('emergencyRecordPayload matches the contract and sends coordinates back as 
 		emergencyAddress: textOnly(revealed.emergencyAddress),
 	};
 	const payload = emergencyRecordPayload(typed, revealed);
-	assert.deepEqual({ payload }, emergencyFixture.recordWriteRequest);
-	assert.deepEqual(Object.keys({ payload }), emergencyFixture.routes.recordWrite.bodyKeys);
+	assert.deepEqual(payload, emergencyFixture.recordWriteRequest.payload);
+	assert.deepEqual(Object.keys(emergencyFixture.recordWriteRequest), emergencyFixture.routes.recordWrite.bodyKeys);
 	assert.equal(payload.currentAddress.latitude, -26.2041);
 	assert.equal(payload.currentAddress.longitude, 28.0473);
 	assert.equal(payload.emergencyAddress.latitude, null);
@@ -324,6 +324,56 @@ test('Emergency dialogs follow the contract fixture: limits, date-only invite ex
 	assert.equal(reqDialog.querySelector('.clm-ops-dialog-sub').textContent, 'Family');
 	assert.doesNotMatch(reqDialog.textContent, /null/);
 	assert.equal(button(reqDialog, 'Delete record & resolve'), undefined);
+});
+
+test('Newer emergency details are never replaced: the editor says so, and the family is read again when it closes', async (t) => {
+	const doc = setupDom(t);
+	const root = doc.getElementById('root');
+	const fx = emergencyFixture;
+	const familyId = fx.familyDetail.id;
+	const newer = { ...structuredClone(fx.revealedRecord), updatedAt: '2030-01-10 10:00:00' };
+	newer.payload.contactPhone = '+1 555 014 8288';
+	let revealed = structuredClone(fx.revealedRecord);
+	const sent = [];
+	let reads = 0;
+	const { ctx } = makeCtx(['emergency:read'], {
+		'GET /emergency-families': () => structuredClone(fx.families),
+		'GET /emergency-participants': () => structuredClone(fx.participants),
+		[`GET /emergency-families/${familyId}`]: () => {
+			reads += 1;
+			return structuredClone(fx.familyDetail);
+		},
+		[`GET /emergency-records/${fx.familyDetail.record.id}`]: () => revealed,
+		[`PUT /emergency-families/${familyId}/record`]: (opts) => {
+			sent.push(opts.body.expectedUpdatedAt);
+			throw Object.assign(new Error('The family saved newer emergency details, so nothing was saved.'), { status: 409, code: 'clm_stale_row' });
+		},
+	});
+	await renderOpsSection('emergency', root, ctx);
+	const top = () => [...doc.querySelectorAll('.clm-ops-dialog-overlay')].at(-1);
+	const button = (scope, text) => [...scope.querySelectorAll('button')].find((b) => b.textContent === text);
+	const phone = () => [...top().querySelectorAll('label.clm-ops-field')]
+		.find((l) => l.textContent.startsWith('Contact phone')).querySelector('input');
+	click(button(root, 'Manage'));
+	await flush();
+	click(button(top(), 'View / Edit record'));
+	await flush();
+	inputText(phone(), '+1 555 014 8299');
+	click(button(top(), 'Save record'));
+	click([...top().querySelectorAll('button')].find((b) => /Confirm save/.test(b.textContent)));
+	await flush();
+	assert.deepEqual(sent, [fx.revealedRecord.updatedAt]);
+	assert.match(top().textContent, /newer emergency details/);
+	assert.equal(phone().value, '+1 555 014 8299', 'what was typed can still be copied');
+	assert.equal(reads, 1);
+
+	revealed = newer;
+	click(button(top(), 'Cancel'));
+	await flush();
+	assert.equal(reads, 2, 'the family is read again');
+	click(button(top(), 'View / Edit record'));
+	await flush();
+	assert.equal(phone().value, '+1 555 014 8288');
 });
 
 test('The S-1 summary of all groups adds the sentence WordPress sends about late reports', async (t) => {

@@ -1,13 +1,13 @@
 {
-  "_comment": "Emergency management of the families on an administrator device (Android app and iPhone/iPad web app, plugin 0.1.237+). All routes are under /clm-mobile/v1 and use the existing emergency:read scope; no new scope. Every route except GET /emergency-families also needs the device's account to hold clm_manage_emergency for the group, checked live on every call (403 forbidden otherwise); the list tells the app with canManageEmergency. Shared by the plugin (Mobile::emergency_families and the Mobile::*_emergency_* methods, Domain\\Emergency, Rest\\Oversight::emergency_participant_directory; pinned by tests/MobileEmergencyManagementTest.php), the Android app and assets/admin-web-ops.mjs. The Families tab has routes of its own without any emergency details: mobile-families-v1.json. Times are UTC 'YYYY-MM-DD HH:MM:SS' unless noted. An invite's expiresAt is sent, and returned by the create call, as a plain YYYY-MM-DD date from today up to limits.inviteMaxDays days ahead; the family detail lists the stored end of that day. The invite token and link are returned once, by the create call only. A family write that lets a member send reports for someone they could not before (canReportForFamily) also needs clm_manage_field_service for the group (403 group_forbidden otherwise), as in WordPress. Only one invite can be active per family (409 active_invite_exists); issuing one needs a published Privacy Policy (409 privacy_policy_required). A deletion request's familyId can be null. In a manual record the text fields are strings (empty when not filled in) and latitude and longitude are both numbers or both null.",
+  "_comment": "Emergency management of the families on an administrator device (Android app and iPhone/iPad web app, plugin 0.1.237+). All routes are under /clm-mobile/v1 and use the existing emergency:read scope; no new scope. Every route except GET /emergency-families also needs the device's account to hold clm_manage_emergency for the group, checked live on every call (403 forbidden otherwise); the list tells the app with canManageEmergency. Shared by the plugin (Mobile::emergency_families and the Mobile::*_emergency_* methods, Domain\\Emergency, Rest\\Oversight::emergency_participant_directory; pinned by tests/MobileEmergencyManagementTest.php), the Android app and assets/admin-web-ops.mjs. The Families tab has routes of its own without any emergency details: mobile-families-v1.json. Times are UTC 'YYYY-MM-DD HH:MM:SS' unless noted. An invite's expiresAt is sent, and returned by the create call, as a plain YYYY-MM-DD date from today up to limits.inviteMaxDays days ahead; the family detail lists the stored end of that day. The invite token and link are returned once, by the create call only. A family write that lets a member send reports for someone they could not before (canReportForFamily) also needs clm_manage_field_service for the group (403 group_forbidden otherwise), as in WordPress. A familyDetail with checksVersion true (plugin 0.1.342+) takes back what was read as expectedUpdatedAt: the family's updatedAt with familyUpdate, and the record's updatedAt with recordWrite, null when there was no record. What was changed since, by the family itself or another overseer, is left as it is (409 stale_row). Without the key nothing is compared, and an older plugin, which sends no checksVersion, refuses it. Only one invite can be active per family (409 active_invite_exists); issuing one needs a published Privacy Policy (409 privacy_policy_required). A deletion request's familyId can be null. In a manual record the text fields are strings (empty when not filled in) and latitude and longitude are both numbers or both null.",
   "routes": {
     "families": { "method": "GET", "path": "/clm-mobile/v1/emergency-families" },
     "participants": { "method": "GET", "path": "/clm-mobile/v1/emergency-participants" },
     "familyCreate": { "method": "POST", "path": "/clm-mobile/v1/emergency-families", "bodyKeys": ["groupId", "name", "notes", "members"] },
     "familyDetail": { "method": "GET", "path": "/clm-mobile/v1/emergency-families/{familyId}" },
-    "familyUpdate": { "method": "PATCH", "path": "/clm-mobile/v1/emergency-families/{familyId}", "bodyKeys": ["groupId", "name", "notes", "members"] },
+    "familyUpdate": { "method": "PATCH", "path": "/clm-mobile/v1/emergency-families/{familyId}", "bodyKeys": ["groupId", "name", "notes", "members", "expectedUpdatedAt"] },
     "familyDelete": { "method": "POST", "path": "/clm-mobile/v1/emergency-families/{familyId}/delete", "bodyKeys": [] },
-    "recordWrite": { "method": "PUT", "path": "/clm-mobile/v1/emergency-families/{familyId}/record", "bodyKeys": ["payload"] },
+    "recordWrite": { "method": "PUT", "path": "/clm-mobile/v1/emergency-families/{familyId}/record", "bodyKeys": ["payload", "expectedUpdatedAt"] },
     "recordReveal": { "method": "GET", "path": "/clm-mobile/v1/emergency-records/{recordId}" },
     "recordDelete": { "method": "POST", "path": "/clm-mobile/v1/emergency-records/{recordId}/delete", "bodyKeys": [] },
     "inviteCreate": { "method": "POST", "path": "/clm-mobile/v1/emergency-families/{familyId}/invites", "bodyKeys": ["label", "expiresAt", "maxUses"] },
@@ -79,6 +79,7 @@
     "notes": "Blue gate, second house from the corner.",
     "createdAt": "2030-01-02 17:30:00",
     "updatedAt": "2030-01-08 19:05:00",
+    "checksVersion": true,
     "members": [
       {
         "id": "c7b1f4d2-8e63-4a90-b2d7-1f3a5c6e3001",
@@ -233,7 +234,8 @@
         "longitude": null
       },
       "additionalNotes": "Spare key with the neighbour at number 14."
-    }
+    },
+    "expectedUpdatedAt": "2030-01-09 08:15:00"
   },
   "recordWritten": {
     "id": "e2a4c6f8-1b3d-4e5f-9a7c-2d4f6b8a4001",

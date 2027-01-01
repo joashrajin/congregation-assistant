@@ -765,6 +765,8 @@ describe('Field service in the administrator shell is unchanged', () => {
 			...fixture.leaderSave.body.reports[0],
 			groupId: 3,
 			clear: false,
+			// The card showed no report.
+			expectedUpdatedAt: null,
 		}]);
 	});
 

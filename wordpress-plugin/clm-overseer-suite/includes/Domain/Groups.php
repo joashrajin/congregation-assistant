@@ -488,6 +488,9 @@ final class Groups {
 							Field_Service_Meetings::leave_past_turns( $group_id );
 						}
 						Db::assert_write( $wpdb->update( Tables::name( 'groups' ), $data, array( 'id' => $group_id ), $formats, array( '%d' ) ) );
+						if ( $deactivating ) {
+							self::hand_over_schedule_assignments( $group_id );
+						}
 						self::grant_congregation_wide_scope( $group_id, $scope_users, (string) $data['updated_at'] );
 						Security::require_audit(
 							'group.update',
@@ -1055,8 +1058,10 @@ final class Groups {
 	 *
 	 * The builder owns the canonical invite -> family -> group lock order and calls
 	 * this only after moving every non-departed participant out. Historical rows
-	 * retain their group IDs; this method never deletes, merges, renames, or
-	 * reorders a group.
+	 * retain their group IDs, except the parts and duties of the midweek and
+	 * support schedules: those go to the groups of their people, or their months
+	 * could no longer be read or changed. This method never deletes, merges,
+	 * renames, or reorders a group.
 	 *
 	 * @param list<array<string,mixed>> $groups Locked active group rows.
 	 * @return list<int> WordPress user IDs whose active group scopes were revoked.
@@ -1161,9 +1166,54 @@ final class Groups {
 				)
 			);
 		}
+		// After all of them: nobody's parts may go to a group that is retired in the same push.
+		foreach ( $groups as $group ) {
+			self::hand_over_schedule_assignments( (int) $group['id'] );
+		}
 		$affected_users = array_values( array_unique( array_filter( $affected_users ) ) );
 		sort( $affected_users, SORT_NUMERIC );
 		return $affected_users;
+	}
+
+	/**
+	 * Give a deactivated group's midweek parts and support duties to the groups its people are in.
+	 *
+	 * Somebody who is still in the deactivated group has no other, so theirs go to the
+	 * congregation's first active group: a part belongs to the meeting, and its month could
+	 * otherwise no longer be assigned, cleared, auto-filled or printed whole. Past months go
+	 * along, as when groups are combined. Nobody's own group changes here.
+	 *
+	 * @param int $group_id Group that has just been deactivated.
+	 * @throws \RuntimeException When the groups or their people cannot be read.
+	 */
+	private static function hand_over_schedule_assignments( int $group_id ): void {
+		global $wpdb;
+		Db::clear_error();
+		$active = $wpdb->get_col(
+			$wpdb->prepare(
+				'SELECT id FROM %i WHERE active = 1 AND deleted_at IS NULL AND merged_into_group_id IS NULL AND id <> %d ORDER BY display_order,id',
+				Tables::name( 'groups' ),
+				$group_id
+			)
+		);
+		if ( Db::has_error() || ! is_array( $active ) ) {
+			throw new \RuntimeException( 'The active groups could not be read.' );
+		}
+		$active = array_map( 'intval', $active );
+		if ( array() === $active ) {
+			return;
+		}
+		$people = $wpdb->get_results( $wpdb->prepare( 'SELECT id,group_id FROM %i WHERE group_id <> %d', Tables::name( 'participants' ), $group_id ), ARRAY_A );
+		if ( Db::has_error() || ! is_array( $people ) ) {
+			throw new \RuntimeException( 'The groups of the publishers could not be read.' );
+		}
+		$current   = array_column( $people, 'group_id', 'id' );
+		$group_for = static function ( string $participant_id ) use ( $active, $current ): int {
+			$own = (int) ( $current[ $participant_id ] ?? 0 );
+			return in_array( $own, $active, true ) ? $own : $active[0];
+		};
+		Schedule::reassign_group_ownership_to_people( $group_id, $group_for );
+		Support_Roster::reassign_group_ownership_to_people( $group_id, $group_for );
 	}
 
 	/**
@@ -1257,6 +1307,7 @@ final class Groups {
 								array( 'id' => $group_id )
 							)
 						);
+						self::hand_over_schedule_assignments( $group_id );
 						$result = $wpdb->query(
 							$wpdb->prepare(
 								'UPDATE %i SET revoked_at = %s WHERE group_id = %d AND revoked_at IS NULL',

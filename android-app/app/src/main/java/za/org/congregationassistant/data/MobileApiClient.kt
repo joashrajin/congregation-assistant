@@ -2308,12 +2308,12 @@ internal class MobileApiClient(
         )
     }
 
-    suspend fun upsertEmergencyRecord(familyId: String, payload: PublisherEmergencyPayload) {
+    suspend fun upsertEmergencyRecord(familyId: String, payload: PublisherEmergencyPayload, version: EmergencyRecordVersion?) {
         JsonCodec.validateEmergencyFamilyId(familyId)
         authenticated(
             method = "PUT",
             route = "/clm-mobile/v1/emergency-families/$familyId/record",
-            body = JsonCodec.encodeEmergencyRecordWrite(payload).toByteArray(Charsets.UTF_8),
+            body = JsonCodec.encodeEmergencyRecordWrite(payload, version).toByteArray(Charsets.UTF_8),
         )
     }
 

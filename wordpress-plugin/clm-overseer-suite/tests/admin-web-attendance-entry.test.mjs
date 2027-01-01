@@ -312,6 +312,33 @@ describe('an elder, the Secretary or the Coordinator', () => {
 		}]);
 	});
 
+	it('keeps a count typed for another meeting while a save is on its way', async () => {
+		let answerSave;
+		const { container, requests, said } = await mount({
+			profile: ELDER,
+			answer: (method) => (method === 'PUT'
+				? new Promise((done) => { answerSave = () => done({ meetings: [] }); })
+				: clone(FIXTURE.elderMonth)),
+		});
+		const first = card(container, '2026-11-05', 'Midweek');
+		const second = card(container, '2026-11-12', 'Midweek');
+		type(box(first, 'In person'), '75');
+		await save(container);
+		expect(requests.filter(({ method }) => method === 'PUT')).toHaveLength(1);
+		type(box(second, 'In person'), '95');
+		answerSave();
+		await vi.waitFor(() => expect(said.map(({ text }) => text)).toContain('Attendance saved.'));
+		await flush();
+		expect(container.contains(second)).toBe(true);
+		expect(box(second, 'In person').value).toBe('95');
+
+		// It is saved with the next Save, and the first meeting is not sent again.
+		await save(container);
+		const puts = requests.filter(({ method }) => method === 'PUT');
+		expect(puts).toHaveLength(2);
+		expect(puts[1].body.meetings.map((meeting) => meeting.inPersonAttendance)).toEqual([95]);
+	});
+
 	it('refuses two counts that are too high together', async () => {
 		const { container, requests } = await mount({ profile: ELDER });
 		const midweek = card(container, '2026-11-12', 'Midweek');

@@ -460,6 +460,31 @@ final class EmergencyInfoRequestTest extends TestCase {
 		self::assertSame( array( 'Sample family' => 'app', 'Example family' => 'done' ), array_column( $this->console()['families'], 'next', 'name' ) );
 	}
 
+	public function test_an_overseers_save_never_replaces_what_the_family_saved_meanwhile(): void {
+		$this->exampleFamily();
+		$older  = array( 'payload' => array( 'contactPhone' => '+1 555 014 8299' ) + self::details() );
+		$family = $this->call( $this->phone( self::ALEX ), 'PUT', '/self-emergency-info', array( 'contactPhone' => '+1 555 014 8288' ) + self::details() + array( 'expectedUpdatedAt' => self::EARLIER ) );
+		self::assertSame( 200, $family->status, $family->errorMessage );
+		$newer = $this->recordUpdatedAt();
+		$phone = fn (): string => $this->call( $this->admin(), 'GET', '/emergency-records/record-' . self::EXAMPLE )->json['payload']['contactPhone'];
+
+		// Both were opened before the family's save; one of them when there was no record at all.
+		foreach ( array( self::EARLIER, null ) as $opened ) {
+			$refused = $this->call( $this->admin(), 'PUT', '/emergency-families/' . self::EXAMPLE . '/record', $older + array( 'expectedUpdatedAt' => $opened ) );
+			self::assertSame( array( 409, 'clm_stale_row' ), self::outcome( $refused ) );
+			self::assertStringContainsString( 'nothing was saved', $refused->errorMessage );
+			self::assertSame( array( 409, 'clm_stale_row' ), self::outcome( $this->browser( self::SECRETARY, 'PUT', '/emergency/families/' . self::EXAMPLE . '/record', $older + array( 'expectedUpdatedAt' => $opened ) ) ) );
+		}
+		self::assertSame( '+1 555 014 8288', $phone() );
+		self::assertSame( $newer, $this->recordUpdatedAt() );
+
+		// Opened again, it can be changed; the next version is always a new one.
+		$saved = $this->call( $this->admin(), 'PUT', '/emergency-families/' . self::EXAMPLE . '/record', $older + array( 'expectedUpdatedAt' => $newer ) );
+		self::assertSame( 200, $saved->status, $saved->errorMessage );
+		self::assertSame( '+1 555 014 8299', $phone() );
+		self::assertGreaterThan( $newer, $this->recordUpdatedAt() );
+	}
+
 	#[DataProvider( 'answers' )]
 	public function test_an_answer_is_saved_even_when_the_notification_cannot_be_marked( string $how ): void {
 		$this->exampleFamily();

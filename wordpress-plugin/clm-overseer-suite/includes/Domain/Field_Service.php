@@ -399,12 +399,18 @@ final class Field_Service {
 	 * (409 report_has_credit) when the report holds credit hours, so that
 	 * nobody deletes hours their page does not show.
 	 *
+	 * `expectedUpdatedAt` is optional too: the `updatedAt` the row was shown with,
+	 * null when it showed no report. If one of the reports was sent, changed or
+	 * cleared since, nothing is saved (409 report_changed, with the
+	 * `participantIds`), so a page left open never replaces a report it has not
+	 * shown. An item without the key saves over whatever is there, as before.
+	 *
 	 * @param int              $month   Calendar month.
 	 * @param int              $year    Calendar year.
 	 * @param array<int,mixed> $reports Report payloads.
 	 * @param bool             $mobile  Whether the caller is a signed-device request.
 	 * @return array{saved:int,cleared:int} Batch result.
-	 * @throws Domain_Error When a group leader's month is not last month or this month (409 report_month_closed), or an item is refused.
+	 * @throws Domain_Error When a group leader's month is not last month or this month (409 report_month_closed), a report changed since it was read (409 report_changed), or an item is refused.
 	 */
 	public static function put( int $month, int $year, array $reports, bool $mobile = false ): array {
 		global $wpdb;
@@ -438,7 +444,7 @@ final class Field_Service {
 				$participant_ids = array();
 				foreach ( $reports as $raw ) {
 					$item = Input::object( $raw );
-					Input::assert_exact_keys( $item, array( 'participantId', 'groupId', 'ministry', 'bibleStudies', 'hours', 'creditHours', 'pioneerAux', 'remarks', 'clear' ), 'report' );
+					Input::assert_exact_keys( $item, array( 'participantId', 'groupId', 'ministry', 'bibleStudies', 'hours', 'creditHours', 'pioneerAux', 'remarks', 'clear', 'expectedUpdatedAt' ), 'report' );
 					$clear                              = self::clear_requested( $item );
 					$participant_id                     = Input::id( $item['participantId'] ?? '', 'participantId' );
 					$parsed_items[]                     = array(
@@ -508,6 +514,8 @@ final class Field_Service {
 				$delete_ids             = array();
 				$upserts_by_participant = array();
 				$audit_events           = array();
+				$read_reports           = $reports_by_id;
+				$changed_since_read     = array();
 				$period_label           = sprintf( '%04d-%02d', $year, $month );
 
 				foreach ( $parsed_items as $parsed ) {
@@ -548,7 +556,12 @@ final class Field_Service {
 						}
 						continue;
 					}
+					$is_stale = self::changed_since_read( $item, $read_reports[ $participant_id ] ?? null );
 					if ( $clear ) {
+						if ( $existing && $is_stale ) {
+							$changed_since_read[] = $participant_id;
+							continue;
+						}
 						if ( $existing ) {
 							if ( ! array_key_exists( 'creditHours', $item ) && (float) ( $existing['credit_hours'] ?? 0 ) > 0 ) {
 								throw new Domain_Error( 'A report you are clearing also holds credit hours, which this page does not show. Load the page again or update the app, then clear it again.', 409, 'report_has_credit' );
@@ -589,6 +602,10 @@ final class Field_Service {
 						// A leader only fills in a missing report; a saved one stays with the secretary.
 						throw new Domain_Error( 'This publisher\'s report for that month is already saved. Ask the secretary to change it.', 409, 'report_already_sent' );
 					}
+					if ( $is_stale ) {
+						$changed_since_read[] = $participant_id;
+						continue;
+					}
 					if ( null !== $leader ) {
 						if ( '' !== $remarks ) {
 							// Comments go to the secretary directly, never through a fill-in.
@@ -601,7 +618,7 @@ final class Field_Service {
 						self::assert_app_report_hours_allowed( $participant, $report['hours'], (bool) $report['pioneer_aux'] );
 						self::assert_app_report_credit_allowed( $participant, $report['credit_hours'] );
 					}
-					$now    = Input::now();
+					$now    = Input::now_after( $existing ? ( $existing['updated_at'] ?? null ) : null );
 					$staged = array(
 						'id'                          => $id,
 						'participant_id'              => $participant_id,
@@ -639,6 +656,15 @@ final class Field_Service {
 						'group_id'    => $group_id,
 						'outcome'     => 'success',
 						'metadata'    => array( 'period' => $period_label ) + self::leader_audit_metadata( array( $group_id ) ),
+					);
+				}
+
+				if ( array() !== $changed_since_read ) {
+					throw new Domain_Error(
+						'A report was sent or changed after you opened this page, so nothing was saved. Load the month again, then enter your change.',
+						409,
+						'report_changed',
+						array( 'participantIds' => array_values( array_unique( $changed_since_read ) ) ) // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Ids already checked by Input::id(), serialized as JSON.
 					);
 				}
 
@@ -1105,6 +1131,22 @@ final class Field_Service {
 	}
 
 	/**
+	 * Whether a report is no longer the one the page that sends this item was showing.
+	 *
+	 * @param array<string,mixed>      $item     Sent report item; without expectedUpdatedAt it never is.
+	 * @param array<string,mixed>|null $existing Stored report row, as locked for this save.
+	 * @throws Domain_Error When expectedUpdatedAt is neither a stored time nor null.
+	 */
+	private static function changed_since_read( array $item, ?array $existing ): bool {
+		if ( ! array_key_exists( 'expectedUpdatedAt', $item ) ) {
+			return false;
+		}
+		$expected = Input::expected_updated_at( $item['expectedUpdatedAt'] );
+		$stored   = null === $existing ? null : ( $existing['updated_at'] ?? null );
+		return ( null === $stored ? null : (string) $stored ) !== $expected;
+	}
+
+	/**
 	 * Whether a stored report already holds exactly these values.
 	 *
 	 * @param array<string,mixed>                                                                            $existing Stored report row.
@@ -1319,9 +1361,10 @@ final class Field_Service {
 					}
 				}
 				$id  = $was_existing ? (string) $existing['id'] : Input::uuid();
+				$now = Input::now_after( $was_existing ? ( $existing['updated_at'] ?? null ) : null );
 				$row = $same_values ? array(
 					'submitted_by_participant_id' => $submitted_by,
-					'updated_at'                  => Input::now(),
+					'updated_at'                  => $now,
 				) : array(
 					'ministry'                    => (int) $ministry,
 					'bible_studies'               => $studies,
@@ -1331,7 +1374,7 @@ final class Field_Service {
 					'remarks'                     => null,
 					'private_payload_encrypted'   => Security::encrypt_json( array( 'remarks' => $remarks ), 'field_service.private', $id, $group_id ),
 					'submitted_by_participant_id' => $submitted_by,
-					'updated_at'                  => Input::now(),
+					'updated_at'                  => $now,
 				);
 				if ( is_array( $existing ) ) {
 					Db::assert_write( $wpdb->update( $table, $row, array( 'id' => $id ) ) );
@@ -1342,7 +1385,7 @@ final class Field_Service {
 						'group_id'       => $group_id,
 						'month'          => $month,
 						'year'           => $year,
-						'created_at'     => Input::now(),
+						'created_at'     => $now,
 					);
 					Db::assert_write( $wpdb->insert( $table, $row ) );
 				}

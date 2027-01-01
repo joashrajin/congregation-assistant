@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.338
+Stable tag: 0.1.343
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -623,6 +623,31 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.343 =
+
+* Retiring or deactivating a service group no longer blocks the midweek and support months that its people have a part in. Their parts go to the group each of them is in now, as when groups are combined, so names stay visible and the month can still be assigned, cleared, auto-filled and printed. For a month that is already blocked: activate the old group and deactivate it once more.
+
+= 0.1.342 =
+
+* When an overseer saves a family or its emergency details, what the family itself or another overseer saved meanwhile is no longer replaced. The save is refused with a message, in WordPress, in the web app and in the Android app, and what was typed stays on the screen to copy.
+
+= 0.1.341 =
+
+* A public talk's private notes are no longer erased when a visiting speaker's name, congregation or email is corrected, in WordPress or from a phone.
+* In the web app, correcting a visiting speaker's name or congregation no longer removes the publisher who hosts them.
+
+= 0.1.340 =
+
+* **A report that was just sent is no longer replaced from an open page.** When a publisher sends a report while **Monthly Reports** is open in WordPress, or **Field service** in the web app, saving that page used to put the older figures over it. Now nothing is saved, the page shows the new report and says whose it is, and what you typed for the others stays.
+* **Reporting for the family:** sending one report no longer empties the other forms you were filling in, in the publishers' app on iPhone and iPad and under **My report** for administrators. The message says whose report was sent.
+* **Typing on while a save is on its way:** in the web app, figures you enter for other publishers under **Field service**, or for another meeting under **Attendance**, are no longer wiped when the save is done. The reports being saved are closed until the answer is there.
+* Goes with Android app 0.99.3 and earlier, which saves reports as before. The database does not change.
+
+= 0.1.339 =
+
+* **Service duties in the web app can be changed again.** On an iPhone, iPad or computer, changing a **cart group** was always refused, and so was giving a field service lead to a brother from another group. The app now sends the group of whoever you choose, as WordPress and the Android app do.
+* Goes with Android app 0.99.3 and earlier. The database does not change.
+
 = 0.1.338 =
 
 * **Branch programme:** what was called **Livestream from the branch office** is now **Branch programme (livestream or recording)**, because a congregation may watch the recording. The apps, the schedule and the PDF say **Branch programme** instead of Livestream.
@@ -664,74 +689,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * **Field service meetings PDF:** it has the group that goes on each date, and "Not held" with the event for a week that is skipped.
 * A Cart Witnessing meeting for one group stays as it is until you change it. Android apps before 0.98.0 do not list a meeting whose groups take turns, because they would show it as one group's.
 * Goes with Android app 0.98.0. Upgrades the database to schema 1.0.93.
-
-= 0.1.333 =
-
-* **Connecting an elder's phone** is now for the Coordinator and the Secretary only. An elder's app opens shepherding notes, and whoever makes a code or link can also use it himself. The Service Overseer and a Group Overseer who coordinates public talks could make one for an elder, and so read notes that their own role may not see.
-* **Connecting a household's contact,** or somebody who may report for the family, is for the Coordinator and the Secretary only, because that app opens the household's emergency details. The Service Overseer and a Group Overseer who coordinates public talks can still connect every other publisher they could connect before.
-* **Whom you cannot connect** stays in the list on the **Mobile App** page, with the reason. Everybody can still connect their own phone.
-* **Codes and links that still wait** are checked again when they are used: one that its maker could no longer make connects nobody. Phones and tablets that are connected already stay connected, so look through **Connected devices** once for an elder's or a contact's device that somebody else connected.
-* **Shepherding calls to an elder's own family:** an elder no longer sees, adds or changes a call that visits his wife, his child or anyone else in his family under **Emergency**, on his phone or in the web app. Until now this held only for a call that visits himself, so he could read the private notes about his family. The Coordinator still sees every call and gives these to another elder.
-* **Last visits** already left the elder's family out. A call that visits one of them together with somebody else now counts for nobody there, as a call that visits him does.
-* **Before you publish a month:** in WordPress, in the web app and in the Android app, the Publish window now starts with the names that **need a look**, because somebody is away or has left, and with everyone who has no app: **No app: tell them yourself**. **Copy list** copies whom to tell of which date and part. All names by date are under it, behind **Show all names by date**.
-* **After you publish it:** when somebody in it has no app, the window stays open with that list until you choose **Done**, so that you can still copy it. The Android app can also share it. A regular Watchtower conductor who is replaced for a week is in the list too, with "no longer assigned".
-* **Publish without an answer:** when the connection drops while you publish in WordPress or the web app, the window asks WordPress what happened instead of publishing again, and **Check status** asks once more. A month that is archived meanwhile can't be published.
-* **Drafts in the Android app:** an administrator's Overview has one line for each schedule with names that must go out soon, and the Schedule has all its **Publish** bars together at the top, under **Drafts to publish**.
-* **Remind a publisher of a report:** on the Field service page in WordPress, in the web app and in the Android app, a publisher whose report for last month is not in yet has a **Remind** button. The publisher gets "Please send your field service report for November 2026." in the Inbox, with the usual alert. A group's overseer and assistant can remind the publishers of their own group, and whoever manages the reports in WordPress those of their groups. Nobody gets more than one such reminder in 24 hours, whoever sends it. A publisher who does not use the app gets none, and you are told so. The audit log has "Field service report reminder sent", without a name.
-* **Branch report:** the lists of what is missing have buttons to open the S-21, enter the report or edit the publisher. When a month does not load, the page stays and offers to try again. The Android app shows the S-1 note for a month without reports too.
-* **Regular Watchtower conductor in Settings:** a change that is not saved yet now shows on **Schedules & Ratings** and in the bar at the bottom, and leaving the page warns about it. **Save settings** saves it too, before the other settings, and still asks when he is already the chairman or reader on a coming weekend. If he cannot be saved, the other settings are not saved either, and your choice stays.
-* **Watchtower conductor for one weekend:** the chairman and the reader of that day are greyed out in the list. After you choose another weekend, **Save conductor** waits until the brothers for that weekend have loaded.
-* **Complete departure:** the button beside somebody whose last day has passed now opens the same list as **Mark departed**: duties to give to somebody else first, reminders, and the S-21 PDF of the last two service years. The last day that was recorded is filled in. Before, it only asked "Complete participant departure?".
-* **Chairman and reader for the circuit overseer's visit:** **Choose chairman and reader** opens a small window for only that, in WordPress and in the apps. The whole talk is still under **Edit**.
-* **Business and letter-writing cards** now say so in more places. In WordPress: under **Card requests**, in both lists under **History**, and on **Territory Progress**. In the Android app and in both web apps: on a request for such a card. A house-to-house card has no label, as before.
-* **Territory Progress:** when there is more than one type of card, **Type** shows only the cards of one type. The search also finds a type, such as "letter writing".
-* **Choosing several files for a notice, in the web app:** a file that can't be added, because it is of another kind, too large or empty, no longer stops the files after it. The app adds the others and says of each one what is wrong with it.
-* **A notice you took back or revise, in the administrators' web app:** when its file does not open, or needs a second tap on an iPhone or iPad, the form says so itself. The message was behind the form.
-* **Notice Board in WordPress:** while a file is being added to a notice, its button says "Adding file…" and waits, so a second file is not chosen for nothing.
-* **Files while you edit a notice:** you can add and remove files in the form itself, in WordPress and in the web app. A change that waits for approval also shows the files that the notice already has.
-* **VoiceOver says how many cards or notices a filter shows:** in the web app, choosing a type of territory card, or a category on the Notice Board, now also says for example "3 Business territories shown" or "2 Letters notices shown". The focus stays on the button you chose.
-* **Keyboard and screen readers:** the focus stays where it was after you save maps for offline use and after you use the pioneer log.
-* **Faster:** the Territory tab, searching names in **Swap** and in **Last visits**, opening the Android app, saving an event, going back to an earlier version of a month, and the Groups page.
-* **Behind the scenes:** the emergency form, the visiting speaker's form and the upload of a speaker's file now share the code that opens and saves what was sent. Nothing changes in what people see or do, or in the checks.
-* Goes with Android app 0.97.0. Upgrades the database to schema 1.0.92.
-
-= 0.1.332 =
-
-* **Archiving a month too early:** the question before you archive a month now warns when it still has meetings or service dates to come, and names the next one. An archived month is locked, so a late swap would not be possible. A month's last week can run into the next month: the support roster for December ends with the meeting on Sunday 3 January. You can still archive the month.
-* **A locked month is easier to see:** in Edit mode, the Android app and the web app now show "December 2026 is locked" above the names of an archived meeting schedule or support roster, and how to open it again: on **Meeting Schedule** or **Support Roster** in WordPress, choose **View archived months**, then **Restore month**. A service duty says which month of the **Service Schedule** is archived. Older Android apps get new words too, without the panel.
-* **Change history** of an archived meeting schedule or support roster in the apps now says that the month is archived, and no longer offers to go back to an earlier version, which WordPress refuses. **Undo** says it too: it said that the schedule had changed.
-* **Files of a notice** are shown without their names. Open a notice, and a picture shows itself, and of a PDF you see the first page, also in the lists of notices that wait for approval. A tap opens the whole file, as before. A closed notice without a text says "Picture", "PDF document" or "2 pictures". On an iPhone or iPad this needs only the plugin; in other browsers a PDF stays a line to tap. Files over 2 MB stay a line too, so that nobody downloads them without asking for it. The names are still there for who adds or removes a file, and on the file itself when it is opened. The audit log calls it "File of a notice shown or opened", and has it once a day for each file and account. Publishers have no account, so those on the same network share one entry.
-* A library that helps to make the PDFs (html5-php) is updated to 2.13.1, which closes a security hole in it. The plugin did not use the part that had it.
-* Goes with Android app 0.96.0. The database does not change.
-
-= 0.1.331 =
-
-* **Do not use for meeting parts** now also sets the auto-assignment frequency to 0%. In the publisher's form it changes as soon as you tick it, and it stays at 0% while the tick is on. The bulk change and the CSV import do the same.
-* **Everyone who already has it** goes to 0% with this update.
-* **Auto-fill leaves them out of the support roster too**, because the frequency counts there as well. You can still choose them for a support duty yourself.
-* **When you clear it,** the frequency goes back to Normal (100%), unless you choose another one in the form.
-* **Participants list:** people who have departed are no longer in the list, nor under **Dates & availability**. The line above the list says how many are left out. To see or restore them, choose **Departed** under Status; the list stays on it while you edit or delete somebody.
-* **Groups page:** people who have departed are no longer listed or counted under a group, except a group overseer or assistant who still has to be replaced.
-* **Talk by chairman:** when the Meeting Workbook says "Talk by chairman" for a part of Apply Yourself to the Field Ministry, the import now names the part "Talk by chairman", without an assistant, and gives it to the chairman of the week. The name follows the chairman, as it does for the opening and concluding comments. For a week you imported earlier, open **Edit part details** on the schedule board and choose the part type **Talk by chairman**; that sets the title and the assistant too.
-* Upgrades the database to schema 1.0.91. The Android app does not change.
-
-= 0.1.330 =
-
-* **Documents and pictures on the Notice Board:** a notice can now be only a title and a file: a PDF, such as a letter or the schedule, or a picture (JPEG, PNG or WebP). In the form the file comes before the text, and with a file the text is optional. In the apps the file is at the top of the notice, with a button to open it. A photo in another format is refused as soon as it is chosen.
-* **A photo does not tell where it was taken.** The place, the time, the phone and a film that some phones hide in a photo are taken out before it is saved. The picture itself stays as it is.
-* **Files work without a private folder.** The files of notices are now kept in the site's database, encrypted as before, so nothing has to be set up on the server and files can be added on WordPress.com too. A file is deleted 30 days after its notice ended or was turned off, or as soon as you remove it. The site needs HTTPS; if anything else is missing, the Notice Board in WordPress says what. A file that was stored in the folder before still opens. Visiting-speaker media still needs `CLM_PRIVATE_MEDIA_PATH`.
-* **Older Android apps** show such a notice with "See the attached file." as its text.
-* **An elder who sends a new notice for approval** can add the file too, and then needs no text. The Coordinator or the Secretary opens it before approving, and it goes on the board with the notice. In a notice that was taken back or not approved the file is still there when it is sent again. A change to a notice cannot bring a file, but needs no text when the notice has one. To approve a notice with a file in the Android app, update it to 0.95.0.
-* **iPhone and iPad web app:** when the device's date or time was wrong by more than a few minutes, the app could think that it was disconnected and had to be connected again. It now stays connected and says that the date and time look wrong. When an administrator's app cannot start, it offers **Try again** and no longer looks as if the connection were lost.
-* Goes with Android app 0.95.0. Upgrades the database to schema 1.0.90.
-
-= 0.1.329 =
-
-* **Draft and publish:** the midweek schedule, the support roster, the field service schedule and the public talks stay a draft until you publish them, one month at a time. Until then publishers see "Not published yet" where a name would be, and nobody gets a notice or a reminder. Everyone who plans one of these schedules sees the names, marked **Draft**. **Publish** first shows every name that will go out, who is away or has left since, and who does not use the app and so has to be told by you; then everyone with the app gets a notice as usual.
-* **Auto-fill** no longer tells the people it chooses. Their names wait for **Publish**, also in a month that was published already. A speaker whose published talk it gives to somebody else is still told at once. A name you choose by hand in a published month still goes out at once.
-* **Months that already have names stay as they are.** Nothing disappears with this update. Only months without names start as a draft.
-* **Reminders:** if names still wait 14, 7, 3 or 1 days before their first date, whoever plans that schedule gets a notice in the app, if their WordPress account is linked to their publisher record, and WordPress shows a warning. Archiving a month whose names still wait warns first. Nothing is ever published by itself.
-* **Notifications on iPhone, iPad and computers** now say what is new: your own new assignment and its date, or the title of a new notice, instead of only "You have new updates in your inbox". A reminder says "Assignment tomorrow" or "Assignment today". The words are encrypted for your device alone, so Apple and Google cannot read them. An update about somebody else still says only what kind it is. Your device's settings decide what shows while it is locked. Android already names your assignments. If your congregation has its own privacy notice, check what it says about alerts.
-* **Pinned notice:** it now stands open at the top of the Overview in the apps, with its whole text and its files, until you unpin it or it ends. A tap closes it for that visit. One for the elders alone still opens with a tap, because others may be looking at the screen. Only one notice can be pinned: pinning another one unpins the first, which stays on the board. If several are pinned now, the newest stays pinned.
-* **Importing a Meeting Workbook:** the year now comes from the file name, such as 2027 for `mwb_E_202701.epub`. Without one it is this year, as before.
-* Goes with Android app 0.94.0. In older Android apps the names stay hidden too, and planners see "(draft)" behind them, but these apps have no Publish: do that in WordPress, in the iPhone and iPad web app or in Android app 0.94.0. Upgrades the database to schema 1.0.89.

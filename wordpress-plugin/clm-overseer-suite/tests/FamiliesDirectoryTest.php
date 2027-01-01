@@ -98,6 +98,27 @@ final class FamiliesDirectoryTest extends TestCase {
 		self::assertSame( array( 404, 'clm_not_found' ), self::outcome( $this->call( $this->admin(), 'GET', '/families/' . self::EXAMPLE ) ) );
 	}
 
+	public function test_a_family_somebody_changed_since_it_was_opened_is_left_as_it_is(): void {
+		$opened = $this->call( $this->admin(), 'GET', '/families/' . self::EXAMPLE )->json;
+		self::assertTrue( $opened['checksVersion'] );
+		$change = array( 'name' => 'Newer family' ) + $this->fixture['familyWriteRequest'];
+		$first  = $this->call( $this->admin(), 'PATCH', '/families/' . self::EXAMPLE, $change + array( 'expectedUpdatedAt' => $opened['updatedAt'] ) );
+		self::assertSame( 200, $first->status, $first->errorMessage );
+
+		$late = array( 'name' => 'Older family' ) + $this->fixture['familyWriteRequest'] + array( 'expectedUpdatedAt' => $opened['updatedAt'] );
+		self::assertSame( array( 409, 'clm_stale_row' ), self::outcome( $this->call( $this->admin(), 'PATCH', '/families/' . self::EXAMPLE, $late ) ) );
+		self::assertSame( array( 409, 'clm_stale_row' ), self::outcome( $this->call( $this->admin(), 'PATCH', '/emergency-families/' . self::EXAMPLE, $late ) ) );
+		self::assertSame( array( 409, 'clm_stale_row' ), self::outcome( $this->browser( self::SECRETARY, 'PATCH', '/emergency/families/' . self::EXAMPLE, $late ) ) );
+		self::assertSame( array( 400, 'clm_invalid_request' ), self::outcome( $this->call( $this->admin(), 'PATCH', '/families/' . self::EXAMPLE, array( 'expectedUpdatedAt' => 'yesterday' ) + $late ) ) );
+		self::assertSame( 'Newer family', $this->call( $this->admin(), 'GET', '/families/' . self::EXAMPLE )->json['name'] );
+
+		// Two saves in one second still have two versions, and an app that sends none saves as before.
+		$second = $this->call( $this->admin(), 'PATCH', '/families/' . self::EXAMPLE, array( 'expectedUpdatedAt' => $first->json['updatedAt'] ) + $late );
+		self::assertSame( 200, $second->status, $second->errorMessage );
+		self::assertGreaterThan( $first->json['updatedAt'], $second->json['updatedAt'] );
+		self::assertSame( 200, $this->call( $this->admin(), 'PATCH', '/families/' . self::EXAMPLE, $change )->status );
+	}
+
 	public function test_a_member_who_is_inactive_or_has_left_is_not_current(): void {
 		$this->person( 'casey', 'Casey', 'Sample', 2, array( 'active' => 0 ) );
 		$this->person( 'robin', 'Robin', 'Sample', 2, array( 'leave_date' => Input::today() ) );

@@ -86,6 +86,7 @@ private fun Family.forEditor(): EmergencyFamilyDetail = EmergencyFamilyDetail(
     name = name,
     notes = notes,
     updatedAt = updatedAt,
+    checksVersion = checksVersion,
     members = members.map { member ->
         EmergencyFamilyMember(
             id = member.id,

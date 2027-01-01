@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
@@ -96,6 +97,8 @@ class OwnMeetingNoticesTest {
         composeRule.onNode(hasText(CANT_MAKE_MEETING_LABEL) and hasAnyAncestor(isDialog())).assertIsDisplayed()
         composeRule.onNodeWithText("Field service meeting — Group 2, 08:30 on Saturday 19 January.", substring = true).assertExists()
         composeRule.onNodeWithTag(NOTICE_REASON_TAG).performTextInput("Working that Saturday")
+        // While the keyboard opens, the dialog moves above it, and a tap can land beside the button.
+        Espresso.closeSoftKeyboard()
         composeRule.onNodeWithTag(NOTICE_SEND_TAG).performClick()
         composeRule.runOnIdle { assertEquals(listOf(target to "Working that Saturday"), sent) }
 

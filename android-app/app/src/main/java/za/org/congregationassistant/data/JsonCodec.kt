@@ -4459,6 +4459,7 @@ object JsonCodec {
             members = membersJson.mapObjects(::familyMember),
             notes = json.optionalBoundedText("notes", MAX_EMERGENCY_FAMILY_NOTES_CHARS),
             updatedAt = json.nonBlankString("updatedAt"),
+            checksVersion = json.opt("checksVersion") as? Boolean ?: false,
         )
     }
 
@@ -4716,6 +4717,7 @@ object JsonCodec {
             members = members,
             record = record,
             invites = invites,
+            checksVersion = json.opt("checksVersion") as? Boolean ?: false,
         )
     }
 
@@ -4809,12 +4811,15 @@ object JsonCodec {
             put("name", input.name)
             put("notes", input.notes)
             put("members", membersArr)
+            input.expectedUpdatedAt?.let { put("expectedUpdatedAt", it) }
         }.toString()
     }
 
-    fun encodeEmergencyRecordWrite(payload: PublisherEmergencyPayload): String =
+    /** [version] is what the editor opened, so that a newer record is never replaced; null for a plugin that does not check it. */
+    fun encodeEmergencyRecordWrite(payload: PublisherEmergencyPayload, version: EmergencyRecordVersion? = null): String =
         JSONObject().apply {
             put("payload", encodeEmergencyPayloadObject(payload))
+            if (version != null) put("expectedUpdatedAt", version.updatedAt ?: JSONObject.NULL)
         }.toString()
 
     /** [expiresAt] is a YYYY-MM-DD date; left out, the server chooses the date. */

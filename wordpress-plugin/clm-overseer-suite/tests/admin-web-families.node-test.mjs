@@ -235,7 +235,7 @@ test('Edit reads the family with its notes first, so that saving it does not era
 	assert.equal(field(dialog, 'Notes').value, fixture.familyDetail.notes);
 	twice(button(dialog, 'Save family'));
 	await flush();
-	assert.deepEqual(shown.sent(), [{ method: 'PATCH', path: `/families/${example.id}`, body: fixture.familyWriteRequest }]);
+	assert.deepEqual(shown.sent(), [{ method: 'PATCH', path: `/families/${example.id}`, body: { ...fixture.familyWriteRequest, expectedUpdatedAt: fixture.familyDetail.updatedAt } }]);
 	assert.deepEqual(shown.messages, [{ text: 'Updated Example family.', kind: 'success' }]);
 	assert.equal(shown.dialog(), null);
 	// The list was drawn again: the focus is on the same family's button of the new one.

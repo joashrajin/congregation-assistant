@@ -773,6 +773,64 @@ final class FieldServiceOwnershipTest extends TestCase {
 		self::assertSame( array( 'saved' => 1, 'cleared' => 0 ), Field_Service::put( 7, 2030, array( $same ) ) );
 	}
 
+	public function test_a_report_sent_or_changed_since_the_page_was_loaded_is_not_replaced(): void {
+		$this->wpdb->scopes       = array( 1 );
+		$this->wpdb->participants = array(
+			'sent-meanwhile' => $this->participant( 1, true, 'Ruth', 'Moyo', null, null ),
+			'still-the-same' => $this->participant( 1, true, 'Sipho', 'Dlamini', null, null ),
+			'still-missing'  => $this->participant( 1, true, 'Anele', 'Moyo', null, null ),
+		);
+		foreach ( array( 'sent-meanwhile', 'still-the-same' ) as $id ) {
+			$this->wpdb->reports[ $id ] = array_replace(
+				$this->report( 'report-' . $id, $id, 1, Security::encrypt_json( array( 'remarks' => 'Sent from the app' ), 'field_service.private', 'report-' . $id, 1 ) ),
+				array( 'submitted_by_participant_id' => $id )
+			);
+		}
+		$before = $this->wpdb->reports;
+		$blank  = array_replace( $this->payload( 'sent-meanwhile' ), array( 'expectedUpdatedAt' => null ) );
+		$same   = array_replace( $this->payload( 'still-the-same' ), array( 'expectedUpdatedAt' => '2030-07-31 10:00:00' ) );
+		$new    = array_replace( $this->payload( 'still-missing' ), array( 'expectedUpdatedAt' => null ) );
+
+		// The page showed no report for the first publisher, or an older one: nothing in the batch is saved.
+		foreach (
+			array(
+				$blank,
+				array_replace( $blank, array( 'expectedUpdatedAt' => '2030-07-31 09:59:59' ) ),
+				array_replace( $blank, array( 'expectedUpdatedAt' => null, 'clear' => true, 'creditHours' => null ) ),
+			) as $stale
+		) {
+			try {
+				Field_Service::put( 7, 2030, array( $new, $stale, $same ) );
+				self::fail( 'Expected the newer report to be kept.' );
+			} catch ( \CLM\OverseerSuite\Domain\Domain_Error $error ) {
+				self::assertSame( 409, $error->status() );
+				self::assertSame( 'report_changed', $error->error_code() );
+				self::assertSame( array( 'participantIds' => array( 'sent-meanwhile' ) ), $error->data() );
+			}
+			self::assertSame( $before, $this->wpdb->reports );
+		}
+
+		// A report that was cleared meanwhile does not come back either.
+		try {
+			Field_Service::put( 7, 2030, array( array_replace( $new, array( 'expectedUpdatedAt' => '2030-07-31 10:00:00' ) ) ) );
+			self::fail( 'Expected the cleared report to be noticed.' );
+		} catch ( \CLM\OverseerSuite\Domain\Domain_Error $error ) {
+			self::assertSame( 'report_changed', $error->error_code() );
+		}
+
+		// What the page did show is saved, under a version of its own.
+		self::assertSame( array( 'saved' => 2, 'cleared' => 0 ), Field_Service::put( 7, 2030, array( $new, $same ) ) );
+		self::assertNull( $this->wpdb->reports['still-the-same']['submitted_by_participant_id'] );
+		self::assertNotSame( '2030-07-31 10:00:00', $this->wpdb->reports['still-the-same']['updated_at'] );
+
+		// An older page sends no version, and saves as it always did.
+		self::assertSame( array( 'saved' => 1, 'cleared' => 0 ), Field_Service::put( 7, 2030, array( $this->payload( 'sent-meanwhile' ) ) ) );
+
+		$this->expectException( \CLM\OverseerSuite\Domain\Domain_Error::class );
+		$this->expectExceptionMessage( 'expectedUpdatedAt is invalid.' );
+		Field_Service::put( 7, 2030, array( array_replace( $same, array( 'bibleStudies' => 7, 'expectedUpdatedAt' => 'yesterday' ) ) ) );
+	}
+
 	public function test_authoritative_reads_clear_stale_wpdb_errors(): void {
 		$participant_id = 'participant-current';
 		$this->wpdb->scopes = array( 1 );

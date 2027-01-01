@@ -10,6 +10,7 @@ import org.junit.Test
 import za.org.congregationassistant.data.EmergencyAddress
 import za.org.congregationassistant.data.EmergencyFamilyWriteRequest
 import za.org.congregationassistant.data.EmergencyMemberInput
+import za.org.congregationassistant.data.EmergencyRecordVersion
 import za.org.congregationassistant.data.FieldServiceReport
 import za.org.congregationassistant.data.JsonCodec
 import za.org.congregationassistant.data.MAX_EMERGENCY_FAMILY_NAME_CHARS
@@ -18,6 +19,7 @@ import za.org.congregationassistant.data.MAX_EMERGENCY_INVITE_LABEL_CHARS
 import za.org.congregationassistant.data.MAX_EMERGENCY_INVITE_USES
 import za.org.congregationassistant.data.MAX_EMERGENCY_RELATIONSHIP_CHARS
 import za.org.congregationassistant.data.PublisherEmergencyPayload
+import za.org.congregationassistant.ui.EmergencyManageUiState
 import za.org.congregationassistant.ui.screens.EMERGENCY_INVITE_EXPIRY_ERROR
 import za.org.congregationassistant.ui.screens.emergencyInviteMaxUses
 import za.org.congregationassistant.ui.screens.fieldServiceSummary
@@ -212,6 +214,32 @@ class EmergencyAndFieldServiceParityTest {
         }
     }
 
+    /** A plugin that compares versions says so; an older one refuses the key, so it never gets it. */
+    @Test
+    fun fixture_aSaveNamesTheVersionItOpened() {
+        val detail = JsonCodec.emergencyFamilyDetail(fixtureText("familyDetail"))
+        assertTrue(detail.checksVersion)
+        val older = JsonCodec.emergencyFamilyDetail(fixture.getJSONObject("familyDetail").let { JSONObject(it.toString()) }.apply { remove("checksVersion") }.toString())
+        assertFalse(older.checksVersion)
+
+        val revealed = JsonCodec.emergencyRevealedRecord(fixtureText("revealedRecord"))
+        val expected = fixture.getJSONObject("recordWriteRequest").getString("expectedUpdatedAt")
+        val opened = EmergencyManageUiState(activeFamily = detail, revealedRecord = revealed)
+        val sent = JSONObject(JsonCodec.encodeEmergencyRecordWrite(revealed.payload, opened.openedRecordVersion()))
+        assertEquals(expected, sent.getString("expectedUpdatedAt"))
+        // Without a record when the editor opened: null, so that one saved since is not replaced either.
+        val added = JSONObject(JsonCodec.encodeEmergencyRecordWrite(revealed.payload, opened.copy(revealedRecord = null).openedRecordVersion()))
+        assertTrue(added.has("expectedUpdatedAt") && added.isNull("expectedUpdatedAt"))
+        assertNull(opened.copy(activeFamily = older).openedRecordVersion())
+
+        val write = EmergencyFamilyWriteRequest(groupId = 1, name = detail.name, notes = "", members = emptyList())
+        assertFalse(JSONObject(JsonCodec.encodeEmergencyFamilyWrite(write)).has("expectedUpdatedAt"))
+        val update = JSONObject(JsonCodec.encodeEmergencyFamilyWrite(write.copy(expectedUpdatedAt = detail.updatedAt)))
+        val bodyKeys = fixture.getJSONObject("routes").getJSONObject("familyUpdate").getJSONArray("bodyKeys")
+        assertEquals((0 until bodyKeys.length()).map(bodyKeys::getString).toSet(), update.keyNames())
+        assertEquals("2030-01-08 19:05:00", update.getString("expectedUpdatedAt"))
+    }
+
     @Test
     fun fixture_revealedRecordParsesAndEncodesAsTheWriteRequest() {
         val revealed = JsonCodec.emergencyRevealedRecord(fixtureText("revealedRecord"))
@@ -237,7 +265,7 @@ class EmergencyAndFieldServiceParityTest {
         assertEquals("Spare key with the neighbour at number 14.", revealed.payload.additionalNotes)
 
         val expected = fixture.getJSONObject("recordWriteRequest")
-        val encoded = JSONObject(JsonCodec.encodeEmergencyRecordWrite(revealed.payload))
+        val encoded = JSONObject(JsonCodec.encodeEmergencyRecordWrite(revealed.payload, EmergencyRecordVersion(revealed.updatedAt)))
         assertEquals(expected.keyNames(), encoded.keyNames())
         val wantPayload = expected.getJSONObject("payload")
         val gotPayload = encoded.getJSONObject("payload")

@@ -60,6 +60,7 @@ import za.org.congregationassistant.data.EmergencyFamilyWriteRequest
 import za.org.congregationassistant.data.EmergencyInviteCreated
 import za.org.congregationassistant.data.EmergencyOverview
 import za.org.congregationassistant.data.EmergencyParticipantOption
+import za.org.congregationassistant.data.EmergencyRecordVersion
 import za.org.congregationassistant.data.EmergencyRevealedRecord
 import za.org.congregationassistant.data.SelfEmergencyInfo
 import za.org.congregationassistant.data.SelfEmergencyInfoOutdatedException
@@ -1455,6 +1456,28 @@ internal fun AppUiState.isTerritoryServant(): Boolean = territoryServant != null
 internal fun AppUiState.hasPersonalTerritories(): Boolean = personalTerritories != null
 
 /**
+ * Whether this phone may open the territory card [territoryId] and show what WordPress answers:
+ * a territory servant's phone any card, a publisher's phone each card in their own name, and any
+ * other phone only with the card scope, in the connection ([sessionScopes]) and the profile alike.
+ * Publishers' phones never have that scope.
+ */
+internal fun AppUiState.mayOpenTerritoryCard(territoryId: String, sessionScopes: Collection<String>): Boolean =
+    isTerritoryServant() ||
+        personalTerritories?.cards?.any { it.territoryId == territoryId } == true ||
+        (canViewTerritoryCards(sessionScopes) && canViewTerritoryCards(effectiveScopes()))
+
+/**
+ * Whether the territory card on screen stays when the person comes back to the app, with
+ * [nextScopes] as the connection's. A territory servant's card and a publisher's own card need no
+ * card scope: WordPress checks the tick, and whose card it is, on the next request, and the next
+ * load closes a card that has left the list.
+ */
+internal fun AppUiState.keepsOpenTerritoryCard(nextScopes: Collection<String>): Boolean =
+    canViewTerritoryCards(nextScopes) ||
+        isTerritoryServant() ||
+        territoryDetail?.let { open -> personalTerritories?.cards?.any { it.territoryId == open.territoryId } } == true
+
+/**
  * Whether this is the Coordinator's or Secretary's phone, which can send
  * connect links. WordPress checks the exact role again on every request.
  */
@@ -1709,6 +1732,10 @@ data class EmergencyManageUiState(
             showRecordEditor ||
             activeDeletionRequest != null ||
             deletionRequestLoading
+
+    /** The version the record editor opened, for its save; null when WordPress does not check it (an older plugin). */
+    internal fun openedRecordVersion(): EmergencyRecordVersion? =
+        if (activeFamily?.checksVersion == true) EmergencyRecordVersion(revealedRecord?.updatedAt) else null
 }
 
 /**
@@ -4562,8 +4589,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val nextScopes = if (scopesChanged) session.scopes else {
                 state.profile?.scopes ?: session.scopes
             }
-            // A territory servant's card stays open: WordPress checks the tick on the next request.
-            if (!canViewTerritoryCards(nextScopes) && !state.isTerritoryServant()) {
+            if (!state.keepsOpenTerritoryCard(nextScopes)) {
                 disposeTerritoryDetail(cancelRequest = true)
             }
             val nextProfile = state.profile.takeUnless { scopesChanged }
@@ -5391,17 +5417,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun openTerritoryCard(territoryId: String) {
         val session = api.currentSession() ?: return
         // A territory servant's phone opens the card through the servant's own routes; WordPress
-        // checks the tick there. Any other phone needs the card scope, as before.
+        // checks the tick there. A publisher's own card comes from the personal routes. Any other
+        // card needs the card scope.
         val servant = state.isTerritoryServant()
         val personal = state.personalTerritories?.cards?.any { it.territoryId == territoryId } == true
         val usePersonalRoute = personal && !servant
-        if (
-            !servant &&
-            !usePersonalRoute &&
-            (!canViewTerritoryCards(session.scopes) || !hasCurrentScope(TERRITORY_CARDS_READ_SCOPE))
-        ) {
-            return
-        }
+        if (!state.mayOpenTerritoryCard(territoryId, session.scopes)) return
         if (blockInsecureAdminAccess(session.mode)) return
 
         closeTerritoryCard()
@@ -9532,6 +9553,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 },
                 onFailure = { err ->
                     updateEmergencyManage { it.copy(busy = false, error = readable(err)) }
+                    // Behind the editor, so that opening it again starts from what is saved now.
+                    if (existingId != null && err.isStaleRow()) reloadEmergencyFamilyDetailInPlace(existingId)
                 },
             )
         }
@@ -9652,9 +9675,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun saveEmergencyRecord(familyId: String, payload: PublisherEmergencyPayload) {
         if (!ensureCanManageEmergency()) return
         if (state.emergencyManage.busy) return
+        // The family can have saved newer details itself since; WordPress then refuses this.
+        val version = state.emergencyManage.openedRecordVersion()
         updateEmergencyManage { it.copy(busy = true, error = null) }
         viewModelScope.launch {
-            val result = captureRequest { api.upsertEmergencyRecord(familyId, payload) }
+            val result = captureRequest { api.upsertEmergencyRecord(familyId, payload, version) }
             result.exceptionOrNull()?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
             result.fold(
                 onSuccess = {
@@ -9666,6 +9691,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 },
                 onFailure = { err ->
                     updateEmergencyManage { it.copy(busy = false, error = readable(err)) }
+                    // Behind the editor, so that opening it again starts from what is saved now.
+                    if (err.isStaleRow()) reloadEmergencyFamilyDetailInPlace(familyId)
                 },
             )
         }
@@ -13588,10 +13615,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return current.deviceId == deviceId &&
             state.session?.deviceId == deviceId &&
             state.territoryDetail?.territoryId == territoryId &&
-            (
-                state.isTerritoryServant() ||
-                    (canViewTerritoryCards(current.scopes) && hasCurrentScope(TERRITORY_CARDS_READ_SCOPE))
-                )
+            state.mayOpenTerritoryCard(territoryId, current.scopes)
     }
 
     private fun disposeTerritoryDetail(cancelRequest: Boolean) {

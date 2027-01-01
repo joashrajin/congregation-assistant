@@ -36,6 +36,8 @@
  *   never part of hours: a row carries it from a plugin that keeps it, its box is
  *   shown only to those who report it or where the report holds some, and it is sent
  *   only from a card with the box. Without the key WordPress keeps what it holds.
+ *   expectedUpdatedAt is the updatedAt the card was loaded with (null: no report): when a
+ *   report was sent, changed or cleared since, nothing is saved (409 report_changed).
  * - The Field service section is also shown on a publisher connection, for a group
  *   overseer or assistant overseer (plugin 0.1.226; contract: contracts/fixtures/
  *   mobile-group-leader-v1.json). That connection holds no field-service scope, so the
@@ -426,6 +428,16 @@ function plainErrorCode(err) {
 /** WordPress refused a report because one is already saved for that publisher and month. */
 function isReportAlreadySent(err) {
   return !!err && err.status === 409 && plainErrorCode(err) === 'report_already_sent';
+}
+
+/** WordPress refused a save because one of its reports was sent, changed or cleared since the month was loaded. */
+function isReportChanged(err) {
+  return !!err && err.status === 409 && plainErrorCode(err) === 'report_changed';
+}
+
+/** WordPress refused a save because somebody changed the same thing after it was opened here. */
+function isStaleRow(err) {
+  return !!err && err.status === 409 && plainErrorCode(err) === 'stale_row';
 }
 
 /** WordPress refused a group overseer's report because the publisher is no longer in a group he leads. */
@@ -1746,6 +1758,14 @@ async function renderFieldService(container, ctx, h) {
           return periodKey(state);
         },
         remindedAt: remindedAt,
+        // The sent cards are marked sent by then, and say what was saved once they are loaded again.
+        onKeepTyped: function () {
+          editedReports({ period: shown.period, editors: shown.editors.filter(function (editor) { return !editor.sent; }) })
+            .forEach(function (entry, key) {
+              carried.set(key, entry);
+            });
+        },
+        onReportChanged: loadChangedReports,
       }
     );
     shown = {
@@ -1854,6 +1874,32 @@ async function renderFieldService(container, ctx, h) {
       askedFilter = '';
     }
     return state.month ? periodText(state.year, state.month) + ' updated.' : null;
+  }
+
+  /**
+   * A save was refused because a report had been sent or changed meanwhile: the month is loaded
+   * again. Those reports show what WordPress has now; what was typed for the others stays.
+   */
+  async function loadChangedReports(monthText) {
+    captureAdminEdits();
+    const prefix = periodKey(state) + '|';
+    const typedOver = Array.from(carried.entries()).filter(function (entry) { return entry[0].indexOf(prefix) === 0; });
+    await load();
+    if (!loadedData || prefix !== periodKey(state) + '|') return;
+    const now = new Map();
+    (Array.isArray(loadedData.reports) ? loadedData.reports : []).forEach(function (raw) {
+      const report = normalizeReport(raw);
+      now.set(typedReportKey(periodKey(state), report), report);
+    });
+    const changed = typedOver.filter(function (entry) {
+      const current = now.get(entry[0]);
+      return !current || !sameSavedReport(entry[1].report, current);
+    }).map(function (entry) { return entry[1].report.displayName; });
+    shell.showError(new Error(
+      'Nothing was saved. Meanwhile a report for ' + monthText + ' was sent or changed' +
+        (changed.length > 0 ? ' for ' + changed.join(', ') : '') + ', and it is shown now.' +
+        (typedOver.length > changed.length ? ' What you typed for the others is kept: check it, then save again.' : '')
+    ));
   }
 
   /** Whether the shown month holds reports he typed and has not sent. */
@@ -2483,6 +2529,8 @@ function normalizeReport(raw) {
     canEdit: raw.canEdit !== false,
     // Whether POST /field-service/remind may remind this publisher (since plugin 0.1.333).
     canRemind: raw.canRemind === true,
+    // The saved report's version, null for none; undefined when WordPress did not say.
+    updatedAt: raw.updatedAt === undefined || raw.updatedAt === null ? raw.updatedAt : String(raw.updatedAt),
     submittedBy: typeof raw.submittedBy === 'string' && raw.submittedBy.trim() !== '' ? raw.submittedBy.trim() : null,
   };
 }
@@ -2558,11 +2606,30 @@ export function summarizeFieldServiceReports(reports) {
   return summary;
 }
 
+/** Closes every box of these cards while they are being saved; the answer opens the same ones again. */
+function lockCards(editors) {
+  const closed = [];
+  editors.forEach(function (editor) {
+    Array.prototype.forEach.call(editor.node ? editor.node.querySelectorAll('input, textarea, select') : [], function (control) {
+      if (control.disabled) return;
+      control.disabled = true;
+      closed.push(control);
+    });
+  });
+  return function () {
+    closed.splice(0).forEach(function (control) {
+      control.disabled = false;
+    });
+  };
+}
+
 function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed, period, carried, hooks) {
   const leader = isGroupLeaderView(ctx);
   const onDirtyChange = hooks && typeof hooks.onDirtyChange === 'function' ? hooks.onDirtyChange : function () {};
   const onSavingChange = hooks && typeof hooks.onSavingChange === 'function' ? hooks.onSavingChange : function () {};
   const shownPeriodKey = hooks && typeof hooks.shownPeriodKey === 'function' ? hooks.shownPeriodKey : function () { return period; };
+  const onKeepTyped = hooks && typeof hooks.onKeepTyped === 'function' ? hooks.onKeepTyped : function () {};
+  const onReportChanged = hooks && typeof hooks.onReportChanged === 'function' ? hooks.onReportChanged : function () {};
   let saveButton = null;
   let editors = [];
   list.innerHTML = '';
@@ -2711,6 +2778,10 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
     const sentPeriod = { year: state.year, month: state.month };
     const sentIds = validation.inputs.map(function (input) { return input.participantId; });
     const sentKey = period;
+    // An administrator can go on with the other cards while these are on their way.
+    const unlock = leader ? function () {} : lockCards(editors.filter(function (editor) {
+      return sentIds.indexOf(editor.report.participantId) !== -1;
+    }));
     const request = ctx.request('PUT', '/field-service', {
       body: { month: state.month, year: state.year, reports: validation.inputs },
     }).then(function (result) {
@@ -2728,10 +2799,13 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
           if (key.indexOf(sentKey + '|') === 0) carried.delete(key);
         });
       }
+      unlock();
       onSavingChange(false);
       // After Previous or Next the other month is on screen already: reading it again
       // would wipe what the administrator has typed there since.
       if (!skipReload && (leader || shownPeriodKey() === sentKey)) {
+        // What was typed on the other cards meanwhile goes back on them.
+        if (!leader) onKeepTyped();
         reload();
       }
       // His own report, or one he may send for someone else, may be among them: the shell shows those too.
@@ -2740,7 +2814,12 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
     }).catch(function (err) {
       if (button && !isStickyButton) button.disabled = false;
       if (saveButton) saveButton.disabled = false;
+      unlock();
       onSavingChange(false);
+      if (!leader && isReportChanged(err) && shownPeriodKey() === sentKey) {
+        onReportChanged(sentMonth);
+        return false;
+      }
       if (leader && (isReportAlreadySent(err) || isOutsideLeaderGroups(err))) {
         // Someone (the publisher, the other overseer or the secretary) saved one of these
         // reports first, or a publisher has moved out of his groups: show the month as it
@@ -3158,6 +3237,7 @@ function validateReports(editors, leader) {
       pioneerAux: values.pioneerAux,
       remarks: remarks,
       clear: empty,
+      ...(report.updatedAt === undefined ? {} : { expectedUpdatedAt: report.updatedAt }),
     });
   }
   return { inputs: inputs, error: null };
@@ -3762,8 +3842,9 @@ function openEmergencyContactsDialog(h, ctx, family) {
 /**
  * Adds a family or changes one (existingDetail, with its notes). It saves to the routes under
  * basePath: /families from the Families section, /emergency-families from Emergency.
+ * onNewer: the editor was closed after WordPress said that the family was changed since.
  */
-function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDetail, onSaved) {
+function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDetail, onSaved, onNewer) {
   const isEdit = Boolean(existingDetail && existingDetail.id);
   const box = openOpsModalShell(h, isEdit ? 'Edit family' : 'Add family');
   const dialog = box.dialog;
@@ -3908,8 +3989,15 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
   dialog.appendChild(box.errBox);
 
   let closeModal = null;
+  // WordPress has a newer version than the one shown here, so what is behind must be read again.
+  let newer = false;
+  function closed() {
+    if (newer && onNewer) onNewer();
+    newer = false;
+  }
   function close() {
     if (closeModal) closeModal();
+    closed();
   }
 
   const saveButton = confirmButton(isEdit ? 'Save family' : 'Create family', 'Confirm', submit, { back: isEdit ? 'Don’t save' : 'Don’t create' });
@@ -3955,6 +4043,7 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
         name: name,
         notes: notesField.control.value.trim(),
         members: members,
+        ...(isEdit ? { expectedUpdatedAt: existingDetail.updatedAt } : {}),
       },
     }).then(function (saved) {
       close();
@@ -3962,11 +4051,12 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
       onSaved(saved);
     }).catch(function (err) {
       box.setSaving(false);
+      newer = isStaleRow(err);
       box.showError(errorText(err));
     });
   }
 
-  closeModal = mountOverlayModal(box.overlay, nameField.control, function () { return !box.isSaving(); });
+  closeModal = mountOverlayModal(box.overlay, nameField.control, function () { return !box.isSaving(); }, closed);
 
   loadParticipants().then(function (list) {
     loadedParticipants = list.slice();
@@ -3988,7 +4078,8 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
   });
 }
 
-function openEmergencyRecordEditor(h, ctx, familyId, existingRevealed, onSaved) {
+/** onNewer: the editor was closed after WordPress said that the details were changed since. */
+function openEmergencyRecordEditor(h, ctx, familyId, existingRevealed, onSaved, onNewer) {
   const box = openOpsModalShell(h, existingRevealed ? 'Emergency record' : 'Add emergency record');
   const dialog = box.dialog;
 
@@ -4058,8 +4149,15 @@ function openEmergencyRecordEditor(h, ctx, familyId, existingRevealed, onSaved) 
   dialog.appendChild(box.errBox);
 
   let closeModal = null;
+  // WordPress has a newer version than the one shown here, so what is behind must be read again.
+  let newer = false;
+  function closed() {
+    if (newer && onNewer) onNewer();
+    newer = false;
+  }
   function close() {
     if (closeModal) closeModal();
+    closed();
   }
 
   let saveButton = null;
@@ -4116,18 +4214,20 @@ function openEmergencyRecordEditor(h, ctx, familyId, existingRevealed, onSaved) 
     }
     box.setSaving(true);
     ctx.request('PUT', '/emergency-families/' + encodeURIComponent(familyId) + '/record', {
-      body: { payload: bodyPayload },
+      // The family can have saved newer details on a phone since; WordPress then refuses this.
+      body: { payload: bodyPayload, expectedUpdatedAt: existingRevealed ? existingRevealed.updatedAt : null },
     }).then(function () {
       close();
       h.showMessage('Saved emergency record.', 'success');
       onSaved();
     }).catch(function (err) {
       box.setSaving(false);
+      newer = isStaleRow(err);
       box.showError(errorText(err));
     });
   }
 
-  closeModal = mountOverlayModal(box.overlay, contactName.control, function () { return !box.isSaving(); });
+  closeModal = mountOverlayModal(box.overlay, contactName.control, function () { return !box.isSaving(); }, closed);
 }
 
 function openEmergencyFamilyDetail(h, ctx, groups, loadParticipants, familySummary, onChanged) {
@@ -4202,7 +4302,7 @@ function openEmergencyFamilyDetail(h, ctx, groups, loadParticipants, familySumma
       openFamilyEditor(h, ctx, '/emergency-families', groups, loadParticipants, detail, function () {
         loadDetail();
         onChanged();
-      });
+      }, loadDetail);
     });
     famActions.appendChild(editFamBtn);
 
@@ -4244,7 +4344,7 @@ function openEmergencyFamilyDetail(h, ctx, groups, loadParticipants, familySumma
             openEmergencyRecordEditor(h, ctx, detail.id, revealed, function () {
               loadDetail();
               onChanged();
-            });
+            }, loadDetail);
           })
           .catch(function (err) {
             viewRecBtn.disabled = false;
@@ -4278,7 +4378,7 @@ function openEmergencyFamilyDetail(h, ctx, groups, loadParticipants, familySumma
         openEmergencyRecordEditor(h, ctx, detail.id, null, function () {
           loadDetail();
           onChanged();
-        });
+        }, loadDetail);
       });
       recActions.appendChild(addRecBtn);
     }
@@ -4504,6 +4604,8 @@ export function parseFamilyDetail(raw) {
   const family = parseFamilyEntry(raw);
   if (raw.notes !== null && typeof raw.notes !== 'string') throw new Error(FAMILIES_SHAPE_ERROR);
   family.notes = raw.notes;
+  // Sent back with a change, so that a newer one is never replaced unseen.
+  family.updatedAt = familyText(raw.updatedAt, 64);
   return family;
 }
 
@@ -4680,7 +4782,7 @@ async function renderFamilies(container, ctx, h) {
   }
 
   function openEditor(detail) {
-    openFamilyEditor(h, ctx, '/families', data.groups, loadParticipants, detail, reloadAfterChange);
+    openFamilyEditor(h, ctx, '/families', data.groups, loadParticipants, detail, reloadAfterChange, reloadAfterChange);
   }
 
   function familyButton(text, action, family, onClick) {
@@ -6186,8 +6288,13 @@ function paintAttendance(list, data, state, canWrite, ctx, h, shell, reload, onS
     }, Promise.resolve()).then(function () {
       h.showMessage('Attendance saved.', 'success');
       onSavingChange(false);
-      // Another month may be on screen by now, with changes of its own: leave it be.
-      if (skipReload || (hooks && hooks.shownPeriodKey && hooks.shownPeriodKey() !== sentKey)) {
+      // Another month may be on screen by now, with changes of its own: leave it be. So are counts
+      // typed while these were on their way: the saved cards have their answer already, and reading
+      // the month again would empty the others.
+      const typedMeanwhile = editors.some(function (editor) {
+        return !attendanceUnchanged(editor.meeting, editor.read());
+      });
+      if (skipReload || typedMeanwhile || (hooks && hooks.shownPeriodKey && hooks.shownPeriodKey() !== sentKey)) {
         if (button && !isStickyButton) button.disabled = false;
         saveButton.disabled = false;
         if (typeof onSaved === 'function') onSaved();
@@ -9895,6 +10002,10 @@ export function normalizeTalk(sent) {
       ? String(raw.speakerCongregation) : null,
     hasMedia: raw.hasMedia === true,
     speakerStays: raw.speakerStays === true,
+    // Who hosts the speaker, for a device that manages talks: null for nobody, undefined when WordPress did not say.
+    hospitalityHostId: raw.hospitalityHostId === undefined
+      ? undefined
+      : (raw.hospitalityHostId === null || raw.hospitalityHostId === '' ? null : String(raw.hospitalityHostId)),
     livestream: livestream,
     // Which of its names wait to be published: speaker, which stands for the talk itself, chairman, watchtowerReader, host;
     // of a livestream openingPrayer and closingPrayer.
@@ -11338,11 +11449,17 @@ function openTalkEditDialog(h, ctx, shell, talk, onSaved, groupChoices) {
       const groupIds = visitingState.value ? fields.hospitalityGroups.ids() : [];
       if (!sameIds(groupIds, openingGroupIds)) body.hospitalityGroupIds = groupIds;
     }
+    // WordPress releases the host with the speaker, also when only his name or congregation is
+    // corrected, so the same host is sent again, as Android and WordPress do.
+    const hostKept = originalVisiting && Boolean(talk.hospitalityHostId) && visitingSpeakerChanged(talk, validation.speaker);
+    if (hostKept) body.hospitalityHostId = talk.hospitalityHostId;
     ctx.request('PUT', '/public-talks/' + encodeURIComponent(talk.id) + '/details', {
       body: body,
     }).then(function () {
       actions.close();
-      h.showMessage('Public talk saved.', 'success');
+      // The dialog does not show the host, so say who stays: he may not suit another speaker.
+      const host = hostKept && !talk.weekendCancelled && !talk.displacedByVisit && talk.hospitality && talk.hospitality.hostName;
+      h.showMessage('Public talk saved.' + (host ? ' ' + host + ' still hosts the speaker.' : ''), 'success');
       onSaved();
     }).catch(function (err) {
       box.setSaving(false);
@@ -11351,6 +11468,13 @@ function openTalkEditDialog(h, ctx, shell, talk, onSaved, groupChoices) {
   }
 
   actions.mount(talk.isLocal ? fields.titleInput : fields.nameInput);
+}
+
+/** Whether an edit names the visiting speaker or his congregation differently. */
+function visitingSpeakerChanged(talk, speaker) {
+  return Boolean(speaker) && (
+    speaker.name !== talk.speakerName.trim() || speaker.congregation !== (talk.speakerCongregation || '').trim()
+  );
 }
 
 function optionalTalkNumber(value, label) {

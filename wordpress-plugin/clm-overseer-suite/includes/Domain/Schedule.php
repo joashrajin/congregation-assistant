@@ -657,30 +657,65 @@ final class Schedule {
 			static fn( string $revision_id, bool $for_update ): array => self::revision_assignment_rows( $revision_id, $for_update ),
 			static fn( array $revision ): bool => self::revision_uses_group_ownership( $revision ),
 			static function ( array $revision, array $rows ) use ( $source_group_id, $target_group_id ): string {
-				$state_rows = array_map(
-					static function ( array $row ) use ( $source_group_id, $target_group_id ): array {
-						return array(
-							'meeting_part_id'             => $row['meeting_part_id'] ?? '',
-							'participant_id'              => $row['participant_id'] ?? '',
-							'group_id'                    => (int) ( $row['group_id'] ?? 0 ) === $source_group_id ? $target_group_id : $row['group_id'],
-							'classroom'                   => (string) ( $row['classroom'] ?? 'main' ),
-							'role'                        => $row['role'] ?? '',
-							'same_week_conflict_override' => (int) ( $row['same_week_conflict_override'] ?? 0 ),
-							'created_by'                  => $row['assignment_created_by'] ?? null,
-							'created_at'                  => $row['assignment_created_at'] ?? '',
-							'updated_at'                  => $row['assignment_updated_at'] ?? null,
-						);
-					},
-					$rows
-				);
-				return self::assignment_state_token(
-					(string) $revision['structure_hash'],
-					$state_rows,
-					self::revision_uses_conflict_overrides( $revision ),
-					true,
-					self::revision_uses_classroom( $revision )
-				);
+				foreach ( $rows as $index => $row ) {
+					if ( (int) ( $row['group_id'] ?? 0 ) === $source_group_id ) {
+						$rows[ $index ]['group_id'] = $target_group_id;
+					}
+				}
+				return self::group_owned_revision_token( $revision, $rows );
 			}
+		);
+	}
+
+	/**
+	 * Give the meeting assignments of a retired or deactivated group to the groups of their people.
+	 *
+	 * @param int      $source_group_id Group that is no longer active.
+	 * @param callable $group_for       The active group for one participant identifier.
+	 * @phpstan-param callable(string): int $group_for
+	 * @return array{assignments:int,revisions:int} Moved live and saved detail rows.
+	 */
+	public static function reassign_group_ownership_to_people( int $source_group_id, callable $group_for ): array {
+		return Group_Combine_Reassignment::reassign_to_people(
+			$source_group_id,
+			$group_for,
+			'meeting',
+			'assignments',
+			'schedule_revision_assignments',
+			'schedule_revisions',
+			static fn( string $revision_id, bool $for_update ): array => self::revision_row( $revision_id, $for_update ),
+			static fn( string $revision_id, bool $for_update ): array => self::revision_assignment_rows( $revision_id, $for_update ),
+			static fn( array $revision ): bool => self::revision_uses_group_ownership( $revision ),
+			static fn( array $revision, array $rows ): string => self::group_owned_revision_token( $revision, $rows )
+		);
+	}
+
+	/**
+	 * The state token of a saved version whose token covers the owning groups.
+	 *
+	 * @param array<string,mixed>       $revision Revision header.
+	 * @param list<array<string,mixed>> $rows     Its detail rows, with the groups they have now.
+	 */
+	private static function group_owned_revision_token( array $revision, array $rows ): string {
+		return self::assignment_state_token(
+			(string) $revision['structure_hash'],
+			array_map(
+				static fn( array $row ): array => array(
+					'meeting_part_id'             => $row['meeting_part_id'] ?? '',
+					'participant_id'              => $row['participant_id'] ?? '',
+					'group_id'                    => $row['group_id'],
+					'classroom'                   => (string) ( $row['classroom'] ?? 'main' ),
+					'role'                        => $row['role'] ?? '',
+					'same_week_conflict_override' => (int) ( $row['same_week_conflict_override'] ?? 0 ),
+					'created_by'                  => $row['assignment_created_by'] ?? null,
+					'created_at'                  => $row['assignment_created_at'] ?? '',
+					'updated_at'                  => $row['assignment_updated_at'] ?? null,
+				),
+				$rows
+			),
+			self::revision_uses_conflict_overrides( $revision ),
+			true,
+			self::revision_uses_classroom( $revision )
 		);
 	}
 

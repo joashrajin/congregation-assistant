@@ -1411,7 +1411,7 @@ final class Routes {
 		self::route( '/emergency/families', 'GET', 'clm_view_emergency', static fn( \WP_REST_Request $r ) => Controller::run( static fn() => Emergency::list_families( null === $r->get_param( 'groupId' ) ? null : (int) $r->get_param( 'groupId' ) ) ) );
 		self::route( '/emergency/families', 'POST', 'clm_manage_emergency', static fn( \WP_REST_Request $r ) => Controller::run( static fn() => Emergency::create_family( Controller::body( $r, array( 'groupId', 'name', 'notes', 'members' ), 65536 ) ), 201 ) );
 		self::route( '/emergency/families/(?P<id>[A-Za-z0-9_-]{1,64})', 'GET', 'clm_view_emergency', static fn( \WP_REST_Request $r ) => Controller::run( static fn() => Emergency::get_family( (string) $r['id'] ) ) );
-		self::route( '/emergency/families/(?P<id>[A-Za-z0-9_-]{1,64})', 'PATCH', 'clm_manage_emergency', static fn( \WP_REST_Request $r ) => Controller::run( static fn() => Emergency::update_family( (string) $r['id'], Controller::body( $r, array( 'groupId', 'name', 'notes', 'members' ), 65536 ) ) ) );
+		self::route( '/emergency/families/(?P<id>[A-Za-z0-9_-]{1,64})', 'PATCH', 'clm_manage_emergency', static fn( \WP_REST_Request $r ) => Controller::run( static fn() => Emergency::update_family( (string) $r['id'], Controller::body( $r, array( 'groupId', 'name', 'notes', 'members', 'expectedUpdatedAt' ), 65536 ) ) ) );
 		self::route(
 			'/emergency/families/(?P<id>[A-Za-z0-9_-]{1,64})',
 			'DELETE',
@@ -1423,7 +1423,7 @@ final class Routes {
 				}
 			)
 		);
-		self::route( '/emergency/families/(?P<id>[A-Za-z0-9_-]{1,64})/record', 'PUT', 'clm_manage_emergency', static fn( \WP_REST_Request $r ) => Controller::run( static fn() => Emergency::upsert_record( (string) $r['id'], Controller::body( $r, array( 'payload' ), 131072 ) ) ) );
+		self::route( '/emergency/families/(?P<id>[A-Za-z0-9_-]{1,64})/record', 'PUT', 'clm_manage_emergency', static fn( \WP_REST_Request $r ) => Controller::run( static fn() => Emergency::upsert_record( (string) $r['id'], Controller::body( $r, array( 'payload', 'expectedUpdatedAt' ), 131072 ) ) ) );
 		self::route( '/emergency/records/(?P<id>[A-Za-z0-9_-]{1,64})', 'GET', 'clm_view_emergency', static fn( \WP_REST_Request $r ) => Controller::run( static fn() => Emergency::reveal_record( (string) $r['id'] ) ) );
 		self::route(
 			'/emergency/records/(?P<id>[A-Za-z0-9_-]{1,64})',

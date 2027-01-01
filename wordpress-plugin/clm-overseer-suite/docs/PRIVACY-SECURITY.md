@@ -1191,6 +1191,12 @@ weeks overlapping the selected calendar month and visibly identify
 adjacent-month dates; monthly-kind reads remain strictly inside the requested
 calendar month.
 
+In the midweek and support schedules the parts and duties of a group that is
+retired or deactivated, and its rows in their saved versions, go to the active
+group each person is in, inside the same transaction. Those of somebody who is
+still in the deactivated group go to the first active group. Their months would
+otherwise be refused as outside the active group scope.
+
 ## Schedules that are not published yet
 
 Since plugin 0.1.329 (schema 1.0.89) the midweek schedule, the support roster, the
