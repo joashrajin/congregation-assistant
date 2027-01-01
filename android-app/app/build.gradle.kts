@@ -283,7 +283,6 @@ android {
     lint {
         warningsAsErrors = true
         abortOnError = true
-        sarifReport = true
     }
 }
 
