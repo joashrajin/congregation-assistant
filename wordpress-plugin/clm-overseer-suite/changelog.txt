@@ -4,6 +4,10 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* **Families and Emergency:** choosing a family's **Primary contact** in the web app no longer rebuilds the member list, so keyboard and screen-reader focus stays on the checkbox you toggled. Unchecking a primary contact member also clears their primary contact box if you re-check them.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.
