@@ -139,6 +139,8 @@ class DirectoryDialogPersistenceTest {
         val inDialog = hasAnyAncestor(hasTestTag(PARTICIPANT_EDIT_DIALOG_TAG))
         composeRule.onNode(hasSetTextAction() and hasText("First name") and inDialog)
             .performTextReplacement("Miriam")
+        // While the keyboard opens, the window moves, and a tap can land on Cancel.
+        Espresso.closeSoftKeyboard()
         composeRule.onNode(hasScrollAction() and inDialog)
             .performScrollToNode(hasText("Save changes") and hasClickAction())
         composeRule.onNode(hasText("Save changes") and hasClickAction() and inDialog).performClick()
@@ -194,6 +196,8 @@ class DirectoryDialogPersistenceTest {
             .performTextInput("Clara")
         composeRule.onNode(hasSetTextAction() and hasText("Last name") and inDialog)
             .performTextInput("Nolan")
+        // While the keyboard opens, the window moves, and a tap can land on Cancel.
+        Espresso.closeSoftKeyboard()
         composeRule.onNode(hasScrollAction() and inDialog)
             .performScrollToNode(hasText("South"))
         composeRule.onNode(hasText("South") and inDialog).performClick()
@@ -252,6 +256,8 @@ class DirectoryDialogPersistenceTest {
         val inDialog = hasAnyAncestor(hasTestTag(PARTICIPANT_EDIT_DIALOG_TAG))
         composeRule.onNode(hasSetTextAction() and hasText("First name") and inDialog)
             .performTextReplacement("Miriam")
+        // While the keyboard opens, the window moves, and a tap can land on Cancel.
+        Espresso.closeSoftKeyboard()
         composeRule.onNode(hasScrollAction() and inDialog)
             .performScrollToNode(hasText("South"))
         composeRule.onNode(hasText("South") and inDialog).performClick()
@@ -286,6 +292,8 @@ class DirectoryDialogPersistenceTest {
         composeRule.runOnIdle { dialog = DirectoryDialog.Edit("p-1") }
         composeRule.onNode(hasSetTextAction() and hasText("First name") and inDialog)
             .performTextReplacement("Miriam")
+        // While the keyboard opens, the window moves, and a tap can land on Cancel.
+        Espresso.closeSoftKeyboard()
         composeRule.runOnIdle {
             directory = directory.copy(
                 entries = listOf(DirectoryEntry("p-1", 2, "Monique Archer", "Monique", "Archer")),

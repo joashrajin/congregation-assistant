@@ -172,9 +172,11 @@ jobs:
           working-directory: android-app
           disable-animations: true
           # The on-screen keyboard slides over a button between two steps of a test.
+          # Android's images show it beside a hardware keyboard too, until the script below says no.
           enable-hw-keyboard: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
+            adb shell settings put secure show_ime_with_hard_keyboard 0
             python3 scripts/assert_instrumentation_results.py --clear-stale-results app/build/outputs/androidTest-results/connected/debug
             ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
             python3 scripts/assert_instrumentation_results.py --mode api31 app/build/outputs/androidTest-results/connected/debug
@@ -237,9 +239,11 @@ jobs:
           working-directory: android-app
           disable-animations: true
           # The on-screen keyboard slides over a button between two steps of a test.
+          # Android's images show it beside a hardware keyboard too, until the script below says no.
           enable-hw-keyboard: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
+            adb shell settings put secure show_ime_with_hard_keyboard 0
             python3 scripts/assert_instrumentation_results.py --clear-stale-results app/build/outputs/androidTest-results/connected/debug
             ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
             python3 scripts/assert_instrumentation_results.py --mode api35 app/build/outputs/androidTest-results/connected/debug
@@ -312,6 +316,7 @@ jobs:
           # ("Failure calling service input"); do it after the readiness wait.
           disable-animations: false
           # The on-screen keyboard slides over a button between two steps of a test.
+          # Android's images show it beside a hardware keyboard too, until the script below says no.
           enable-hw-keyboard: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
@@ -319,6 +324,7 @@ jobs:
             adb shell settings put global window_animation_scale 0.0
             adb shell settings put global transition_animation_scale 0.0
             adb shell settings put global animator_duration_scale 0.0
+            adb shell settings put secure show_ime_with_hard_keyboard 0
             python3 scripts/assert_instrumentation_results.py --clear-stale-results app/build/outputs/androidTest-results/connected/debug
             ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
             python3 scripts/assert_instrumentation_results.py --mode api37 app/build/outputs/androidTest-results/connected/debug
