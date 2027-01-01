@@ -189,12 +189,14 @@ file, or running Gradle with `--dependency-verification off` or `lenient`.
 
    ```sh
    gh attestation verify congregation-assistant-admin.apk \
-     --repo joashrajin/congregation-assistant
+     --repo joashrajin/congregation-assistant \
+     --signer-workflow joashrajin/congregation-assistant/.github/workflows/android-app.yml \
+     --source-ref refs/heads/main
    ```
 
-   The same command can verify `congregation-assistant-admin.aab` and
-   `mapping.txt` to confirm they were produced by the protected
-   `android-production` workflow on `main`.
+   Keep the last two options: without them a file from any workflow or branch
+   of the repository passes. The same command verifies
+   `congregation-assistant-admin.aab` and `mapping.txt`.
 3. Keep Android Play Protect enabled and install only the verified
    `congregation-assistant-admin.apk`.
 4. From version 0.23.2 the app installs as `com.congregation_assistant`, the

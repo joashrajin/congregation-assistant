@@ -159,10 +159,6 @@ jobs:
     needs: [php-quality, javascript]
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -207,12 +203,6 @@ jobs:
             sha256sum clm-overseer-suite.zip > SHA256SUMS
           )
 
-      - name: Attest plugin archive build provenance
-        if: github.event_name != 'pull_request'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: wordpress-plugin/dist/clm-overseer-suite.zip
-
       - name: Upload audited plugin archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -222,6 +212,30 @@ jobs:
             wordpress-plugin/dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+
+  # Its own job, so that code from a pull request never runs with the right to
+  # sign for this repository.
+  provenance:
+    name: Attest the production ZIP
+    if: github.event_name != 'pull_request' && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/'))
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download production archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: clm-overseer-suite
+          path: wordpress-plugin/dist
+
+      - name: Attest plugin archive build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: wordpress-plugin/dist/clm-overseer-suite.zip
 
   wordpress-smoke:
     name: WordPress ${{ matrix.wordpress }} / PHP ${{ matrix.php }} / MySQL 8 smoke
