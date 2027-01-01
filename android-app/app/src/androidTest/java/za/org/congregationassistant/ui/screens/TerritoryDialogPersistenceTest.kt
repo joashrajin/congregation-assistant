@@ -11,7 +11,6 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -21,11 +20,14 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -253,6 +255,9 @@ class TerritoryDialogPersistenceTest {
         composeRule.onNodeWithTag(TERRITORY_REQUEST_DIALOG_TAG).assertIsDisplayed()
     }
 
+    /** A day in the calendar: Android names it in full, such as "Friday, January 4, 2030". */
+    private fun calendarDay(date: String) = hasText(date, substring = true) and hasClickAction()
+
     @Test
     fun completeAndPersonalReturnDialogs_showInlineErrorAndPreserveNoteForRetry() {
         var showingPersonalReturn by mutableStateOf(false)
@@ -293,9 +298,10 @@ class TerritoryDialogPersistenceTest {
         composeRule.onNode(hasText("Try again") and hasClickAction() and inComplete).assertIsEnabled()
         composeRule.onNodeWithTag(TERRITORY_COMPLETE_DATE_TAG).performClick()
         // Days before the assignment date (Jan 4) and after today (Jan 16) are disabled.
-        composeRule.onNode(hasContentDescription("4", substring = true) and hasClickAction()).assertIsNotEnabled()
-        composeRule.onNode(hasContentDescription("16", substring = true) and hasClickAction()).assertIsNotEnabled()
-        composeRule.onNode(hasContentDescription("10", substring = true) and hasClickAction()).performClick()
+        composeRule.onNode(calendarDay("January 4, 2030")).assertIsNotEnabled()
+        composeRule.onNode(calendarDay("January 5, 2030")).assertIsEnabled()
+        composeRule.onNode(calendarDay("January 16, 2030")).assertIsNotEnabled()
+        composeRule.onNode(calendarDay("January 10, 2030")).performClick()
         composeRule.onNode(hasText("OK") and hasClickAction()).performClick()
         // Picking a date clears the inline error and restores the normal label.
         composeRule.onNodeWithTag(DIALOG_PROBLEM_TAG).assertDoesNotExist()
@@ -407,14 +413,14 @@ class TerritoryDialogPersistenceTest {
 
         // Pick today's date from the calendar, verify Clear appears, then clear it back to null.
         composeRule.onNodeWithTag(EMERGENCY_INVITE_EXPIRY_DATE_TAG).performClick()
-        composeRule.onNode(hasContentDescription(today.dayOfMonth.toString(), substring = true) and hasClickAction()).performClick()
+        composeRule.onNode(calendarDay(today.format(DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US)))).performClick()
         composeRule.onNode(hasText("OK") and hasClickAction()).performClick()
 
         composeRule.onNodeWithTag(EMERGENCY_INVITE_EXPIRY_CLEAR_TAG).assertIsDisplayed().performClick()
         composeRule.onNodeWithText("No expiry date").assertIsDisplayed()
         composeRule.onNodeWithTag(EMERGENCY_INVITE_EXPIRY_CLEAR_TAG).assertDoesNotExist()
 
-        composeRule.onNode(hasText("Create invite") and hasClickAction()).performClick()
+        composeRule.onNode(hasText("Create invite") and hasClickAction()).performScrollTo().performClick()
         composeRule.runOnIdle {
             assertEquals(1, submittedExpiries.size)
             assertNull(submittedExpiries.single())

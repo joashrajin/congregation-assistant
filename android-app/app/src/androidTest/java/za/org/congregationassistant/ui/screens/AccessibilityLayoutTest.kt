@@ -8520,16 +8520,13 @@ class AccessibilityLayoutTest {
 
         dialogList.performScrollToNode(hasText("Circuit overseer's name") and hasSetTextAction())
         composeRule.onNode(hasText("Circuit overseer's name") and hasSetTextAction()).performTextReplacement("Brother Visiting")
-        dialogList.performScrollToNode(hasText("2030-01-01") and hasSetTextAction())
-        composeRule.onNode(hasText("2030-01-01") and hasSetTextAction()).performTextReplacement("2030-01-02")
-        dialogList.performScrollToNode(giveOut)
-        composeRule.onNode(giveOut).performClick()
-        dialogList.performScrollToNode(hasText("The date can't be later than today."))
-        composeRule.onNodeWithText("The date can't be later than today.").assertIsDisplayed()
+        // The calendar starts on the congregation's today, and no later day can be chosen.
+        dialogList.performScrollToNode(hasTestTag(TERRITORY_GIVE_OUT_DATE_TAG))
+        composeRule.onNodeWithTag(TERRITORY_GIVE_OUT_DATE_TAG).performClick()
+        composeRule.onNode(calendarDay("January 2, 2030")).assertIsNotEnabled()
+        composeRule.onNode(calendarDay("January 1, 2030")).assertIsEnabled()
+        composeRule.onNode(hasText("OK") and hasClickAction()).performClick()
         composeRule.runOnIdle { assertTrue(given.isEmpty()) }
-
-        dialogList.performScrollToNode(hasText("2030-01-02") and hasSetTextAction())
-        composeRule.onNode(hasText("2030-01-02") and hasSetTextAction()).performTextReplacement("2030-01-01")
         dialogList.performScrollToNode(giveOut)
         composeRule.onNode(giveOut).performClick()
         composeRule.runOnIdle {
@@ -8638,12 +8635,19 @@ class AccessibilityLayoutTest {
         val inDialog = hasAnyAncestor(hasTestTag(TERRITORY_RETURN_DIALOG_TAG))
         val markReturned = hasText("Mark returned") and hasClickAction() and inDialog
         composeRule.onNodeWithText("Mark territory 1 returned").assertIsDisplayed()
-        composeRule.onNode(hasText("2030-01-01") and hasSetTextAction()).performScrollTo().performTextReplacement("2029-11-01")
-        composeRule.onNode(markReturned).performScrollTo().performClick()
-        val tooEarly = "The date can't be before the card went out on ${territoryTestDate("2029-11-02")}."
-        composeRule.onNodeWithText(tooEarly).performScrollTo().assertIsDisplayed()
-
-        composeRule.onNode(hasText("2029-11-01") and hasSetTextAction()).performScrollTo().performTextReplacement("2029-12-01")
+        // Neither a day after today nor one before the card went out can be chosen.
+        composeRule.onNodeWithTag(TERRITORY_RETURN_DATE_TAG).performScrollTo().performClick()
+        composeRule.onNode(calendarDay("January 2, 2030")).assertIsNotEnabled()
+        val previousMonth = composeRule.onNode(hasContentDescription("Change to previous month") and hasClickAction())
+        previousMonth.performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNode(calendarDay("December 1, 2029")).assertIsEnabled()
+        previousMonth.performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNode(calendarDay("November 1, 2029")).assertIsNotEnabled()
+        composeRule.onNode(calendarDay("November 2, 2029")).assertIsEnabled()
+        composeRule.onNode(hasContentDescription("Change to next month") and hasClickAction())
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNode(calendarDay("December 1, 2029")).performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNode(hasText("OK") and hasClickAction()).performClick()
         composeRule.onNode(markReturned).performScrollTo().performClick()
         composeRule.runOnIdle { assertEquals(listOf(TerritoryReturnInput("terr-1", "2029-12-01")), returned) }
         composeRule.onNodeWithTag(TERRITORY_RETURN_DIALOG_TAG).assertDoesNotExist()
@@ -8764,6 +8768,9 @@ class AccessibilityLayoutTest {
     )
 
     /** The territory servant's answer in contracts/fixtures/mobile-territory-servant-v1.json. */
+    /** A day in the calendar: Android names it in full, such as "Tuesday, January 1, 2030". */
+    private fun calendarDay(date: String) = hasText(date, substring = true) and hasClickAction()
+
     private fun territoryServantFixture(): TerritoryServantState {
         fun card(id: String, number: Int, locality: String, type: String, label: String) = TerritoryCardSummary(
             territoryId = id,

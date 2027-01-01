@@ -41,7 +41,7 @@ class SelfServiceGuardsTest {
     @Test
     fun overviewHeaderAndComingUp_withdrawNoticeConfirmsPreservesStateAndDisablesWhileSaving() {
         val restorationTester = StateRestorationTester(composeRule)
-        val headerTarget = "midweek:w-1:p-1:student"
+        val headerTarget = "meeting:a-1"
         val comingUpTarget = "talk:talk-1:chairman"
         val withdrawn = mutableListOf<String>()
         var noticeSaving by mutableStateOf(false)
