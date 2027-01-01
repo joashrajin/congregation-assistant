@@ -435,6 +435,11 @@ function isReportChanged(err) {
   return !!err && err.status === 409 && plainErrorCode(err) === 'report_changed';
 }
 
+/** WordPress refused a save because somebody changed the same thing after it was opened here. */
+function isStaleRow(err) {
+  return !!err && err.status === 409 && plainErrorCode(err) === 'stale_row';
+}
+
 /** WordPress refused a group overseer's report because the publisher is no longer in a group he leads. */
 function isOutsideLeaderGroups(err) {
   return !!err && err.status === 403 && plainErrorCode(err) === 'group_leader_outside_group';
@@ -3837,8 +3842,9 @@ function openEmergencyContactsDialog(h, ctx, family) {
 /**
  * Adds a family or changes one (existingDetail, with its notes). It saves to the routes under
  * basePath: /families from the Families section, /emergency-families from Emergency.
+ * onNewer: the editor was closed after WordPress said that the family was changed since.
  */
-function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDetail, onSaved) {
+function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDetail, onSaved, onNewer) {
   const isEdit = Boolean(existingDetail && existingDetail.id);
   const box = openOpsModalShell(h, isEdit ? 'Edit family' : 'Add family');
   const dialog = box.dialog;
@@ -3983,8 +3989,15 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
   dialog.appendChild(box.errBox);
 
   let closeModal = null;
+  // WordPress has a newer version than the one shown here, so what is behind must be read again.
+  let newer = false;
+  function closed() {
+    if (newer && onNewer) onNewer();
+    newer = false;
+  }
   function close() {
     if (closeModal) closeModal();
+    closed();
   }
 
   const saveButton = confirmButton(isEdit ? 'Save family' : 'Create family', 'Confirm', submit, { back: isEdit ? 'Don’t save' : 'Don’t create' });
@@ -4030,6 +4043,7 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
         name: name,
         notes: notesField.control.value.trim(),
         members: members,
+        ...(isEdit ? { expectedUpdatedAt: existingDetail.updatedAt } : {}),
       },
     }).then(function (saved) {
       close();
@@ -4037,11 +4051,12 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
       onSaved(saved);
     }).catch(function (err) {
       box.setSaving(false);
+      newer = isStaleRow(err);
       box.showError(errorText(err));
     });
   }
 
-  closeModal = mountOverlayModal(box.overlay, nameField.control, function () { return !box.isSaving(); });
+  closeModal = mountOverlayModal(box.overlay, nameField.control, function () { return !box.isSaving(); }, closed);
 
   loadParticipants().then(function (list) {
     loadedParticipants = list.slice();
@@ -4063,7 +4078,8 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
   });
 }
 
-function openEmergencyRecordEditor(h, ctx, familyId, existingRevealed, onSaved) {
+/** onNewer: the editor was closed after WordPress said that the details were changed since. */
+function openEmergencyRecordEditor(h, ctx, familyId, existingRevealed, onSaved, onNewer) {
   const box = openOpsModalShell(h, existingRevealed ? 'Emergency record' : 'Add emergency record');
   const dialog = box.dialog;
 
@@ -4133,8 +4149,15 @@ function openEmergencyRecordEditor(h, ctx, familyId, existingRevealed, onSaved) 
   dialog.appendChild(box.errBox);
 
   let closeModal = null;
+  // WordPress has a newer version than the one shown here, so what is behind must be read again.
+  let newer = false;
+  function closed() {
+    if (newer && onNewer) onNewer();
+    newer = false;
+  }
   function close() {
     if (closeModal) closeModal();
+    closed();
   }
 
   let saveButton = null;
@@ -4191,18 +4214,20 @@ function openEmergencyRecordEditor(h, ctx, familyId, existingRevealed, onSaved) 
     }
     box.setSaving(true);
     ctx.request('PUT', '/emergency-families/' + encodeURIComponent(familyId) + '/record', {
-      body: { payload: bodyPayload },
+      // The family can have saved newer details on a phone since; WordPress then refuses this.
+      body: { payload: bodyPayload, expectedUpdatedAt: existingRevealed ? existingRevealed.updatedAt : null },
     }).then(function () {
       close();
       h.showMessage('Saved emergency record.', 'success');
       onSaved();
     }).catch(function (err) {
       box.setSaving(false);
+      newer = isStaleRow(err);
       box.showError(errorText(err));
     });
   }
 
-  closeModal = mountOverlayModal(box.overlay, contactName.control, function () { return !box.isSaving(); });
+  closeModal = mountOverlayModal(box.overlay, contactName.control, function () { return !box.isSaving(); }, closed);
 }
 
 function openEmergencyFamilyDetail(h, ctx, groups, loadParticipants, familySummary, onChanged) {
@@ -4277,7 +4302,7 @@ function openEmergencyFamilyDetail(h, ctx, groups, loadParticipants, familySumma
       openFamilyEditor(h, ctx, '/emergency-families', groups, loadParticipants, detail, function () {
         loadDetail();
         onChanged();
-      });
+      }, loadDetail);
     });
     famActions.appendChild(editFamBtn);
 
@@ -4319,7 +4344,7 @@ function openEmergencyFamilyDetail(h, ctx, groups, loadParticipants, familySumma
             openEmergencyRecordEditor(h, ctx, detail.id, revealed, function () {
               loadDetail();
               onChanged();
-            });
+            }, loadDetail);
           })
           .catch(function (err) {
             viewRecBtn.disabled = false;
@@ -4353,7 +4378,7 @@ function openEmergencyFamilyDetail(h, ctx, groups, loadParticipants, familySumma
         openEmergencyRecordEditor(h, ctx, detail.id, null, function () {
           loadDetail();
           onChanged();
-        });
+        }, loadDetail);
       });
       recActions.appendChild(addRecBtn);
     }
@@ -4579,6 +4604,8 @@ export function parseFamilyDetail(raw) {
   const family = parseFamilyEntry(raw);
   if (raw.notes !== null && typeof raw.notes !== 'string') throw new Error(FAMILIES_SHAPE_ERROR);
   family.notes = raw.notes;
+  // Sent back with a change, so that a newer one is never replaced unseen.
+  family.updatedAt = familyText(raw.updatedAt, 64);
   return family;
 }
 
@@ -4755,7 +4782,7 @@ async function renderFamilies(container, ctx, h) {
   }
 
   function openEditor(detail) {
-    openFamilyEditor(h, ctx, '/families', data.groups, loadParticipants, detail, reloadAfterChange);
+    openFamilyEditor(h, ctx, '/families', data.groups, loadParticipants, detail, reloadAfterChange, reloadAfterChange);
   }
 
   function familyButton(text, action, family, onClick) {

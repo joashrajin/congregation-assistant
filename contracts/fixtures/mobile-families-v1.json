@@ -1,10 +1,10 @@
 {
-  "_comment": "The Families tab on an administrator device (Android app and iPhone/iPad web app, plugin 0.1.336+). All routes are under /clm-mobile/v1 and use the existing emergency:read scope; no new scope. Every route needs the device's account to hold clm_manage_emergency for the group, checked live on every call (403 forbidden otherwise). Nothing here reads or returns an emergency record, an invitation or a deletion request: those stay under /emergency-families (mobile-emergency-management-v1.json). The list has the groups in the congregation's own order and the families of each group by name, with their members but without the notes, which only the detail returns (null when there are none). A member's current is false once the publisher is inactive or has left. create, update and delete follow the rules of the /emergency-families writes: all members are in the family's group, at most one primary contact, and letting a member send reports for someone they could not before also needs clm_manage_field_service for the group (403 group_forbidden otherwise). Leave notes out of an update to keep them. Deleting a family also deletes its emergency record and invitations. The publishers who can be members come from GET /emergency-participants. Times are UTC 'YYYY-MM-DD HH:MM:SS'. A plugin before 0.1.336 answers 404 rest_no_route.",
+  "_comment": "The Families tab on an administrator device (Android app and iPhone/iPad web app, plugin 0.1.336+). All routes are under /clm-mobile/v1 and use the existing emergency:read scope; no new scope. Every route needs the device's account to hold clm_manage_emergency for the group, checked live on every call (403 forbidden otherwise). Nothing here reads or returns an emergency record, an invitation or a deletion request: those stay under /emergency-families (mobile-emergency-management-v1.json). The list has the groups in the congregation's own order and the families of each group by name, with their members but without the notes, which only the detail returns (null when there are none). A member's current is false once the publisher is inactive or has left. create, update and delete follow the rules of the /emergency-families writes: all members are in the family's group, at most one primary contact, and letting a member send reports for someone they could not before also needs clm_manage_field_service for the group (403 group_forbidden otherwise). Leave notes out of an update to keep them. A detail with checksVersion true (plugin 0.1.342+) takes its updatedAt back with the update as expectedUpdatedAt: a family that was changed since is left as it is (409 stale_row). Without the key nothing is compared, and an older plugin, which sends no checksVersion, refuses it. Deleting a family also deletes its emergency record and invitations. The publishers who can be members come from GET /emergency-participants. Times are UTC 'YYYY-MM-DD HH:MM:SS'. A plugin before 0.1.336 answers 404 rest_no_route.",
   "routes": {
     "families": { "method": "GET", "path": "/clm-mobile/v1/families" },
     "familyCreate": { "method": "POST", "path": "/clm-mobile/v1/families", "bodyKeys": ["groupId", "name", "notes", "members"] },
     "familyDetail": { "method": "GET", "path": "/clm-mobile/v1/families/{familyId}" },
-    "familyUpdate": { "method": "PATCH", "path": "/clm-mobile/v1/families/{familyId}", "bodyKeys": ["groupId", "name", "notes", "members"] },
+    "familyUpdate": { "method": "PATCH", "path": "/clm-mobile/v1/families/{familyId}", "bodyKeys": ["groupId", "name", "notes", "members", "expectedUpdatedAt"] },
     "familyDelete": { "method": "POST", "path": "/clm-mobile/v1/families/{familyId}/delete", "bodyKeys": [] }
   },
   "families": {
@@ -97,7 +97,8 @@
       }
     ],
     "createdAt": "2030-01-02 17:30:00",
-    "updatedAt": "2030-01-08 19:05:00"
+    "updatedAt": "2030-01-08 19:05:00",
+    "checksVersion": true
   },
   "familyWriteRequest": {
     "groupId": 1,

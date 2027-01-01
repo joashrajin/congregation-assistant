@@ -535,7 +535,8 @@ final class MobileEmergencyManagementTest extends TestCase {
 		// The fixture's request bodies are accepted as they are.
 		$created  = Mobile::create_emergency_family( $fixture['familyWriteRequest'] );
 		$familyId = (string) $created['id'];
-		$saved    = Mobile::upsert_emergency_record( $familyId, $fixture['recordWriteRequest'] );
+		// This family has no record yet, so the save says that none was seen.
+		$saved    = Mobile::upsert_emergency_record( $familyId, array( 'expectedUpdatedAt' => null ) + $fixture['recordWriteRequest'] );
 		self::assertSame( self::shape( $fixture['recordWritten'] ), self::shape( $saved ) );
 
 		$revealed = Mobile::reveal_emergency_record( (string) $saved['id'] );
@@ -613,8 +614,10 @@ final class MobileEmergencyManagementTest extends TestCase {
 		$routes = (string) file_get_contents( __DIR__ . '/../includes/Rest/Mobile_Routes.php' );
 		self::assertSame( array( 'groupId', 'name', 'notes', 'members' ), array_keys( $fixture['familyWriteRequest'] ) );
 		self::assertStringContainsString( "array( 'groupId', 'name', 'notes', 'members' )", $routes );
-		self::assertSame( array( 'payload' ), array_keys( $fixture['recordWriteRequest'] ) );
-		self::assertStringContainsString( "array( 'payload' )", $routes );
+		self::assertStringContainsString( "array( 'groupId', 'name', 'notes', 'members', 'expectedUpdatedAt' )", $routes );
+		self::assertSame( array( 'payload', 'expectedUpdatedAt' ), array_keys( $fixture['recordWriteRequest'] ) );
+		self::assertSame( $fixture['revealedRecord']['updatedAt'], $fixture['recordWriteRequest']['expectedUpdatedAt'] );
+		self::assertStringContainsString( "array( 'payload', 'expectedUpdatedAt' )", $routes );
 		self::assertSame( array( 'label', 'expiresAt', 'maxUses' ), array_keys( $fixture['inviteCreateRequest'] ) );
 		self::assertStringContainsString( "array( 'label', 'expiresAt', 'maxUses' )", $routes );
 		self::assertSame( array( 'deleteRecord' ), array_keys( $fixture['deletionRequestResolveRequest'] ) );

@@ -150,7 +150,7 @@ for (const [screen, source, edit] of [
 		await waitFor(() => /Family updated\./.test(page.mount.textContent), 'the saved message');
 		assert.deepEqual(page.writes().map((request) => [request.method, request.path, request.body]), [[
 			'PATCH', `emergency/families/${example.id}`,
-			{ ...fixture.familyWriteRequest, name: 'Renamed family', notes }
+			{ ...fixture.familyWriteRequest, name: 'Renamed family', notes, expectedUpdatedAt: fixture.familyDetail.updatedAt }
 		]]);
 		assert.equal(page.dialog(), null);
 		assert.equal(reads(page, source), 2, 'the same screen is read again');
@@ -158,6 +158,47 @@ for (const [screen, source, edit] of [
 		if (screen === 'families') assert.equal(reads(page, `emergency/families/${example.id}`), 0, 'the Families page never reveals the family');
 	});
 }
+
+test('the emergency details are saved as a change to the version that was opened, and a refusal keeps what was typed', async (t) => {
+	const address = { line1: '1 Example Street', city: 'Exampleville', country: 'Exampleland' };
+	const record = {
+		id: 'record-1', familyId: example.id, groupId: 1, source: 'overseer_entry', consentHash: null, updatedAt: '2030-01-09 08:15:00',
+		payload: { contactName: 'Alex Example', contactPhone: '+1 555 014 8200', currentAddress: address, emergencyContactName: 'Pat Sample', emergencyContactPhone: '+1 555 014 8201', emergencyAddress: address }
+	};
+	let stored = record;
+	const page = start(t, {
+		module: 'emergency',
+		answer: (request) => {
+			if (request.method === 'PUT') return restError('clm_stale_row', 'The family saved newer emergency details, so nothing was saved.', 409);
+			if (request.path === `emergency/families/${example.id}`) return json({ ...fixture.familyDetail, record: stored && { id: stored.id, source: stored.source }, invites: [] });
+			if (request.path === 'emergency/records/record-1') return json(stored);
+			return null;
+		}
+	});
+	await waitFor(() => cellsOf(page, example.name), 'the families');
+	const open = () => emergencyRowButton(page, example.name, 'Add record').click();
+	open();
+	await waitFor(() => page.dialog(), 'the record');
+	page.button('Update manual record', page.dialog()).click();
+	await waitFor(() => page.dialog()?.querySelector('input[name="contactPhone"]'), 'the form');
+	page.set(page.dialog().querySelector('input[name="contactPhone"]'), '+1 555 014 8299');
+	page.button('Update record', page.dialog()).click();
+	await waitFor(() => /newer emergency details/.test(page.dialog()?.textContent), 'the refusal');
+	assert.equal(page.writes()[0].body.expectedUpdatedAt, record.updatedAt);
+	assert.equal(page.dialog().querySelector('input[name="contactPhone"]').value, '+1 555 014 8299');
+
+	stored = null;
+	page.button('Cancel', page.dialog()).click();
+	await waitFor(() => !page.dialog(), 'the form to close');
+	open();
+	await waitFor(() => page.dialog()?.querySelector('input[name="contactPhone"]'), 'an empty form');
+	for (const [name, value] of Object.entries({ contactName: 'A', contactPhone: '1', emergencyContactName: 'B', emergencyContactPhone: '2', currentLine1: 'x', currentCity: 'x', currentCountry: 'x', emergencyLine1: 'x', emergencyCity: 'x', emergencyCountry: 'x' })) {
+		page.set(page.dialog().querySelector(`input[name="${name}"]`), value);
+	}
+	page.button('Add record', page.dialog()).click();
+	await waitFor(() => page.writes().length === 2, 'the second save');
+	assert.equal(page.writes()[1].body.expectedUpdatedAt, null, 'no record was seen');
+});
 
 test('the dialog does not open when the family cannot be read, so nothing can be erased', async (t) => {
 	const page = start(t, {
@@ -233,7 +274,8 @@ for (const [way, screen, open] of [
 					relationship: member.relationship || '',
 					isPrimaryContact: member.isPrimaryContact,
 					canReportForFamily: member.canReportForFamily
-				}))
+				})),
+				expectedUpdatedAt: family.updatedAt
 			});
 		});
 	}

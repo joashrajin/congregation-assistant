@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.341
+Stable tag: 0.1.342
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -623,6 +623,10 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.342 =
+
+* When an overseer saves a family or its emergency details, what the family itself or another overseer saved meanwhile is no longer replaced. The save is refused with a message, in WordPress, in the web app and in the Android app, and what was typed stays on the screen to copy.
+
 = 0.1.341 =
 
 * A public talk's private notes are no longer erased when a visiting speaker's name, congregation or email is corrected, in WordPress or from a phone.
@@ -711,12 +715,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * **Faster:** the Territory tab, searching names in **Swap** and in **Last visits**, opening the Android app, saving an event, going back to an earlier version of a month, and the Groups page.
 * **Behind the scenes:** the emergency form, the visiting speaker's form and the upload of a speaker's file now share the code that opens and saves what was sent. Nothing changes in what people see or do, or in the checks.
 * Goes with Android app 0.97.0. Upgrades the database to schema 1.0.92.
-
-= 0.1.332 =
-
-* **Archiving a month too early:** the question before you archive a month now warns when it still has meetings or service dates to come, and names the next one. An archived month is locked, so a late swap would not be possible. A month's last week can run into the next month: the support roster for December ends with the meeting on Sunday 3 January. You can still archive the month.
-* **A locked month is easier to see:** in Edit mode, the Android app and the web app now show "December 2026 is locked" above the names of an archived meeting schedule or support roster, and how to open it again: on **Meeting Schedule** or **Support Roster** in WordPress, choose **View archived months**, then **Restore month**. A service duty says which month of the **Service Schedule** is archived. Older Android apps get new words too, without the panel.
-* **Change history** of an archived meeting schedule or support roster in the apps now says that the month is archived, and no longer offers to go back to an earlier version, which WordPress refuses. **Undo** says it too: it said that the schedule had changed.
-* **Files of a notice** are shown without their names. Open a notice, and a picture shows itself, and of a PDF you see the first page, also in the lists of notices that wait for approval. A tap opens the whole file, as before. A closed notice without a text says "Picture", "PDF document" or "2 pictures". On an iPhone or iPad this needs only the plugin; in other browsers a PDF stays a line to tap. Files over 2 MB stay a line too, so that nobody downloads them without asking for it. The names are still there for who adds or removes a file, and on the file itself when it is opened. The audit log calls it "File of a notice shown or opened", and has it once a day for each file and account. Publishers have no account, so those on the same network share one entry.
-* A library that helps to make the PDFs (html5-php) is updated to 2.13.1, which closes a security hole in it. The plugin did not use the part that had it.
-* Goes with Android app 0.96.0. The database does not change.

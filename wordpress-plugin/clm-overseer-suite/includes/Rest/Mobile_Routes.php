@@ -1460,7 +1460,7 @@ final class Mobile_Routes {
 			static fn( \WP_REST_Request $request ) => Controller::run(
 				static fn(): array => Mobile::update_emergency_family(
 					(string) $request['id'],
-					Controller::body( $request, array( 'groupId', 'name', 'notes', 'members' ), 65536 )
+					Controller::body( $request, array( 'groupId', 'name', 'notes', 'members', 'expectedUpdatedAt' ), 65536 )
 				)
 			),
 			false,
@@ -1512,7 +1512,7 @@ final class Mobile_Routes {
 			static fn( \WP_REST_Request $request ) => Controller::run(
 				static fn(): array => Mobile::update_family(
 					(string) $request['id'],
-					Controller::body( $request, array( 'groupId', 'name', 'notes', 'members' ), 65536 )
+					Controller::body( $request, array( 'groupId', 'name', 'notes', 'members', 'expectedUpdatedAt' ), 65536 )
 				)
 			),
 			false,
@@ -1535,7 +1535,7 @@ final class Mobile_Routes {
 			static fn( \WP_REST_Request $request ) => Controller::run(
 				static fn(): array => Mobile::upsert_emergency_record(
 					(string) $request['id'],
-					Controller::body( $request, array( 'payload' ), 131072 )
+					Controller::body( $request, array( 'payload', 'expectedUpdatedAt' ), 131072 )
 				)
 			),
 			false,

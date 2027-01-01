@@ -60,6 +60,7 @@ import za.org.congregationassistant.data.EmergencyFamilyWriteRequest
 import za.org.congregationassistant.data.EmergencyInviteCreated
 import za.org.congregationassistant.data.EmergencyOverview
 import za.org.congregationassistant.data.EmergencyParticipantOption
+import za.org.congregationassistant.data.EmergencyRecordVersion
 import za.org.congregationassistant.data.EmergencyRevealedRecord
 import za.org.congregationassistant.data.SelfEmergencyInfo
 import za.org.congregationassistant.data.SelfEmergencyInfoOutdatedException
@@ -1720,6 +1721,10 @@ data class EmergencyManageUiState(
             showRecordEditor ||
             activeDeletionRequest != null ||
             deletionRequestLoading
+
+    /** The version the record editor opened, for its save; null when WordPress does not check it (an older plugin). */
+    internal fun openedRecordVersion(): EmergencyRecordVersion? =
+        if (activeFamily?.checksVersion == true) EmergencyRecordVersion(revealedRecord?.updatedAt) else null
 }
 
 /**
@@ -9538,6 +9543,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 },
                 onFailure = { err ->
                     updateEmergencyManage { it.copy(busy = false, error = readable(err)) }
+                    // Behind the editor, so that opening it again starts from what is saved now.
+                    if (existingId != null && err.isStaleRow()) reloadEmergencyFamilyDetailInPlace(existingId)
                 },
             )
         }
@@ -9658,9 +9665,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun saveEmergencyRecord(familyId: String, payload: PublisherEmergencyPayload) {
         if (!ensureCanManageEmergency()) return
         if (state.emergencyManage.busy) return
+        // The family can have saved newer details itself since; WordPress then refuses this.
+        val version = state.emergencyManage.openedRecordVersion()
         updateEmergencyManage { it.copy(busy = true, error = null) }
         viewModelScope.launch {
-            val result = captureRequest { api.upsertEmergencyRecord(familyId, payload) }
+            val result = captureRequest { api.upsertEmergencyRecord(familyId, payload, version) }
             result.exceptionOrNull()?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
             result.fold(
                 onSuccess = {
@@ -9672,6 +9681,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 },
                 onFailure = { err ->
                     updateEmergencyManage { it.copy(busy = false, error = readable(err)) }
+                    // Behind the editor, so that opening it again starts from what is saved now.
+                    if (err.isStaleRow()) reloadEmergencyFamilyDetailInPlace(familyId)
                 },
             )
         }

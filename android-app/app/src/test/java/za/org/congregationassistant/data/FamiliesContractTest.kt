@@ -91,13 +91,17 @@ class FamiliesContractTest {
             MobileHttpResponse(200, (if (request.url.endsWith("/delete")) harness.fixture.getJSONObject("familyDelete") else detail).toString())
         }
         assertEquals("Example family", client.createFamily(write).name)
-        assertEquals("Example family", client.updateFamily(exampleId, write).name)
+        // The version that was read goes back with the change, to a plugin that says it compares them.
+        val opened = JsonCodec.family(detail.toString())
+        assertTrue(opened.checksVersion)
+        assertEquals(false, JsonCodec.family(harness.copy(detail).apply { remove("checksVersion") }.toString()).checksVersion)
+        assertEquals("Example family", client.updateFamily(exampleId, write.copy(expectedUpdatedAt = opened.updatedAt)).name)
         client.deleteFamily(exampleId)
 
         val (created, updated, deleted) = requests
         val body = harness.fixture.getJSONObject("familyWriteRequest")
         assertWrite(created, "familyCreate", body, id = null)
-        assertWrite(updated, "familyUpdate", body, exampleId)
+        assertWrite(updated, "familyUpdate", harness.copy(body).put("expectedUpdatedAt", detail.getString("updatedAt")), exampleId)
         assertWrite(deleted, "familyDelete", JSONObject(), exampleId)
     }
 

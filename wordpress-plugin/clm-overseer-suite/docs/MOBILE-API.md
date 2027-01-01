@@ -966,9 +966,9 @@ encode as:
 | `GET /emergency-participants` | `emergency:read` (`clm_manage_emergency`) | Return current publishers across the user's groups to choose the members of a family from (Secretary & Coordinator; since plugin 0.1.237, app 0.68.0) |
 | `POST /emergency-families` | `emergency:read` (`clm_manage_emergency`) | Create a family with optional notes and linked members (`groupId`, `name`, `notes`, `members`) |
 | `GET /emergency-families/{id}` | `emergency:read` (`clm_manage_emergency`) | Return one family's details (`notes`, `members`, `record` metadata, and `invites`) |
-| `PATCH /emergency-families/{id}` | `emergency:read` (`clm_manage_emergency`) | Update a family's name, group (when no dependent data conflicts), notes, or linked members |
+| `PATCH /emergency-families/{id}` | `emergency:read` (`clm_manage_emergency`) | Update a family's name, group (when no dependent data conflicts), notes, or linked members; with `expectedUpdatedAt` as for [Families](#families) |
 | `POST /emergency-families/{id}/delete` | `emergency:read` (`clm_manage_emergency`) | Delete a family with its emergency record and invite links |
-| `PUT /emergency-families/{id}/record` | `emergency:read` (`clm_manage_emergency`) | Create or update a manual encrypted emergency record of a family (`{payload}`); refuses with 409 `public_record_immutable` when consent evidence is present |
+| `PUT /emergency-families/{id}/record` | `emergency:read` (`clm_manage_emergency`) | Create or update a manual encrypted emergency record of a family (`{payload}`, and since plugin 0.1.342 `expectedUpdatedAt`: the record's `updatedAt` as it was opened, null when there was none; 409 `stale_row` when the family itself or another overseer saved one since); refuses with 409 `public_record_immutable` when consent evidence is present |
 | `GET /emergency-records/{id}` | `emergency:read` (`clm_manage_emergency`) | Decrypt and return one full emergency record (`payload`, consent provenance, timestamps); audited |
 | `POST /emergency-records/{id}/delete` | `emergency:read` (`clm_manage_emergency`) | Delete an encrypted emergency record |
 | `POST /emergency-families/{id}/invites` | `emergency:read` (`clm_manage_emergency`) | Create the secure link with which a family enters its own emergency information (`label`, `expiresAt`, `maxUses`). `expiresAt` is a plain `YYYY-MM-DD` date, the last day the link works, from today up to 30 days ahead (400 `invalid_expiry` outside that; 14 days ahead when left out); `maxUses` is 1 to 10 (1 when left out). Answers `{id, token, link, expiresAt, maxUses}` once; the link is never returned again. 409 `active_invite_exists` while the family has an active invite; 409 `privacy_policy_required` until the site has a published Privacy Policy |
@@ -3461,7 +3461,11 @@ no deletion request; those stay under `/emergency-families`.
 - **Changes** follow the rules of `/emergency-families`: every member is in the
   family's group, a family has at most one primary contact, and letting a
   member send reports for somebody new also needs `clm_manage_field_service`
-  (403 `group_forbidden`). Leave `notes` out of a change to keep them. A family
+  (403 `group_forbidden`). Leave `notes` out of a change to keep them. Since
+  plugin 0.1.342 the detail says `checksVersion: true`, and a change may carry
+  the `updatedAt` it read as `expectedUpdatedAt`: a family that somebody changed
+  since is left as it is (409 `stale_row`). Without the key nothing is compared,
+  and an older plugin refuses it. A family
   with members or emergency information cannot change its `groupId` (409
   `rekey_required`): the Group Builder in WordPress moves the whole family.
 - **Deleting a family** also deletes its emergency record and invite links.

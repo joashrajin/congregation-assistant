@@ -15316,7 +15316,10 @@
 			}));
 			await api(row ? `emergency/families/${encodeURIComponent(row.id)}` : 'emergency/families', {
 				method: row ? 'PATCH' : 'POST',
-				body: JSON.stringify({ groupId, name: form.elements.name.value, notes: form.elements.notes.value, members })
+				body: JSON.stringify({
+					groupId, name: form.elements.name.value, notes: form.elements.notes.value, members,
+					...(row ? { expectedUpdatedAt: row.updatedAt } : {})
+				})
 			});
 			await refreshAfterGroupWrite(
 				refresh,
@@ -15529,7 +15532,9 @@
 				additionalNotes: form.elements.additionalNotes.value
 			};
 			await api(`emergency/families/${encodeURIComponent(family.id)}/record`, {
-				method: 'PUT', body: JSON.stringify({ payload: next })
+				method: 'PUT',
+				// The family can have saved newer details on a phone since; WordPress then refuses this.
+				body: JSON.stringify({ payload: next, expectedUpdatedAt: current?.updatedAt ?? null })
 			});
 			notice('Emergency record encrypted and saved.');
 			await refresh();

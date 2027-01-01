@@ -459,8 +459,8 @@ internal fun EmergencyFamilyEditorDialog(
     onRetryParticipants: () -> Unit = {},
 ) {
     // What is typed is only found again for the same family: FieldServiceMeetingDialogs.kt says why.
-    // WordPress takes no version with this save, so also only for the family as it was then: over a
-    // newer one it would undo somebody else's change without a word.
+    // Also only for the family as it was then: over a newer one it would undo somebody else's
+    // change, which a plugin before 0.1.342 does not notice.
     key(existing?.id, existing?.updatedAt) {
         val tfColors = accessibleOutlinedTextFieldColors()
         var name by rememberSaveable(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
@@ -673,6 +673,7 @@ internal fun EmergencyFamilyEditorDialog(
                                 name = trimmedName,
                                 notes = trimmedNotes,
                                 members = members,
+                                expectedUpdatedAt = existing?.takeIf { it.checksVersion }?.updatedAt,
                             ),
                         )
                     },
@@ -695,7 +696,7 @@ private fun EmergencyRecordEditorDialog(
     onDismiss: () -> Unit,
 ) {
     // What is typed is only found again for the same family's record, as it was then:
-    // FieldServiceMeetingDialogs.kt says why, and WordPress takes no version with this save.
+    // FieldServiceMeetingDialogs.kt says why, and a plugin before 0.1.342 takes no version with this save.
     key(familyId, revealed?.id, revealed?.updatedAt) {
         val existingPayload = revealed?.payload
         var draft by rememberSaveable(familyId, revealed?.id, revealed?.updatedAt, stateSaver = SelfEmergencyDraft.Saver) {

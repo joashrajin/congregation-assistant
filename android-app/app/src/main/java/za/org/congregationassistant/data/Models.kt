@@ -1954,6 +1954,8 @@ data class Family(
     /** Only when one family is read; the list leaves it out. */
     val notes: String? = null,
     val updatedAt: String? = null,
+    /** As [EmergencyFamilyDetail.checksVersion]. */
+    val checksVersion: Boolean = false,
 )
 
 data class FamilyMember(
@@ -2105,7 +2107,12 @@ data class EmergencyFamilyWriteRequest(
     val name: String,
     val notes: String,
     val members: List<EmergencyMemberInput>,
+    /** The family's updatedAt as the editor read it; null is not sent (a new family, or an older plugin). */
+    val expectedUpdatedAt: String? = null,
 )
+
+/** The version of an emergency record that an editor opened: its [updatedAt], null when there was no record. */
+data class EmergencyRecordVersion(val updatedAt: String?)
 
 data class EmergencyRecordSummary(
     val id: String,
@@ -2139,6 +2146,11 @@ data class EmergencyFamilyDetail(
     val members: List<EmergencyFamilyMember> = emptyList(),
     val record: EmergencyRecordSummary? = null,
     val invites: List<EmergencyInviteSummary> = emptyList(),
+    /**
+     * Whether WordPress compares the version a change was made to, and refuses one that would
+     * replace something newer (409 stale_row, plugin 0.1.342+). An older plugin refuses the key.
+     */
+    val checksVersion: Boolean = false,
 )
 
 data class EmergencyRevealedRecord(
