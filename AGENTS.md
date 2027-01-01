@@ -17,6 +17,11 @@ requests and their comments. Never put any of this in one of them:
 
 Commit with your GitHub no-reply address, not your own email address. A name
 that has been pushed stays in the history, so look at the diff before you push.
+Enable the repository's pre-commit hook once after cloning with
+`git config core.hooksPath .githooks` so staged private keys, forbidden secret
+filenames, local machine paths, and personal commit email addresses are blocked
+before commit creation. The hooks in that folder also run a `pre-commit` or
+`pre-push` hook you already have in `.git/hooks`.
 
 ## Products and folders
 
@@ -27,11 +32,17 @@ that has been pushed stays in the history, so look at the diff before you push.
 | `contracts/fixtures/` | JSON fixtures of the mobile API. The plugin's PHPUnit and JS tests and the Android unit tests all read them, so a change to the API changes a fixture and both sides. |
 | `docs/` | `WORDPRESS-ARCHITECTURE.md`, the plugin's architecture and threat model. |
 | Root `package.json`, `package-lock.json`, `eslint.config.mjs`, `tsconfig.wordpress-tests.json`, `vitest.wordpress.config.ts` | JavaScript tooling for the plugin's assets and tests only. The plugin's Vitest tests read files relative to the repository root, so these stay at the root. |
-| `.github/workflows/` | `wordpress-plugin.yml` and `android-app.yml`. |
+| `.github/workflows/` | `wordpress-plugin.yml`, `android-app.yml`, and `privacy-guardrails.yml`. |
 
 ## Running the checks
 
 GitHub Actions runs every check on a pull request. On your own computer:
+
+- Privacy guardrails, from the repository root: enable the pre-commit hook once
+  with `git config core.hooksPath .githooks`, run the scanner manually with
+  `python3 scripts/check_privacy_guardrails.py --staged` (or `--working-tree`),
+  and run its unit tests with
+  `python3 -m unittest discover -s scripts -p 'test_*.py'`.
 
 - JavaScript, from the repository root: `npm ci --ignore-scripts`, then `npm
   run lint`, `npm run typecheck`, `npm run test:wordpress-js` (keep that
