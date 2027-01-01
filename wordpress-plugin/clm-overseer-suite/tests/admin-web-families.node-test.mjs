@@ -245,6 +245,47 @@ test('Edit reads the family with its notes first, so that saving it does not era
 	assertNoEmergencyRead(shown.calls);
 });
 
+test('switching Primary contact keeps focus on the toggled checkbox and unchecks the previous one in place', async (t) => {
+	const shown = await openFamilies(t, { answers: { [`PATCH /families/${example.id}`]: () => structuredClone(fixture.familyDetail) } });
+	button(shown.card('Example family'), 'Edit').click();
+	await flush();
+	const dialog = shown.dialog();
+	const alexCard = memberCard(dialog, 'Example, Alex');
+	const jordanCard = memberCard(dialog, 'Example, Jordan');
+	const alexPrimary = checkbox(alexCard, 'Primary contact');
+	const jordanPrimary = checkbox(jordanCard, 'Primary contact');
+	assert.equal(alexPrimary.checked, true);
+	assert.equal(jordanPrimary.checked, false);
+
+	jordanPrimary.focus();
+	assert.equal(shown.doc.activeElement, jordanPrimary);
+	tick(jordanPrimary, true);
+
+	assert.equal(shown.doc.activeElement, jordanPrimary);
+	assert.equal(jordanPrimary.isConnected, true);
+	assert.equal(jordanPrimary.checked, true);
+	assert.equal(alexPrimary.checked, false);
+
+	// Unchecking a primary contact member and re-checking them keeps Primary contact unchecked.
+	const jordanMemberCb = jordanCard.querySelector('input[type="checkbox"]');
+	tick(jordanMemberCb, false);
+	assert.equal(jordanPrimary.checked, false);
+	tick(jordanMemberCb, true);
+	assert.equal(jordanPrimary.checked, false);
+
+	// Re-selecting Jordan as primary contact keeps focus and saves the updated flag.
+	jordanPrimary.focus();
+	tick(jordanPrimary, true);
+	assert.equal(shown.doc.activeElement, jordanPrimary);
+	assert.equal(jordanPrimary.isConnected, true);
+
+	twice(button(dialog, 'Save family'));
+	await flush();
+	const sentMembers = shown.sent()[0].body.members;
+	assert.equal(sentMembers.find((m) => m.participantId === example.members[0].participantId).isPrimaryContact, false);
+	assert.equal(sentMembers.find((m) => m.participantId === example.members[1].participantId).isPrimaryContact, true);
+});
+
 test('a family that cannot be read is never opened for changing, and the dialog says why', async (t) => {
 	const shown = await openFamilies(t, { answers: { [`GET /families/${example.id}`]: () => { throw refused('This family is gone.', 404); } } });
 	const edit = button(shown.card('Example family'), 'Edit');

@@ -4252,6 +4252,7 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
       membersWrap.appendChild(h.text('p', 'clm-ops-note', 'No publishers in this group.'));
       return;
     }
+    const primaryCheckboxes = new Map();
     matching.forEach(function (p) {
       const pid = String(p.id);
       const current = memberState.get(pid) || {
@@ -4291,16 +4292,19 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
       const primaryCb = document.createElement('input');
       primaryCb.type = 'checkbox';
       primaryCb.checked = current.isPrimaryContact;
+      primaryCheckboxes.set(pid, primaryCb);
       primaryCb.addEventListener('change', function () {
         if (primaryCb.checked) {
           memberState.forEach(function (st, otherId) {
             if (otherId !== pid) st.isPrimaryContact = false;
           });
+          primaryCheckboxes.forEach(function (otherCb, otherId) {
+            if (otherId !== pid) otherCb.checked = false;
+          });
         }
         const entry = memberState.get(pid) || current;
         entry.isPrimaryContact = primaryCb.checked;
         memberState.set(pid, entry);
-        if (primaryCb.checked) renderMembersForGroup();
       });
       primaryWrap.appendChild(primaryCb);
       primaryWrap.appendChild(h.text('span', 'clm-ops-check-label', 'Primary contact'));
@@ -4323,7 +4327,10 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
       cb.addEventListener('change', function () {
         const entry = memberState.get(pid) || current;
         entry.checked = cb.checked;
-        if (!cb.checked) entry.isPrimaryContact = false;
+        if (!cb.checked) {
+          entry.isPrimaryContact = false;
+          primaryCb.checked = false;
+        }
         memberState.set(pid, entry);
         detailBox.hidden = !cb.checked;
       });
