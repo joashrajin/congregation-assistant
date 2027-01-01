@@ -97,7 +97,8 @@ and no way to turn a notice off. Since app 0.95.0 (plugin 0.1.330) a new notice
 brings its own documents and pictures, as on the Coordinator's phone, and then
 needs no text; whoever approves opens them there first. Since app 0.96.0 an open
 notice shows its pictures and the first page of its PDFs in place of their names
-(`NoticeFileViews`), up to 2 MB, read one at a time and kept in memory only. A change leaves the files
+(`NoticeFileViews`), up to 2 MB, read one at a time and kept in memory only, except those of the
+pinned notice, which the saved copy keeps encrypted (since app 0.101.2). A change leaves the files
 of its notice as they are. The app holds picked files in memory only: when
 Android closes it in the background, the form comes back with the text, names
 the files that have to be added again, and says when the notice may have been

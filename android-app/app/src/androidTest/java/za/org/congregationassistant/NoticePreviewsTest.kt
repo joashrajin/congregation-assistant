@@ -52,6 +52,7 @@ import za.org.congregationassistant.notifications.CongregationMessageWorkSchedul
 import za.org.congregationassistant.notifications.NotificationPromptStore
 import za.org.congregationassistant.notifications.ParticipantNotificationCoordinator
 import za.org.congregationassistant.ui.AppViewModel
+import za.org.congregationassistant.ui.OfflineCopyPreferenceStore
 import za.org.congregationassistant.ui.screens.overviewNoticeTag
 import za.org.congregationassistant.ui.theme.CongregationAssistantTheme
 
@@ -209,6 +210,44 @@ class NoticePreviewsTest {
         instrumentation.runOnMainSync { last.disconnect() }
         waitFor("the connection to end") { last.state.session == null }
         waitFor("the files to go with it") { kept.sizeBytes() == 0L }
+    }
+
+    @Test
+    fun thePinnedNoticesFilesComeBackWithTheSavedNotices_andNoneStaysWhileNoCopyIsKept() {
+        pinned = true
+        val viewModel = showApp()
+        val kept = OfflineSnapshotStore(context)
+        fun both() = kept.pinnedFile(deviceId, "f-picture") != null && kept.load(deviceId, OfflineSnapshotStore.Kind.MESSAGES) != null
+        waitFor("the notice and its files to be kept") { both() }
+        waitFor("the first load to end") { !viewModel.state.loading }
+
+        // Deleted in Settings: the next load keeps both again, though the notices are the same.
+        instrumentation.runOnMainSync { viewModel.clearSavedCopy() }
+        waitFor("the copy to go") { viewModel.state.notice != null }
+        instrumentation.runOnMainSync { viewModel.refresh() }
+        waitFor("both to be kept again") { both() }
+
+        // Files without their notice are never shown, so the next start takes them away.
+        waitFor("the load to end") { !viewModel.state.loading }
+        kept.remove(OfflineSnapshotStore.Kind.MESSAGES)
+        answers = false
+        startAgain()
+        waitFor("the files to go") { kept.pinnedFile(deviceId, "f-picture") == null }
+
+        // What was left behind goes at the start when this phone keeps no copy.
+        answers = true
+        startAgain()
+        waitFor("the notice and its files to be kept") { both() }
+        val preference = OfflineCopyPreferenceStore(context)
+        try {
+            assertTrue(preference.setKeepCopy(false))
+            val without = startAgain()
+            waitFor("everything to go") { kept.sizeBytes() == 0L }
+            waitFor("the picture") { "f-picture" in without.state.noticePreviews }
+            assertEquals("Shown, and not kept.", 0L, kept.sizeBytes())
+        } finally {
+            preference.setKeepCopy(true)
+        }
     }
 
     private fun startAgain(): AppViewModel {

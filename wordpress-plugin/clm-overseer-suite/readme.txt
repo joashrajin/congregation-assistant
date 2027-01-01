@@ -629,7 +629,7 @@ The ten most recent releases are listed here. The full release history is in `ch
 
 = 0.1.347 =
 
-* **Pinned notice:** the picture or PDF of the pinned notice is there as soon as the app opens, also without a connection. The apps keep only the files of the pinned notice, encrypted on the device, and delete them when the notice is no longer pinned or when saved copies are turned off.
+* **Pinned notice:** the picture or PDF of the pinned notice is there as soon as the app opens, also without a connection (the administrator web app needs one to open). The apps keep only the files of the pinned notice, encrypted on the device, and delete them when the notice is no longer pinned or when saved copies are turned off.
 * Goes with Android app 0.101.2. The database does not change.
 
 = 0.1.346 =

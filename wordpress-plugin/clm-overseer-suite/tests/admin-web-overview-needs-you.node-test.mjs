@@ -2886,6 +2886,35 @@ test('the notices can still be opened once the connection is back', async (t) =>
 	assert.equal(shell.control('notice-n-1').getAttribute('aria-expanded'), 'true');
 });
 
+test('over the saved copy the pinned notice still opens the files that are saved here, and says which are not', async (t) => {
+	const net = { offline: false };
+	const saved = new Set(['messages/n-1/attachments/f-1']);
+	const asked = [];
+	const offline = {
+		...offlineStore(),
+		readAndSavePinnedFiles: async (notices, read) => {
+			for (const file of notices[0].attachments) await read(`messages/n-1/attachments/${file.id}`, file).catch(() => null);
+			return saved;
+		},
+		readWithPinnedFiles: async (route) => {
+			asked.push(route);
+			return new Uint8Array(4);
+		},
+	};
+	const attachments = ['f-1', 'f-2'].map((id) => ({ id, fileName: `${id}.jpg`, mimeType: 'image/jpeg', byteSize: 4 }));
+	const shell = await mountShell(t, { overviewMarks: marksStore(), offline, net, answers: { messages: noticesAnswer({ id: 'n-1', title: 'Hall cleaning', isPinned: true, attachments }) } });
+	await shell.settled();
+	assert.deepEqual(asked, attachments.map(({ id }) => `messages/n-1/attachments/${id}`), 'read as soon as the notice is known');
+	const opens = () => [...shell.content.querySelectorAll('[data-clm-notice-control$=":open"]')].map((button) => button.dataset.clmNoticeControl);
+	assert.deepEqual(opens(), ['notice:n-1:file:f-1:open', 'notice:n-1:file:f-2:open']);
+	net.offline = true;
+	shell.refresh();
+	await waitFor(() => shell.content.querySelector('.clm-offline-banner') !== null, 'the saved copy');
+	await shell.settled();
+	assert.deepEqual(opens(), ['notice:n-1:file:f-1:open']);
+	assert.match(shell.content.textContent, /Some files are not saved on this device/);
+});
+
 test('what was changed on the Notice board shows on the Overview at once, also when it cannot be read again', async (t) => {
 	const pinned = { id: 'n-1', title: 'Convention badges', isPinned: true };
 	let messages = noticesAnswer(pinned);
