@@ -483,17 +483,11 @@ internal fun canViewTerritoryCards(scopes: Collection<String>): Boolean =
 internal fun canRequestTerritories(scopes: Collection<String>): Boolean =
     TERRITORY_REQUEST_SCOPE in scopes
 
-internal fun canCompleteTerritories(scopes: Collection<String>): Boolean =
-    TERRITORY_COMPLETE_SCOPE in scopes
-
 internal fun canManageTerritories(scopes: Collection<String>): Boolean =
     TERRITORY_MANAGE_SCOPE in scopes
 
 internal fun canViewFieldService(scopes: Collection<String>): Boolean =
     FIELD_SERVICE_READ_SCOPE in scopes
-
-internal fun canWriteFieldService(scopes: Collection<String>): Boolean =
-    FIELD_SERVICE_WRITE_SCOPE in scopes
 
 internal fun canViewAttendance(scopes: Collection<String>): Boolean =
     ATTENDANCE_READ_SCOPE in scopes
@@ -515,9 +509,6 @@ internal fun canViewOwnHouseholdEmergency(scopes: Collection<String>): Boolean =
 /** A phone linked to a publisher sends that person's monthly report, and their family's. */
 internal fun canSendOwnReports(scopes: Collection<String>): Boolean =
     ASSIGNMENTS_SELF_SCOPE in scopes
-
-internal fun canWriteDirectory(scopes: Collection<String>): Boolean =
-    PARTICIPANTS_WRITE_SCOPE in scopes
 
 /** [administrator] is a phone paired as an administrator's: it has an Overview without being linked to a publisher. */
 internal fun defaultTab(scopes: Collection<String>, administrator: Boolean = false): AppTab = when {
@@ -656,38 +647,6 @@ internal fun territoryDetailStillAllocated(
 ): Boolean = detail == null || portfolio?.cards?.any { card ->
     card.territoryId == detail.territoryId
 } == true
-
-internal data class AdminLoadReconciliation<Profile, Schedule, Assignments>(
-    val profile: Profile?,
-    val schedule: Schedule?,
-    val assignments: Assignments?,
-    val failure: Throwable?,
-    val adminDataFresh: Boolean,
-)
-
-internal fun <Profile, Schedule, Assignments> reconcileAdminLoad(
-    profileResult: Result<Profile>,
-    scheduleResult: Result<Schedule>,
-    assignmentsResult: Result<Assignments>?,
-    previousProfile: Profile?,
-    previousSchedule: Schedule?,
-    previousAssignments: Assignments?,
-): AdminLoadReconciliation<Profile, Schedule, Assignments> =
-    AdminLoadReconciliation(
-        profile = profileResult.getOrNull() ?: previousProfile,
-        schedule = scheduleResult.getOrNull() ?: previousSchedule,
-        assignments = when {
-            assignmentsResult == null -> null
-            assignmentsResult.isSuccess -> assignmentsResult.getOrNull()
-            else -> previousAssignments
-        },
-        failure = listOf(
-            assignmentsResult?.exceptionOrNull(),
-            scheduleResult.exceptionOrNull(),
-            profileResult.exceptionOrNull(),
-        ).firstOrNull { it != null },
-        adminDataFresh = profileResult.isSuccess && scheduleResult.isSuccess,
-    )
 
 /** The raw `/assignments` response a load fetched, for the reminder check it starts. */
 internal fun loadedOwnAssignments(

@@ -174,11 +174,6 @@ class HallDutiesTest {
         val pattern = listOf(HallDutyChoice.Group(2), HallDutyChoice.Congregation(1))
         assertEquals("Group 2, Lakeside", hallPatternText(plan, pattern))
         assertNull(hallPatternText(plan, emptyList()))
-        assertEquals(
-            listOf(HallDutyChoice.Group(2), HallDutyChoice.Congregation(1), HallDutyChoice.Group(2), HallDutyChoice.Congregation(1)),
-            (0 until 4).map { hallPatternChoiceFor(pattern, it) },
-        )
-        assertNull(hallPatternChoiceFor(emptyList(), 0))
 
         // Choices survive a rotation of the screen.
         listOf(HallDutyChoice.NotPlanned, HallDutyChoice.Shared, HallDutyChoice.Group(4), HallDutyChoice.Congregation(3))

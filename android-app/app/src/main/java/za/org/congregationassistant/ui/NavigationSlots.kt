@@ -49,10 +49,6 @@ internal fun NavSlot.availableTabs(tabs: List<AppTab>): List<AppTab> {
     return if (serviceInBar) available - AppTab.FIELD_SERVICE else available
 }
 
-/** The slot of the bar that leads to a screen, on a phone with [tabs]. */
-internal fun navSlotFor(tab: AppTab, tabs: List<AppTab> = AppTab.entries): NavSlot =
-    groupedNavigationSlots(tabs).first { tab in it.availableTabs(tabs) }
-
 /**
  * The one top-level surface shown in a connected session: a tab screen, the
  * More list, or the personal Inbox overlay. Keeping them in one sealed
