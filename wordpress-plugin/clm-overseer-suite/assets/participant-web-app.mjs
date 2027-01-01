@@ -206,6 +206,12 @@ function newerCoreFunction(name) {
 	return typeof value === "function" ? value : null;
 }
 
+function createDialogValidationState(alertEl, prefix) {
+	const factory = newerCoreFunction("createValidationState");
+	if (factory) return factory(alertEl, { prefix });
+	return { mark() {}, clear() {}, sync() {}, getAlertId: () => alertEl?.id || "" };
+}
+
 // Inbox notices that a request waits for an answer, and what opening one can say.
 const REQUEST_NOTICE_KINDS = new Set(["publisher_request", "territory_request", "emergency_info_request"]);
 // Inbox notices about a notice that waited for approval: they open the Notice board.
@@ -3615,11 +3621,15 @@ if (root) {
 		problem.setAttribute("role", "alert");
 		problem.setAttribute("tabindex", "-1");
 		problem.hidden = true;
-		const say = (text, kind = "error") => {
+		const validation = createDialogValidationState(problem, "clm-participant-dialog-alert");
+		const say = (text, kind = "error", control = null) => {
+			const resolvedKind = kind && typeof kind === "object" ? "error" : kind;
+			const resolvedControl = kind && typeof kind === "object" ? kind : control;
 			problem.textContent = text || "";
-			problem.className = `clm-app-notice clm-app-notice--${kind}`;
-			problem.setAttribute("role", kind === "error" ? "alert" : "status");
+			problem.className = `clm-app-notice clm-app-notice--${resolvedKind}`;
+			problem.setAttribute("role", resolvedKind === "error" ? "alert" : "status");
 			problem.hidden = !text;
+			validation.sync(text, resolvedKind, resolvedControl);
 			if (text) problem.focus?.();
 		};
 		const cancel = element("button", "clm-button", "Close");
@@ -3652,6 +3662,7 @@ if (root) {
 			initialFocus: heading || null,
 			canDismiss: () => !cancel.disabled && !backdrop.clmSaving && participantDialogBackdrop === backdrop,
 			onClose: ({ restoreFocus } = {}) => {
+				validation.clear();
 				if (participantDialogBackdrop === backdrop) {
 					participantDialogController = null;
 					participantDialogBackdrop = null;
@@ -7701,7 +7712,7 @@ if (root) {
 						fs.append(field(rule.label, input));
 						return [rule.key, input];
 					});
-					return { fs, read: () => Object.fromEntries(inputs.map(([key, input]) => [key, input.value])) };
+					return { fs, inputs: Object.fromEntries(inputs), read: () => Object.fromEntries(inputs.map(([key, input]) => [key, input.value])) };
 				};
 
 				const curAddr = makeAddressFields("Current address", payload.currentAddress);
@@ -7803,6 +7814,18 @@ if (root) {
 				form.addEventListener("input", syncConfirm);
 				form.addEventListener("change", syncConfirm);
 
+				const emergencyControls = {
+					contactName,
+					contactPhone,
+					contactEmail,
+					emergencyContactName,
+					emergencyContactRelationship,
+					emergencyContactPhone,
+					emergencyContactEmail,
+					additionalNotes: notesInput,
+					...Object.fromEntries(Object.entries(curAddr.inputs).map(([key, el]) => [`currentAddress.${key}`, el])),
+					...Object.fromEntries(Object.entries(emAddr.inputs).map(([key, el]) => [`emergencyAddress.${key}`, el])),
+				};
 				// Each save this form sent: its answer can be lost, and then WordPress has it all the same.
 				const sent = [];
 				form.addEventListener("submit", async (event) => {
@@ -7810,7 +7833,7 @@ if (root) {
 					setDialogError("");
 					const built = buildSelfEmergencyInfoPayload(readDraft(), info);
 					if (built.error) {
-						setDialogError(built.error);
+						setDialogError(built.error, "error", built.field ? emergencyControls[built.field] || null : null);
 						return;
 					}
 					const send = () => selfServiceRequest("PUT", "self-emergency-info", { ...built.payload, expectedUpdatedAt: info.updatedAt }, fallback);
@@ -8043,13 +8066,25 @@ if (root) {
 		};
 		for (const control of [auxiliary, studies, hours]) control.addEventListener("input", sync);
 		auxiliary.addEventListener("change", sync);
+		const reportError = element("p", "clm-app-notice clm-app-notice--error");
+		reportError.id = id("error");
+		reportError.setAttribute("role", "alert");
+		reportError.setAttribute("tabindex", "-1");
+		reportError.hidden = true;
+		const reportValidation = createDialogValidationState(reportError, "clm-report-alert");
+		const setReportError = (text, control = null, { focus = true } = {}) => {
+			reportError.textContent = text || "";
+			reportError.hidden = !text;
+			reportValidation.sync(text, "error", control);
+			if (text && focus) reportError.focus?.();
+		};
 		const submit = element("button", "", report ? "Update report" : "Send report");
 		submit.type = "submit";
 		form.append(checkboxRow(shared, "Shared in the ministry this month"), labelled(studies, "Bible studies conducted"));
 		if (!ongoingPioneer) form.append(checkboxRow(auxiliary, "Auxiliary pioneer this month"));
 		form.append(hoursField);
 		if (reportsCredit) form.append(creditField);
-		form.append(labelled(remarks, "Comments for the secretary (optional)"), submit);
+		form.append(labelled(remarks, "Comments for the secretary (optional)"), reportError, submit);
 		sync();
 		const typed = () => JSON.stringify([shared.checked, studies.value, auxiliary.checked, hours.value, credit.value, remarks.value]);
 		const drawn = typed();
@@ -8060,17 +8095,46 @@ if (root) {
 		});
 		form.addEventListener("submit", (event) => {
 			event.preventDefault();
+			setReportError("");
+			const studiesText = studies.value.trim();
+			if (studiesText !== "") {
+				const studiesCount = Number(studiesText);
+				if (!/^\d+$/.test(studiesText) || !Number.isInteger(studiesCount) || studiesCount < 0 || studiesCount > 999) {
+					setReportError("Enter a whole number of Bible studies from 0 to 999.", studies);
+					return;
+				}
+			}
+			const hoursText = hours.value.trim();
+			if (!hoursField.hidden && hoursText !== "") {
+				const hoursNum = Number(hoursText);
+				if (!/^\d{1,3}(\.\d{1,2})?$/.test(hoursText) || !Number.isFinite(hoursNum) || hoursNum < 0 || hoursNum > 744) {
+					setReportError("Enter hours between 0 and 744 (up to two decimal places).", hours);
+					return;
+				}
+			}
+			const creditText = credit.value.trim();
+			if (reportsCredit && creditText !== "") {
+				const creditNum = Number(creditText);
+				if (!/^\d{1,3}(\.\d{1,2})?$/.test(creditText) || !Number.isFinite(creditNum) || creditNum < 0 || creditNum > 744) {
+					setReportError("Enter credit hours between 0 and 744 (up to two decimal places).", credit);
+					return;
+				}
+			}
+			if (Array.from(remarks.value.trim()).length > 1000) {
+				setReportError("Comments can be up to 1,000 characters.", remarks);
+				return;
+			}
 			const body = {
 				participantId: person.participantId,
 				month: entry.month,
 				year: entry.year,
 				sharedInMinistry: shared.checked,
-				bibleStudies: studies.value === "" ? 0 : Number(studies.value),
+				bibleStudies: studiesText === "" ? 0 : Number(studiesText),
 				auxiliaryPioneer: !ongoingPioneer && auxiliary.checked,
-				hours: hoursField.hidden || hours.value === "" ? null : Number(hours.value),
+				hours: hoursField.hidden || hoursText === "" ? null : Number(hoursText),
 				remarks: remarks.value.trim(),
 			};
-			if (reportsCredit) body.creditHours = credit.value === "" ? null : Number(credit.value);
+			if (reportsCredit) body.creditHours = creditText === "" ? null : Number(creditText);
 			setBusy(true);
 			submit.disabled = true;
 			setMessage(`Sending ${person.isSelf ? "your" : `${person.displayName}’s`} report for ${label}…`);
@@ -8088,7 +8152,9 @@ if (root) {
 					// A connection that has ended takes every private view away, the group's card too.
 					if (await endViewsIfConnectionEnded(error, "The report could not be sent.")) return;
 					submit.disabled = false;
-					setMessage(error instanceof Error ? error.message : "The report could not be sent.", "error", true);
+					const errMsg = error instanceof Error ? error.message : "The report could not be sent.";
+					setReportError(errMsg, null, { focus: false });
+					setMessage(errMsg, "error", true);
 				})
 				.finally(() => setBusy(false));
 		});
@@ -10217,6 +10283,13 @@ if (root) {
 			notesInput.addEventListener("input", () => { draft.notes = notesInput.value; });
 			notesField.append(notesInput);
 
+			const shepherdingControls = {
+				visitDate: () => (dateInput.disabled ? dateField : dateInput),
+				householdIds: () => householdField,
+				visitorIds: () => visitorsField,
+				status: () => statusSelect,
+				notes: () => notesInput,
+			};
 			const saveBtn = element("button", "clm-button clm-button--primary", "Save call");
 			saveBtn.type = "button";
 			saveBtn.addEventListener("click", () => {
@@ -10224,7 +10297,8 @@ if (root) {
 				if (saveBtn.disabled) return;
 				const check = buildShepherdingCallSavePayload(draft, original, bundle);
 				if (check.error) {
-					say(check.error, "error");
+					const failingControl = check.field && shepherdingControls[check.field] ? shepherdingControls[check.field]() : null;
+					say(check.error, "error", failingControl);
 					return;
 				}
 				if (!check.payload) {

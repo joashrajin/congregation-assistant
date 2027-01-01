@@ -3887,8 +3887,15 @@ function openParticipantDialog(h, ctx, shell, groups, entry, onSaved) {
   // is changed only in WordPress.
   let brotherInput = null;
   let sisterInput = null;
+  let genderGroup = null;
   if (!entry) {
-    dialog.appendChild(h.text('h4', 'clm-ops-dialog-sub', 'Brother or sister'));
+    const genderHeading = h.text('h4', 'clm-ops-dialog-sub', 'Brother or sister');
+    genderHeading.id = 'clm-ops-gender-heading-' + (++opsAlertIdSeq);
+    dialog.appendChild(genderHeading);
+    genderGroup = document.createElement('div');
+    genderGroup.className = 'clm-ops-radio-group';
+    genderGroup.setAttribute('role', 'group');
+    genderGroup.setAttribute('aria-labelledby', genderHeading.id);
     const choices = [
       ['M', 'Brother \u2014 can be given every kind of part'],
       ['F', 'Sister \u2014 not given parts for brothers only'],
@@ -3901,9 +3908,10 @@ function openParticipantDialog(h, ctx, shell, groups, entry, onSaved) {
       radio.value = choice[0];
       wrap.appendChild(radio);
       wrap.appendChild(h.text('span', 'clm-ops-check-label', choice[1]));
-      dialog.appendChild(wrap);
+      genderGroup.appendChild(wrap);
       return radio;
     });
+    dialog.appendChild(genderGroup);
     brotherInput = choices[0];
     sisterInput = choices[1];
   }
@@ -3935,19 +3943,19 @@ function openParticipantDialog(h, ctx, shell, groups, entry, onSaved) {
     const groupId = Number(groupSelect.value);
     const gender = brotherInput && brotherInput.checked ? 'M' : (sisterInput && sisterInput.checked ? 'F' : '');
     if (firstName === '' || firstName.length > MAX_NAME) {
-      box.showError('Enter a first name.');
+      box.showError('Enter a first name.', firstInput);
       return;
     }
     if (lastName === '' || lastName.length > MAX_NAME) {
-      box.showError('Enter a last name.');
+      box.showError('Enter a last name.', lastInput);
       return;
     }
     if (!(groupId > 0)) {
-      box.showError('Choose the publisher\u2019s group.');
+      box.showError('Choose the publisher\u2019s group.', groupSelect);
       return;
     }
     if (!entry && gender === '') {
-      box.showError('Choose brother or sister.');
+      box.showError('Choose brother or sister.', genderGroup);
       return;
     }
     if (!hasScope(ctx, SCOPE_PARTICIPANTS_WRITE)) {
@@ -9043,6 +9051,67 @@ function opsTodayIso(fallback) {
   return String(now.getFullYear()) + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
 }
 
+let opsAlertIdSeq = 0;
+
+function addOpsDescribedByToken(control, token) {
+  if (!control || !token || typeof control.getAttribute !== 'function') return;
+  const tokens = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+  if (!tokens.includes(token)) {
+    tokens.push(token);
+    control.setAttribute('aria-describedby', tokens.join(' '));
+  }
+}
+
+function removeOpsDescribedByToken(control, token) {
+  if (!control || !token || typeof control.getAttribute !== 'function') return;
+  const tokens = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter(function (t) {
+    return t && t !== token;
+  });
+  if (tokens.length > 0) control.setAttribute('aria-describedby', tokens.join(' '));
+  else control.removeAttribute('aria-describedby');
+}
+
+function createOpsValidationState(errBox) {
+  if (errBox && !errBox.id) {
+    opsAlertIdSeq += 1;
+    errBox.id = 'clm-ops-dialog-alert-' + opsAlertIdSeq;
+  }
+  let activeControl = null;
+  let cleanupListeners = null;
+  function clear() {
+    if (cleanupListeners) {
+      cleanupListeners();
+      cleanupListeners = null;
+    }
+    if (activeControl) {
+      activeControl.removeAttribute('aria-invalid');
+      if (errBox && errBox.id) removeOpsDescribedByToken(activeControl, errBox.id);
+      activeControl = null;
+    }
+  }
+  function mark(control) {
+    clear();
+    if (!control || typeof control.setAttribute !== 'function') return;
+    if (errBox && !errBox.id) {
+      opsAlertIdSeq += 1;
+      errBox.id = 'clm-ops-dialog-alert-' + opsAlertIdSeq;
+    }
+    control.setAttribute('aria-invalid', 'true');
+    if (errBox && errBox.id) addOpsDescribedByToken(control, errBox.id);
+    activeControl = control;
+    if (typeof control.addEventListener === 'function') {
+      const onEdit = function () { clear(); };
+      control.addEventListener('input', onEdit);
+      control.addEventListener('change', onEdit);
+      cleanupListeners = function () {
+        control.removeEventListener('input', onEdit);
+        control.removeEventListener('change', onEdit);
+      };
+    }
+  }
+  return { mark: mark, clear: clear };
+}
+
 function openOpsModalShell(h, titleText, options) {
   const opts = options || {};
   const overlay = document.createElement('div');
@@ -9062,9 +9131,13 @@ function openOpsModalShell(h, titleText, options) {
   errBox.className = 'clm-ops-error';
   errBox.setAttribute('role', 'alert');
   errBox.hidden = true;
-  function showError(msg) {
+  const validation = createOpsValidationState(errBox);
+  overlay.addEventListener('clm-ops-dialog-dismiss', validation.clear);
+  function showError(msg, control) {
     errBox.textContent = msg || '';
     errBox.hidden = !msg;
+    if (msg && control) validation.mark(control);
+    else validation.clear();
   }
   let saving = false;
   let focusedButton = null;

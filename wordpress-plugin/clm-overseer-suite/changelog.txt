@@ -4,6 +4,11 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* **Form validation accessibility in the web apps:** failing fields and choice groups in the Participant Web App and Administrator Web App are now marked with `aria-invalid="true"`, linked to their dialog or inline alert via `aria-describedby` (preserving existing help descriptions), highlighted with a high-contrast border, and cleared automatically as soon as the field is edited.
+* Goes with Android app 0.100.0 and earlier. The database does not change.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.

@@ -157,6 +157,12 @@ function newerCoreFunction(name) {
 	return typeof value === "function" ? value : null;
 }
 
+function createDialogValidationState(alertEl, prefix) {
+	const factory = newerCoreFunction("createValidationState");
+	if (factory) return factory(alertEl, { prefix });
+	return { mark() {}, clear() {}, sync() {}, getAlertId: () => alertEl?.id || "" };
+}
+
 /*
  * Schedules that stay a draft until they are published (since plugin 0.1.329; the rules and words are
  * in ./core). On a page that still holds an older ./core nothing of it is asked for or shown: WordPress
@@ -3591,12 +3597,14 @@ export async function mountAdminShell(handover) {
 		problem.setAttribute("role", "alert");
 		problem.setAttribute("tabindex", "-1");
 		problem.hidden = true;
+		const dialogValidation = createDialogValidationState(problem, "clm-admin-dialog-alert");
 		overlay.append(problem, cancel);
 		backdrop.append(overlay);
 		panel.append(backdrop);
 		state.dialogBackdrop = backdrop;
 		state.dialog = overlay;
 		state.dialogError = problem;
+		state.dialogValidation = dialogValidation;
 		state.dialogOnClose = typeof onClose === "function" ? onClose : null;
 		const heading = overlay.querySelector("h2, h3");
 		if (heading instanceof HTMLElement) {
@@ -3613,6 +3621,7 @@ export async function mountAdminShell(handover) {
 			onBeforeDismiss: beforeClose ?? undefined,
 			onDismiss: () => onCancel?.(),
 			onClose: (closed) => {
+				dialogValidation.clear();
 				const finish = state.dialogBackdrop === backdrop ? state.dialogOnClose : null;
 				if (state.dialogBackdrop === backdrop) {
 					state.dialogOnClose = null;
@@ -3620,6 +3629,7 @@ export async function mountAdminShell(handover) {
 					state.dialogBackdrop = null;
 					state.dialog = null;
 					state.dialogError = null;
+					state.dialogValidation = null;
 				}
 				syncDialogOpen();
 				if (finish) finish();
@@ -3819,7 +3829,11 @@ export async function mountAdminShell(handover) {
 	// Counts what was said, so that a background read that ends later does not take it down.
 	let messagesSaid = 0;
 
-	function message(text, kind = "info", focus = false, { passive = false, quiet = false, inDialog: preferDialog = false } = {}) {
+	function message(text, kind = "info", focus = false, options = {}) {
+		const opts = options && typeof options === "object" && typeof options.setAttribute !== "function"
+			? options
+			: { control: options || null };
+		const { passive = false, quiet = false, inDialog: preferDialog = false, control = null } = opts;
 		if (state.connectionEnded) return;
 		if (!passive) messagesSaid += 1;
 		const problem = state.dialogError;
@@ -3831,6 +3845,7 @@ export async function mountAdminShell(handover) {
 			problem.className = `clm-app-notice clm-app-notice--${inDialog ? dialogKind : "error"}`;
 			problem.setAttribute("role", inDialog && dialogKind !== "error" ? "status" : "alert");
 			problem.hidden = !inDialog;
+			state.dialogValidation?.sync(inDialog ? text : "", dialogKind, inDialog ? control : null);
 			// Focusing it also scrolls a long dialog to it.
 			if (inDialog && focus) problem.focus();
 		}
@@ -13292,11 +13307,11 @@ export async function mountAdminShell(handover) {
 			confirm.addEventListener("click", () => {
 				const assigned = dateAssigned.value.trim();
 				if (!ISO_DATE_PATTERN.test(assigned) || !isValidIsoDate(assigned)) {
-					message("Enter the assignment date as YYYY-MM-DD.", "error", true);
+					message("Enter the assignment date as YYYY-MM-DD.", "error", true, { control: dateAssigned });
 					return;
 				}
 				if (assigneeType === "circuit_overseer" && name.value.trim() === "") {
-					message("Enter the circuit overseer\u2019s name.", "error", true);
+					message("Enter the circuit overseer\u2019s name.", "error", true, { control: name });
 					return;
 				}
 				closeDialog();
@@ -14185,9 +14200,9 @@ export async function mountAdminShell(handover) {
 		let shown = null;
 		const isOpen = () => shown !== null && state.dialog === shown;
 		shown = openDialog((overlay) => build(overlay, {
-			say: (text, kind = "error") => {
+			say: (text, kind = "error", control = null) => {
 				if (!isOpen()) return;
-				message(text, kind, text !== "" && kind === "error", { inDialog: true });
+				message(text, kind, text !== "" && kind === "error", { inDialog: true, control });
 			},
 			isOpen,
 			saving: (on) => setLocalBusy(on),
@@ -16918,7 +16933,14 @@ export async function mountAdminShell(handover) {
 					}
 					const check = buildPayload ? buildPayload(draft, current, bundle) : { error: "Shepherding helper unavailable." };
 					if (check.error) {
-						message(check.error, "error", true);
+						const shepherdingControls = {
+							visitDate: dateInput.disabled ? dateField : dateInput,
+							householdIds: householdField,
+							visitorIds: visitorsField,
+							status: statusSelect,
+							notes: notesInput,
+						};
+						message(check.error, "error", true, { control: check.field ? shepherdingControls[check.field] || null : null });
 						return;
 					}
 					if (!check.payload) {
@@ -17159,7 +17181,11 @@ export async function mountAdminShell(handover) {
 				});
 				skipLabel.append(skipCb, element("span", "", "Skip congregation events"));
 
+				const groupHeading = element("p", "clm-help", "Groups to visit");
+				groupHeading.id = `clm-group-visits-groups-${Date.now().toString(36)}`;
 				const groupList = element("div", "clm-rotation-list");
+				groupList.setAttribute("role", "group");
+				groupList.setAttribute("aria-labelledby", groupHeading.id);
 				bundle.groups.forEach((g) => {
 					const row = element("div", "clm-rotation-row");
 					const lbl = element("label", "clm-checkbox-row");
@@ -17183,7 +17209,7 @@ export async function mountAdminShell(handover) {
 				previewBtn.type = "button";
 				previewBtn.addEventListener("click", async () => {
 					if (stateGen.groupIds.length === 0) {
-						message("Choose at least one group.", "error", true);
+						message("Choose at least one group.", "error", true, { control: groupList });
 						return;
 					}
 					const key = choicesKey();
@@ -17217,7 +17243,7 @@ export async function mountAdminShell(handover) {
 					labeledControl("Interval", intervalSelect),
 					labeledControl("Visits to schedule (1–24)", countInput),
 					skipLabel,
-					element("p", "clm-help", "Groups to visit"),
+					groupHeading,
 					groupList,
 					previewBtn
 				);
