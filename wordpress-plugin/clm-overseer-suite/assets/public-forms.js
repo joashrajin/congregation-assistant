@@ -7,6 +7,8 @@
 	const encoder = new TextEncoder();
 	const purpose = root.dataset.purpose === "emergency" ? "emergency" : "talk";
 	const message = document.querySelector("#clm-public-message");
+	const publicStatusLive = document.querySelector("#clm-public-status-live");
+	const publicAlertLive = document.querySelector("#clm-public-alert-live");
 	const sessionWarning = document.querySelector("#clm-session-warning");
 	const sessionWarningText = document.querySelector("#clm-session-warning-text");
 	const sessionStatusLive = document.querySelector("#clm-session-status-live");
@@ -50,6 +52,9 @@
 	// Set once the visitor leaves the page: nothing they typed may survive that.
 	let cleared = false;
 	let lastSessionAnnouncement = { text: "", level: "" };
+	let publicAnnouncementSeq = 0;
+	let publicAnnouncementTimerId = 0;
+	let lastPublicAnnouncement = { text: "", level: "" };
 
 	function scrollElementIntoView(element, block = "center") {
 		if (!element || typeof element.scrollIntoView !== "function") return;
@@ -57,12 +62,58 @@
 		element.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block });
 	}
 
+	function announcePublicMessage(text, kind = "info") {
+		publicAnnouncementSeq += 1;
+		const seq = publicAnnouncementSeq;
+		if (publicAnnouncementTimerId) {
+			window.clearTimeout(publicAnnouncementTimerId);
+			publicAnnouncementTimerId = 0;
+		}
+		if (!text) {
+			if (publicStatusLive) publicStatusLive.textContent = "";
+			if (publicAlertLive) publicAlertLive.textContent = "";
+			lastPublicAnnouncement = { text: "", level: "" };
+			return;
+		}
+		const level = kind === "error" ? "alert" : "status";
+		const activeRegion = level === "alert" ? publicAlertLive : publicStatusLive;
+		const inactiveRegion = level === "alert" ? publicStatusLive : publicAlertLive;
+		if (inactiveRegion && inactiveRegion.textContent !== "") {
+			inactiveRegion.textContent = "";
+		}
+		if (!activeRegion) {
+			lastPublicAnnouncement = { text, level };
+			return;
+		}
+		const isRepeat =
+			activeRegion.textContent === text ||
+			(lastPublicAnnouncement.text === text && lastPublicAnnouncement.level === level);
+		lastPublicAnnouncement = { text, level };
+		if (isRepeat) {
+			activeRegion.textContent = "";
+			publicAnnouncementTimerId = window.setTimeout(() => {
+				publicAnnouncementTimerId = 0;
+				if (seq !== publicAnnouncementSeq) return;
+				activeRegion.textContent = text;
+			}, 0);
+		} else {
+			activeRegion.textContent = text;
+		}
+	}
+
 	function setMessage(text, kind = "info", { focus = true, scroll = kind === "error" || kind === "warning" } = {}) {
 		if (!message) return;
+		const wasFocused = document.activeElement === message;
 		message.className = `clm-notice${kind === "error" ? " clm-notice--error" : kind === "success" ? " clm-notice--success" : kind === "warning" ? " clm-notice--warning" : ""}`;
-		message.setAttribute("role", kind === "error" ? "alert" : "status");
-		message.setAttribute("aria-live", kind === "error" ? "assertive" : "polite");
+		if (!publicStatusLive || !publicAlertLive) {
+			// A cached page from before the two live regions: the message announces itself.
+			message.setAttribute("role", kind === "error" ? "alert" : "status");
+			message.setAttribute("aria-live", kind === "error" ? "assertive" : "polite");
+		}
 		message.textContent = text;
+		// Moving focus to the message reads it out already, so the live region
+		// speaks only when focus stays elsewhere or was on the message before.
+		announcePublicMessage(focus && !wasFocused ? "" : text, kind);
 		if (scroll) {
 			scrollElementIntoView(message, "nearest");
 		}
@@ -422,6 +473,7 @@
 		if (!response.ok) {
 			const error = new Error(typeof data.message === "string" ? data.message : "The secure request could not be completed.");
 			if (typeof data.code === "string") error.code = data.code;
+			error.status = response.status;
 			const rawFields = data?.data?.fields ?? data?.fields;
 			if (rawFields && typeof rawFields === "object" && !Array.isArray(rawFields)) {
 				const fields = {};
@@ -658,7 +710,10 @@
 					mapped.set(control, errorText.trim());
 				}
 			}
-			if (mapped.size > 0 && applyFieldErrors(form, mapped, failureMessage(error))) {
+			// The focused field reads out its own error, so the summary must not repeat it.
+			const errorText = failureMessage(error);
+			const summaryText = [...mapped.values()].includes(errorText) ? VALIDATION_SUMMARY_MESSAGE : errorText;
+			if (mapped.size > 0 && applyFieldErrors(form, mapped, summaryText)) {
 				return;
 			}
 		}
@@ -692,7 +747,26 @@
 		form.addEventListener("change", onEdit);
 	}
 
-	function validateControl(control) {
+	function validateTalkMediaFile(file, maxBytes, acceptedTypes) {
+		if (!(file instanceof File) || !Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > 8 * 1024 * 1024) {
+			return "The selected file cannot be uploaded securely.";
+		}
+		if (file.size < 1 || file.size > maxBytes) {
+			return "Choose a file no larger than 8 MiB.";
+		}
+		if (!Array.isArray(acceptedTypes) || !acceptedTypes.includes(file.type)) {
+			return "Choose one of the listed image, audio, or video file types.";
+		}
+		return "";
+	}
+
+	function mediaFieldError(errorMessage) {
+		const error = new Error(errorMessage);
+		error.fields = { mediaFile: errorMessage };
+		return error;
+	}
+
+	function validateControl(control, options = {}) {
 		if (control.disabled) return "";
 		if (control.closest("[hidden]")) return "";
 		if (control instanceof HTMLInputElement && control.type === "checkbox") {
@@ -704,6 +778,12 @@
 			return "";
 		}
 		if (control instanceof HTMLInputElement && control.type === "file") {
+			if (control.name === "mediaFile" && options.media) {
+				const selectedFile = control.files?.[0];
+				if (selectedFile) {
+					return validateTalkMediaFile(selectedFile, options.media.maxBytes, options.media.acceptedTypes);
+				}
+			}
 			return "";
 		}
 		const rawValue = typeof control.value === "string" ? control.value : "";
@@ -768,7 +848,7 @@
 		return "";
 	}
 
-	function requireValid(form) {
+	function requireValid(form, options = {}) {
 		const errors = new Map();
 		for (const control of form.elements) {
 			if (
@@ -780,7 +860,7 @@
 			) {
 				continue;
 			}
-			const errorText = validateControl(control);
+			const errorText = validateControl(control, options);
 			if (errorText) errors.set(control, errorText);
 		}
 		for (const prefix of ["current", "emergency"]) {
@@ -847,19 +927,19 @@
 	}
 
 	async function uploadTalkMedia(url, file, maxBytes, acceptedTypes) {
-		if (!(file instanceof File) || !Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > 8 * 1024 * 1024) {
-			throw new Error("The selected file cannot be uploaded securely.");
+		const validationError = validateTalkMediaFile(file, maxBytes, acceptedTypes);
+		if (validationError) {
+			throw mediaFieldError(validationError);
 		}
-		if (file.size < 1 || file.size > maxBytes) {
-			throw new Error("Choose a file no larger than 8 MiB.");
+		let bytes;
+		try {
+			bytes = new Uint8Array(await file.arrayBuffer());
+		} catch {
+			throw mediaFieldError("The selected file could not be read. Choose it again or choose another file.");
 		}
-		if (!Array.isArray(acceptedTypes) || !acceptedTypes.includes(file.type)) {
-			throw new Error("Choose one of the listed image, audio, or video file types.");
-		}
-		const bytes = new Uint8Array(await file.arrayBuffer());
 		if (bytes.byteLength !== file.size || bytes.byteLength > maxBytes) {
 			bytes.fill(0);
-			throw new Error("The selected file changed while it was being read.");
+			throw mediaFieldError("The selected file changed while it was being read.");
 		}
 		let contentBase64 = "";
 		try {
@@ -867,7 +947,7 @@
 			// Enforce the encoded bound too; the server independently repeats both
 			// pre- and post-decode checks before any file is written.
 			if (contentBase64.length > Math.ceil(maxBytes / 3) * 4) {
-				throw new Error("The selected file is too large.");
+				throw mediaFieldError("The selected file is too large.");
 			}
 			const envelope = await encryptPayload({
 				fileName: file.name,
@@ -875,7 +955,13 @@
 				byteSize: bytes.byteLength,
 				contentBase64,
 			});
-			return await requestJson(url, { envelope }, csrf);
+			try {
+				return await requestJson(url, { envelope }, csrf);
+			} catch (error) {
+				// Only 413 is certainly about the file. The server gives the same
+				// 400 for a refused file, an ended session and a full store.
+				throw error?.status === 413 ? mediaFieldError("The selected file is too large.") : error;
+			}
 		} finally {
 			bytes.fill(0);
 			contentBase64 = "";
@@ -1029,7 +1115,10 @@
 			}
 			if (mediaFile instanceof HTMLInputElement) {
 				mediaFile.disabled = !mediaEnabled || !planningMedia;
-				if (!planningMedia) mediaFile.value = "";
+				if (!planningMedia) {
+					mediaFile.value = "";
+					clearFieldError(form, mediaFile);
+				}
 			}
 		};
 		attachFieldErrorClearing(form);
@@ -1040,7 +1129,7 @@
 		form.addEventListener("submit", async (event) => {
 			event.preventDefault();
 			syncMediaRequired();
-			if (!requireValid(form)) return;
+			if (!requireValid(form, { media: { maxBytes: mediaMaxBytes, acceptedTypes } })) return;
 			const button = form.querySelector("button[type='submit']");
 			setButtonBusy(button, "Encrypting and submitting…");
 			beginSubmission();
