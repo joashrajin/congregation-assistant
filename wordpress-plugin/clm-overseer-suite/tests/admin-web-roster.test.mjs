@@ -96,6 +96,15 @@ describe.each(['directory', 'roster'])('the %s section', (section) => {
 		const radios = [...dialog.querySelectorAll('input[type="radio"]')];
 		expect(radios.map((radio) => radio.value)).toEqual(['M', 'F']);
 		expect(radios.some((radio) => radio.checked)).toBe(false);
+		const genderFieldset = radios[0].closest('fieldset');
+		expect(genderFieldset).not.toBeNull();
+		expect(genderFieldset.className).toBe('clm-app-fieldset');
+		expect(genderFieldset.firstElementChild.tagName).toBe('LEGEND');
+		expect(genderFieldset.firstElementChild.className).toBe('clm-ops-dialog-sub');
+		expect(genderFieldset.firstElementChild.textContent).toBe('Brother or sister');
+		expect(radios[1].closest('fieldset')).toBe(genderFieldset);
+		expect(genderFieldset.style.minWidth).toMatch(/^0(px)?$/);
+		expect([...dialog.querySelectorAll('h4')].map((heading) => heading.textContent)).not.toContain('Brother or sister');
 
 		const [first, last] = [...dialog.querySelectorAll('input:not([type="radio"])')];
 		first.value = 'Thandi';

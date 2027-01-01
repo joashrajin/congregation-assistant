@@ -639,10 +639,11 @@ final class Mobile_Routes {
 			'schedule:read',
 			static fn( \WP_REST_Request $request ) => Controller::run( static fn(): array => Mobile::publisher_requests() )
 		);
-		// App connections on an administrator phone (since plugin 0.1.188): the
+		// App connections on an administrator phone (since plugin 0.1.188) or
+		// web app (since 0.1.345): the
 		// devices its account may manage on WordPress's Mobile App page, and
 		// Disconnect. Mobile refuses participant devices and checks the account
-		// as WordPress does; every administrator phone holds schedule:read, or
+		// as WordPress does; every administrator device holds schedule:read, or
 		// session:self when it is territory-only, so no scope is added.
 		self::mobile_route(
 			'/devices',

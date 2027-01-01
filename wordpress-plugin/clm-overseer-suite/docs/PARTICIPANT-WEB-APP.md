@@ -1129,7 +1129,7 @@ per granted responsibility:
   — from the **Public talks** section, the window for a talk offers the outline catalogue and shows when an outline was last given and is planned at the hall (since plugin 0.1.316), the **Schedule** view exports a public talk schedule PDF (`GET /public-talks/schedule-pdf`), **Away talks** lists (`awayTalks` from `GET /public-talk-programme`), adds (`POST /public-talk-away`), edits (`PUT /public-talk-away/{id}`), removes (`POST /public-talk-away/{id}/delete`), and exports (`GET /public-talk-away/schedule-pdf`) away speaker assignments, and **Programme** manages outlines, local speakers, visiting speakers, incoming outline suggestion settings and accept/reject reviews (`POST /public-talk-outline-suggestions/{id}/review`), auto-fill preview/apply (`POST /public-talk-auto-fill/preview` and `/apply`), and talk CSV import (`POST /public-talk-import`);
 - **Overview & More self-service on administrator devices** (`assignments:self`, since plugin 0.1.229)
   — linked administrators have **My report** (`GET/PUT /reports`, also surfaced at the top of **Field service**), **My talk outlines** (`GET/POST /my-public-talk-outlines`) on **Overview** (and **Talk outlines** in **More**), and **Family emergency info** (`GET/PUT /self-emergency-info`) as **Emergency info** in **More**, as a participant has it, when online, with the same card on the **Overview** while the elders ask for it (see "The request to look at the family's emergency info"); none of those personal payloads are saved to IndexedDB. Since plugin 0.1.240, beside each **My report** button a linked administrator who is a regular pioneer (`pioneerHours: true` in `GET /me`) has **Pioneer hours**, and every other linked administrator has **Auxiliary pioneer**; since plugin 0.1.269 a linked administrator who is an approved auxiliary pioneer (`pioneerHoursAuxiliary: true` in `GET /me`) has both, **Pioneer hours** first: the same two sections as on a publisher connection (see "Pioneer hours, for a regular pioneer" and "Application for auxiliary pioneer service"), opened over the section with **Back to Overview** or **Back to Field service**, and never saved on the device. An approved month is ticked in **My report**, and in the **Field service** list a publisher with an approved month and no saved report starts with **Auxiliary pioneer** ticked and the line "Approved as an auxiliary pioneer for this month." (`auxiliaryApproved: true` on that row); a row nobody touched is still not sent;
-- **Connect phones** (`schedule:read`, Coordinator or Secretary, since plugin 0.1.228; **Connect** before)
+- **Connect phones** (every administrator; the links and codes `schedule:read`, Coordinator or Secretary, since plugin 0.1.228; **Connect** before)
   — create single-use, 24-hour participant connect links (`POST /connect-links`),
   view recent link status (`GET /connect-links`), and revoke waiting links
   after the two-step typed-name confirmation (`POST /connect-links/{id}/revoke`).
@@ -1170,8 +1170,20 @@ per granted responsibility:
   `webCodes`), or while the page still holds a core from before 0.1.230
   (its new helpers are read through the core's namespace), the section
   works exactly as before: `{participantId}` only, links only.
-  Managing paired devices stays in WordPress → **Privacy & Access → Mobile App** (and Android
-  More → Connect phones), because browser keys are not hardware-backed;
+  Since plugin 0.1.345 **Connected devices** below them lists the phones and
+  web apps the account may manage (`GET /devices`), the same ones as WordPress →
+  **Privacy & Access → Mobile App** and Android's More → Connect phones show it:
+  every administrator's for the Coordinator, publishers' in his groups for whoever
+  plans a schedule, and for a Group Overseer only his own. Each card has the
+  person, the kind of app, the device's name, who paired it, when it was last
+  used and its status; those not connected any more are behind **Show
+  disconnected**. **Disconnect** (`POST /devices/{id}/revoke`) asks twice, the
+  second time for the name to be typed, and then shows the list WordPress sent;
+  after a failure the list is read again. This device has no such button:
+  **Settings → Disconnect this device** is for that. The section needs a
+  connection: the list is never saved on the device, and it leaves the memory
+  when the connection ends. A failure of the links leaves the devices usable, and the
+  other way round;
 - **Attendance** (`attendance:read`, held by the Secretary and the
   Coordinator; saving also needs `attendance:write`) — **Record** enters a
   month's midweek and weekend headcounts, **In person** and **Online** apart
@@ -1579,10 +1591,13 @@ The app coordinates both enrollment and refresh rotation across tabs. It
 claims a short-lived, owner-bound enrollment journal before consuming a
 pairing code, and writes a durable refresh journal before using the one-time
 refresh credential. Only the exact journal owner may replace or remove that
-record. If a refresh gets no answer, times out, fails on the server, or its
-page closes before the answer is saved, the app keeps the connection and tries
-again later with the same refresh credential: WordPress accepts it once more
-while the login it issued has never been used. Since plugin 0.1.330 it also
+record. If a refresh gets no answer, times out, fails on the server, is answered
+by something in front of WordPress (a `401`, a `403` or a page of its own), gets
+credentials that are malformed or not new, or its answer cannot be saved, the
+app stores nothing from it, keeps the connection and tries again at the next
+request with the same refresh credential: WordPress accepts it once more while
+the login it issued has never been used. Until then the saved copy is shown, as
+when the device is offline, or **Try again** without one. Since plugin 0.1.330 it also
 keeps the connection when WordPress refuses the refresh while the device's clock
 is wrong: WordPress refuses every request signed more than five minutes off, so
 such a refusal says nothing about the connection. The app compares the clock with
@@ -1592,10 +1607,11 @@ wrong and tries again later. An administrator's app that cannot start, for this
 or another reason, shows **Try again** and **Disconnect this device** while the
 device is connected, and the form for a code only once it is disconnected.
 
-If WordPress refuses the refresh with a clock that is right, answers with
-something malformed or misleading, or the local save is uncertain, the app
-clears only its own claim and requires an administrator to check connected
-devices before pairing again, rather than erasing another window's connection.
+Only WordPress's own refusal (`401 clm_mobile_auth_failed`) with a clock that is
+right, or a refresh journal that is damaged, ends the connection. The app then
+clears only its own claim, never another window's connection, and asks for
+**Reset** and a new code. A device that an older version left with the
+interrupted-refresh warning still shows it until **Reset**.
 
 Disconnect cleanup is also conditional on the exact device that requested it,
 so a delayed browser window cannot erase a newer pairing created in another
@@ -1945,9 +1961,9 @@ disconnect the device server-side. The app finds out at its next request:
 since plugin 0.1.222 it then erases its saved copy and closes its sections at
 once (participant and administrator), says WordPress no longer accepts the
 device, and asks for **Reset** before a new one-time code. The same happens
-after a restart. Only WordPress's own refusal of the refresh counts as this; a
-refusal from something in front of WordPress keeps the interrupted-refresh
-warning, which asks for the old device to be disconnected.
+after a restart. Only WordPress's own refusal of the refresh counts as this;
+after a refusal from something in front of WordPress the app stays connected
+and tries again.
 
 Revoke immediately when a device is lost, sold, repaired, shared, or no longer
 authorized. Clearing browser data removes the local connection but should not

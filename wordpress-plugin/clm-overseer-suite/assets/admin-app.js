@@ -43,6 +43,31 @@
 			announcer.textContent = text;
 		}, 0);
 	}
+
+	const FILTER_STATUS_DEBOUNCE_MS = 275;
+
+	// The line a screen reader reads out after a filter changed what a list shows; nobody sees it.
+	// The same as createFilterStatusRegion in participant-web-core-v1.mjs, a module this file cannot load.
+	function createFilterStatus() {
+		const statusNode = node('p', { class: 'clm-sr-only', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' });
+		let timer = 0;
+		const clear = () => {
+			window.clearTimeout(timer);
+			statusNode.textContent = '';
+		};
+		const announceCount = (count, one, many, none, typed = false) => {
+			// A choice made is answered also when it shows as many as the one before it.
+			if (!typed) statusNode.textContent = '';
+			window.clearTimeout(timer);
+			const verb = typed ? (count === 1 ? 'matches' : 'match') : 'shown';
+			const text = count === 0 ? none : `${count} ${count === 1 ? one : many} ${verb}.`;
+			timer = window.setTimeout(() => {
+				if (statusNode.isConnected && statusNode.textContent !== text) statusNode.textContent = text;
+			}, FILTER_STATUS_DEBOUNCE_MS);
+		};
+		return { node: statusNode, announceCount, clear };
+	}
+
 	// Takes back a message whose banner has just been replaced or dismissed, so
 	// what is spoken (or still waiting to be spoken) matches what is on screen.
 	function retractAnnouncement(text) {
@@ -948,6 +973,42 @@
 		};
 	}
 
+	// The words of ADMIN_UNREACHABLE_MESSAGE in assets/admin-web-app.mjs.
+	const ADMIN_UNREACHABLE_MESSAGE = 'This device is offline or could not reach WordPress. Check the connection, then try again.';
+	// WordPress ties this page's security key to the sign-in it was loaded with, so neither trying
+	// again nor signing in again in another tab helps: only loading the page again brings a new key.
+	const ADMIN_SESSION_EXPIRED_MESSAGE = 'This page was open for too long, or you are no longer signed in. Copy anything you have not saved, then reload the page.';
+
+	function isTypeError(error) {
+		return error instanceof TypeError || Boolean(error && typeof error === 'object' && error.name === 'TypeError');
+	}
+
+	function translateAdminHttpError(status, code, serverMessage, rawBody) {
+		if (
+			code === 'rest_cookie_invalid_nonce'
+			|| ((status === 401 || status === 403) && /cookie\s+check\s+failed/i.test(serverMessage || rawBody || ''))
+		) {
+			return ADMIN_SESSION_EXPIRED_MESSAGE;
+		}
+		if (serverMessage) return serverMessage;
+		if (status === 429) return 'WordPress is busy right now. Wait a moment, then try again.';
+		if (status >= 500) return 'WordPress is temporarily unavailable. Wait a moment, then try again.';
+		return 'The request could not be completed. Try again.';
+	}
+
+	/** fetch(), with plain words in place of the browser's own when there is no answer. An aborted request stays an AbortError. */
+	async function fetchFromWordPress(url, options) {
+		try {
+			return await fetch(url, options);
+		} catch (error) {
+			if (!isTypeError(error)) throw error;
+			throw Object.assign(new TypeError(ADMIN_UNREACHABLE_MESSAGE), {
+				code: 'local_network_unavailable',
+				cause: error
+			});
+		}
+	}
+
 	async function api(path, options = {}) {
 		const headers = new Headers(options.headers || {});
 		headers.set('Accept', 'application/json');
@@ -962,20 +1023,26 @@
 		const saveFailed = () => {
 			if (!['GET', 'HEAD'].includes(String(options.method || 'GET').toUpperCase())) invalidateUiPreferences();
 		};
-		const response = await fetch(endpoint.href, {
+		const response = await fetchFromWordPress(endpoint.href, {
 			...options, credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers
 		}).catch((error) => {
 			saveFailed();
 			throw error;
 		});
-		const type = response.headers.get('content-type') || '';
+		const type = (response.headers.get('content-type') || '').toLowerCase();
 		const data = type.includes('json') ? await response.json().catch(() => ({})) : await response.text();
 		if (!response.ok) {
 			saveFailed();
-			const error = new Error(data?.message || data?.error || `Request failed (${response.status})`);
-			error.code = data?.code || '';
+			const payload = data && typeof data === 'object' ? data : null;
+			const code = typeof payload?.code === 'string' ? payload.code : '';
+			const serverMessage = typeof payload?.message === 'string' && payload.message.trim()
+				? payload.message.trim()
+				: (typeof payload?.error === 'string' && payload.error.trim() ? payload.error.trim() : '');
+			const rawBody = typeof data === 'string' ? data : '';
+			const error = new Error(translateAdminHttpError(response.status, code, serverMessage, rawBody));
+			error.code = code;
 			error.status = response.status;
-			error.data = data?.data || null;
+			error.data = payload?.data || null;
 			throw error;
 		}
 		return data;
@@ -1175,8 +1242,12 @@
 			form.append(node('input', { type: 'hidden', name, value: String(value) }));
 		}
 		document.body.append(form);
+		exportStarting = true;
 		form.submit();
-		setTimeout(() => form.remove(), 1000);
+		setTimeout(() => {
+			exportStarting = false;
+			form.remove();
+		}, 1000);
 		notice(startedNotice);
 	}
 
@@ -1198,7 +1269,7 @@
 		for (const [name, value] of Object.entries(fields)) {
 			body.append(name, String(value));
 		}
-		const response = await fetch(target.href, {
+		const response = await fetchFromWordPress(target.href, {
 			method: 'POST',
 			credentials: 'same-origin',
 			cache: 'no-store',
@@ -1601,6 +1672,8 @@
 	}
 
 	let pendingLoad = null;
+	// Called once, when the running load has drawn its screen or its error.
+	let afterLoad = null;
 	let queuedFocusAnchor = null;
 
 	function queueFocusAnchor(anchor) {
@@ -1707,6 +1780,20 @@
 		return result;
 	}
 
+	// Locks the page while `busyButton` saves: what is typed or opened meanwhile would be lost when the
+	// answer draws the page again. Returns what unlocks it after a refusal, with the focus where it was.
+	function lockPageWhileSaving(busyButton) {
+		const focused = mount.contains(document.activeElement) ? document.activeElement : null;
+		const controls = [...mount.querySelectorAll('button, input, select, textarea')].filter((control) => !control.disabled);
+		for (const control of controls) control.disabled = true;
+		busyButton.setAttribute('aria-busy', 'true');
+		return () => {
+			for (const control of controls) control.disabled = false;
+			busyButton.removeAttribute('aria-busy');
+			if (focused && shouldRestoreFocus()) tryFocusElement(focused);
+		};
+	}
+
 	// A success or info message belongs to the action that produced it. Many
 	// actions show their result and then draw the screen again, which replaces
 	// everything in the mount, banner included. So the banner of such a message
@@ -1765,6 +1852,10 @@
 		if (!pendingLoad || pendingLoad.status.isConnected) return;
 		const { focusAnchor } = pendingLoad;
 		pendingLoad = null;
+		if (afterLoad) {
+			window.setTimeout(afterLoad, 0);
+			afterLoad = null;
+		}
 		settleCarriedNotices();
 		const first = [...mount.children].find((child) => !carriedNotices.has(child));
 		if (!first || first.matches('[role="alert"]')) return;
@@ -2199,7 +2290,13 @@
 	}
 
 	const activeBeforeUnloadGuards = new Set();
+	// A download is sent as a form, and the browser asks about that as if the page were left.
+	let exportStarting = false;
 	const handleBeforeUnloadGuards = (event) => {
+		if (exportStarting) {
+			exportStarting = false;
+			return;
+		}
 		for (const isDirty of activeBeforeUnloadGuards) {
 			if (isDirty()) {
 				event.preventDefault();
@@ -3125,7 +3222,7 @@
 				}
 				if (failure === 'uncertain') {
 					needsRedrawOnClose = true;
-					// Without an answer the browser has only its own words, such as "Failed to fetch".
+					// Without an answer there is no status, and the draft was just read again: say how it stands.
 					return verifyStatus((error?.status && error.message) || 'The draft is still waiting to be published. Look at it again.');
 				}
 				throw error;
@@ -5780,7 +5877,11 @@
 			event.returnValue = '';
 		};
 		window.addEventListener('beforeunload', beforeUnload);
-		groupBuilderNavigationCleanup = () => window.removeEventListener('beforeunload', beforeUnload);
+		const filterStatus = createFilterStatus();
+		groupBuilderNavigationCleanup = () => {
+			filterStatus.clear();
+			window.removeEventListener('beforeunload', beforeUnload);
+		};
 
 		const validGroupIds = () => new Set(listOf(plan, 'groups')
 			.filter((group) => !retiredGroupIds.has(String(group.id)))
@@ -6347,7 +6448,7 @@
 					: p(emptyText, 'clm-muted clm-group-roster-empty')
 			]);
 		};
-		const renderColumns = () => {
+		const renderColumns = ({ announce: announceFilter = false } = {}) => {
 			if (!state || !selectedBanner || !columnsContainer) return;
 			const selectedPerson = selectedId ? state.peopleById.get(selectedId) : null;
 			selectedBanner.textContent = selectedPerson
@@ -6355,15 +6456,27 @@
 				: 'Select a participant to show placement controls.';
 			const filter = query.trim().toLowerCase();
 			const filterMembers = (members) => (filter ? members.filter((person) => person._searchName.includes(filter)) : members);
-			columnsContainer.replaceChildren(
-				column('Unassigned', filterMembers(state.unassignedMembers), null, 'Every participant is placed in a group.'),
-				...state.activeGroups.map((group) => column(
+			const unassignedShown = filterMembers(state.unassignedMembers);
+			let visibleCount = unassignedShown.length;
+			const groupColumns = state.activeGroups.map((group) => {
+				const shown = filterMembers(state.membersByGroupId.get(String(group.id)) || []);
+				visibleCount += shown.length;
+				return column(
 					group.label || `Group ${group.id}`,
-					filterMembers(state.membersByGroupId.get(String(group.id)) || []),
+					shown,
 					group.id,
 					'No participants are assigned to this group.'
-				))
+				);
+			});
+			columnsContainer.replaceChildren(
+				column('Unassigned', unassignedShown, null, 'Every participant is placed in a group.'),
+				...groupColumns
 			);
+			if (announceFilter) {
+				filterStatus.announceCount(visibleCount, 'participant', 'participants', 'No participants match.', filter !== '');
+			} else {
+				filterStatus.clear();
+			}
 		};
 		const filterInput = input('groupBuilderFilter', query, 'search', {
 			placeholder: 'Filter names',
@@ -6377,7 +6490,7 @@
 				const nextFilter = query.trim().toLowerCase();
 				if (!selected || (nextFilter && !selected._searchName.includes(nextFilter))) selectedId = '';
 			}
-			renderColumns();
+			renderColumns({ announce: true });
 			if (document.activeElement !== filterInput && !filterInput.disabled) {
 				filterInput.focus();
 			}
@@ -6623,6 +6736,7 @@
 					draftRosterButton,
 					field('Filter names', filterInput)
 				]),
+				filterStatus.node,
 				...(discardReason ? [discardReason] : []),
 				...(draftRosterReason ? [draftRosterReason] : []),
 				selectedBanner,
@@ -17086,7 +17200,7 @@
 			if (!marker || !point) return;
 			const position = geometryXY(point, bounds);
 			marker.setAttribute('transform', `translate(${position.x.toFixed(2)} ${position.y.toFixed(2)})`);
-			marker.setAttribute('aria-label', `${activeLabel()} movable point ${pointIndex + 1}: latitude ${point.lat}, longitude ${point.lng}. Press Enter for numeric controls.`);
+			marker.setAttribute('aria-label', `${activeLabel()} point ${pointIndex + 1}: latitude ${point.lat}, longitude ${point.lng}. Press Enter for numeric controls.`);
 		}
 
 		function beginPointDrag(event, index, marker, bounds) {
@@ -17181,9 +17295,9 @@
 				const position = geometryXY(point, bounds);
 				const marker = svgNode('g', {
 					class: 'clm-geometry-marker', transform: `translate(${position.x} ${position.y})`,
-					tabindex: 0, focusable: 'true', role: 'group', 'data-geometry-point': index,
+					tabindex: 0, focusable: 'true', role: 'button', 'aria-roledescription': 'movable point', 'data-geometry-point': index,
 					'aria-keyshortcuts': 'Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight Delete Backspace',
-					'aria-label': `${activeLabel()} movable point ${index + 1}: latitude ${point.lat}, longitude ${point.lng}. Press Enter for numeric controls.`
+					'aria-label': `${activeLabel()} point ${index + 1}: latitude ${point.lat}, longitude ${point.lng}. Press Enter for numeric controls.`
 				}, [
 					svgNode('circle', { class: 'clm-geometry-marker-hit', cx: 0, cy: 0, r: 9, 'aria-hidden': 'true' }),
 					svgNode('circle', { class: 'clm-geometry-marker-visual', cx: 0, cy: 0, r: 9, 'aria-hidden': 'true' })
@@ -18057,7 +18171,7 @@
 			div({ class: 'clm-territory-summary-header' }, [
 				div({ class: 'clm-territory-summary-title' }, [
 					node('span', { class: `clm-territory-summary-dot is-${tone}`, 'aria-hidden': 'true' }),
-					node('h3', { id, text: title })
+					node('h2', { id, text: title })
 				]),
 				territoryManagementLink('View all →', viewAllLabel)
 			]),
@@ -29296,14 +29410,78 @@
 		submitAuthorizedExport(authorized);
 	}
 
+	const validRecordsViews = new Set(['publishers', 'branch', 'attendance', 'analysis', 'delegates']);
 	let recordsView = 'publishers';
+	let recordsPopstateBound = false;
+	let askingToLeaveRecordsView = false;
+	let attendanceUnloadCleanup = null;
+	let confirmLeaveRecordsView = null;
+
+	function releaseAttendanceUnloadGuard() {
+		if (typeof attendanceUnloadCleanup !== 'function') return;
+		const cleanup = attendanceUnloadCleanup;
+		attendanceUnloadCleanup = null;
+		cleanup();
+	}
+
+	function readRecordsViewFromUrl() {
+		if (config.canManageCongregationRecords !== true) return 'publishers';
+		const raw = new URLSearchParams(window.location.search).get('view');
+		return validRecordsViews.has(raw) ? raw : 'publishers';
+	}
+
+	// An address without `view` is the first page, so it never gets a second history entry for it.
+	function syncRecordsViewUrl(view, mode = 'push') {
+		const url = new URL(window.location.href);
+		if ((url.searchParams.get('view') ?? 'publishers') === view) return;
+		if (config.canManageCongregationRecords === true) url.searchParams.set('view', view);
+		else url.searchParams.delete('view');
+		window.history[mode === 'replace' ? 'replaceState' : 'pushState']({ recordsView: view }, '', `${url.pathname}${url.search}${url.hash}`);
+	}
+
+	// Back and Forward have already changed the address when this runs. It is put back when the page stays.
+	async function handleRecordsPopstate() {
+		if (!mount.isConnected) {
+			window.removeEventListener('popstate', handleRecordsPopstate);
+			recordsPopstateBound = false;
+			return;
+		}
+		// One question is enough: its answer is for the address of that moment.
+		if (askingToLeaveRecordsView || readRecordsViewFromUrl() === recordsView) return;
+		// The answer of a running load would cover the next page, so that one waits for it.
+		if (pendingLoad) {
+			afterLoad = handleRecordsPopstate;
+			return;
+		}
+		// An open dialog belongs to this page, and may hold unsaved entries.
+		let leave = !document.querySelector('.clm-dialog-backdrop');
+		if (leave && typeof confirmLeaveRecordsView === 'function') {
+			askingToLeaveRecordsView = true;
+			try { leave = await confirmLeaveRecordsView(); } finally { askingToLeaveRecordsView = false; }
+		}
+		if (!leave) {
+			syncRecordsViewUrl(recordsView);
+			return;
+		}
+		const nextView = readRecordsViewFromUrl();
+		if (nextView === recordsView) return;
+		recordsView = nextView;
+		renderRecords().catch(fail);
+	}
 
 	async function renderRecords() {
+		if (!recordsPopstateBound) {
+			recordsPopstateBound = true;
+			recordsView = readRecordsViewFromUrl();
+			syncRecordsViewUrl(recordsView, 'replace');
+			window.addEventListener('popstate', handleRecordsPopstate);
+		}
 		if (recordsView === 'attendance' && config.canManageCongregationRecords === true) return renderAttendance();
+		releaseAttendanceUnloadGuard();
+		confirmLeaveRecordsView = null;
 		if (recordsView === 'analysis' && config.canManageCongregationRecords === true) return renderAnalysisReport();
 		if (recordsView === 'branch' && config.canManageCongregationRecords === true) return renderBranchReport();
 		if (recordsView === 'delegates' && config.canManageCongregationRecords === true) return renderReportDelegates();
-		if (recordsView === 'statistics' && config.canManageCongregationRecords === true) return renderStatistics();
 		loading('Loading congregation records…');
 		const preferences = await getUiPreferences();
 		const latestServiceYear = currentServiceYear(preferences?.siteDate);
@@ -29542,8 +29720,12 @@
 		// groups' S-21 cards.
 		if (config.canManageCongregationRecords !== true) return document.createDocumentFragment();
 		const tab = (key, label) => {
-			const control = button(label, () => {
+			const control = button(label, async () => {
+				if (typeof confirmLeaveRecordsView === 'function' && !(await confirmLeaveRecordsView())) return;
+				releaseAttendanceUnloadGuard();
+				confirmLeaveRecordsView = null;
 				recordsView = key;
+				syncRecordsViewUrl(key);
 				renderRecords().catch(fail);
 			}, key !== active);
 			control.setAttribute('aria-pressed', String(key === active));
@@ -29554,7 +29736,6 @@
 			tab('branch', 'Branch report (S-1)'),
 			tab('attendance', 'Meeting attendance (S-88)'),
 			tab('analysis', 'Analysis report (S-10)'),
-			tab('statistics', 'Statistics'),
 			tab('delegates', 'Report for someone else')
 		]);
 	}
@@ -29656,7 +29837,6 @@
 				}
 			});
 			mount.replaceChildren(
-				recordsTabs('statistics'),
 				p('Statistics from field-service reports. Months with hours but no auxiliary-pioneer mark count as pioneer months; the pioneer list uses each publisher’s current pioneer status.', 'clm-muted'),
 				div({ class: 'clm-toolbar' }, [field('Service year', yearSelect)]),
 				node('h2', { text: 'Monthly totals' }),
@@ -29715,7 +29895,7 @@
 				return;
 			}
 			notice('Report permission added.');
-			await renderReportDelegates();
+			if (recordsView === 'delegates') await renderReportDelegates();
 		});
 		const tableRows = rows.map((row) => [
 			row.delegateName || 'Unnamed publisher',
@@ -29735,7 +29915,7 @@
 					return;
 				}
 				notice('Report permission removed.');
-				await renderReportDelegates();
+				if (recordsView === 'delegates') await renderReportDelegates();
 			}, true)
 		]);
 		mount.replaceChildren(
@@ -29892,12 +30072,16 @@
 	}
 
 	async function renderAttendance() {
+		releaseAttendanceUnloadGuard();
+		confirmLeaveRecordsView = null;
 		loading('Loading meeting attendance…');
 		const preferences = await getUiPreferences();
 		const period = sitePeriod(preferences?.siteDate);
 		const latestServiceYear = currentServiceYear(preferences?.siteDate);
 		let serviceYear = latestServiceYear;
 		const draw = async () => {
+			releaseAttendanceUnloadGuard();
+			confirmLeaveRecordsView = null;
 			loading('Loading meeting attendance…');
 			const [data, summary] = await Promise.all([
 				api(`attendance?month=${period.month}&year=${period.year}`),
@@ -29967,35 +30151,54 @@
 				p('The total of both counts goes on the S-88. Leave Online blank if nobody was counted online; blank does not mean 0. Meetings that an event cancels (such as a convention) are skipped automatically. Enter a count to record a meeting that was held anyway, or tick Skip to leave a meeting out of the S-88 with a reason.', 'clm-muted'),
 				status
 			);
+			const meetingState = (meeting, index) => {
+				const typed = (name) => {
+					const raw = form.elements[`a${index}_${name}`]?.value.trim() ?? '';
+					return raw === '' ? null : Number(raw);
+				};
+				const inPersonAttendance = typed('inPerson');
+				const onlineAttendance = typed('online');
+				const split = inPersonAttendance !== null || onlineAttendance !== null;
+				const attendance = split ? (inPersonAttendance ?? 0) + (onlineAttendance ?? 0) : typed('total');
+				const skipped = Boolean(form.elements[`a${index}_skipped`]?.checked);
+				const skipReason = form.elements[`a${index}_skipReason`]?.value.trim() ?? '';
+				const shown = {
+					attendance: meeting.attendance ?? null,
+					inPersonAttendance: meeting.inPersonAttendance ?? null,
+					onlineAttendance: meeting.onlineAttendance ?? null,
+					skipped: Boolean(meeting.manualSkip),
+					skipReason: meeting.skipReason || ''
+				};
+				const entered = { attendance, inPersonAttendance, onlineAttendance, skipped, skipReason };
+				const changed = Object.keys(shown).some((key) => shown[key] !== entered[key]);
+				return { shown, entered, changed };
+			};
+			const isAttendanceDirty = () => form.isConnected && meetings.some((meeting, index) => meetingState(meeting, index).changed);
+			const confirmDiscardAttendance = async (message) => !isAttendanceDirty() || openConfirmDialog({
+				title: 'Discard unsaved changes?',
+				message,
+				confirmLabel: 'Discard changes',
+				danger: true
+			});
+			attendanceUnloadCleanup = registerBeforeUnloadGuard(isAttendanceDirty);
+			let saving = false;
+			// While it saves, the page stays: the tabs are locked, but Back and Forward are not.
+			confirmLeaveRecordsView = async () => !saving && confirmDiscardAttendance('Discard unsaved attendance changes and load another page?');
+			const saveButton = button('Save attendance', () => form.requestSubmit());
+			saveButton.dataset.clmRefocus = 'attendance-save';
 			form.addEventListener('submit', async (event) => {
 				event.preventDefault();
+				if (saving) return;
 				const payload = [];
 				for (const [index, meeting] of meetings.entries()) {
-					const typed = (name) => {
-						const raw = form.elements[`a${index}_${name}`]?.value.trim() ?? '';
-						return raw === '' ? null : Number(raw);
-					};
-					const inPersonAttendance = typed('inPerson');
-					const onlineAttendance = typed('online');
-					const split = inPersonAttendance !== null || onlineAttendance !== null;
-					const attendance = split ? (inPersonAttendance ?? 0) + (onlineAttendance ?? 0) : typed('total');
-					const skipped = form.elements[`a${index}_skipped`].checked;
-					const skipReason = form.elements[`a${index}_skipReason`].value.trim();
-					if (skipped && attendance !== null) {
+					const { shown, entered, changed } = meetingState(meeting, index);
+					if (entered.skipped && entered.attendance !== null) {
 						clearStatus();
-						form.elements[`a${index}_${inPersonAttendance !== null ? 'inPerson' : (onlineAttendance !== null ? 'online' : 'total')}`].focus();
+						form.elements[`a${index}_${entered.inPersonAttendance !== null ? 'inPerson' : (entered.onlineAttendance !== null ? 'online' : 'total')}`].focus();
 						notice(`${attendanceMeetingLabel(meeting)} cannot be both skipped and counted.`, 'error');
 						return;
 					}
-					const shown = {
-						attendance: meeting.attendance ?? null,
-						inPersonAttendance: meeting.inPersonAttendance ?? null,
-						onlineAttendance: meeting.onlineAttendance ?? null,
-						skipped: Boolean(meeting.manualSkip),
-						skipReason: meeting.skipReason || ''
-					};
-					const entered = { attendance, inPersonAttendance, onlineAttendance, skipped, skipReason };
-					if (Object.keys(shown).some((key) => shown[key] !== entered[key])) {
+					if (changed) {
 						payload.push({ kind: meeting.kind, weekStart: meeting.weekStart, ...entered, expected: shown });
 					}
 				}
@@ -30006,23 +30209,42 @@
 					return;
 				}
 				clearStatus();
+				const activeBeforeSave = document.activeElement;
+				saving = true;
+				const unlockPage = lockPageWhileSaving(saveButton);
 				try {
 					await api('attendance', { method: 'PUT', body: JSON.stringify({ month: period.month, year: period.year, meetings: payload }) });
 				} catch (error) {
+					saving = false;
+					unlockPage();
 					notice(error?.message || 'Meeting attendance could not be saved.', 'error');
 					return;
 				}
+				releaseAttendanceUnloadGuard();
+				confirmLeaveRecordsView = null;
 				notice('Meeting attendance saved.');
-				await preserveFocusAcrossRedraw(mount, draw, {
-					fallback: () => mount.querySelector('[data-clm-refocus="attendance-save"]')
-						|| mount.querySelector('[data-clm-notice="true"]')
-				});
+				try {
+					await preserveFocusAcrossRedraw(mount, draw, {
+						element: activeBeforeSave,
+						fallback: () => mount.querySelector('[data-clm-refocus="attendance-save"]')
+							|| mount.querySelector('[data-clm-notice="true"]')
+					});
+				} catch (error) {
+					const detail = error?.message ? ` ${error.message}` : '';
+					showError(new Error(`The attendance was saved, but the page could not be loaded again.${detail}`), () => draw().catch(fail));
+				}
 			});
 			const monthSelect = select('attendanceMonth', Array.from({ length: 12 }, (_, i) => [i + 1, recordMonthNames[i + 1]]), period.month, {
 				'data-clm-refocus': 'attendance-month',
-				onchange: (event) => {
+				onchange: async (event) => {
+					const nextMonth = Number(event.target.value);
+					if (nextMonth === period.month) return;
+					if (isAttendanceDirty() && !(await confirmDiscardAttendance('Discard unsaved attendance changes and load another month?'))) {
+						event.target.value = String(period.month);
+						return;
+					}
 					clearStatus();
-					period.month = Number(event.target.value);
+					period.month = nextMonth;
 					preserveFocusAcrossRedraw(mount, draw).catch(fail);
 				}
 			});
@@ -30030,9 +30252,15 @@
 				min: 2000,
 				max: 2200,
 				'data-clm-refocus': 'attendance-year',
-				onchange: (event) => {
+				onchange: async (event) => {
+					const nextYear = Number(event.target.value);
+					if (nextYear === period.year) return;
+					if (isAttendanceDirty() && !(await confirmDiscardAttendance('Discard unsaved attendance changes and load another year?'))) {
+						event.target.value = String(period.year);
+						return;
+					}
 					clearStatus();
-					period.year = Number(event.target.value);
+					period.year = nextYear;
 					preserveFocusAcrossRedraw(mount, draw).catch(fail);
 				}
 			});
@@ -30041,9 +30269,15 @@
 				return [year, serviceYearLabel(year)];
 			}), serviceYear, {
 				'data-clm-refocus': 'attendance-service-year',
-				onchange: (event) => {
+				onchange: async (event) => {
+					const nextServiceYear = Number(event.target.value);
+					if (nextServiceYear === serviceYear) return;
+					if (isAttendanceDirty() && !(await confirmDiscardAttendance('Discard unsaved attendance changes and load another service year?'))) {
+						event.target.value = String(serviceYear);
+						return;
+					}
 					clearStatus();
-					serviceYear = Number(event.target.value);
+					serviceYear = nextServiceYear;
 					preserveFocusAcrossRedraw(mount, draw).catch(fail);
 				}
 			});
@@ -30051,8 +30285,6 @@
 			const memorialYear = select('memorialYear', Array.from({ length: 11 }, (_, index) => [thisYear - index, String(thisYear - index)]), thisYear);
 			const memorialButton = button('Open', () => memorialAttendanceDialog(Number(memorialYear.value)).catch((error) => notice(error.message, 'error')), true);
 			memorialButton.setAttribute('aria-label', 'Open Memorial attendance for the chosen year');
-			const saveButton = button('Save attendance', () => form.requestSubmit());
-			saveButton.dataset.clmRefocus = 'attendance-save';
 			const months = Array.isArray(summary?.months) ? summary.months : [];
 			const cell = (value) => (value == null ? '—' : String(value));
 			const summaryRows = months.map((month) => [
@@ -30075,7 +30307,15 @@
 				node('h2', { text: 'Congregation Meeting Attendance Record (S-88)' }),
 				div({ class: 'clm-toolbar' }, [
 					field('Service year', yearSelect),
-					button('Download S-88 (PDF)', () => exportAttendanceRecord(serviceYear).catch((error) => notice(error.message, 'error')), true)
+					button('Download S-88 (PDF)', async () => {
+						if (isAttendanceDirty() && !(await openConfirmDialog({
+							title: 'Continue without unsaved changes?',
+							message: 'You have unsaved changes. The PDF lists only saved attendance. Continue without them?',
+							confirmLabel: 'Download PDF',
+							warningBox: true
+						}))) return;
+						exportAttendanceRecord(serviceYear).catch((error) => notice(error.message, 'error'));
+					}, true)
 				]),
 				table(['Month', 'Midweek meetings', 'Midweek total', 'Midweek weekly average', 'Weekend meetings', 'Weekend total', 'Weekend weekly average'], summaryRows),
 				p('The PDF shows the previous service year beside the selected one, as on the printed S-88.', 'clm-muted')
@@ -30500,7 +30740,7 @@
 					return;
 				}
 				notice('Analysis report saved.');
-				await draw();
+				if (recordsView === 'analysis') await draw();
 			});
 			const yearSelect = select('analysisServiceYear', Array.from({ length: 6 }, (_, index) => {
 				const year = latestServiceYear + 1 - index;
@@ -30704,12 +30944,13 @@
 	}
 
 	/** The view-only link for congregations without their own site: names and dates only. */
-	function hallViewLinkSection(plan) {
+	function hallViewLinkSection(plan, confirmDiscard = null) {
 		const section = node('section', { class: 'clm-card', 'aria-labelledby': 'clm-hall-view-link-title' });
 		const status = node('p', { class: 'clm-muted', role: 'status', 'aria-live': 'polite' });
 		const manage = plan.canManageViewLink === true;
 		const link = plan.viewLink && typeof plan.viewLink.url === 'string' ? plan.viewLink : null;
-		const act = async (method, question) => {
+		const act = async (control, method, question) => {
+			if (typeof confirmDiscard === 'function' && !(await confirmDiscard())) return;
 			if (question && !(await openConfirmDialog({
 				title: method === 'DELETE' ? 'Turn off view-only link?' : 'Renew view-only link?',
 				message: question,
@@ -30717,11 +30958,13 @@
 				danger: method === 'DELETE',
 				warningBox: true
 			}))) return;
+			const unlockPage = lockPageWhileSaving(control);
 			try {
 				await api('hall-duties/view-link', { method });
 				await renderHallDuties(plan.from);
 				notice(method === 'DELETE' ? 'The view-only link is off. The old link no longer works.' : 'The new view-only link is ready to copy.', 'success', true);
 			} catch (error) {
+				unlockPage();
 				notice(error.message, 'error', true);
 			}
 		};
@@ -30743,14 +30986,14 @@
 							status.textContent = 'Copying is not available here. The link is selected so you can copy it.';
 						}
 					}, true),
-					manage ? button('Renew link', () => act('POST', 'Renew the view-only link? The old link stops working at once, so send the new one to everyone who needs it.'), true) : null,
-					manage ? button('Turn off', () => act('DELETE', 'Turn off the view-only link? It stops working at once.'), true) : null
+					manage ? button('Renew link', (event) => act(event.currentTarget, 'POST', 'Renew the view-only link? The old link stops working at once, so send the new one to everyone who needs it.'), true) : null,
+					manage ? button('Turn off', (event) => act(event.currentTarget, 'DELETE', 'Turn off the view-only link? It stops working at once.'), true) : null
 				]),
 				status
 			);
 			if (!manage) section.append(p('Only the Coordinator can renew the link or turn it off.', 'clm-muted'));
 		} else if (manage) {
-			section.append(div({ class: 'clm-toolbar' }, [button('Turn on the view-only link', () => act('POST', null), true)]));
+			section.append(div({ class: 'clm-toolbar' }, [button('Turn on the view-only link', (event) => act(event.currentTarget, 'POST', null), true)]));
 		} else {
 			section.append(p('The link is off. The Coordinator can turn it on.', 'clm-muted'));
 		}
@@ -30758,7 +31001,7 @@
 	}
 
 	/** The rotation helper: fill unplanned weeks with a repeating pattern of groups and congregations. */
-	function hallRotationSection(plan) {
+	function hallRotationSection(plan, confirmDiscard = null) {
 		const details = node('details', { class: 'clm-card clm-hall-rotation' });
 		const weeks = Array.isArray(plan.weeks) ? plan.weeks : [];
 		const startOptions = weeks.map((week) => [week.weekStart, hallDutyWeekLabel(week.weekStart)]);
@@ -30787,7 +31030,8 @@
 				status.textContent = 'Choose 1 to 60 weeks.';
 				return;
 			}
-			fill.disabled = true;
+			if (typeof confirmDiscard === 'function' && !(await confirmDiscard())) return;
+			const unlockPage = lockPageWhileSaving(fill);
 			try {
 				const result = await api('hall-duties/fill', {
 					method: 'POST',
@@ -30804,7 +31048,7 @@
 					? 'Nothing was filled: those weeks were already planned.'
 					: `Filled ${filled === 1 ? '1 duty' : `${filled} duties`}. Weeks that were already planned kept their choice.`, 'success', true);
 			} catch (error) {
-				fill.disabled = false;
+				unlockPage();
 				notice(error.message, 'error', true);
 			}
 		});
@@ -30823,7 +31067,16 @@
 		return details;
 	}
 
+	let hallDutiesUnloadCleanup = null;
+	function releaseHallDutiesUnloadGuard() {
+		if (typeof hallDutiesUnloadCleanup !== 'function') return;
+		const cleanup = hallDutiesUnloadCleanup;
+		hallDutiesUnloadCleanup = null;
+		cleanup();
+	}
+
 	async function renderHallDuties(from = '') {
+		releaseHallDutiesUnloadGuard();
 		loading('Loading the hall cleaning plan…');
 		const plan = await api(`hall-duties${from ? `?from=${encodeURIComponent(from)}` : ''}`);
 		const congregations = Array.isArray(plan?.congregations) ? plan.congregations : [];
@@ -30846,6 +31099,7 @@
 			return [label, ...cells];
 		});
 		const status = node('span', { class: 'clm-muted', role: 'status', 'aria-live': 'polite' });
+		const dirtyWeekCount = () => new Set(controls.filter((item) => item.control.value !== item.initial).map((item) => item.week)).size;
 		const saveButton = button('Save changes', async () => {
 			const changed = new Set(controls.filter((item) => item.control.value !== item.initial).map((item) => item.week));
 			if (!changed.size) {
@@ -30857,22 +31111,37 @@
 				for (const item of controls.filter((entry) => entry.week === weekStart)) week[item.duty] = hallDutyRequestValue(item.control.value);
 				return week;
 			});
-			saveButton.disabled = true;
+			const unlockPage = lockPageWhileSaving(saveButton);
 			try {
 				await api('hall-duties', { method: 'PUT', body: JSON.stringify({ weeks: payload }) });
+				releaseHallDutiesUnloadGuard();
 				await renderHallDuties(plan.from);
 				notice(changed.size === 1 ? 'Saved 1 week.' : `Saved ${changed.size} weeks.`);
 			} catch (error) {
-				saveButton.disabled = false;
+				unlockPage();
 				notice(error.message, 'error', true);
 			}
 		});
+		const isHallDutiesDirty = () => saveButton.isConnected && dirtyWeekCount() > 0;
+		const confirmDiscardHallDuties = async (message) => !isHallDutiesDirty() || openConfirmDialog({
+			title: 'Discard unsaved changes?',
+			message,
+			confirmLabel: 'Discard changes',
+			danger: true
+		});
+		hallDutiesUnloadCleanup = registerBeforeUnloadGuard(isHallDutiesDirty);
 		const updateStatus = () => {
-			const count = new Set(controls.filter((item) => item.control.value !== item.initial).map((item) => item.week)).size;
+			const count = dirtyWeekCount();
 			status.textContent = count ? `${count === 1 ? '1 week' : `${count} weeks`} not saved yet.` : '';
 		};
 		for (const item of controls) item.control.addEventListener('change', updateStatus);
 		const pdfButton = button('Download rota (PDF)', async () => {
+			if (isHallDutiesDirty() && !(await openConfirmDialog({
+				title: 'Continue without unsaved changes?',
+				message: 'You have unsaved changes. The PDF lists only saved weeks. Continue without them?',
+				confirmLabel: 'Download PDF',
+				warningBox: true
+			}))) return;
 			pdfButton.disabled = true;
 			try {
 				await downloadHallRota(plan, weeks.length || 26);
@@ -30889,15 +31158,24 @@
 				? p('Tip: list the other congregations that use your Kingdom Hall under Settings & Privacy → “Other congregations at the Kingdom Hall”.', 'clm-muted')
 				: null,
 			div({ class: 'clm-toolbar' }, [
-				button('Earlier weeks', () => renderHallDuties(hallDutyShiftWeek(plan.from, -weeks.length)).catch(fail), true),
-				button('This week', () => renderHallDuties().catch(fail), true),
-				button('Later weeks', () => renderHallDuties(hallDutyShiftWeek(plan.from, weeks.length)).catch(fail), true),
+				button('Earlier weeks', async () => {
+					if (isHallDutiesDirty() && !(await confirmDiscardHallDuties('Discard unsaved hall cleaning changes and load earlier weeks?'))) return;
+					renderHallDuties(hallDutyShiftWeek(plan.from, -weeks.length)).catch(fail);
+				}, true),
+				button('This week', async () => {
+					if (isHallDutiesDirty() && !(await confirmDiscardHallDuties('Discard unsaved hall cleaning changes and load this week?'))) return;
+					renderHallDuties().catch(fail);
+				}, true),
+				button('Later weeks', async () => {
+					if (isHallDutiesDirty() && !(await confirmDiscardHallDuties('Discard unsaved hall cleaning changes and load later weeks?'))) return;
+					renderHallDuties(hallDutyShiftWeek(plan.from, weeks.length)).catch(fail);
+				}, true),
 				pdfButton
 			]),
 			table(['Week (Monday to Sunday)', 'Hall cleaning', 'Gardening'], rows, 'There are no weeks to show.'),
 			div({ class: 'clm-toolbar' }, [saveButton, status]),
-			hallRotationSection(plan),
-			hallViewLinkSection(plan)
+			hallRotationSection(plan, () => confirmDiscardHallDuties('Discard unsaved hall cleaning changes and fill unplanned weeks?')),
+			hallViewLinkSection(plan, () => confirmDiscardHallDuties('Discard unsaved hall cleaning changes and update the view-only link?'))
 		].filter(Boolean));
 	}
 
@@ -33913,6 +34191,7 @@
 			].filter(Boolean))
 		];
 		const count = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' });
+		const filterStatus = createFilterStatus();
 		const listRegion = div({ id: 'clm-last-visits', role: 'region', 'aria-label': 'Last visits' });
 		const groups = [...new Set(people.map((person) => person.groupName))].sort((left, right) => (left ? 0 : 1) - (right ? 0 : 1)
 			|| left.localeCompare(right, browserLocale, { numeric: true, sensitivity: 'base' }));
@@ -33937,11 +34216,12 @@
 			const control = button(text, () => {
 				if (filters.view === key) return;
 				filters.view = key;
-				applyFilters();
+				applyFilters({ announce: true });
 			}, true);
 			control.setAttribute('aria-controls', 'clm-last-visits');
 			return [key, control];
 		});
+		// True when the line says something else now; it is read out then.
 		const updateCount = () => {
 			let inGroupCount = 0;
 			let dueCount = 0;
@@ -33957,9 +34237,11 @@
 				if (person.skippedUntil) skipped += 1;
 			}
 			const text = `${dueCount} of ${inGroupCount} due${unrecorded ? `, including ${unrecorded} with no visit recorded` : ''}${skipped ? `; ${skipped} skipped` : ''}`;
-			if (count.textContent !== text) count.textContent = text;
+			if (count.textContent === text) return false;
+			count.textContent = text;
+			return true;
 		};
-		const applyFilters = () => {
+		const applyFilters = ({ announce: announceFilter = false } = {}) => {
 			for (const [key, control] of viewButtons) control.setAttribute('aria-pressed', String(key === filters.view));
 			const query = personSearchKey(filters.query);
 			const showAll = filters.view === 'all';
@@ -33974,10 +34256,12 @@
 			const hasVisible = visibleCount > 0;
 			tableWrap.hidden = !hasVisible;
 			emptyState.hidden = hasVisible;
-			if (!hasVisible) {
-				const emptyText = query ? 'No publishers match.' : 'No one is due for a visit.';
-				if (emptyState.textContent !== emptyText) emptyState.textContent = emptyText;
+			const emptyText = query ? 'No publishers match.' : 'No one is due for a visit.';
+			if (!hasVisible && emptyState.textContent !== emptyText) {
+				emptyState.textContent = emptyText;
 			}
+			if (announceFilter) filterStatus.announceCount(visibleCount, 'publisher', 'publishers', emptyText, query !== '');
+			else filterStatus.clear();
 		};
 		const groupSelect = select(
 			'lastVisitsGroup',
@@ -33986,13 +34270,13 @@
 		);
 		groupSelect.addEventListener('change', () => {
 			filters.group = groupSelect.value === '' ? null : groups[Number(groupSelect.value)];
-			updateCount();
-			applyFilters();
+			// The line above, with how many are due in the group, says it; a name typed narrows the list further.
+			applyFilters({ announce: !updateCount() || personSearchKey(filters.query) !== '' });
 		});
 		const search = input('lastVisitsSearch', filters.query, 'search', { autocomplete: 'off', placeholder: 'Type part of a name' });
 		search.addEventListener('input', () => {
 			filters.query = search.value;
-			applyFilters();
+			applyFilters({ announce: true });
 		});
 		updateCount();
 		applyFilters();
@@ -34006,6 +34290,7 @@
 				groups.length > 1 ? field('Group', groupSelect) : null,
 				field('Find a publisher', search)
 			].filter(Boolean)),
+			filterStatus.node,
 			listRegion
 		].filter(Boolean));
 	}
@@ -34906,7 +35191,7 @@
 		}
 		const formData = new FormData();
 		for (const [name, value] of Object.entries(fields)) formData.append(name, String(value));
-		const response = await fetch(target.href, {
+		const response = await fetchFromWordPress(target.href, {
 			method: 'POST',
 			credentials: 'same-origin',
 			body: formData

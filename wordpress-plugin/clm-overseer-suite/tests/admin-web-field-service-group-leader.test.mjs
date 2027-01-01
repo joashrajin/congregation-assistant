@@ -402,7 +402,7 @@ describe('Group overseer: what he typed, the app-report rules and closed months'
 		// WordPress could not answer: the card stays and says so; Refresh brings the typed rows back.
 		failNext = true;
 		buttonNamed(container, 'Refresh').click();
-		await vi.waitFor(() => expect(container.textContent).toContain('Reports unavailable. Refresh to try again.'));
+		await vi.waitFor(() => expect(container.textContent).toContain('Reports unavailable.'));
 		expect(error(container).textContent).toContain('status 500');
 		buttonNamed(container, 'Refresh').click();
 		await vi.waitFor(() => expect(cardFor(container, 'Bongani Khumalo')).toBeTruthy());
@@ -683,7 +683,7 @@ describe('Group overseer: what he typed, the app-report rules and closed months'
 		typeForBoth(container);
 		failGet = true;
 		send(container);
-		await vi.waitFor(() => expect(container.textContent).toContain('Reports unavailable. Refresh to try again.'));
+		await vi.waitFor(() => expect(container.textContent).toContain('Reports unavailable.'));
 		expect(puts(calls)).toHaveLength(1);
 
 		// Both were sent: nothing unsent holds November, so the alert's month opens.

@@ -1832,7 +1832,8 @@ final class Mobile {
 	 * Why this maker may not make an administrator's code or link, or null when
 	 * he may: for himself, or as the exact Coordinator for anyone. From a device
 	 * only an Android administrator phone may; the iPhone/iPad administrator
-	 * web app's key is not hardware-backed (as for app connections).
+	 * web app's key is not hardware-backed. (It may list and disconnect app
+	 * connections: that only ever ends access, and never gives any.)
 	 *
 	 * @param int                      $account_id                 The administrator's account.
 	 * @param \WP_User                 $maker                      The signed-in maker.
@@ -2652,12 +2653,13 @@ final class Mobile {
 				$web = 'web' === (string) ( $row['client_type'] ?? '' );
 				if ( ! empty( $row['consumed_at'] ) ) {
 					// WordPress's Mobile App page lists devices under Connected
-					// devices; the phone's More > Connect under App connections.
+					// devices, as the web app does; the phone's More > Connect under
+					// App connections.
 					if ( 'app' === $source ) {
 						throw new Domain_Error(
 							$web
-								? 'This code was already used. To remove that iPhone or iPad, disconnect it under App connections on your phone, or under Connected devices in WordPress.'
-								: 'This link was already used. To remove that phone, disconnect it under App connections on your phone, or under Connected devices in WordPress.',
+								? 'This code was already used. To remove that iPhone or iPad, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.'
+								: 'This link was already used. To remove that phone, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.',
 							409,
 							'connect_link_used'
 						);
@@ -3313,9 +3315,9 @@ final class Mobile {
 	}
 
 	/**
-	 * GET /devices from an administrator phone: every app connection its
+	 * GET /devices from an administrator phone or web app: every app connection its
 	 * account may manage, as WordPress's Mobile App page lists them for that
-	 * account (since plugin 0.1.188). The phone sees less of each device than
+	 * account (since plugin 0.1.188; the web app since 0.1.345). It sees less of each device than
 	 * WordPress: no scopes, account ids or credential times.
 	 *
 	 * @return array{contractVersion:int,devices:list<array<string,mixed>>}
@@ -3326,9 +3328,9 @@ final class Mobile {
 	}
 
 	/**
-	 * POST /devices/{id}/revoke from an administrator phone: disconnect one app
-	 * connection, exactly as WordPress's Disconnect does, with the same fresh
-	 * recheck of the account under the access lock. The phone making the
+	 * POST /devices/{id}/revoke from an administrator phone or web app: disconnect
+	 * one app connection, exactly as WordPress's Disconnect does, with the same fresh
+	 * recheck of the account under the access lock. The device making the
 	 * request is refused: Settings > Disconnect is the way to disconnect it.
 	 *
 	 * @param string $id Device identifier.
@@ -3351,18 +3353,18 @@ final class Mobile {
 	}
 
 	/**
-	 * The signed administrator phone, when its account may manage connected
-	 * devices as on WordPress's Mobile App page.
+	 * The signed administrator device (an Android phone, or since plugin 0.1.345
+	 * the web app), when its account may manage connected devices as on
+	 * WordPress's Mobile App page. The web app's browser key is not
+	 * hardware-backed, but a connection can only be ended here, never made.
 	 *
 	 * @return array<string,mixed> The authenticated device.
 	 * @throws Domain_Error For participant devices and accounts WordPress refuses.
 	 */
 	private static function device_connection_manager(): array {
 		$device = self::require_device();
-		// The Android app's administrator phones only: the iPhone/iPad web app
-		// has no such screen, and its browser key is not hardware-backed.
-		if ( 'admin' !== (string) ( $device['mode'] ?? '' ) || 'android' !== (string) ( $device['platform'] ?? '' ) ) {
-			throw new Domain_Error( 'Only an administrator phone can manage app connections.', 403, 'forbidden' );
+		if ( 'admin' !== (string) ( $device['mode'] ?? '' ) ) {
+			throw new Domain_Error( 'Only an administrator device can manage app connections.', 403, 'forbidden' );
 		}
 		self::require_mobile_admin();
 		return $device;
@@ -6740,13 +6742,16 @@ final class Mobile {
 	 *
 	 * Weeks are read by stored year, one year either side of the range: the
 	 * stored month is not authoritative (the real dates come from the week
-	 * label), so a narrower month window could miss a week.
+	 * label) and an older row can be stored under the year before or after its
+	 * own (Schedule_Period::storage_year_window()), so a narrower window could
+	 * miss a week. Only the weeks that overlap the range go through the event
+	 * calendar; a circuit visit moves a meeting inside its own week.
 	 *
 	 * @param string $from      First date (Y-m-d).
 	 * @param string $to        Last date (Y-m-d).
 	 * @param bool   $full_rows Whether to read every week column (GET /schedule)
 	 *                          or only those the dates need.
-	 * @return array{0:list<array<string,mixed>>,1:array<string,array<string,mixed>>} The weeks, and every read week's calendar state by week ID.
+	 * @return array{0:list<array<string,mixed>>,1:array<string,array<string,mixed>>} The weeks, and the calendar state by week ID of every week that overlaps the range.
 	 * @throws \RuntimeException When the weeks cannot be read safely or an in-range week has duplicate circuit-visit events.
 	 */
 	private static function schedule_weeks_in_range( string $from, string $to, bool $full_rows ): array {
@@ -6770,7 +6775,7 @@ final class Mobile {
 		$nominal_dates = array();
 		foreach ( $sorted_weeks as $week ) {
 			$dates = Support_Digests::resolved_dates( $week );
-			if ( null !== $dates ) {
+			if ( null !== $dates && $dates['end'] >= $from && $dates['start'] <= $to ) {
 				$nominal_dates[ (string) $week['id'] ] = $dates;
 			}
 		}

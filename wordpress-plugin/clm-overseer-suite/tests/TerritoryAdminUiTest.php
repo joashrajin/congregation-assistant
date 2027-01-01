@@ -974,19 +974,33 @@ final class TerritoryAdminUiTest extends TestCase {
 	}
 
 	public function test_geometry_editor_supports_pointer_and_keyboard_point_management(): void {
-		self::assertStringContainsString("marker.addEventListener('pointerdown'", $this->source);
-		self::assertStringContainsString("ArrowUp: [1, 0]", $this->source);
-		self::assertStringContainsString("event.key === 'Enter' || event.key === ' '", $this->source);
-		self::assertStringContainsString("event.key === 'Delete' || event.key === 'Backspace'", $this->source);
-		self::assertStringContainsString("role: 'group'", $this->source);
-		self::assertStringContainsString("'aria-keyshortcuts': 'Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight Delete Backspace'", $this->source);
-		self::assertStringContainsString("button('Move up'", $this->source);
-		self::assertStringContainsString("button('Move down'", $this->source);
-		self::assertStringContainsString("button('Delete'", $this->source);
-		self::assertStringContainsString("button('Add coordinate'", $this->source);
+		$editor = $this->methodSource('territoryGeometryEditor');
+		$markerStart = strpos($editor, "const marker = svgNode('g', {");
+		$markerEnd = strpos($editor, "marker.addEventListener('pointerdown'", (int) $markerStart);
+		self::assertNotFalse($markerStart);
+		self::assertNotFalse($markerEnd);
+		$markerBlock = substr($editor, $markerStart, $markerEnd - $markerStart);
+
+		self::assertStringContainsString("marker.addEventListener('pointerdown'", $editor);
+		self::assertStringContainsString("ArrowUp: [1, 0]", $editor);
+		self::assertStringContainsString("event.key === 'Enter' || event.key === ' '", $editor);
+		self::assertStringContainsString("event.key === 'Delete' || event.key === 'Backspace'", $editor);
+		self::assertStringContainsString("role: 'button'", $markerBlock);
+		self::assertStringContainsString("'aria-roledescription': 'movable point'", $markerBlock);
+		self::assertStringNotContainsString("role: 'group'", $markerBlock);
+		self::assertStringContainsString("'aria-label': `\${activeLabel()} point \${index + 1}: latitude \${point.lat}, longitude \${point.lng}. Press Enter for numeric controls.`", $markerBlock);
+		self::assertStringNotContainsString('movable point ${index + 1}', $markerBlock);
+		self::assertStringContainsString("marker.setAttribute('aria-label', `\${activeLabel()} point \${pointIndex + 1}: latitude \${point.lat}, longitude \${point.lng}. Press Enter for numeric controls.`);", $editor);
+		self::assertStringNotContainsString('movable point ${pointIndex + 1}', $editor);
+		self::assertStringContainsString("class: 'clm-geometry-point-row', role: 'group'", $editor);
+		self::assertStringContainsString("'aria-keyshortcuts': 'Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight Delete Backspace'", $markerBlock);
+		self::assertStringContainsString("button('Move up'", $editor);
+		self::assertStringContainsString("button('Move down'", $editor);
+		self::assertStringContainsString("button('Delete'", $editor);
+		self::assertStringContainsString("button('Add coordinate'", $editor);
 		self::assertStringContainsString('geometryPointPageSize = 50', $this->source);
-		self::assertStringContainsString('else draftLat.focus()', $this->source);
-		self::assertStringContainsString('focusPoint(pointPage * geometryPointPageSize)', $this->source);
+		self::assertStringContainsString('else draftLat.focus()', $editor);
+		self::assertStringContainsString('focusPoint(pointPage * geometryPointPageSize)', $editor);
 		self::assertStringContainsString('.clm-geometry-marker-hit', $this->styles);
 		self::assertStringContainsString('stroke-width: 36', $this->styles);
 		self::assertStringContainsString('pointer-events: stroke', $this->styles);

@@ -641,6 +641,10 @@ final class ReminderAndTerritoryRoutesEndToEndTest extends TestCase {
 		);
 		$this->assertRefused( 422, 'clm_territory_required', $this->post( $linked, "/territory-requests/$personal/approve", $approve ) );
 		self::assertSame( 'open', $db->inner->requests[ $personal ]['status'] );
+		// The web app names no circuit overseer at all when the card goes to the group: even an
+		// empty one is read as a second holder.
+		$this->assertRefused( 400, 'clm_assignee_fields_conflict', $this->post( $linked, '/territory-requests/req-group/approve', array( 'circuitOverseerName' => null ) + $approve ) );
+		self::assertSame( 'open', $db->inner->requests['req-group']['status'] );
 		// The group's request names its card, and is answered from the phone as before.
 		$approved = $this->post( $linked, '/territory-requests/req-group/approve', array( 'assigneeType' => 'circuit_overseer', 'circuitOverseerName' => 'Brother Visiting' ) + $approve );
 		self::assertSame( 200, $approved->status, $approved->errorMessage );
