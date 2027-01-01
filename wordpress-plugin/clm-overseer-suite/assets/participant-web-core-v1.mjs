@@ -279,9 +279,9 @@ export function clockDisagreesWithSite(dateHeader, moments) {
  * Matches Android (`MobileApiClient.kt`): only WordPress's own `401`
  * `clm_mobile_auth_failed` answer with a matching clock ends the connection.
  * Every other failure keeps the saved credentials and clears the refresh
- * journal for retry — including unanswered requests, 5xx errors, rate limits,
- * proxy or firewall 401/403/408/429 answers, captive-portal or unexpected 2xx
- * answers, answered parse errors, and clock-skew `401 clm_mobile_auth_failed`
+ * journal for retry: no answer, a 5xx, a rate limit, a 401, 403 or other answer
+ * from something in front of WordPress, an unexpected or malformed 2xx, prior
+ * credentials given back, and a refusal while this device's clock is wrong
  * (`clockWrong`, see `clockDisagreesWithSite`). WordPress may have rotated on
  * an uncertain answer, but this copy never stored the new credentials, so they
  * were never used, and WordPress accepts the previous refresh credential once
