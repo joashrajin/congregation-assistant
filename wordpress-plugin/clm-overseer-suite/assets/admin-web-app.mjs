@@ -7087,62 +7087,6 @@ export async function mountAdminShell(handover) {
 		});
 	}
 
-	function fallbackCreateFilterStatusRegion(doc = document, { visible = false, className = "", debounceMs = 275 } = {}) {
-		const targetDoc = doc || document;
-		const node = targetDoc.createElement("p");
-		if (visible) {
-			if (className) node.className = className;
-		} else {
-			node.className = className ? `clm-sr-only ${className}` : "clm-sr-only";
-		}
-		node.setAttribute("role", "status");
-		node.setAttribute("aria-live", "polite");
-		node.setAttribute("aria-atomic", "true");
-		node.textContent = "";
-		let timer = null;
-		let lastAnnounced = "";
-		const cancel = () => {
-			if (timer !== null) {
-				clearTimeout(timer);
-				timer = null;
-			}
-		};
-		const write = (text) => {
-			const nextText = String(text ?? "");
-			if (!node.isConnected && !visible) return;
-			if (nextText === lastAnnounced && node.textContent === nextText) return;
-			lastAnnounced = nextText;
-			node.textContent = nextText;
-		};
-		const announceNow = (text) => {
-			cancel();
-			write(text);
-		};
-		const announceDebounced = (text) => {
-			cancel();
-			const nextText = String(text ?? "");
-			if (!node.isConnected && !visible) return;
-			timer = setTimeout(() => {
-				timer = null;
-				if (!node.isConnected) return;
-				if (nextText === lastAnnounced && node.textContent === nextText) return;
-				lastAnnounced = nextText;
-				node.textContent = nextText;
-			}, debounceMs);
-		};
-		const clear = () => {
-			cancel();
-			lastAnnounced = "";
-			node.textContent = "";
-		};
-		return { node, announceNow, announceDebounced, cancel, clear };
-	}
-
-	function makeFilterStatusRegion(doc = document, options = {}) {
-		const shared = coreFn("createFilterStatusRegion");
-		return shared ? shared(doc, options) : fallbackCreateFilterStatusRegion(doc, options);
-	}
-
 	function openAdminMyOutlinesDialog() {
 		let activeFilterStatus = null;
 		openDialog((overlay) => {
@@ -7153,7 +7097,7 @@ export async function mountAdminShell(handover) {
 			overlay.append(body);
 
 			const drawOutlines = (raw) => {
-				activeFilterStatus?.cancel();
+				activeFilterStatus?.clear();
 				activeFilterStatus = null;
 				body.replaceChildren();
 				if (raw?.enabled === false) {
@@ -7174,7 +7118,7 @@ export async function mountAdminShell(handover) {
 					body.append(element("p", "clm-help", "No active public talk outlines are available."));
 					return;
 				}
-				const filterStatus = makeFilterStatusRegion(document);
+				const filterStatus = newerCoreFunction("createFilterStatusRegion")?.(document) ?? null;
 				activeFilterStatus = filterStatus;
 				const search = document.createElement("input");
 				search.type = "search";
@@ -7193,9 +7137,6 @@ export async function mountAdminShell(handover) {
 					list.append(label);
 					return { box, label };
 				});
-				const emptyState = element("p", "clm-empty-state", "No outlines match.");
-				emptyState.hidden = true;
-				list.append(emptyState);
 
 				search.addEventListener("input", () => {
 					const query = search.value.trim().toLowerCase();
@@ -7205,12 +7146,7 @@ export async function mountAdminShell(handover) {
 						row.label.hidden = hide;
 						if (!hide) visibleCount += 1;
 					}
-					emptyState.hidden = visibleCount > 0;
-					filterStatus.announceDebounced(
-						visibleCount === 0
-							? "No outlines match."
-							: (visibleCount === 1 ? "1 outline matches." : `${visibleCount} outlines match.`)
-					);
+					filterStatus?.announceCount(visibleCount, "outline", "outlines", "No outlines match.", query !== "");
 				});
 
 				const saveBtn = element("button", "clm-button clm-button--primary", pending !== null ? "Replace pending suggestion" : "Send to overseer");
@@ -7231,7 +7167,7 @@ export async function mountAdminShell(handover) {
 					}
 				});
 
-				body.append(searchWrap, filterStatus.node, list, saveBtn);
+				body.append(searchWrap, ...(filterStatus ? [filterStatus.node] : []), list, saveBtn);
 			};
 
 			let loadGen = 0;
@@ -7256,7 +7192,7 @@ export async function mountAdminShell(handover) {
 			};
 			loadOutlines(false);
 		}, () => {
-			activeFilterStatus?.cancel();
+			activeFilterStatus?.clear();
 			activeFilterStatus = null;
 		});
 	}
@@ -16859,7 +16795,6 @@ export async function mountAdminShell(handover) {
 		householdSearch.type = "search";
 		householdSearch.placeholder = "Type a name or family";
 		householdSearch.autocomplete = "off";
-		const filterStatus = makeFilterStatusRegion(doc);
 		const householdList = element("div", "clm-household-list");
 		const memberItems = [];
 		const groupItems = [];
@@ -16898,7 +16833,7 @@ export async function mountAdminShell(handover) {
 			householdList.append(wrap);
 			groupItems.push({ groupCb, labelKey: normSearch(section.label), members, wrap });
 		}
-		const syncHouseholds = (announce = false) => {
+		const syncHouseholds = () => {
 			const q = normSearch(householdSearch.value);
 			for (const item of memberItems) {
 				item.row.hidden = Boolean(q) && !item.cb.checked && !item.key.includes(q);
@@ -16912,27 +16847,18 @@ export async function mountAdminShell(handover) {
 				group.groupCb.checked = count === group.members.length;
 				group.groupCb.indeterminate = count > 0 && count < group.members.length;
 			}
-			if (announce) {
-				const visibleCount = memberItems.filter((item) => !item.row.hidden).length;
-				filterStatus.announceDebounced(
-					visibleCount === 0
-						? "No publishers or families match."
-						: (visibleCount === 1 ? "1 publisher matches." : `${visibleCount} publishers match.`)
-				);
-			}
 			onChange(memberItems.filter((m) => m.cb.checked).map((m) => m.entry.id));
 		};
-		householdSearch.addEventListener("input", () => syncHouseholds(true));
-		for (const item of memberItems) item.cb.addEventListener("change", () => syncHouseholds(false));
+		householdSearch.addEventListener("input", syncHouseholds);
+		for (const item of memberItems) item.cb.addEventListener("change", syncHouseholds);
 		for (const group of groupItems) {
 			group.groupCb.addEventListener("change", () => {
 				for (const m of group.members) m.cb.checked = group.groupCb.checked;
-				syncHouseholds(false);
+				syncHouseholds();
 			});
 		}
-		syncHouseholds(false);
-		householdField.append(labeledControl("Filter publishers or families", householdSearch), filterStatus.node, householdList);
-		householdField.clmCancelFilterStatus = () => filterStatus.cancel();
+		syncHouseholds();
+		householdField.append(labeledControl("Filter publishers or families", householdSearch), householdList);
 		return householdField;
 	}
 
@@ -16991,7 +16917,7 @@ export async function mountAdminShell(handover) {
 			overlay.append(body);
 
 			const drawForm = () => {
-				activeHouseholdField?.clmCancelFilterStatus?.();
+				activeHouseholdField?.clmClearFilterStatus?.();
 				activeHouseholdField = null;
 				body.replaceChildren();
 				const dateField = element("div", "clm-app-field");
@@ -17124,7 +17050,7 @@ export async function mountAdminShell(handover) {
 
 			drawForm();
 		}, () => {
-			activeHouseholdField?.clmCancelFilterStatus?.();
+			activeHouseholdField?.clmClearFilterStatus?.();
 			activeHouseholdField = null;
 		});
 	}

@@ -4915,10 +4915,10 @@ if (root) {
 		return outlineBoxes.some(({ box, sent }) => box.checked !== sent);
 	}
 
-	let cancelOutlineFilterStatus = null;
+	let clearOutlineFilterStatus = () => {};
 
 	function outlineChooser(data) {
-		cancelOutlineFilterStatus?.();
+		clearOutlineFilterStatus();
 		const section = element("section", "clm-outlines");
 		section.setAttribute("aria-label", "Your public talk outlines");
 		const outlines = Array.isArray(data?.outlines) ? data.outlines : [];
@@ -4935,9 +4935,7 @@ if (root) {
 		});
 		outlineBoxes = boxes;
 		const filterStatus = createFilterStatusRegion(document);
-		cancelOutlineFilterStatus = () => filterStatus.cancel();
-		const emptyState = element("p", "clm-empty-state", "No outlines match.");
-		emptyState.hidden = true;
+		clearOutlineFilterStatus = filterStatus.clear;
 		const filter = document.createElement("input");
 		filter.type = "search";
 		// The label above says what the box is for; this says what can be typed.
@@ -4950,12 +4948,7 @@ if (root) {
 				item.label.hidden = hide;
 				if (!hide) visibleCount += 1;
 			}
-			emptyState.hidden = boxes.length === 0 || visibleCount > 0;
-			filterStatus.announceDebounced(
-				visibleCount === 0
-					? "No outlines match."
-					: (visibleCount === 1 ? "1 outline matches." : `${visibleCount} outlines match.`)
-			);
+			filterStatus.announceCount(visibleCount, "outline", "outlines", "No outlines match.", query !== "");
 		});
 		const save = element("button", "clm-button clm-button--primary", pending ? "Replace pending suggestion" : "Send to the overseer");
 		save.type = "button";
@@ -4976,7 +4969,6 @@ if (root) {
 			labeledControl("Search outlines", filter),
 			filterStatus.node,
 			...boxes.map((item) => item.label),
-			emptyState,
 			save
 		);
 		if (pending) section.append(element("p", "", "A suggestion is already waiting. Sending replaces it."));
@@ -10285,7 +10277,7 @@ if (root) {
 			overlay.append(form);
 		}, opener, {
 			onClose: () => {
-				activeHouseholdField?.clmCancelFilterStatus?.();
+				activeHouseholdField?.clmClearFilterStatus();
 				activeHouseholdField = null;
 			},
 		});
@@ -10349,20 +10341,6 @@ if (root) {
 	}
 
 	const shepherdingCallsFilterStatus = createFilterStatusRegion(document);
-	const clearShepherdingContent = () => {
-		if (!(shepherdingContent instanceof HTMLElement)) return;
-		if (shepherdingCallsFilterStatus.node.parentNode !== shepherdingContent) {
-			shepherdingContent.replaceChildren(shepherdingCallsFilterStatus.node);
-			return;
-		}
-		const children = shepherdingContent.childNodes ? [...shepherdingContent.childNodes] : [...(shepherdingContent.children || [])];
-		for (const child of children) {
-			if (child !== shepherdingCallsFilterStatus.node) {
-				if (typeof child.remove === "function") child.remove();
-				else if (typeof shepherdingContent.removeChild === "function") shepherdingContent.removeChild(child);
-			}
-		}
-	};
 
 	function renderShepherdingCalls({ announceFilter = false } = {}) {
 		if (!(shepherdingContent instanceof HTMLElement)) return;
@@ -10402,7 +10380,8 @@ if (root) {
 				doneAnchor = pendingAnchor;
 			}
 		}
-		clearShepherdingContent();
+		shepherdingCallsFilterStatus.replaceContent(shepherdingContent);
+		if (!announceFilter) shepherdingCallsFilterStatus.clear();
 		const bundle = currentShepherdingBundle;
 		if (!bundle) {
 			shepherdingContent.append(element("p", "clm-empty-state", "Loading shepherding calls…"));
@@ -10476,14 +10455,12 @@ if (root) {
 					? "No calls in the last year."
 					: (shepherdingFilter === "all" ? "No calls are arranged." : "No calls are arranged from today."));
 			shepherdingContent.append(element("p", "clm-empty-state", emptyText));
-			if (announceFilter) shepherdingCallsFilterStatus.announceNow(emptyText);
+			if (announceFilter) shepherdingCallsFilterStatus.announceCount(0, "", "", emptyText);
 			restoreShepherdingFocus({ focusTarget, activeFilterChip, addBtn, doneButtons, focusedControl, doneAnchor });
 			return;
 		}
 		if (announceFilter) {
-			shepherdingCallsFilterStatus.announceNow(
-				shown.length === 1 ? "1 shepherding call shown." : `${shown.length} shepherding calls shown.`
-			);
+			shepherdingCallsFilterStatus.announceCount(shown.length, "shepherding call", "shepherding calls", "");
 		}
 
 		for (const call of shown) {
@@ -10789,7 +10766,9 @@ if (root) {
 		}
 		if (activeView !== "shepherding") {
 			pendingShepherdingDoneFocus = null;
+			shepherdingCallsFilterStatus.clear();
 		}
+		if (activeView !== "outlines") clearOutlineFilterStatus();
 		const panels = [
 			[overviewContent, activeView !== "overview"],
 			[scheduleContent, activeView !== "schedule"],

@@ -46,67 +46,28 @@
 
 	const FILTER_STATUS_DEBOUNCE_MS = 275;
 
-	/**
-	 * Mirrors createFilterStatusRegion from participant-web-core-v1.mjs for WordPress Admin Console views.
-	 * Mount `node` in the DOM before the first filter interaction.
-	 */
-	function createFilterStatusRegion(doc = document, { visible = false, className = '', debounceMs = FILTER_STATUS_DEBOUNCE_MS } = {}) {
-		const targetDoc = doc || document;
-		const statusNode = targetDoc.createElement('p');
-		if (visible) {
-			if (className) statusNode.className = className;
-		} else {
-			statusNode.className = className ? `clm-sr-only ${className}` : 'clm-sr-only';
-		}
-		statusNode.setAttribute('role', 'status');
-		statusNode.setAttribute('aria-live', 'polite');
-		statusNode.setAttribute('aria-atomic', 'true');
-		statusNode.textContent = '';
-
-		let timer = null;
-		let lastAnnounced = '';
-
-		const cancel = () => {
-			if (timer !== null) {
-				window.clearTimeout(timer);
-				timer = null;
-			}
-		};
-
-		const write = (text) => {
-			const nextText = String(text ?? '');
-			if (!statusNode.isConnected && !visible) return;
-			if (nextText === lastAnnounced && statusNode.textContent === nextText) return;
-			lastAnnounced = nextText;
-			statusNode.textContent = nextText;
-		};
-
-		const announceNow = (text) => {
-			cancel();
-			write(text);
-		};
-
-		const announceDebounced = (text) => {
-			cancel();
-			const nextText = String(text ?? '');
-			if (!statusNode.isConnected && !visible) return;
-			timer = window.setTimeout(() => {
-				timer = null;
-				if (!statusNode.isConnected) return;
-				if (nextText === lastAnnounced && statusNode.textContent === nextText) return;
-				lastAnnounced = nextText;
-				statusNode.textContent = nextText;
-			}, debounceMs);
-		};
-
+	// The line a screen reader reads out after a filter changed what a list shows; nobody sees it.
+	// The same as createFilterStatusRegion in participant-web-core-v1.mjs, a module this file cannot load.
+	function createFilterStatus() {
+		const statusNode = node('p', { class: 'clm-sr-only', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' });
+		let timer = 0;
 		const clear = () => {
-			cancel();
-			lastAnnounced = '';
+			window.clearTimeout(timer);
 			statusNode.textContent = '';
 		};
-
-		return { node: statusNode, announceNow, announceDebounced, cancel, clear };
+		const announceCount = (count, one, many, none, typed = false) => {
+			// A choice made is answered also when it shows as many as the one before it.
+			if (!typed) statusNode.textContent = '';
+			window.clearTimeout(timer);
+			const verb = typed ? (count === 1 ? 'matches' : 'match') : 'shown';
+			const text = count === 0 ? none : `${count} ${count === 1 ? one : many} ${verb}.`;
+			timer = window.setTimeout(() => {
+				if (statusNode.isConnected && statusNode.textContent !== text) statusNode.textContent = text;
+			}, FILTER_STATUS_DEBOUNCE_MS);
+		};
+		return { node: statusNode, announceCount, clear };
 	}
+
 	// Takes back a message whose banner has just been replaced or dismissed, so
 	// what is spoken (or still waiting to be spoken) matches what is on screen.
 	function retractAnnouncement(text) {
@@ -5910,9 +5871,9 @@
 			event.returnValue = '';
 		};
 		window.addEventListener('beforeunload', beforeUnload);
-		const filterStatus = createFilterStatusRegion(document);
+		const filterStatus = createFilterStatus();
 		groupBuilderNavigationCleanup = () => {
-			filterStatus.cancel();
+			filterStatus.clear();
 			window.removeEventListener('beforeunload', beforeUnload);
 		};
 
@@ -6506,11 +6467,9 @@
 				...groupColumns
 			);
 			if (announceFilter) {
-				filterStatus.announceDebounced(
-					visibleCount === 0
-						? 'No participants match.'
-						: (visibleCount === 1 ? '1 participant matches.' : `${visibleCount} participants match.`)
-				);
+				filterStatus.announceCount(visibleCount, 'participant', 'participants', 'No participants match.', filter !== '');
+			} else {
+				filterStatus.clear();
 			}
 		};
 		const filterInput = input('groupBuilderFilter', query, 'search', {
@@ -34172,9 +34131,8 @@
 				skipButton(person)
 			].filter(Boolean))
 		];
-		const countStatus = createFilterStatusRegion(document, { visible: true });
-		const count = countStatus.node;
-		const filterStatus = createFilterStatusRegion(document);
+		const count = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' });
+		const filterStatus = createFilterStatus();
 		const listRegion = div({ id: 'clm-last-visits', role: 'region', 'aria-label': 'Last visits' });
 		const groups = [...new Set(people.map((person) => person.groupName))].sort((left, right) => (left ? 0 : 1) - (right ? 0 : 1)
 			|| left.localeCompare(right, browserLocale, { numeric: true, sensitivity: 'base' }));
@@ -34199,11 +34157,12 @@
 			const control = button(text, () => {
 				if (filters.view === key) return;
 				filters.view = key;
-				applyFilters({ announce: 'now' });
+				applyFilters({ announce: true });
 			}, true);
 			control.setAttribute('aria-controls', 'clm-last-visits');
 			return [key, control];
 		});
+		// True when the line says something else now; it is read out then.
 		const updateCount = () => {
 			let inGroupCount = 0;
 			let dueCount = 0;
@@ -34219,9 +34178,11 @@
 				if (person.skippedUntil) skipped += 1;
 			}
 			const text = `${dueCount} of ${inGroupCount} due${unrecorded ? `, including ${unrecorded} with no visit recorded` : ''}${skipped ? `; ${skipped} skipped` : ''}`;
-			countStatus.announceNow(text);
+			if (count.textContent === text) return false;
+			count.textContent = text;
+			return true;
 		};
-		const applyFilters = ({ announce: announceMode = null } = {}) => {
+		const applyFilters = ({ announce: announceFilter = false } = {}) => {
 			for (const [key, control] of viewButtons) control.setAttribute('aria-pressed', String(key === filters.view));
 			const query = personSearchKey(filters.query);
 			const showAll = filters.view === 'all';
@@ -34240,19 +34201,8 @@
 			if (!hasVisible && emptyState.textContent !== emptyText) {
 				emptyState.textContent = emptyText;
 			}
-			if (announceMode === 'now') {
-				filterStatus.announceNow(
-					hasVisible
-						? (visibleCount === 1 ? '1 publisher shown.' : `${visibleCount} publishers shown.`)
-						: emptyText
-				);
-			} else if (announceMode === 'debounced') {
-				filterStatus.announceDebounced(
-					hasVisible
-						? (visibleCount === 1 ? '1 publisher matches.' : `${visibleCount} publishers match.`)
-						: emptyText
-				);
-			}
+			if (announceFilter) filterStatus.announceCount(visibleCount, 'publisher', 'publishers', emptyText, query !== '');
+			else filterStatus.clear();
 		};
 		const groupSelect = select(
 			'lastVisitsGroup',
@@ -34261,13 +34211,13 @@
 		);
 		groupSelect.addEventListener('change', () => {
 			filters.group = groupSelect.value === '' ? null : groups[Number(groupSelect.value)];
-			updateCount();
-			applyFilters({ announce: 'now' });
+			// The line above, with how many are due in the group, says it; a name typed narrows the list further.
+			applyFilters({ announce: !updateCount() || personSearchKey(filters.query) !== '' });
 		});
 		const search = input('lastVisitsSearch', filters.query, 'search', { autocomplete: 'off', placeholder: 'Type part of a name' });
 		search.addEventListener('input', () => {
 			filters.query = search.value;
-			applyFilters({ announce: 'debounced' });
+			applyFilters({ announce: true });
 		});
 		updateCount();
 		applyFilters();

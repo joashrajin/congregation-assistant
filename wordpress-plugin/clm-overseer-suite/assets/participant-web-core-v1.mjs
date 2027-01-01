@@ -1537,21 +1537,6 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 	let buttons = [];
 	const filterStatus = createFilterStatusRegion(doc);
 
-	const replaceContent = (...nodes) => {
-		if (filterStatus.node.parentNode !== container) {
-			container.replaceChildren(filterStatus.node, ...nodes);
-			return;
-		}
-		const children = container.childNodes ? [...container.childNodes] : [...(container.children || [])];
-		for (const child of children) {
-			if (child !== filterStatus.node) {
-				if (typeof child.remove === "function") child.remove();
-				else if (typeof container.removeChild === "function") container.removeChild(child);
-			}
-		}
-		container.append(...nodes);
-	};
-
 	const what = (shift) => `${shift.locationName}, ${overviewSiteDate(shift.date)}, ${witnessingTimesText(shift)}`;
 
 	function take(next) {
@@ -1632,14 +1617,9 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 		if (shown.length === 0) {
 			nodes.push(overviewNode(doc, "p", "clm-empty-state", emptyText));
 		}
-		replaceContent(...nodes);
-		if (announce) {
-			filterStatus.announceNow(
-				shown.length === 0
-					? emptyText
-					: (shown.length === 1 ? "1 shift shown." : `${shown.length} shifts shown.`)
-			);
-		}
+		filterStatus.replaceContent(container, ...nodes);
+		if (announce) filterStatus.announceCount(shown.length, "shift", "shifts", emptyText);
+		else filterStatus.clear();
 		if (focusKey === null) return;
 		const same = buttons.find((control) => control.dataset.clmPwShift === focusKey || control.dataset.clmPwFilter === focusKey);
 		(same || buttons.find((control) => control.dataset.clmPwFilter === filter))?.focus?.({ preventScroll: true });
@@ -12172,12 +12152,10 @@ export function shepherdingHouseholdPicker(
 			group.groupCb.indeterminate = count > 0 && count < group.members.length;
 		}
 		if (announce) {
-			const visibleCount = memberItems.filter((item) => !item.row.hidden).length;
-			filterStatus.announceDebounced(
-				visibleCount === 0
-					? "No publishers or families match."
-					: (visibleCount === 1 ? "1 publisher matches." : `${visibleCount} publishers match.`)
-			);
+			// One ticked stays in sight without matching, and is not a result.
+			const inFamily = new Set(groupItems.filter((group) => group.labelKey.includes(q)).flatMap((group) => group.members));
+			const found = memberItems.filter((item) => item.key.includes(q) || inFamily.has(item)).length;
+			filterStatus.announceCount(found, "publisher", "publishers", "No publishers or families match.", q !== "");
 		}
 		onChange(memberItems.filter((m) => m.cb.checked).map((m) => m.entry.id));
 	};
@@ -12192,7 +12170,7 @@ export function shepherdingHouseholdPicker(
 	}
 	syncHouseholds(false);
 	householdField.append(coreLabeledControl(doc, "Filter publishers or families", householdSearch), filterStatus.node, householdList);
-	householdField.clmCancelFilterStatus = () => filterStatus.cancel();
+	householdField.clmClearFilterStatus = filterStatus.clear;
 	return householdField;
 }
 
@@ -13129,8 +13107,8 @@ export function shepherdingLastVisitText(person) {
  */
 export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onSkip = null }) {
 	const root = overviewNode(doc, "div", "clm-dialog-stack clm-last-visits");
-	const countStatus = createFilterStatusRegion(doc, { visible: true });
-	const count = countStatus.node;
+	const count = overviewNode(doc, "p", "");
+	count.setAttribute("role", "status");
 	const filterStatus = createFilterStatusRegion(doc);
 	const list = overviewNode(doc, "div", "clm-dialog-stack");
 	const emptyState = overviewNode(doc, "p", "clm-empty-state");
@@ -13145,14 +13123,18 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		return action === "skip" ? entry.skipButton : entry.addButton;
 	};
 
+	/** True when the line says something else now; it is read out then. */
 	const updateDueCount = () => {
 		const inGroup = filters.group === null
 			? overview.publishers
 			: overview.publishers.filter((person) => person.groupName === filters.group);
-		countStatus.announceNow(shepherdingDueText(inGroup));
+		const text = shepherdingDueText(inGroup);
+		if (count.textContent === text) return false;
+		count.textContent = text;
+		return true;
 	};
 
-	const applyFilters = ({ announce = null } = {}) => {
+	const applyFilters = ({ announce = false } = {}) => {
 		const query = key(filters.query);
 		const showAll = filters.view === "all";
 		let visibleCount = 0;
@@ -13170,19 +13152,8 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		if (!hasVisible && emptyState.textContent !== emptyText) {
 			emptyState.textContent = emptyText;
 		}
-		if (announce === "now") {
-			filterStatus.announceNow(
-				hasVisible
-					? (visibleCount === 1 ? "1 publisher shown." : `${visibleCount} publishers shown.`)
-					: emptyText
-			);
-		} else if (announce === "debounced") {
-			filterStatus.announceDebounced(
-				hasVisible
-					? (visibleCount === 1 ? "1 publisher matches." : `${visibleCount} publishers match.`)
-					: emptyText
-			);
-		}
+		if (announce) filterStatus.announceCount(visibleCount, "publisher", "publishers", emptyText, query !== "");
+		else filterStatus.clear();
 	};
 
 	const rebuildCards = () => {
@@ -13251,7 +13222,7 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 			if (filters.view === id) return;
 			filters.view = id;
 			markView();
-			applyFilters({ announce: "now" });
+			applyFilters({ announce: true });
 		});
 		views.append(button);
 		return [id, button];
@@ -13266,8 +13237,8 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 	groupSelect.addEventListener("change", () => {
 		const index = Number(groupSelect.value);
 		filters.group = index > 0 ? groups[index - 1] : null;
-		updateDueCount();
-		applyFilters({ announce: "now" });
+		// The line above, with how many are due in the group, says it; a name typed narrows the list further.
+		applyFilters({ announce: !updateDueCount() || key(filters.query) !== "" });
 	});
 
 	const search = doc.createElement("input");
@@ -13277,7 +13248,7 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 	search.value = filters.query;
 	search.addEventListener("input", () => {
 		filters.query = search.value;
-		applyFilters({ announce: "debounced" });
+		applyFilters({ announce: true });
 	});
 
 	const intro = overviewNode(doc, "p", "clm-help");
@@ -13322,88 +13293,55 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		if (!target) count.setAttribute("tabindex", "-1");
 		(target || count).focus({ preventScroll: true });
 	};
-	root.clmCancelFilterStatus = () => {
-		countStatus.cancel();
-		filterStatus.cancel();
-	};
 	return root;
 }
 
 export const FILTER_STATUS_DEBOUNCE_MS = 275;
 
 /**
- * Creates a polite role="status" live region for dynamic search and filter updates
- * (WCAG 2.2 SC 4.1.3 / Technique ARIA22). Mount `node` in the DOM (inside the active
- * aria-modal="true" dialog for modal pickers) before the first filter interaction.
+ * The line a screen reader reads out after a filter changed what a list shows; nobody sees it.
  *
- * @param {Document} [doc] Target document (defaults to global document).
- * @param {object} [options]
- * @param {boolean} [options.visible] Render visibly instead of `.clm-sr-only`.
- * @param {string} [options.className] Class name when visible (or extra classes).
- * @param {number} [options.debounceMs] Debounce delay in ms for `announceDebounced`.
- * @returns {{ node: HTMLParagraphElement, announceNow: (text: string) => void, announceDebounced: (text: string) => void, cancel: () => void, clear: () => void }}
+ * Put `node` on the page, inside the dialog of a picker in one, before the filter is used: words
+ * are only read out from a line that was there before they came. announceCount waits until typing
+ * stops and then says "1 outline matches." or "3 outlines match.", "12 outlines shown." when
+ * nothing is typed, or `none`, the words the page itself has for an empty list. clear takes back
+ * the words and what is still waiting: for a list drawn again without a filter being used, and for
+ * a page or dialog that is left. replaceContent draws a container anew around the line, which stays.
+ *
+ * @param {Document} doc The page document.
+ * @returns {{ node: HTMLParagraphElement, announceCount: (count: number, one: string, many: string, none: string, typed?: boolean) => void, clear: () => void, replaceContent: (container: HTMLElement, ...nodes: Node[]) => void }}
  */
-export function createFilterStatusRegion(
-	doc = typeof document !== "undefined" ? document : null,
-	{
-		visible = false,
-		className = "",
-		debounceMs = FILTER_STATUS_DEBOUNCE_MS,
-	} = {}
-) {
-	const targetDoc = doc || document;
-	const node = targetDoc.createElement("p");
-	if (visible) {
-		if (className) node.className = className;
-	} else {
-		node.className = className ? `clm-sr-only ${className}` : "clm-sr-only";
-	}
+export function createFilterStatusRegion(doc) {
+	const node = overviewNode(doc, "p", "clm-sr-only");
 	node.setAttribute("role", "status");
 	node.setAttribute("aria-live", "polite");
 	node.setAttribute("aria-atomic", "true");
-	node.textContent = "";
-
 	let timer = null;
-	let lastAnnounced = "";
-
-	const cancel = () => {
-		if (timer !== null) {
-			clearTimeout(timer);
-			timer = null;
-		}
-	};
-
-	const write = (text) => {
-		const nextText = String(text ?? "");
-		if (!node.isConnected && !visible) return;
-		if (nextText === lastAnnounced && node.textContent === nextText) return;
-		lastAnnounced = nextText;
-		node.textContent = nextText;
-	};
-
-	const announceNow = (text) => {
-		cancel();
-		write(text);
-	};
-
-	const announceDebounced = (text) => {
-		cancel();
-		const nextText = String(text ?? "");
-		if (!node.isConnected && !visible) return;
-		timer = setTimeout(() => {
-			timer = null;
-			if (!node.isConnected) return;
-			if (nextText === lastAnnounced && node.textContent === nextText) return;
-			lastAnnounced = nextText;
-			node.textContent = nextText;
-		}, debounceMs);
-	};
-
 	const clear = () => {
-		cancel();
-		lastAnnounced = "";
+		clearTimeout(timer);
+		timer = null;
 		node.textContent = "";
 	};
-
-	return { node, announceNow, announceDebounced, cancel, clear };
+	const announceCount = (count, one, many, none, typed = false) => {
+		// A choice made is answered also when it shows as many as the one before it.
+		if (!typed) node.textContent = "";
+		clearTimeout(timer);
+		const verb = typed ? (count === 1 ? "matches" : "match") : "shown";
+		const text = count === 0 ? none : `${count} ${count === 1 ? one : many} ${verb}.`;
+		timer = setTimeout(() => {
+			timer = null;
+			if (node.isConnected && node.textContent !== text) node.textContent = text;
+		}, FILTER_STATUS_DEBOUNCE_MS);
+	};
+	const replaceContent = (container, ...nodes) => {
+		if (node.parentNode !== container) {
+			container.replaceChildren(node, ...nodes);
+			return;
+		}
+		for (const child of [...container.children]) {
+			if (child !== node) child.remove();
+		}
+		container.append(...nodes);
+	};
+	return Object.freeze({ node, announceCount, clear, replaceContent });
 }

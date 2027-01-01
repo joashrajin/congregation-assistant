@@ -350,7 +350,7 @@ function createStatusAnnouncer(node, delayMs) {
     if (!node || node.isConnected === false) return;
     timer = setTimeout(function () {
       timer = null;
-      if (!node || node.isConnected === false) return;
+      if (!node || node.isConnected === false || node.textContent === text) return;
       node.textContent = text;
     }, wait);
   }
@@ -358,6 +358,26 @@ function createStatusAnnouncer(node, delayMs) {
     cancel: cancel,
     write: write,
     schedule: schedule,
+  };
+}
+
+/**
+ * The line a screen reader reads out after a filter changed what a list shows; nobody sees it. The
+ * same as createFilterStatusRegion in ./core, which this file cannot count on (see
+ * newerCoreFunction in admin-web-app.mjs).
+ */
+function createFilterStatus(h) {
+  const node = h.status('p', 'clm-sr-only', '');
+  const announcer = createStatusAnnouncer(node);
+  return {
+    node: node,
+    clear: function () { announcer.write(''); },
+    announceCount: function (count, one, many, none, typed) {
+      // A choice made is answered also when it shows as many as the one before it.
+      if (!typed) node.textContent = '';
+      const verb = typed ? (count === 1 ? 'matches' : 'match') : 'shown';
+      announcer.schedule(count === 0 ? none : count + ' ' + (count === 1 ? one : many) + ' ' + verb + '.');
+    },
   };
 }
 
@@ -1067,81 +1087,6 @@ function dialogConfirmStatus(dialog) {
   const line = newConfirmStatus(dialog.ownerDocument);
   dialog.appendChild(line);
   return line;
-}
-
-const FILTER_STATUS_DEBOUNCE_MS = 275;
-
-/**
- * Mirrors createFilterStatusRegion from participant-web-core-v1.mjs for ops views.
- * Mount `node` in the DOM (inside the active aria-modal="true" dialog for modal pickers)
- * before the first filter interaction.
- */
-function createFilterStatusRegion(doc, options) {
-  const targetDoc = doc || document;
-  const opts = options || {};
-  const visible = Boolean(opts.visible);
-  const className = typeof opts.className === 'string' ? opts.className : '';
-  const debounceMs = typeof opts.debounceMs === 'number' ? opts.debounceMs : FILTER_STATUS_DEBOUNCE_MS;
-  const node = targetDoc.createElement('p');
-  if (visible) {
-    if (className) node.className = className;
-  } else {
-    node.className = className ? 'clm-sr-only ' + className : 'clm-sr-only';
-  }
-  node.setAttribute('role', 'status');
-  node.setAttribute('aria-live', 'polite');
-  node.setAttribute('aria-atomic', 'true');
-  node.textContent = '';
-
-  let timer = null;
-  let lastAnnounced = '';
-
-  function cancel() {
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
-  }
-
-  function write(text) {
-    const nextText = text === undefined || text === null ? '' : String(text);
-    if (!node.isConnected && !visible) return;
-    if (nextText === lastAnnounced && node.textContent === nextText) return;
-    lastAnnounced = nextText;
-    node.textContent = nextText;
-  }
-
-  function announceNow(text) {
-    cancel();
-    write(text);
-  }
-
-  function announceDebounced(text) {
-    cancel();
-    const nextText = text === undefined || text === null ? '' : String(text);
-    if (!node.isConnected && !visible) return;
-    timer = setTimeout(function () {
-      timer = null;
-      if (!node.isConnected) return;
-      if (nextText === lastAnnounced && node.textContent === nextText) return;
-      lastAnnounced = nextText;
-      node.textContent = nextText;
-    }, debounceMs);
-  }
-
-  function clear() {
-    cancel();
-    lastAnnounced = '';
-    node.textContent = '';
-  }
-
-  return {
-    node: node,
-    announceNow: announceNow,
-    announceDebounced: announceDebounced,
-    cancel: cancel,
-    clear: clear,
-  };
 }
 
 /** The modal dialog an element is in, or null. */
@@ -5290,7 +5235,7 @@ async function renderFamilies(container, ctx, h) {
   const emergencyLink = sectionLinkButton(ctx, 'emergency', 'Open Emergency');
   if (emergencyLink) toolbar.appendChild(emergencyLink);
 
-  const filterStatus = createFilterStatusRegion(document);
+  const filterStatus = createFilterStatus(h);
   shell.body.appendChild(filterStatus.node);
 
   const list = document.createElement('div');
@@ -5379,11 +5324,12 @@ async function renderFamilies(container, ctx, h) {
   function paint(options) {
     const announce = Boolean(options && options.announce);
     list.replaceChildren();
+    if (!announce) filterStatus.clear();
     const sections = familiesByGroup(data, groupFilter.hidden ? 0 : Number(groupFilter.value) || 0);
     if (sections.length === 0) {
       const emptyText = data.families.length === 0 ? 'No families yet.' : 'No families in this group yet.';
       list.appendChild(h.text('p', 'clm-ops-message', emptyText));
-      if (announce) filterStatus.announceNow(emptyText);
+      if (announce) filterStatus.announceCount(0, '', '', emptyText);
       return;
     }
     let total = 0;
@@ -5394,9 +5340,7 @@ async function renderFamilies(container, ctx, h) {
         list.appendChild(familyCard(family));
       });
     });
-    if (announce) {
-      filterStatus.announceNow(total === 1 ? '1 family shown.' : total + ' families shown.');
-    }
+    if (announce) filterStatus.announceCount(total, 'family', 'families', '');
   }
 
   function paintGroupFilter() {
@@ -5528,9 +5472,8 @@ async function renderEmergency(container, ctx, h) {
   toolbar.className = 'clm-ops-toolbar';
   shell.body.appendChild(toolbar);
 
-  const familiesStatus = createFilterStatusRegion(document, { visible: true, className: 'clm-ops-message' });
-  familiesStatus.node.hidden = true;
-  shell.body.appendChild(familiesStatus.node);
+  const filterStatus = createFilterStatus(h);
+  shell.body.appendChild(filterStatus.node);
 
   const list = document.createElement('div');
   list.className = 'clm-ops-list';
@@ -5571,7 +5514,7 @@ async function renderEmergency(container, ctx, h) {
       groupSelect.value = String(state.groupId);
       groupSelect.addEventListener('change', function () {
         state.groupId = Number(groupSelect.value) || 0;
-        renderCurrentView();
+        renderCurrentView(true);
       });
       toolbar.appendChild(groupSelect);
     }
@@ -5612,17 +5555,22 @@ async function renderEmergency(container, ctx, h) {
     }
   }
 
-  function renderFamiliesList() {
+  function renderFamiliesList(announce) {
     list.replaceChildren();
     const filtered = state.groupId > 0
       ? state.families.filter(function (f) { return Number(f.groupId) === state.groupId; })
       : state.families;
-    familiesStatus.node.hidden = false;
+    if (announce) filterStatus.announceCount(filtered.length, 'family', 'families', 'No families are recorded for your groups yet.');
+    else filterStatus.clear();
     if (filtered.length === 0) {
-      familiesStatus.announceNow('No families are recorded for your groups yet.');
+      list.appendChild(h.text('p', 'clm-ops-message', 'No families are recorded for your groups yet.'));
       return;
     }
-    familiesStatus.announceNow(filtered.length === 1 ? '1 family' : filtered.length + ' families');
+    list.appendChild(h.text(
+      'p',
+      'clm-ops-message',
+      filtered.length === 1 ? '1 family' : filtered.length + ' families'
+    ));
     filtered.forEach(function (family) {
       const card = document.createElement('div');
       card.className = 'clm-ops-card';
@@ -5679,11 +5627,13 @@ async function renderEmergency(container, ctx, h) {
     });
   }
 
-  function renderRequestsList() {
+  function renderRequestsList(announce) {
     list.replaceChildren();
     const filtered = state.groupId > 0
       ? state.requests.filter(function (r) { return Number(r.groupId) === state.groupId; })
       : state.requests;
+    if (announce) filterStatus.announceCount(filtered.length, 'deletion request', 'deletion requests', 'No deletion requests recorded.');
+    else filterStatus.clear();
     if (filtered.length === 0) {
       list.appendChild(h.text('p', 'clm-ops-message', 'No deletion requests recorded.'));
       return;
@@ -5728,13 +5678,11 @@ async function renderEmergency(container, ctx, h) {
     });
   }
 
-  function renderCurrentView() {
+  function renderCurrentView(announce) {
     if (state.view === 'requests' && state.canManage) {
-      familiesStatus.node.hidden = true;
-      familiesStatus.clear();
-      renderRequestsList();
+      renderRequestsList(announce);
     } else {
-      renderFamiliesList();
+      renderFamiliesList(announce);
     }
   }
 
@@ -5742,8 +5690,6 @@ async function renderEmergency(container, ctx, h) {
   let loads = 0;
 
   async function loadRequests(reloadOptions, shownBefore) {
-    familiesStatus.node.hidden = true;
-    familiesStatus.clear();
     const preserve = Boolean(reloadOptions && reloadOptions.preserveOnNetworkError);
     const previousNodes = preserve && hasLoaded ? shownBefore || paintedNodes(list) : null;
     const current = ++loads;
@@ -10025,7 +9971,7 @@ function buildProgrammeOutlinePicker(h, outlines, selected, onlyHis) {
   searchInput.type = 'search';
   searchInput.placeholder = 'Search outlines';
   const searchField = makeOpsField(h, 'Filter outlines', searchInput);
-  const filterStatus = createFilterStatusRegion(document);
+  const filterStatus = createFilterStatus(h);
   const listBox = document.createElement('div');
   listBox.className = 'clm-talk-outline-list';
   const rows = [];
@@ -10047,12 +9993,8 @@ function buildProgrammeOutlinePicker(h, outlines, selected, onlyHis) {
     listBox.appendChild(row);
     rows.push({ row: row, text: text.toLowerCase() });
   });
-  const emptyState = h.text('p', 'clm-ops-message', 'No outlines match.');
-  emptyState.hidden = true;
   if (rows.length === 0) {
     listBox.appendChild(h.text('p', 'clm-ops-message', onlyHis === true ? 'He has no outlines.' : 'No outlines are in the catalogue yet.'));
-  } else {
-    listBox.appendChild(emptyState);
   }
   searchInput.addEventListener('input', function () {
     const q = searchInput.value.trim().toLowerCase();
@@ -10062,21 +10004,14 @@ function buildProgrammeOutlinePicker(h, outlines, selected, onlyHis) {
       item.row.hidden = hide;
       if (!hide) visibleCount += 1;
     });
-    if (rows.length > 0) {
-      emptyState.hidden = visibleCount > 0;
-    }
-    filterStatus.announceDebounced(
-      visibleCount === 0
-        ? 'No outlines match.'
-        : (visibleCount === 1 ? '1 outline matches.' : visibleCount + ' outlines match.')
-    );
+    filterStatus.announceCount(visibleCount, 'outline', 'outlines', 'No outlines match.', q !== '');
   });
   return {
     searchField: searchField,
     searchInput: searchInput,
     listBox: listBox,
     statusNode: filterStatus.node,
-    cancelStatus: filterStatus.cancel,
+    clearStatus: filterStatus.clear,
   };
 }
 
@@ -10134,7 +10069,7 @@ function openLocalSpeakerDialog(h, ctx, programme, speaker, onSaved) {
   box.dialog.appendChild(saveBtn);
   box.dialog.appendChild(closeBtn);
   closeModal = mountOverlayModal(box.overlay, picker.searchInput, function () { return !box.isSaving(); }, null, {
-    onClose: picker.cancelStatus,
+    onClose: picker.clearStatus,
   });
 }
 
@@ -10216,7 +10151,7 @@ function openVisitingSpeakerDialog(h, ctx, programme, original, onSaved) {
   box.dialog.appendChild(saveBtn);
   box.dialog.appendChild(closeBtn);
   closeModal = mountOverlayModal(box.overlay, nameInput, function () { return !box.isSaving(); }, null, {
-    onClose: picker.cancelStatus,
+    onClose: picker.clearStatus,
   });
 }
 

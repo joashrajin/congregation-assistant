@@ -1,6 +1,5 @@
-// Node-native JSDOM tests for the shared debounced filter-status helper
-// (WCAG 2.2 SC 4.1.3 Status Messages / Technique ARIA22) across Participant Web App,
-// Administrator Web App, and WordPress Admin Console views.
+// What a screen reader is told after a filter changed a list (WCAG 2.2 SC 4.1.3), in the web app, its
+// administrator sections and the WordPress console. The clock is the test's own: nothing waits for real time.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -16,13 +15,15 @@ import {
 import { renderOpsSection } from '../assets/admin-web-ops.mjs';
 
 const ADMIN_APP_JS = readFileSync(new URL('../assets/admin-app.js', import.meta.url), 'utf8');
-const PARTICIPANT_APP_MJS = readFileSync(new URL('../assets/participant-web-app.mjs', import.meta.url), 'utf8');
-const ADMIN_WEB_APP_MJS = readFileSync(new URL('../assets/admin-web-app.mjs', import.meta.url), 'utf8');
-const FAMILIES_FIXTURE = JSON.parse(readFileSync(new URL('../../../contracts/fixtures/mobile-families-v1.json', import.meta.url), 'utf8'));
-const SHEPHERDING_OVERVIEW_FIXTURE = JSON.parse(readFileSync(new URL('../../../contracts/fixtures/mobile-shepherding-overview-v1.json', import.meta.url), 'utf8'));
-const WITNESSING_FIXTURE = JSON.parse(readFileSync(new URL('../../../contracts/fixtures/mobile-public-witnessing-v1.json', import.meta.url), 'utf8'));
+const contractFixture = (name) => JSON.parse(readFileSync(new URL(`../../../contracts/fixtures/${name}`, import.meta.url), 'utf8'));
+const FAMILIES = contractFixture('mobile-families-v1.json').families;
+const SHEPHERDING_OVERVIEW = contractFixture('mobile-shepherding-overview-v1.json').overview;
+const WITNESSING = contractFixture('mobile-public-witnessing-v1.json').list;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Lets answers that are ready arrive; timers stay where they are. */
+const settle = async () => {
+	for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+};
 
 function setupGlobals(t, html = '<!doctype html><html><body><div id="root"></div></body></html>') {
 	const dom = new JSDOM(html, { url: 'https://example.test/wp-admin/admin.php?page=clm-shepherding' });
@@ -43,6 +44,7 @@ function setupGlobals(t, html = '<!doctype html><html><body><div id="root"></div
 	for (const [name, value] of Object.entries(globals)) {
 		Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
 	}
+	t.mock.timers.enable({ apis: ['setTimeout'] });
 	t.after(() => {
 		for (const [name, descriptor] of previous) {
 			if (descriptor) Object.defineProperty(globalThis, name, descriptor);
@@ -53,451 +55,410 @@ function setupGlobals(t, html = '<!doctype html><html><body><div id="root"></div
 	return dom;
 }
 
-function assertPoliteStatusNode(node, label) {
-	assert.ok(node, `${label}: status node should exist`);
-	assert.equal(node.tagName, 'P', `${label}: status node should be a <p>`);
-	assert.equal(node.getAttribute('role'), 'status', `${label}: role="status"`);
-	assert.equal(node.getAttribute('aria-live'), 'polite', `${label}: aria-live="polite"`);
-	assert.equal(node.getAttribute('aria-atomic'), 'true', `${label}: aria-atomic="true"`);
+/** Types into a search field, as one key press. */
+function type(dom, field, text) {
+	field.value = text;
+	field.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
 }
 
-test('createFilterStatusRegion mounts ARIA22 attributes, debounces rapid input, skips duplicates, and cancels cleanly', async (t) => {
+function choose(dom, select, value) {
+	select.value = value;
+	select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+}
+
+/** Every text that came into a line, in order: what is read out. */
+function heard(dom, node) {
+	const texts = [];
+	const observer = new dom.window.MutationObserver(() => { if (node.textContent) texts.push(node.textContent); });
+	observer.observe(node, { childList: true, characterData: true, subtree: true });
+	return texts;
+}
+
+const pause = async (t) => {
+	t.mock.timers.tick(FILTER_STATUS_DEBOUNCE_MS);
+	await settle();
+};
+
+function assertHiddenStatus(node) {
+	assert.equal(node.className, 'clm-sr-only', 'nobody sees it');
+	assert.equal(node.getAttribute('role'), 'status');
+	assert.equal(node.getAttribute('aria-live'), 'polite');
+	assert.equal(node.getAttribute('aria-atomic'), 'true');
+	assert.equal(node.textContent, '', 'it is there before it says anything');
+}
+
+test('the result is said once, when typing stops', async (t) => {
 	const dom = setupGlobals(t);
-	const doc = dom.window.document;
+	const status = createFilterStatusRegion(dom.window.document);
+	assertHiddenStatus(status.node);
+	dom.window.document.body.append(status.node);
+	const said = heard(dom, status.node);
+	const count = (number, typed) => status.announceCount(number, 'outline', 'outlines', 'No outlines match.', typed);
 
-	assert.ok(FILTER_STATUS_DEBOUNCE_MS >= 250 && FILTER_STATUS_DEBOUNCE_MS <= 300);
+	count(12, true);
+	t.mock.timers.tick(FILTER_STATUS_DEBOUNCE_MS - 1);
+	count(3, true);
+	t.mock.timers.tick(FILTER_STATUS_DEBOUNCE_MS - 1);
+	await settle();
+	assert.deepEqual(said, [], 'nothing while typing goes on');
+	await pause(t);
+	assert.deepEqual(said, ['3 outlines match.']);
 
-	const hidden = createFilterStatusRegion(doc, { debounceMs: 30 });
-	assertPoliteStatusNode(hidden.node, 'sr-only helper');
-	assert.ok(hidden.node.classList.contains('clm-sr-only'));
-	assert.equal(hidden.node.textContent, '');
-	doc.body.append(hidden.node);
+	count(3, true);
+	await pause(t);
+	assert.equal(said.length, 1, 'the same result is not said again');
 
-	// Rapid debounced updates coalesce into a single settled announcement.
-	hidden.announceDebounced('5 matches.');
-	hidden.announceDebounced('2 matches.');
-	hidden.announceDebounced('1 match.');
-	assert.equal(hidden.node.textContent, '', 'should not update before debounce window');
-	await sleep(50);
-	assert.equal(hidden.node.textContent, '1 match.');
+	count(1, true);
+	await pause(t);
+	count(0, true);
+	await pause(t);
+	count(12, false);
+	await pause(t);
+	count(1, false);
+	await pause(t);
+	// Another choice that shows as many is still answered.
+	count(1, false);
+	await pause(t);
+	assert.deepEqual(said.slice(1), ['1 outline matches.', 'No outlines match.', '12 outlines shown.', '1 outline shown.', '1 outline shown.']);
 
-	// Immediate announcement cancels pending debounce and writes right away.
-	hidden.announceDebounced('stale');
-	hidden.announceNow('3 items shown.');
-	assert.equal(hidden.node.textContent, '3 items shown.');
-	await sleep(50);
-	assert.equal(hidden.node.textContent, '3 items shown.');
+	count(5, true);
+	status.clear();
+	await pause(t);
+	assert.equal(status.node.textContent, '', 'clear takes back what was said and what was waiting');
 
-	// Cancel stops a pending debounced write.
-	hidden.announceDebounced('should not write');
-	hidden.cancel();
-	await sleep(50);
-	assert.equal(hidden.node.textContent, '3 items shown.');
-
-	// Detached node does not write after unmount.
-	hidden.announceDebounced('after detach');
-	hidden.node.remove();
-	await sleep(50);
-	assert.equal(hidden.node.textContent, '3 items shown.');
-
-	// Visible variant omits .clm-sr-only and accepts a custom className.
-	const visible = createFilterStatusRegion(doc, { visible: true, className: 'clm-ops-message' });
-	assertPoliteStatusNode(visible.node, 'visible helper');
-	assert.equal(visible.node.className, 'clm-ops-message');
-	visible.announceNow('2 families');
-	assert.equal(visible.node.textContent, '2 families');
-	visible.clear();
-	assert.equal(visible.node.textContent, '');
+	count(5, true);
+	status.node.remove();
+	await pause(t);
+	assert.equal(status.node.textContent, '', 'a page that is gone says nothing');
 });
 
-test('Public Witnessing filter bar keeps one pre-mounted status node and announces chip changes immediately', async (t) => {
+test('Public witnessing answers a filter, not the page being opened or read again', async (t) => {
 	const dom = setupGlobals(t);
 	const doc = dom.window.document;
 	const container = doc.getElementById('root');
-
 	const view = createPublicWitnessingView({
 		doc,
 		container,
-		request: async () => structuredClone(WITNESSING_FIXTURE.list),
+		request: async () => structuredClone(WITNESSING),
 		confirm: () => {},
 		say: () => {},
 		failed: () => false,
 		notApproved: () => {},
 	});
-
 	await view.load();
-	const statusNode = container.querySelector('p[role="status"]');
-	assertPoliteStatusNode(statusNode, 'Public Witnessing');
-	assert.equal(statusNode.textContent, '');
+	const status = container.querySelector('[role="status"]');
+	assertHiddenStatus(status);
+	const said = heard(dom, status);
+	await pause(t);
+	assert.deepEqual(said, []);
 
-	const freeChip = container.querySelector('button[data-clm-pw-filter="free"]');
-	freeChip.click();
-	assert.equal(container.querySelector('p[role="status"]'), statusNode, 'same status node stays mounted across filter redraws');
-	assert.match(statusNode.textContent, /shift(?:s)? shown\.|There is no shift with a free place you can book\./);
-	assert.equal(doc.activeElement?.dataset?.clmPwFilter, 'free', 'focus stays on selected filter chip');
+	const filter = (id) => container.querySelector(`button[data-clm-pw-filter="${id}"]`);
+	filter('mine').click();
+	assert.equal(container.querySelector('[role="status"]'), status, 'the line stays on the page while the list is drawn anew');
+	assert.equal(container.querySelectorAll('.clm-ops-segmented').length, 1, 'and what was there goes');
+	await pause(t);
+	filter('free').click();
+	await pause(t);
+	const free = WITNESSING.shifts.filter((shift) => shift.canBook).length;
+	assert.deepEqual(said, ['1 shift shown.', `${free} shifts shown.`]);
 
-	const mineChip = container.querySelector('button[data-clm-pw-filter="mine"]');
-	mineChip.click();
-	assert.equal(container.querySelector('p[role="status"]'), statusNode);
-	assert.match(statusNode.textContent, /shift(?:s)? shown\.|You have not booked a shift\./);
-	assert.equal(doc.activeElement?.dataset?.clmPwFilter, 'mine');
+	await view.load({ quiet: true });
+	await pause(t);
+	assert.equal(said.length, 2);
+	assert.equal(status.textContent, '', 'no count of an older list is left behind');
+
+	filter('mine').click();
+	view.clear();
+	await pause(t);
+	assert.equal(said.length, 2);
+	assert.equal(container.childNodes.length, 0);
 });
 
-test('Shepherding Household Picker mounts polite status inside modal dialog, debounces search, and cancels on close', async (t) => {
+test('the household picker counts who matches, not who is ticked and stays in sight', async (t) => {
 	const dom = setupGlobals(t);
 	const doc = dom.window.document;
-	const dialog = doc.createElement('div');
-	dialog.setAttribute('role', 'dialog');
-	dialog.setAttribute('aria-modal', 'true');
-	doc.body.append(dialog);
-
+	const person = (id, displayName) => ({ id, displayName, groupName: 'Group 1', lastName: displayName.split(' ')[1] });
 	const picker = shepherdingHouseholdPicker(doc, {
 		sections: [
-			{ kind: 'single', entry: { id: 'p1', displayName: 'Alex Example', groupName: 'Group 1', lastName: 'Example' } },
-			{ kind: 'single', entry: { id: 'p2', displayName: 'Jordan Sample', groupName: 'Group 2', lastName: 'Sample' } },
+			{ kind: 'single', entry: person('p1', 'Alan Elder') },
+			{ kind: 'family', label: 'Sample family', members: [person('p2', 'Dora Publisher'), person('p3', 'Sam Publisher')] },
 		],
-		selectedIds: [],
+		selectedIds: ['p1'],
 	});
-	dialog.append(picker);
+	doc.body.append(picker);
+	const status = picker.querySelector('[role="status"]');
+	assertHiddenStatus(status);
+	const said = heard(dom, status);
+	const search = picker.querySelector('input[type="search"]');
 
-	const statusNode = dialog.querySelector('p[role="status"]');
-	assertPoliteStatusNode(statusNode, 'Shepherding Household Picker');
-	assert.ok(dialog.contains(statusNode), 'status node lives inside aria-modal dialog');
+	for (const text of ['sample', 'dora', 'zzz', '']) {
+		type(dom, search, text);
+		await pause(t);
+	}
+	assert.deepEqual(said, ['2 publishers match.', '1 publisher matches.', 'No publishers or families match.', '3 publishers shown.']);
 
-	const input = dialog.querySelector('input[type="search"]');
-	input.focus();
-	input.value = 'Alex';
-	input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-	assert.equal(doc.activeElement, input, 'focus stays in search input');
-	assert.equal(statusNode.textContent, '', 'debounced before window elapses');
+	const box = picker.querySelectorAll('input[type="checkbox"]')[0];
+	box.click();
+	await pause(t);
+	assert.equal(said.length, 4, 'ticking somebody is no search');
 
-	await sleep(FILTER_STATUS_DEBOUNCE_MS + 40);
-	assert.equal(statusNode.textContent, '1 publisher matches.');
-
-	input.value = 'zzzzz';
-	input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-	await sleep(FILTER_STATUS_DEBOUNCE_MS + 40);
-	assert.equal(statusNode.textContent, 'No publishers or families match.');
-
-	// Cancelling on dialog close prevents pending writes.
-	input.value = 'Jordan';
-	input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-	picker.clmCancelFilterStatus();
-	await sleep(FILTER_STATUS_DEBOUNCE_MS + 40);
-	assert.equal(statusNode.textContent, 'No publishers or families match.');
+	type(dom, search, 'dora');
+	picker.clmClearFilterStatus();
+	await pause(t);
+	assert.equal(said.length, 4, 'a dialog that closed says nothing more');
 });
 
-test('Shepherding Last Visits (participant-web-core-v1) announces view toggles immediately and search debounced', async (t) => {
+test('Last visits: the count line says a group, the hidden line everything else, never both', async (t) => {
 	const dom = setupGlobals(t);
 	const doc = dom.window.document;
-	const parsed = parseShepherdingOverview(SHEPHERDING_OVERVIEW_FIXTURE.overview);
-	const filters = { view: 'due', group: null, query: '' };
 	const view = shepherdingOverviewView(doc, {
-		overview: parsed,
-		filters,
+		overview: parseShepherdingOverview(SHEPHERDING_OVERVIEW),
+		filters: { view: 'due', group: null, query: '' },
 		onAddCall: () => {},
 	});
 	doc.body.append(view);
+	const [count, status, ...more] = view.querySelectorAll('[role="status"]');
+	assert.equal(more.length, 0);
+	assertHiddenStatus(status);
+	const counted = heard(dom, count);
+	const said = heard(dom, status);
+	await pause(t);
+	assert.deepEqual([counted, said], [[], []]);
 
-	const statusNodes = [...view.querySelectorAll('p[role="status"]')];
-	assert.equal(statusNodes.length, 2, 'visible due count + sr-only filter status');
-	const [countNode, filterNode] = statusNodes;
-	assertPoliteStatusNode(countNode, 'Last Visits visible count');
-	assertPoliteStatusNode(filterNode, 'Last Visits filter status');
-	assert.ok(!countNode.classList.contains('clm-sr-only'));
-	assert.ok(filterNode.classList.contains('clm-sr-only'));
+	[...view.querySelectorAll('button')].find((button) => button.textContent === 'Everyone').click();
+	await pause(t);
+	assert.deepEqual(said, ['4 publishers shown.']);
 
-	// Switching view chip announces immediately.
-	const everyoneBtn = [...view.querySelectorAll('button')].find((b) => b.textContent === 'Everyone');
-	everyoneBtn.focus();
-	everyoneBtn.click();
-	assert.equal(filterNode.textContent, `${parsed.publishers.length} publishers shown.`);
-	assert.equal(doc.activeElement, everyoneBtn);
-
-	// Searching announces debounced while keeping focus in the input.
+	const group = view.querySelector('select');
 	const search = view.querySelector('input[type="search"]');
-	search.focus();
-	search.value = 'no-such-person';
-	search.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-	assert.equal(doc.activeElement, search);
-	await sleep(FILTER_STATUS_DEBOUNCE_MS + 40);
-	assert.equal(filterNode.textContent, 'No publishers match.');
+	choose(dom, group, '1');
+	await pause(t);
+	assert.equal(counted.length, 1);
+	assert.equal(said.length, 1, 'the count line has said it');
+
+	type(dom, search, 'dora');
+	await pause(t);
+	type(dom, search, 'zzz');
+	await pause(t);
+	assert.deepEqual(said.slice(1), ['1 publisher matches.', 'No publishers match.']);
+	assert.equal(counted.length, 1);
+
+	view.clmShowOverview(parseShepherdingOverview(SHEPHERDING_OVERVIEW));
+	await pause(t);
+	assert.deepEqual([counted.length, said.length], [1, 3], 'a refresh without a change is silent');
 });
 
-test('Administrator Web Ops Families and Emergency views announce group filter changes immediately', async (t) => {
+test('Families and Emergency in the administrator web app answer the group filter only', async (t) => {
 	const dom = setupGlobals(t);
 	const doc = dom.window.document;
+	const open = async (name, answers) => {
+		const root = doc.createElement('div');
+		doc.body.append(root);
+		let reload = null;
+		await renderOpsSection(name, root, {
+			scopes: ['emergency:read', 'emergency:write'],
+			profile: { wpRole: 'clm_secretary' },
+			request: async (method, path) => {
+				const answer = answers[path];
+				if (answer === undefined) throw new Error(`Unexpected ${method} ${path}`);
+				if (answer instanceof Error) throw answer;
+				return structuredClone(answer);
+			},
+			registerReload: (callback) => { reload = callback; },
+			helpers: { showMessage: () => {} },
+		});
+		await pause(t);
+		const status = root.querySelector('.clm-ops-body > [role="status"]');
+		assertHiddenStatus(status);
+		return { root, status, said: heard(dom, status), select: () => root.querySelector('select[aria-label="Filter families by group"]'), reload: (options) => reload(options) };
+	};
 
-	// 1. Families view
-	const familiesRoot = doc.createElement('div');
-	doc.body.append(familiesRoot);
-	await renderOpsSection('families', familiesRoot, {
-		scopes: ['emergency:read'],
-		profile: { wpRole: 'clm_secretary' },
-		request: async (method, path) => {
-			if (method === 'GET' && path === '/families') return structuredClone(FAMILIES_FIXTURE.families);
-			throw new Error(`Unexpected ${method} ${path}`);
-		},
-		helpers: { showMessage: () => {} },
-	});
-	const famStatus = familiesRoot.querySelector('p[role="status"]');
-	assertPoliteStatusNode(famStatus, 'Ops Families');
-	const famSelect = familiesRoot.querySelector('select[aria-label="Filter families by group"]');
-	assert.ok(famSelect && !famSelect.hidden);
-	famSelect.focus();
-	famSelect.value = String(FAMILIES_FIXTURE.families.groups[0].id);
-	famSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-	assert.match(famStatus.textContent, /famil(?:y|ies) shown\.|No families in this group yet\./);
-	assert.equal(doc.activeElement, famSelect);
+	const families = await open('families', { '/families': FAMILIES });
+	choose(dom, families.select(), '2');
+	await pause(t);
+	choose(dom, families.select(), '0');
+	await pause(t);
+	assert.deepEqual(families.said, ['1 family shown.', '2 families shown.']);
+	await families.reload();
+	await pause(t);
+	assert.equal(families.said.length, 2);
 
-	// 2. Emergency Families view
-	const emergencyRoot = doc.createElement('div');
-	doc.body.append(emergencyRoot);
-	await renderOpsSection('emergency', emergencyRoot, {
-		scopes: ['emergency:read', 'emergency:write'],
-		profile: { wpRole: 'clm_secretary' },
-		request: async (method, path) => {
-			if (method === 'GET' && path === '/emergency-families') {
-				return {
-					canManageEmergency: true,
-					groups: [
-						{ id: 1, label: 'Group 1' },
-						{ id: 2, label: 'Group 2' },
-					],
-					families: [
-						{ id: 10, name: 'Example', groupId: 1, memberCount: 2, hasRecord: true },
-					],
-				};
-			}
-			if (method === 'GET' && path === '/emergency-deletion-requests') {
-				return { requests: [] };
-			}
-			throw new Error(`Unexpected ${method} ${path}`);
+	const answers = {
+		'/emergency-families': {
+			canManageEmergency: true,
+			groups: [{ id: 1, label: 'Group 1' }, { id: 2, label: 'Group 2' }],
+			families: [{ id: 10, name: 'Example', groupId: 1, memberCount: 2, hasRecord: true }],
 		},
-		helpers: { showMessage: () => {} },
-	});
-	await sleep(20);
-	const emStatus = emergencyRoot.querySelector('p.clm-ops-message[role="status"]');
-	assertPoliteStatusNode(emStatus, 'Ops Emergency Families');
-	assert.equal(emStatus.textContent, '1 family');
-	const emSelect = emergencyRoot.querySelector('select[aria-label="Filter families by group"]');
-	assert.ok(emSelect, 'Emergency group filter select should exist');
-	emSelect.focus();
-	emSelect.value = '2';
-	emSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-	assert.equal(emStatus.textContent, 'No families are recorded for your groups yet.');
-	assert.equal(doc.activeElement, emSelect);
+		'/emergency-deletion-requests': { requests: [] },
+	};
+	const emergency = await open('emergency', answers);
+	const shown = () => [...emergency.root.querySelectorAll('.clm-ops-list > .clm-ops-message')].map((node) => node.textContent);
+	assert.deepEqual(shown(), ['1 family'], 'the count people see is in the list, as before');
+	choose(dom, emergency.select(), '1');
+	await pause(t);
+	choose(dom, emergency.select(), '2');
+	await pause(t);
+	assert.deepEqual(emergency.said, ['1 family shown.', 'No families are recorded for your groups yet.']);
+	assert.deepEqual(shown(), ['No families are recorded for your groups yet.']);
+
+	// A refresh that found no connection puts back what was there, the count too.
+	choose(dom, emergency.select(), '1');
+	await pause(t);
+	answers['/emergency-families'] = Object.assign(new Error('offline'), { code: 'local_network_unavailable' });
+	await emergency.reload({ preserveOnNetworkError: true });
+	assert.deepEqual(shown(), ['1 family']);
 });
 
-test('Administrator Web Ops Local Speaker Outlines picker mounts status inside modal, shows zero-match text, and cancels on close', async (t) => {
+test('the outline picker of a speaker answers in its dialog and is silent once that closed', async (t) => {
 	const dom = setupGlobals(t);
 	const doc = dom.window.document;
 	const root = doc.getElementById('root');
-
 	await renderOpsSection('talk-details', root, {
 		scopes: ['schedule:read', 'public-talks:candidates', 'public-talks:swap'],
 		profile: { wpRole: 'clm_public_talk_coordinator' },
 		request: async (method, path) => {
-			if (method === 'GET' && (path === '/public-talks' || path === '/schedule')) {
-				return { today: '2027-01-01', talks: [], weeks: [], canEdit: true };
-			}
-			if (method === 'GET' && path === '/public-talk-programme') {
+			if (path === '/public-talk-programme') {
 				return {
 					outlines: [
 						{ id: 'ol-1', number: '1', title: 'How Well Do You Know God?', active: true },
 						{ id: 'ol-2', number: '2', title: 'Will You Be a Survivor?', active: true },
 					],
-					speakers: [
-						{ id: 'sp-1', name: 'Alex Speaker', active: true, approved: true, outlineIds: ['ol-1'] },
-					],
+					speakers: [{ id: 'sp-1', name: 'Alan Elder', active: true, approved: true, outlineIds: ['ol-1'] }],
 					visitingSpeakers: [],
 					suggestions: [],
 				};
 			}
-			throw new Error(`Unexpected ${method} ${path}`);
+			return { today: '2027-01-01', talks: [], weeks: [], canEdit: true };
 		},
 		helpers: { showMessage: () => {} },
 	});
-	await sleep(20);
-
-	const programmeTab = [...root.querySelectorAll('button')].find((b) => /^Programme$/i.test(b.textContent.trim()));
-	assert.ok(programmeTab, 'Programme tab should exist');
-	programmeTab.click();
-	await sleep(20);
-	const editBtn = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Edit outlines');
-	assert.ok(editBtn, 'Local speaker Edit outlines button should exist');
-	editBtn.click();
-
+	await settle();
+	const press = async (text) => {
+		[...doc.querySelectorAll('button')].find((button) => button.textContent.trim() === text).click();
+		await settle();
+	};
+	await press('Programme');
+	await press('Edit outlines');
 	const dialog = doc.querySelector('[role="dialog"][aria-modal="true"]');
-	assert.ok(dialog, 'modal dialog should open');
-	const statusNode = dialog.querySelector('p.clm-sr-only[role="status"]:not([data-clm-confirm-status])');
-	assertPoliteStatusNode(statusNode, 'Local Speaker Outlines picker');
-	assert.ok(dialog.contains(statusNode));
+	const status = dialog.querySelector('[role="status"]:not([data-clm-confirm-status])');
+	assertHiddenStatus(status);
+	const said = heard(dom, status);
+	const search = dialog.querySelector('input[type="search"]');
+	for (const text of ['survivor', 'zzz', '']) {
+		type(dom, search, text);
+		await pause(t);
+	}
+	assert.deepEqual(said, ['1 outline matches.', 'No outlines match.', '2 outlines shown.']);
+	assert.equal(dialog.querySelectorAll('.clm-talk-outline-list p').length, 0, 'no new words in sight');
 
-	const searchInput = dialog.querySelector('input[type="search"]');
-	searchInput.focus();
-	searchInput.value = 'no-match-outline';
-	searchInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-	assert.equal(doc.activeElement, searchInput);
-
-	const emptyMsg = [...dialog.querySelectorAll('.clm-talk-outline-list p.clm-ops-message')].find((p) => p.textContent === 'No outlines match.');
-	assert.ok(emptyMsg && !emptyMsg.hidden, 'visible empty-state message shown when zero outlines match');
-
-	await sleep(FILTER_STATUS_DEBOUNCE_MS + 40);
-	assert.equal(statusNode.textContent, 'No outlines match.');
-
-	// Close modal while a timer is pending and ensure no late update happens.
-	searchInput.value = 'Survivor';
-	searchInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
-	const cancelBtn = [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Cancel');
-	cancelBtn.click();
-	await sleep(FILTER_STATUS_DEBOUNCE_MS + 40);
-	assert.equal(statusNode.textContent, 'No outlines match.');
+	type(dom, search, 'survivor');
+	await press('Cancel');
+	assert.equal(dialog.isConnected, false);
+	await pause(t);
+	assert.equal(said.length, 3);
+	assert.equal(status.textContent, '');
 });
 
-test('WordPress Admin Console Group Builder and Shepherding Last Visits announce filter updates politely', async (t) => {
-	// 1. Group Builder
-	const gbDom = setupGlobals(t, '<!doctype html><html><body><div id="clm-overseer-app"></div></body></html>');
-	gbDom.window.CLM_OVERSEER = {
+/** The WordPress console on one module, with answer(path) for what it reads. */
+async function openConsole(t, settings, answer) {
+	const dom = setupGlobals(t, '<!doctype html><html><body><div id="clm-overseer-app"></div></body></html>');
+	dom.window.setTimeout = (...args) => globalThis.setTimeout(...args);
+	dom.window.clearTimeout = (timer) => globalThis.clearTimeout(timer);
+	dom.window.CLM_OVERSEER = { restRoot: 'https://example.test/wp-json/clm/v1/', nonce: 'test-nonce', ...settings };
+	dom.window.fetch = async (url) => ({
+		ok: true,
+		status: 200,
+		headers: { get: (name) => (String(name).toLowerCase() === 'content-type' ? 'application/json' : null) },
+		json: async () => structuredClone(answer(String(url))),
+		text: async () => JSON.stringify(answer(String(url))),
+	});
+	// Without scripts of its own this window evaluates in Node's scope, where fetch is Node's.
+	const nodeFetch = globalThis.fetch;
+	globalThis.fetch = dom.window.fetch;
+	t.after(() => { globalThis.fetch = nodeFetch; });
+	dom.window.eval(ADMIN_APP_JS);
+	const mount = dom.window.document.querySelector('#clm-overseer-app');
+	return {
+		dom,
+		mount,
+		/** Presses a button as soon as the page has it, and waits for what it opens. */
+		press: async (name, opens) => {
+			const find = () => [...mount.querySelectorAll('button')].find((button) => name.test(button.textContent.trim()));
+			for (const there of [find, () => mount.querySelector(opens)]) {
+				for (let turn = 0; !there(); turn += 1) {
+					assert.ok(turn < 2000, `${name} or ${opens} never came`);
+					t.mock.timers.tick(0);
+					await settle();
+				}
+				if (there === find) find().click();
+			}
+		},
+	};
+}
+
+test('the group builder of the WordPress console says how many names match', async (t) => {
+	const { dom, mount, press } = await openConsole(t, {
 		module: 'groups',
-		restRoot: 'https://example.test/wp-json/clm/v1/',
-		nonce: 'test-nonce',
 		canManageGroups: true,
 		canManageGroupBuilder: true,
 		canManageParticipants: true,
 		caps: { clm_manage_groups: true, clm_manage_participants: true },
-	};
-	const prevFetch = globalThis.fetch;
-	t.after(() => { globalThis.fetch = prevFetch; });
-	gbDom.window.fetch = async (url) => {
-		const path = String(url);
-		const json = (data) => ({
-			ok: true,
-			status: 200,
-			headers: { get: (k) => (String(k).toLowerCase() === 'content-type' ? 'application/json' : null) },
-			json: async () => data,
-			text: async () => JSON.stringify(data),
-		});
+	}, (path) => {
 		if (path.includes('groups/builder')) {
-			return json({
+			return {
 				hasDraft: false,
 				version: 0,
 				groups: [{ id: 1, label: 'Group 1', active: true }],
 				participants: [
-					{ id: 101, firstName: 'Alex', lastName: 'Example', groupId: 1, active: true },
-					{ id: 102, firstName: 'Jordan', lastName: 'Sample', groupId: null, active: true },
+					{ id: 101, firstName: 'Alan', lastName: 'Elder', groupId: 1, active: true },
+					{ id: 102, firstName: 'Dora', lastName: 'Publisher', groupId: null, active: true },
 				],
 				assignments: { 101: 1, 102: null },
 				leadership: {},
 				retiredGroupIds: [],
 				conflicts: [],
-			});
+			};
 		}
-		if (path.includes('groups/participant-rosters')) return json({ participants: [] });
-		if (path.includes('groups?deleteChecks=1')) return json({ groups: [{ id: 1, label: 'Group 1', active: true }] });
-		return json({});
-	};
-	globalThis.fetch = gbDom.window.fetch;
-	gbDom.window.eval(ADMIN_APP_JS);
-	const gbMount = gbDom.window.document.querySelector('#clm-overseer-app');
-	for (let i = 0; i < 40; i += 1) {
-		const openBuilder = [...gbMount.querySelectorAll('button')].find((b) => /Group builder/i.test(b.textContent));
-		if (openBuilder) {
-			openBuilder.click();
-			break;
-		}
-		await sleep(15);
+		if (path.includes('groups/participant-rosters')) return { participants: [] };
+		if (path.includes('groups?deleteChecks=1')) return { groups: [{ id: 1, label: 'Group 1', active: true }] };
+		return {};
+	});
+	await press(/group builder/i, 'input[name="groupBuilderFilter"]');
+	const status = mount.querySelector('p.clm-sr-only[role="status"]');
+	assertHiddenStatus(status);
+	const said = heard(dom, status);
+	const filter = mount.querySelector('input[name="groupBuilderFilter"]');
+	filter.focus();
+	type(dom, filter, 'e');
+	for (const text of ['dora', 'zzz', '']) {
+		type(dom, filter, text);
+		await pause(t);
 	}
-	let gbFilter = null;
-	for (let i = 0; i < 40; i += 1) {
-		gbFilter = gbMount.querySelector('input[name="groupBuilderFilter"]');
-		if (gbFilter) break;
-		await sleep(15);
-	}
-	assert.ok(gbFilter, 'Group Builder filter input should render');
-	const gbStatus = gbMount.querySelector('p.clm-sr-only[role="status"]');
-	assertPoliteStatusNode(gbStatus, 'WP Admin Group Builder');
-
-	gbFilter.focus();
-	gbFilter.value = 'Alex';
-	gbFilter.dispatchEvent(new gbDom.window.Event('input', { bubbles: true }));
-	assert.equal(gbDom.window.document.activeElement, gbFilter);
-	await sleep(FILTER_STATUS_DEBOUNCE_MS + 40);
-	assert.equal(gbStatus.textContent, '1 participant matches.');
-
-	gbFilter.value = 'no-such-name';
-	gbFilter.dispatchEvent(new gbDom.window.Event('input', { bubbles: true }));
-	await sleep(FILTER_STATUS_DEBOUNCE_MS + 40);
-	assert.equal(gbStatus.textContent, 'No participants match.');
-
-	// 2. Shepherding Last Visits
-	const lvDom = setupGlobals(t, '<!doctype html><html><body><div id="clm-overseer-app"></div></body></html>');
-	lvDom.window.CLM_OVERSEER = {
-		module: 'shepherding',
-		restRoot: 'https://example.test/wp-json/clm/v1/',
-		nonce: 'test-nonce',
-		siteDate: '2027-01-15',
-		caps: { clm_manage_shepherding: true },
-	};
-	lvDom.window.fetch = async (url) => {
-		const path = String(url);
-		const json = (data) => ({
-			ok: true,
-			status: 200,
-			headers: { get: (k) => (String(k).toLowerCase() === 'content-type' ? 'application/json' : null) },
-			json: async () => data,
-			text: async () => JSON.stringify(data),
-		});
-		if (path.includes('overview')) {
-			return json(structuredClone(SHEPHERDING_OVERVIEW_FIXTURE.overview));
-		}
-		if (path.includes('shepherding')) {
-			return json({ calls: [], households: [], visitors: [], today: '2027-01-15' });
-		}
-		return json({});
-	};
-	globalThis.fetch = lvDom.window.fetch;
-	lvDom.window.eval(ADMIN_APP_JS);
-	const lvMount = lvDom.window.document.querySelector('#clm-overseer-app');
-	for (let i = 0; i < 40; i += 1) {
-		const tab = [...lvMount.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Last visits');
-		if (tab) {
-			tab.click();
-			break;
-		}
-		await sleep(15);
-	}
-	let lvSearch = null;
-	for (let i = 0; i < 40; i += 1) {
-		lvSearch = lvMount.querySelector('input[name="lastVisitsSearch"]');
-		if (lvSearch) break;
-		await sleep(15);
-	}
-	assert.ok(lvSearch, 'WP Admin Last Visits search input should render');
-	const lvStatusNodes = [...lvMount.querySelectorAll('p[role="status"]')];
-	assert.equal(lvStatusNodes.length, 2, 'visible due count + sr-only filter status');
-	const [lvCount, lvFilterStatus] = lvStatusNodes;
-	assertPoliteStatusNode(lvCount, 'WP Admin Last Visits count');
-	assertPoliteStatusNode(lvFilterStatus, 'WP Admin Last Visits filter status');
-
-	const everyoneBtn = [...lvMount.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Everyone');
-	everyoneBtn.click();
-	assert.match(lvFilterStatus.textContent, /publishers shown\.$/);
-
-	lvSearch.focus();
-	lvSearch.value = 'no-match-publisher';
-	lvSearch.dispatchEvent(new lvDom.window.Event('input', { bubbles: true }));
-	assert.equal(lvDom.window.document.activeElement, lvSearch);
-	await sleep(FILTER_STATUS_DEBOUNCE_MS + 40);
-	assert.equal(lvFilterStatus.textContent, 'No publishers match.');
+	assert.deepEqual(said, ['1 participant matches.', 'No participants match.', '2 participants shown.']);
+	assert.equal(dom.window.document.activeElement, filter);
 });
 
-test('Participant Web App and Administrator Web App outline and shepherding views wire createFilterStatusRegion and zero-match empty states', () => {
-	assert.match(PARTICIPANT_APP_MJS, /createFilterStatusRegion/);
-	assert.match(PARTICIPANT_APP_MJS, /const emptyState = element\("p", "clm-empty-state", "No outlines match\."\);/);
-	assert.match(PARTICIPANT_APP_MJS, /const shepherdingCallsFilterStatus = createFilterStatusRegion\(document\);/);
-	assert.match(PARTICIPANT_APP_MJS, /shepherdingCallsFilterStatus\.announceNow/);
-	assert.match(ADMIN_WEB_APP_MJS, /function makeFilterStatusRegion\(/);
-	assert.match(ADMIN_WEB_APP_MJS, /const emptyState = element\("p", "clm-empty-state", "No outlines match\."\);/);
-	assert.match(ADMIN_WEB_APP_MJS, /householdField\.clmCancelFilterStatus = \(\) => filterStatus\.cancel\(\);/);
+test('Last visits of the WordPress console: the count line says a group, the hidden line everything else', async (t) => {
+	const { dom, mount, press } = await openConsole(t, {
+		module: 'shepherding',
+		siteDate: '2027-01-15',
+		caps: { clm_manage_shepherding: true },
+	}, (path) => {
+		if (path.includes('overview')) return SHEPHERDING_OVERVIEW;
+		return path.includes('shepherding') ? { calls: [], households: [], visitors: [], today: '2027-01-15' } : {};
+	});
+	await press(/^Last visits$/, 'input[name="lastVisitsSearch"]');
+	const [count, status, ...more] = mount.querySelectorAll('p[role="status"]');
+	assert.equal(more.length, 0);
+	assertHiddenStatus(status);
+	const counted = heard(dom, count);
+	const said = heard(dom, status);
+	await press(/^Everyone$/, '#clm-last-visits');
+	await pause(t);
+	choose(dom, mount.querySelector('select[name="lastVisitsGroup"]'), '0');
+	await pause(t);
+	type(dom, mount.querySelector('input[name="lastVisitsSearch"]'), 'zzz');
+	await pause(t);
+	assert.deepEqual(said, ['4 publishers shown.', 'No publishers match.']);
+	assert.equal(counted.length, 1);
 });
