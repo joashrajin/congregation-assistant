@@ -5210,6 +5210,33 @@ html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm
   border-radius: 0.4rem;
 }
 
+/* Its room while it is read. */
+.clm-notice-preview--waiting div {
+  width: min(100%, calc(var(--clm-preview-width) * 1px), calc(90vh * var(--clm-preview-width) / var(--clm-preview-height)));
+  aspect-ratio: var(--clm-preview-width) / var(--clm-preview-height);
+  margin: 0 auto;
+}
+
+.clm-notice-attachment-row.clm-notice-file:has(> .clm-notice-preview--alone) {
+  display: grid;
+  grid-template-columns: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+
+.clm-notice-file:has(> .clm-notice-preview--alone) > * {
+  grid-area: 1 / 1;
+}
+
+.clm-notice-preview--alone ~ .clm-notice-attachment-name {
+  place-self: center;
+}
+
+.clm-notice-preview--alone ~ button {
+  place-self: end center;
+}
+
 /* A picture needs no words. The button that opens it lies over it, unseen until it has the focus, or says "Tap to open". */
 .clm-notice-file:has(> .clm-notice-attachment-name[hidden]) {
   min-height: 0;

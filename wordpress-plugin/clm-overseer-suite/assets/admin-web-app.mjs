@@ -4997,7 +4997,7 @@ export async function mountAdminShell(handover) {
 				element(
 					"p",
 					"clm-help",
-					"Keeps an encrypted copy of your Overview (your assignments, your group\u2019s meetings for field service and group visits), the schedule and the territory maps you download, for viewing offline. Shepherding visits, emergency information, field service reports, the directory, attendance and messages are never saved. Turning this off erases the copy and the maps."
+					"Keeps an encrypted copy of your Overview (your assignments, your group\u2019s meetings for field service and group visits), the schedule and the territory maps you download, for viewing offline. Shepherding visits, emergency information, field service reports, the directory and attendance are never saved, and of the notices only the files of the pinned one. Turning this off erases the copy and the maps."
 				)
 			);
 			const toggleRow = element("label", "clm-storage-toggle");
@@ -8518,6 +8518,9 @@ export async function mountAdminShell(handover) {
 
 	function keepTopNotices(notices) {
 		state.overviewNotices = notices;
+		offline?.keepOnlyPinnedFiles?.(notices).catch(() => {});
+		// Before the page is drawn with it.
+		for (const { route, file } of newerCoreFunction("pinnedNoticeFiles")?.(notices) ?? []) noticePreviews?.read(route, { ...file, name: file.fileName }).catch(() => {});
 		const opened = openedNoticesNow(state.overviewMarks.openedNotices, notices);
 		if (opened === state.overviewMarks.openedNotices) return;
 		state.overviewMarks.openedNotices = opened;
@@ -14080,8 +14083,13 @@ export async function mountAdminShell(handover) {
 		return button;
 	}
 
-	/** What notices show of their files, in memory only; null on a page that still holds an older ./core. */
-	const noticePreviews = newerCoreFunction("createNoticePreviews")?.({ fetchBytes: (route, file) => client.requestFile(route, file) }) ?? null;
+	/** What notices show of their files; null on a page that still holds an older ./core. The page saves those of the pinned one. */
+	const noticePreviews = newerCoreFunction("createNoticePreviews")?.({
+		fetchBytes: (route, file) => {
+			const fetchBytes = () => client.requestFile(route, file);
+			return offline?.readWithPinnedFiles ? offline.readWithPinnedFiles(route, file, fetchBytes) : fetchBytes();
+		},
+	}) ?? null;
 	/** The files on the Notice board, each row the same one while the board is drawn again: the pictures stay, and so does the place on the page. */
 	const boardFileRows = new Map();
 

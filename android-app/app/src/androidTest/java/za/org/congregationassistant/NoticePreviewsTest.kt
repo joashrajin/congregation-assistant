@@ -47,6 +47,7 @@ import za.org.congregationassistant.data.MobileBinaryHttpResponse
 import za.org.congregationassistant.data.MobileHttpRequest
 import za.org.congregationassistant.data.MobileHttpResponse
 import za.org.congregationassistant.data.MobileSession
+import za.org.congregationassistant.data.OfflineSnapshotStore
 import za.org.congregationassistant.notifications.CongregationMessageWorkScheduler
 import za.org.congregationassistant.notifications.NotificationPromptStore
 import za.org.congregationassistant.notifications.ParticipantNotificationCoordinator
@@ -73,6 +74,12 @@ class NoticePreviewsTest {
     @Volatile
     private var gate = CompletableDeferred(Unit)
     private var shown by mutableStateOf<AppViewModel?>(null)
+    /** Whether the notice is pinned, as WordPress says it now. */
+    @Volatile
+    private var pinned = false
+
+    @Volatile
+    private var answers = true
     private var reading = 0
     private var mostAtOnce = 0
 
@@ -87,6 +94,7 @@ class NoticePreviewsTest {
                 binaryTransport = { request ->
                     val file = Uri.parse(request.url).lastPathSegment.orEmpty()
                     asked += file
+                    if (!answers) throw java.net.UnknownHostException("No connection")
                     synchronized(files) { mostAtOnce = maxOf(mostAtOnce, ++reading) }
                     try {
                         gate.await()
@@ -107,6 +115,7 @@ class NoticePreviewsTest {
             shown = null
             store.clear()
         }
+        OfflineSnapshotStore(context).clear()
         context.getSharedPreferences(NotificationPromptStore.PREFERENCES_NAME, Context.MODE_PRIVATE)
             .edit().clear().commit()
         ParticipantNotificationCoordinator(context).clearForDisconnect()
@@ -161,6 +170,55 @@ class NoticePreviewsTest {
         assertTrue(viewModel.state.noticePreviews.isEmpty())
     }
 
+    @Test
+    fun thePinnedNoticesPicturesAreThereAsSoonAsTheAppOpensAgain_andGoWhenItIsUnpinned() {
+        pinned = true
+        showApp()
+        waitFor("the picture") { isShown("Picture 1") }
+        val kept = OfflineSnapshotStore(context)
+        waitFor("the files to be kept") { kept.pinnedFile(deviceId, "f-picture") != null && kept.pinnedFile(deviceId, "f-pdf") != null }
+        assertArrayEquals(files.getValue("f-picture").second, kept.pinnedFile(deviceId, "f-picture"))
+        waitFor("the saved notices") { kept.load(deviceId, OfflineSnapshotStore.Kind.MESSAGES) != null }
+        waitFor("the saved assignments") { kept.load(deviceId, OfflineSnapshotStore.Kind.ASSIGNMENTS) != null }
+
+        // The app starts again, and nothing answers.
+        asked.clear()
+        answers = false
+        val again = startAgain()
+        waitFor("the saved notices") { again.state.messages != null }
+        assertEquals("Together with the notice: the page does not move.", setOf("f-picture", "f-pdf"), again.state.noticePreviews.keys)
+        waitFor("the picture without a connection") { isShown("Picture 1") }
+
+        // With a connection they are not read again.
+        answers = true
+        asked.clear()
+        val online = startAgain()
+        waitFor("WordPress's notices") { online.state.messages != null && !online.state.messagesFromSavedCopy }
+        waitFor("the one that is not here to be asked for") { "f-gone" in asked }
+        composeRule.waitForIdle()
+        assertEquals("Only what never came.", setOf("f-gone"), asked.toSet())
+
+        pinned = false
+        startAgain()
+        waitFor("the files to go") { kept.pinnedFile(deviceId, "f-picture") == null && kept.pinnedFile(deviceId, "f-pdf") == null }
+
+        // And with the connection.
+        pinned = true
+        val last = startAgain()
+        waitFor("the files to be kept again") { kept.pinnedFile(deviceId, "f-picture") != null }
+        instrumentation.runOnMainSync { last.disconnect() }
+        waitFor("the connection to end") { last.state.session == null }
+        waitFor("the files to go with it") { kept.sizeBytes() == 0L }
+    }
+
+    private fun startAgain(): AppViewModel {
+        instrumentation.runOnMainSync {
+            shown = null
+            store.clear()
+        }
+        return startApp()
+    }
+
     private fun hasNotice() = composeRule.onAllNodesWithTag(overviewNoticeTag("n-1")).fetchSemanticsNodes().isNotEmpty()
 
     private fun isShown(picture: String) =
@@ -176,6 +234,10 @@ class NoticePreviewsTest {
 
     private fun showApp(): AppViewModel {
         composeRule.setContent { CongregationAssistantTheme { shown?.let { CongregationAssistantApp(it) } } }
+        return startApp()
+    }
+
+    private fun startApp(): AppViewModel {
         lateinit var viewModel: AppViewModel
         instrumentation.runOnMainSync {
             val factory = ViewModelProvider.AndroidViewModelFactory.getInstance(context.applicationContext as Application)
@@ -187,6 +249,7 @@ class NoticePreviewsTest {
     }
 
     private fun respond(request: MobileHttpRequest): MobileHttpResponse {
+        if (!answers) throw java.net.UnknownHostException("No connection")
         val uri = Uri.parse(request.url)
         val path = uri.path.orEmpty()
         return when {
@@ -217,13 +280,13 @@ class NoticePreviewsTest {
             .put("id", id).put("fileName", name).put("mimeType", type).put("byteSize", files[id]?.second?.size ?: 2_048)
         return JSONObject()
             .put("canSend", false)
-            .put("version", "0123456789abcdef".repeat(2))
+            .put("version", (if (pinned) "0123456789abcdef" else "fedcba9876543210").repeat(2))
             .put(
                 "messages",
                 JSONArray().put(
                     JSONObject()
                         .put("id", "n-1").put("title", "Hall cleaning").put("body", "Please see who cleans in January.")
-                        .put("category", "general").put("isPinned", false).put("isStanding", true)
+                        .put("category", "general").put("isPinned", pinned).put("isStanding", true)
                         .put("audienceType", "all").put("audienceLabel", "All publishers")
                         .put("authorName", "Sam Secretary").put("mine", false)
                         .put("createdAt", "2026-01-05 08:00:00").put("expiresAt", "2099-01-01 08:00:00")

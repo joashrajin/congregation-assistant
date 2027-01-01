@@ -71,6 +71,8 @@ import {
 	messagesStillShowing,
 	NOTICE_CATEGORY_LABELS,
 	createNoticePreviews,
+	noticeFileRoute,
+	pinnedNoticeFiles,
 	noticeFileLabels,
 	noticeFileOpener,
 	noticeFilesText,
@@ -518,7 +520,9 @@ if (root) {
 		},
 	});
 	// What open notices show of their files.
-	const noticePreviews = createNoticePreviews({ fetchBytes: (route, file) => readNoticeFileBytes(route, file) });
+	const noticePreviews = createNoticePreviews({
+		fetchBytes: (route, file) => readWithPinnedFiles(noticeProposalsDeviceId, route, file, () => readNoticeFileBytes(route, file)),
+	});
 	// Notices an elder sends for approval, above the others on the Notice board. In memory only,
 	// and for the connection they were written on (see holdNoticeProposalsFor).
 	const noticeProposals = createNoticeProposalsView({
@@ -1772,6 +1776,85 @@ if (root) {
 		}
 	}
 
+	/* The files of the pinned notice: saved with the copy and under its key, so that they are there when the app opens. */
+	const pinnedFilePrefix = "pinned-file:";
+	// Their routes in the newest answer with the notices; no other file is saved.
+	let pinnedFileRoutes = new Set();
+	// Those of them that were here when the saved copy was last shown.
+	let pinnedFilesHere = new Set();
+
+	/**
+	 * The newest notices are these: what is saved of another pinned one goes (it was unpinned, changed
+	 * or taken down, or it ended). WordPress never changes the content of a file, so the id in its
+	 * route says whether the saved one is still the right one. Answers the routes of those that are here.
+	 */
+	async function keepOnlyPinnedFiles(messages) {
+		const pinned = pinnedNoticeFiles(messages);
+		pinnedFileRoutes = new Set(pinned.map(({ route }) => route));
+		const keys = await listOfflineStoreKeys(offlineSnapshotStore).catch(() => []);
+		const here = new Set();
+		for (const key of keys) {
+			if (!String(key).startsWith(pinnedFilePrefix)) continue;
+			const route = key.slice(pinnedFilePrefix.length);
+			if (pinnedFileRoutes.has(route)) here.add(route);
+			else await deleteOfflineRecord(offlineSnapshotStore, key).catch(() => {});
+		}
+		return here;
+	}
+
+	async function loadPinnedFile(connection, route, file) {
+		if (!readKeepOfflineCopy() || !(connection?.storageKey instanceof CryptoKey)) return null;
+		const key = pinnedFilePrefix + route;
+		const record = await readOfflineRecord(offlineSnapshotStore, key).catch(() => null);
+		if (!record) return null;
+		try {
+			if (record.schema !== 1 || record.deviceId !== connection.deviceId || !isOfflineSnapshotFresh(record.savedAt)) throw new Error("Not of this connection, or too old.");
+			const bytes = await decryptOfflineBytes(connection.storageKey, offlineSnapshotAad(connection.deviceId, key), record.envelope);
+			if (bytes.length !== file.byteSize) throw new Error("Damaged offline file.");
+			return bytes;
+		} catch {
+			await deleteOfflineRecord(offlineSnapshotStore, key).catch(() => {});
+			return null;
+		}
+	}
+
+	async function savePinnedFile(connection, route, bytes) {
+		if (!(connection?.storageKey instanceof CryptoKey)) return;
+		const erasedAtStart = offlineSnapshotsErased;
+		const wanted = () => readKeepOfflineCopy() && offlineSnapshotsErased === erasedAtStart && pinnedFileRoutes.has(route);
+		const key = pinnedFilePrefix + route;
+		try {
+			if (!wanted()) return;
+			const envelope = await encryptOfflineBytes(connection.storageKey, offlineSnapshotAad(connection.deviceId, key), bytes);
+			if (!wanted()) return;
+			await writeOfflineRecord(offlineSnapshotStore, key, {
+				schema: 1,
+				deviceId: connection.deviceId,
+				savedAt: Date.now(),
+				byteSize: envelope.ciphertext.length + envelope.iv.length,
+				envelope,
+			});
+			// Erased, or not pinned any more, while this was being written.
+			if (!wanted()) await deleteOfflineRecord(offlineSnapshotStore, key).catch(() => {});
+		} catch {
+			// It is read from WordPress again the next time.
+		}
+	}
+
+	/** The bytes of a file of a notice: of the pinned one from this device, where it is saved once [fetchBytes] has read it. */
+	async function readWithPinnedFiles(deviceId, route, file, fetchBytes) {
+		if (!pinnedFileRoutes.has(route)) return fetchBytes();
+		const connection = await usableConnection().catch(() => null);
+		const mine = connection?.deviceId === deviceId ? connection : null;
+		const saved = await loadPinnedFile(mine, route, file);
+		if (saved) return saved;
+		const bytes = await fetchBytes();
+		// A copy: who asked wipes theirs.
+		const copy = bytes.slice();
+		savePinnedFile(mine, route, copy).finally(() => copy.fill(0));
+		return bytes;
+	}
+
 	async function clearOfflineSnapshots() {
 		offlineSnapshotsErased += 1;
 		snapshotDigestCache.clear();
@@ -1797,7 +1880,7 @@ if (root) {
 					settled = true;
 					reject(new Error("Offline storage stats could not be read."));
 				};
-				const kinds = [...offlineSnapshotKinds];
+				const kinds = [...offlineSnapshotKinds, ...[...pinnedFileRoutes].map((route) => pinnedFilePrefix + route)];
 				let remaining = kinds.length + 1;
 				const doneOne = () => {
 					remaining -= 1;
@@ -4356,15 +4439,21 @@ if (root) {
 		if (message.attachments.length === 0) return nodes;
 		const files = element("div", "clm-notice-attachments");
 		const offline = offlineSnapshotSavedAt !== null;
-		if (offline) files.append(element("p", "clm-help", "Files are not saved on this device. Reconnect to open them."));
+		const routes = message.attachments.map((file) => noticeFileRoute(message.id, file.id));
+		const here = routes.map((route) => !offline || pinnedFilesHere.has(route));
+		if (!here.every(Boolean)) {
+			files.append(element("p", "clm-help", here.some(Boolean)
+				? "Some files are not saved on this device. Reconnect to open them."
+				: "Files are not saved on this device. Reconnect to open them."));
+		}
 		const labels = noticeFileLabels(message.attachments);
 		message.attachments.forEach((file, index) => {
 			const label = labels[index];
-			const route = `messages/${encodeURIComponent(message.id)}/attachments/${encodeURIComponent(file.id)}`;
+			const route = routes[index];
 			files.append(noticeFileView(document, {
 				file,
 				label,
-				button: offline ? null : noticeFileButton(route, { ...file, label }, say, dialog, onResetReady),
+				button: !here[index] ? null : noticeFileButton(route, { ...file, label }, say, dialog, onResetReady),
 				readPreview: () => noticePreviews.read(route, file),
 			}));
 		});
@@ -5187,7 +5276,22 @@ if (root) {
 		messageReads += 1;
 		const read = messageReads;
 		return authenticatedJson("GET", "messages", { board: "1" }, null, deviceId, OFFLINE_READ_TIMEOUT_MS)
-			.then((raw) => ({ read, raw }), (error) => ({ read, raw: null, error }));
+			.then((raw) => {
+				if (read > messagesRead) readPinnedFiles(raw);
+				return { read, raw };
+			}, (error) => ({ read, raw: null, error }));
+	}
+
+	/** The pinned notice's files, as soon as its notice is known: the page is drawn only once the other answers are there too. */
+	function readPinnedFiles(raw) {
+		let notices;
+		try {
+			notices = parseCongregationMessages(raw);
+		} catch {
+			return;
+		}
+		keepOnlyPinnedFiles(notices).catch(() => {});
+		for (const { route, file } of pinnedNoticeFiles(notices)) noticePreviews.read(route, file).catch(() => {});
 	}
 
 	/**
@@ -7611,7 +7715,7 @@ if (root) {
 		const privacy = element("section", "clm-settings-card");
 		privacy.append(
 			element("h2", "clm-section-title", "Privacy on this device"),
-			element("p", "", "When enabled, an encrypted copy of your Overview, your notices, the congregation schedule and downloaded territory maps is saved on this device."),
+			element("p", "", "When enabled, an encrypted copy of your Overview, your notices with the files of the pinned one, the congregation schedule and downloaded territory maps is saved on this device."),
 			element("p", "", "Either way, this device remembers which notices you opened, and whether your report was still due or its reminder is hidden, until you disconnect. Everything else stays in memory."),
 			element("p", "clm-help", "Your connection tokens and offline snapshots are encrypted with non-exportable browser keys and erased when you disconnect. Browser storage is not the same as Android hardware-backed Keystore, so this participant web app has no administrator controls.")
 		);
@@ -11260,6 +11364,7 @@ if (root) {
 							} catch {
 								currentMessages = [];
 							}
+							pinnedFilesHere = readKeepOfflineCopy() ? await keepOnlyPinnedFiles(currentMessages) : new Set();
 							messagesKnown = false;
 							messagesFailed = false;
 							noticeProposals.take(null);
@@ -11526,6 +11631,8 @@ if (root) {
 					saveSnapshot: (kind, raw) => saveOfflineSnapshot(liveRecord, kind, raw),
 					loadSnapshot: (kind) => loadOfflineSnapshot(liveRecord, kind),
 					clearSnapshots: () => clearOfflineSnapshots(),
+					keepOnlyPinnedFiles,
+					readWithPinnedFiles: (route, file, fetchBytes) => readWithPinnedFiles(liveRecord.deviceId, route, file, fetchBytes),
 					// erasedAt is mapsErasedCount() as the caller read it when its run of saves began.
 					saveMap: (detail, jpegBytes, erasedAt) => saveOfflineMap(liveRecord, detail, jpegBytes, erasedAt),
 					refreshMapDetail: (detail, erasedAt) => refreshOfflineMapDetail(liveRecord, detail, erasedAt),

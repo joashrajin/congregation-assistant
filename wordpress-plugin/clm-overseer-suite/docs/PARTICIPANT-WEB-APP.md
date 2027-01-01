@@ -257,7 +257,12 @@ its arrow on a narrow phone), and **More** stays marked in the bar.
   Names are only for who adds or removes a file. A file over 2 MB, or one that
   can't be read or drawn, is a line that says what it is. They are read one at a
   time, once they are nearly on the screen, and the last six are held in memory
-  until the connection ends. A short one that is not opened yet shows whole, with
+  until the connection ends. Those of the pinned notice are read as soon as the
+  notices have come, before the page is drawn, and are saved encrypted with the
+  saved copy, so that the next start shows them at once and the saved copy has
+  them too (see PRIVACY-SECURITY.md for when they are deleted; the administrator
+  app saves them as well). While one is read, its place on the page is kept free:
+  WordPress says how large a picture is, and a PDF counts as an upright A4 page. A short one that is not opened yet shows whole, with
   **Mark as read**; one that was opened says "Read". A board that could not be loaded says so and offers
   **Try again**. A refresh and a tapped alert may ask for the notices at the
   same time: the ones asked for last count, whichever answer comes first.

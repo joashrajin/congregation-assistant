@@ -2528,12 +2528,15 @@ function parseMessageAttachments(rawAttachments) {
 		const createdAt = typeof raw.createdAt === "string" && CREDENTIAL_TIME_PATTERN.test(raw.createdAt)
 			? raw.createdAt
 			: "";
+		// How wide and high a picture is when it is drawn; WordPress does not know it of older ones.
+		const sized = [raw.width, raw.height].every((side) => Number.isInteger(side) && side > 0 && side <= 100000);
 		return Object.freeze({
 			id: raw.id,
 			fileName: messageText(raw.fileName, "attachment name", MESSAGE_ATTACHMENT_NAME_LIMIT, false),
 			mimeType,
 			byteSize: raw.byteSize,
 			createdAt,
+			...(sized ? { width: raw.width, height: raw.height } : {}),
 		});
 	}));
 }
@@ -2610,13 +2613,33 @@ export function noticeFileLabels(files) {
 	});
 }
 
+/** Whether the browser shows the file as a picture: for a PDF only Apple's do. */
+const isDrawn = (file) => !isPdf(file) || /^Apple/.test(globalThis.navigator?.vendor ?? "");
+
 /** The largest file that is read only to show it, and how many of those are kept: Android has the same limits. */
 const NOTICE_PREVIEW_BYTES = 2 * 1024 * 1024;
 const NOTICE_PREVIEWS_KEPT = 6;
 
+/** Where a file of a notice on the board is read. */
+export function noticeFileRoute(noticeId, fileId) {
+	return `messages/${encodeURIComponent(noticeId)}/attachments/${encodeURIComponent(fileId)}`;
+}
+
 /**
- * The files that open notices show, kept in memory only and never saved: the shell clears them when
- * the connection ends. They are read one after the other, because WordPress.com refuses many requests
+ * The files that the Overview shows as soon as the app opens, as { route, file }: those of the pinned
+ * notice that stands open there, where the browser draws them. They are the only ones that are saved
+ * on the device, and never one for the elders alone.
+ */
+export function pinnedNoticeFiles(messages) {
+	const pinned = messages.find(standsOpen);
+	return (pinned?.attachments ?? [])
+		.filter((file) => file.byteSize <= NOTICE_PREVIEW_BYTES && isDrawn(file))
+		.map((file) => ({ route: noticeFileRoute(pinned.id, file.id), file }));
+}
+
+/**
+ * The files that open notices show, kept in memory here: the shell clears them when the connection
+ * ends, and saves those of the pinned notice itself (pinnedNoticeFiles). They are read one after the other, because WordPress.com refuses many requests
  * at once. fetchBytes(route, file) reads one.
  */
 export function createNoticePreviews({ fetchBytes }) {
@@ -2698,6 +2721,19 @@ function whenNearlySeen(node, act) {
 	observer.observe(node);
 }
 
+/** The room a file takes once it is drawn, so that the page does not move then; null when nobody can tell. Nearly every PDF is an upright A4 page. */
+function previewRoom(doc, file) {
+	const [width, height] = isPdf(file) ? [794, 1123] : [file.width, file.height];
+	if (!width || !height) return null;
+	const room = overviewNode(doc, "div", "clm-notice-preview clm-notice-preview--waiting");
+	const box = overviewNode(doc, "div", "");
+	// As wide as the picture will be: never wider than it is, nor higher than the screen (see the stylesheet).
+	box.style.setProperty("--clm-preview-width", String(width));
+	box.style.setProperty("--clm-preview-height", String(height));
+	room.append(box);
+	return room;
+}
+
 /**
  * A file of a notice, for who reads it: the picture itself, or the first page of a PDF where the browser
  * can draw one (Apple's can), and until then, and for a large file, a row that says what it is. `button`
@@ -2709,8 +2745,11 @@ export function noticeFileView(doc, { file, label, button = null, readPreview = 
 	const name = overviewNode(doc, "span", "clm-notice-attachment-name");
 	name.append(overviewIcon(doc, isPdf(file) ? "document" : "picture"), overviewNode(doc, "span", "", `${label} (${fileSizeText(file.byteSize)})`));
 	row.append(name, ...[button, ...more].filter(Boolean));
-	const drawn = !isPdf(file) || /^Apple/.test(globalThis.navigator?.vendor ?? "");
-	if (button && readPreview && drawn && file.byteSize <= NOTICE_PREVIEW_BYTES) {
+	if (button && readPreview && isDrawn(file) && file.byteSize <= NOTICE_PREVIEW_BYTES) {
+		const room = previewRoom(doc, file);
+		if (room) row.prepend(room);
+		// A picture has no words under it once it is there, so until then they stand in its room.
+		if (room && !isPdf(file) && more.length === 0) room.classList.add("clm-notice-preview--alone");
 		whenNearlySeen(row, async () => {
 			try {
 				const blob = await readPreview();
@@ -2719,11 +2758,14 @@ export function noticeFileView(doc, { file, label, button = null, readPreview = 
 				const image = await previewImage(doc, blob, label);
 				const preview = overviewNode(doc, "div", "clm-notice-preview");
 				preview.append(image);
+				room?.remove();
 				row.prepend(preview);
 				// A picture says it all. A PDF can have more pages than the one that is shown.
 				name.hidden = !isPdf(file);
 			} catch {
 				// The row says what it is, and a tap says what is wrong with it.
+			} finally {
+				room?.remove();
 			}
 		});
 	}

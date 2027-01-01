@@ -246,9 +246,9 @@ for field service and group visits), the last schedule it loaded too, and any
 territory maps the person chooses to save, in IndexedDB for up to
 30 days, so they open without a connection. Turning that setting off,
 disconnecting, or a revoked connection erases the copy and the maps. The saved
-copy also has the notices of the notice board, except those for the elders and
-the files. Report
-details, notices for the elders, the files of notices, shepherding visits, the directory, attendance, and
+copy also has the notices of the notice board, except those for the elders, and
+of their files only those of the pinned notice, until it is no longer pinned. Report
+details, notices for the elders, the other files of notices, shepherding visits, the directory, attendance, and
 emergency information remain in browser memory and are not stored in
 IndexedDB, local storage, Cache Storage, or the service worker; the service
 worker saves only the data-empty app page, its scripts, stylesheet, and icons.
