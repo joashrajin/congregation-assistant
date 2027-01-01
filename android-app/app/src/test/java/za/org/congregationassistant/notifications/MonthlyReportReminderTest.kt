@@ -921,17 +921,14 @@ class MonthlyReportReminderTest {
         val read = viewModel.substringAfter("private suspend fun onAssignmentsRead(").substringBefore("\n    }\n")
         assertTrue(read.contains("val reportReminderSwitchedOn = notificationCoordinator.applyMonthlyReportDefault(resolvedAccessState)"))
         assertTrue(read.contains("storedOn = notificationCoordinator::monthlyReportReminderStoredOn"))
-        // A change is stored over what is stored now, never over the screen's copy.
-        val save = viewModel.substringAfter("private suspend fun saveReminderSettings(").substringBefore("\n    }\n")
-        assertTrue(save.contains("notificationCoordinator.currentSettings(resolvedAccessState).withReminderChoices("))
         // Before the other starting reminders, which return early when none is due.
         assertTrue(
             read.indexOf("applyMonthlyReportDefault(resolvedAccessState)") <
                 read.indexOf("if (!defaultsDue) return"),
         )
         // Both full loads hand the reports they read to the reminder, after the switch-on.
-        assertEquals(2, Regex("""\n\s+syncReportReminderAfterLoad\(selfReportsResult,\s*credentialAccessState\)\n""").findAll(viewModel).count())
+        assertEquals(2, Regex("""\n\s+syncReportReminderAfterLoad\(current\.deviceId, selfReportsResult,""").findAll(viewModel).count())
         val sync = viewModel.substringAfter("private suspend fun syncReportReminderAfterLoad(").substringBefore("\n    }\n")
-        assertTrue(sync.contains("notificationCoordinator.syncReportReminderOverview(overview, credentialAccessState)"))
+        assertTrue(sync.contains("notificationCoordinator.syncReportReminderOverview(overview, credentialAccessState, loadedFor = deviceId)"))
     }
 }

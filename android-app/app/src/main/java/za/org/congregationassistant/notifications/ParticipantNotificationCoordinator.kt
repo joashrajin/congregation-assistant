@@ -288,16 +288,35 @@ internal class ParticipantNotificationCoordinator internal constructor(
     fun updateSettings(
         settings: ParticipantNotificationSettings,
         credentialAccessState: BackgroundCredentialAccessState? = null,
+    ): NotificationSettingsUpdateResult =
+        storeSettings(settings, resolveCredentialAccessState(credentialAccessState)) { settings }
+
+    /**
+     * Changes only what [change] changes of the stored settings. It is applied again to what is
+     * stored at the moment of writing: a load or a background check can switch the report
+     * reminder on between the read and the write, and that must not be stored as switched off.
+     */
+    fun changeSettings(
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+        change: (ParticipantNotificationSettings) -> ParticipantNotificationSettings,
     ): NotificationSettingsUpdateResult {
         val resolvedAccessState = resolveCredentialAccessState(credentialAccessState)
-        if (settings.enabled && requiresSecureRepair(resolvedAccessState)) {
+        return storeSettings(change(currentSettings(resolvedAccessState)), resolvedAccessState, change)
+    }
+
+    private fun storeSettings(
+        asked: ParticipantNotificationSettings,
+        resolvedAccessState: BackgroundCredentialAccessState,
+        change: (ParticipantNotificationSettings) -> ParticipantNotificationSettings,
+    ): NotificationSettingsUpdateResult {
+        if (asked.enabled && requiresSecureRepair(resolvedAccessState)) {
             synchronized(ParticipantNotificationStateLock.monitor) {
                 preferences.clearAll()
                 cancelAllPostedNotifications()
             }
             return NotificationSettingsUpdateResult.REPAIR_REQUIRED
         }
-        if (settings.enabled && !bindCurrentParticipantSession(resolvedAccessState)) {
+        if (asked.enabled && !bindCurrentParticipantSession(resolvedAccessState)) {
             synchronized(ParticipantNotificationStateLock.monitor) {
                 cancelAllPostedNotifications()
             }
@@ -305,6 +324,7 @@ internal class ParticipantNotificationCoordinator internal constructor(
         }
         val updateState = synchronized(ParticipantNotificationStateLock.monitor) {
             val previousSettings = preferences.settings()
+            val settings = change(previousSettings)
             val previouslyAssignmentEnabled = previousSettings.assignmentRemindersEnabled
             val previousDeliveryWasCombined = preferences.lastDeliveryWasCombined()
             if (!preferences.updateSettings(settings)) {
@@ -315,7 +335,8 @@ internal class ParticipantNotificationCoordinator internal constructor(
             if (!settings.monthlyReportEnabled) {
                 cancelMonthlyReportPostedNotification()
             }
-            Pair(
+            Triple(
+                settings,
                 !previouslyAssignmentEnabled && settings.assignmentRemindersEnabled,
                 preferences.workGeneration(),
             )
@@ -323,7 +344,7 @@ internal class ParticipantNotificationCoordinator internal constructor(
         if (updateState == null) {
             return NotificationSettingsUpdateResult.PREFERENCES_UNAVAILABLE
         }
-        val (activationRequired, activationGeneration) = updateState
+        val (settings, activationRequired, activationGeneration) = updateState
         if (activationRequired) {
             // A generation-scoped chain starts independently of stale work,
             // whose prerequisite/delay state cannot postpone this activation.
@@ -347,15 +368,18 @@ internal class ParticipantNotificationCoordinator internal constructor(
      * Re-checks current assignments in background. The Worker enforces the
      * configured reminder window and delivery digest, so a foreground refresh
      * cannot produce an out-of-hours or duplicate alert. [justLoaded], the
-     * assignments the app has just fetched, saves that check a request.
+     * assignments the app has just fetched, saves that check a request. Nothing is done when
+     * the phone is no longer on the connection they were [loadedFor].
      */
     fun refreshNow(
         justLoaded: LoadedOwnAssignments? = null,
         credentialAccessState: BackgroundCredentialAccessState? = null,
+        loadedFor: String? = null,
     ) {
         val resolvedAccessState = resolveCredentialAccessState(credentialAccessState)
         if (requiresSecureRepair(resolvedAccessState)) return
         val session = currentSessionProvider()
+        if (loadedFor != null && session?.deviceId != loadedFor) return
         if (
             justLoaded != null &&
             session != null &&
@@ -386,10 +410,12 @@ internal class ParticipantNotificationCoordinator internal constructor(
     fun syncReportReminderOverview(
         overview: SelfReportOverview,
         credentialAccessState: BackgroundCredentialAccessState? = null,
+        loadedFor: String? = null,
     ) {
         val resolvedAccessState = resolveCredentialAccessState(credentialAccessState)
         if (requiresSecureRepair(resolvedAccessState)) return
         val session = currentSessionProvider() ?: return
+        if (loadedFor != null && session.deviceId != loadedFor) return
         if (!ParticipantNotificationContract.canReceiveReminders(session)) return
         val now = ZonedDateTime.now()
         val reschedule = synchronized(ParticipantNotificationStateLock.monitor) {

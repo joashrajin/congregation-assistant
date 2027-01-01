@@ -27,7 +27,6 @@ internal enum class ViewModelJobSlot(
     FIELD_SERVICE_MEETINGS_PDF,
     ADMIN_OVERVIEW,
     REMINDER_STATE_REFRESH,
-    REMINDER_SETTINGS_UPDATE,
     ADMIN_CREDENTIAL_ACCESS_REFRESH(cancelOnAdminLock = false),
 }
 

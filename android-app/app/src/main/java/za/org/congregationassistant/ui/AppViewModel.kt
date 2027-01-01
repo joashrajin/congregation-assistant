@@ -214,7 +214,6 @@ import za.org.congregationassistant.notifications.ParticipantNotificationCoordin
 import za.org.congregationassistant.notifications.push.GooglePush
 import za.org.congregationassistant.notifications.push.PushStore
 import za.org.congregationassistant.notifications.push.PushSync
-import za.org.congregationassistant.notifications.ParticipantNotificationSettings
 import za.org.congregationassistant.notifications.ScheduleItemLink
 import za.org.congregationassistant.notifications.withReminderChoices
 import za.org.congregationassistant.ui.screens.MeetingSlotPrimaryAction
@@ -940,20 +939,33 @@ data class ParticipantReminderUiState(
 )
 
 /**
- * The switches and time as they are stored, for the moment a change is being saved.
- * Only what is stored is shown: this copy can be older than a background check's change.
+ * Which reminder switches the screen shows, now that they are read and saved off the main thread:
+ * an answer read before a later read or a save was shown does not bring old switches back, and none
+ * ends a save under way. Used on the main thread only.
  */
-internal fun ParticipantReminderUiState.showing(
-    stored: ParticipantNotificationSettings,
-): ParticipantReminderUiState = copy(
-    sevenDaysBeforeEnabled = stored.sevenDaysBeforeEnabled,
-    oneDayBeforeEnabled = stored.oneDayBeforeEnabled,
-    dailyEnabled = stored.dailyEnabled,
-    weeklyEnabled = stored.weeklyEnabled,
-    monthlyReportEnabled = stored.monthlyReportEnabled,
-    reminderHour = stored.reminderHour,
-    reminderMinute = stored.reminderMinute,
-)
+internal class ReminderReadOrder {
+    private val reads = ScheduleReadOrder()
+
+    /** Before the stored switches are read. */
+    fun send(): Long = reads.send()
+
+    /** A save is shown: every read sent before is older. */
+    fun saved() = reads.show(reads.send())
+
+    /** [reportedSupport] is what a load just learned from WordPress, which counts either way. */
+    fun shownAfter(
+        ticket: Long,
+        shown: ParticipantReminderUiState,
+        read: ParticipantReminderUiState,
+        reportedSupport: Boolean? = null,
+    ): ParticipantReminderUiState {
+        if (shown.updating || reads.isOlder(ticket)) {
+            return shown.copy(exactLeadTimesSupported = reportedSupport ?: shown.exactLeadTimesSupported)
+        }
+        reads.show(ticket)
+        return read
+    }
+}
 
 /**
  * Whether the reminder switches on screen must be read again after a load: the report
@@ -4084,6 +4096,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Which read of the schedule is shown, so an older answer does not take its place. */
     private val scheduleReads = ScheduleReadOrder()
+    private val reminderReads = ReminderReadOrder()
 
     /**
      * The group's month was asked for while a read of it, a save or a full load was under way:
@@ -7715,7 +7728,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (answerArrivedTooLate(session)) return
         state = state.copy(ownAssignments = state.schedule?.let { read.withScheduleContext(it) } ?: read)
         withContext(Dispatchers.IO) {
-            notificationCoordinator.refreshNow(loadedOwnAssignments(read, from, to))
+            notificationCoordinator.refreshNow(loadedOwnAssignments(read, from, to), loadedFor = session.deviceId)
         }
     }
 
@@ -8724,12 +8737,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * ([onAssignmentsRead]), which plans the reminder's first check.
      */
     private suspend fun syncReportReminderAfterLoad(
+        deviceId: String,
         result: Result<SelfReportOverview>?,
         credentialAccessState: BackgroundCredentialAccessState? = null,
     ) {
         val overview = result?.getOrNull() ?: return
         withContext(Dispatchers.IO) {
-            notificationCoordinator.syncReportReminderOverview(overview, credentialAccessState)
+            notificationCoordinator.syncReportReminderOverview(overview, credentialAccessState, loadedFor = deviceId)
         }
     }
 
@@ -10437,7 +10451,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             )
             result.getOrNull()?.let { overview ->
                 withContext(Dispatchers.IO) {
-                    notificationCoordinator.syncReportReminderOverview(overview)
+                    notificationCoordinator.syncReportReminderOverview(overview, loadedFor = session.deviceId)
                 }
             }
         }
@@ -10472,7 +10486,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             )
             result.getOrNull()?.let { overview ->
                 withContext(Dispatchers.IO) {
-                    notificationCoordinator.syncReportReminderOverview(overview)
+                    notificationCoordinator.syncReportReminderOverview(overview, loadedFor = session.deviceId)
                 }
             }
             // The sender's own report, or one sent for his family, is in the group's month too, on
@@ -11038,38 +11052,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             lastObservedNotificationPermission = notificationCoordinator.permissionState()
             val expectedDeviceId = state.session?.deviceId
             val exactLeadTimesSupported = state.reminders.exactLeadTimesSupported
-            jobs.replace(ViewModelJobSlot.REMINDER_STATE_REFRESH, viewModelScope.launch {
-                val (session, result, reminders) = withContext(Dispatchers.IO) {
+            val ticket = reminderReads.send()
+            viewModelScope.launch {
+                // Never cancelled: this plans the checks Android has just allowed, and the return
+                // to the app that follows its dialog reads the switches again at once.
+                val (session, result, reminders) = withContext(NonCancellable + Dispatchers.IO) {
                     val activeSession = api.currentSession()
-                    val accessState = if (activeSession != null) {
-                        api.backgroundCredentialAccessState()
-                    } else {
-                        null
-                    }
+                    val accessState = activeSession?.let { api.backgroundCredentialAccessState() }
                     val updateResult = notificationCoordinator.onNotificationPermissionChanged(accessState)
-                    val refreshedReminders = if (activeSession == null) {
-                        ParticipantReminderUiState()
-                    } else {
+                    val refreshedReminders = activeSession?.let {
                         currentReminderUiState(
-                            session = activeSession,
+                            session = it,
                             exactLeadTimesSupported = exactLeadTimesSupported,
                             credentialAccessState = accessState,
                         )
-                    }
+                    } ?: ParticipantReminderUiState()
                     Triple(activeSession, updateResult, refreshedReminders)
                 }
-                if (expectedDeviceId != null && state.session?.deviceId != expectedDeviceId) return@launch
-                if (session != null && state.session?.deviceId != session.deviceId) return@launch
+                if (state.session?.deviceId != expectedDeviceId) return@launch
+                if (session != null && session.deviceId != expectedDeviceId) return@launch
                 val failure = reminderSettingsError(result)
-                val nextReminders = if (state.reminders.updating) state.reminders else reminders
-                if (state.reminders != nextReminders || failure != null) {
-                    state = state.copy(
-                        reminders = nextReminders,
-                        error = failure ?: state.error,
-                        notice = if (failure != null) null else state.notice,
-                    )
-                }
-            })
+                state = state.copy(
+                    reminders = reminderReads.shownAfter(ticket, state.reminders, reminders),
+                    error = failure ?: state.error,
+                    notice = state.notice.takeIf { failure == null },
+                )
+            }
         }
         refreshNotificationAccess()
     }
@@ -11131,14 +11139,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (request.connectionAsk && granted) {
             if (assignmentsReadFor != null && assignmentsReadFor == state.session?.deviceId) {
                 // The app comes back from Android's dialog next; a reload then keeps the notice.
-                jobs.replace(ViewModelJobSlot.REMINDER_SETTINGS_UPDATE, viewModelScope.launch {
-                    if (turnOnReminderDefaults()) {
-                        keepNoticeOnResume = true
-                    }
-                })
+                keepNoticeOnResume = true
+                viewModelScope.launch { turnOnReminderDefaults() }
             } else {
                 // The first load didn't read the assignments: the next load that does turns them on.
-                viewModelScope.launch(Dispatchers.IO) {
+                viewModelScope.launch(NonCancellable + Dispatchers.IO) {
                     notificationCoordinator.setReminderDefaultsDue(true)
                 }
             }
@@ -11229,21 +11234,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 shownOn = shownMonthlyReportOn,
                 storedOn = notificationCoordinator::monthlyReportReminderStoredOn,
             )
-            val due = notificationCoordinator.reminderDefaultsDue(resolvedAccessState)
-            if (due) {
-                notificationCoordinator.setReminderDefaultsDue(false, resolvedAccessState)
-            }
-            Triple(resolvedAccessState, reread, due)
+            Triple(resolvedAccessState, reread, notificationCoordinator.reminderDefaultsDue(resolvedAccessState))
         }
         if (state.session?.deviceId != deviceId) return
+        scheduleInboxCheck()
         if (needsReading) {
             refreshReminderStateNow(accessState)
         }
-        scheduleInboxCheck()
         if (!defaultsDue) return
         refreshNotificationAccess()
         if (state.notificationAccess.status == NotificationAccess.ALLOWED) {
             turnOnReminderDefaults(accessState)
+        }
+        // Last: if the app is ended before they are on, the next load still turns them on.
+        if (state.session?.deviceId != deviceId) return
+        withContext(Dispatchers.IO) {
+            notificationCoordinator.setReminderDefaultsDue(false, accessState)
         }
     }
 
@@ -12427,6 +12433,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val territoryServantResult = territoryServantRequest?.await()
                     val personalTerritoriesResult = personalTerritoriesRequest?.await()
                     val selfReportsResult = selfReportsRequest?.await()
+                    val remindersRead = readRemindersForLoad(session.deviceId, assignmentsResult)
                     val current = api.currentSession()
                     if (current == null) {
                         disposeTerritoryDetail(cancelRequest = true)
@@ -12608,21 +12615,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         canManageFamilies = emergencyAfterLoad?.canManageEmergency == true,
                     )
                     val nextProfile = loadedProfile ?: state.profile
-                    val reminderExactLeadTimesSupported = when {
-                        assignmentsResult?.isSuccess == true ->
-                            assignmentsResult.getOrNull()?.overview != null
-                        else -> state.reminders.exactLeadTimesSupported
-                    }
-                    val (credentialAccessState, refreshedReminders) = withContext(Dispatchers.IO) {
-                        val accessState = api.backgroundCredentialAccessState()
-                        val reminders = currentReminderUiState(
-                            session = current,
-                            exactLeadTimesSupported = reminderExactLeadTimesSupported,
-                            credentialAccessState = accessState,
-                        )
-                        accessState to reminders
-                    }
-                    if (state.session?.deviceId != current.deviceId) return@coroutineScope
                     state = state.withAttendanceFor(
                         administrator = current.mode == DeviceMode.ADMIN,
                         scopes = effectiveScopes,
@@ -12754,7 +12746,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         ),
                         adminDataFresh = profileResult.isSuccess &&
                             (scheduleLoaded || (olderSchedule && state.adminDataFresh)),
-                        reminders = refreshedReminders,
+                        reminders = remindersShownAfterLoad(remindersRead),
                     ).withFullLoadFieldService(
                         allowed = fieldServicePermitted && !fieldServiceAuthorizationLost,
                         answer = fieldServiceResult,
@@ -12801,14 +12793,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     if (state.pioneerSummaryReadAfterLoad(scheduleOnly, pioneerSummaryAnswers.awaiting)) loadPioneerHoursSummary()
                     forgetSavedCopiesNotPermitted(schedulePermitted, assignmentsPermitted)
                     if (assignmentsPermitted && assignmentsResult?.isSuccess == true && !olderAssignments) {
-                        onAssignmentsRead(current.deviceId, credentialAccessState)
+                        onAssignmentsRead(current.deviceId, remindersRead?.accessState)
                         val loadedAssignments = loadedOwnAssignments(assignmentsResult.getOrNull(), from, to)
                         withContext(Dispatchers.IO) {
-                            notificationCoordinator.refreshNow(loadedAssignments, credentialAccessState)
+                            notificationCoordinator.refreshNow(loadedAssignments, remindersRead?.accessState, current.deviceId)
                         }
                     }
                     if (shiftsChanged && assignmentsPermitted) viewModelScope.launch { rereadOwnAssignments(session) }
-                    syncReportReminderAfterLoad(selfReportsResult, credentialAccessState)
+                    syncReportReminderAfterLoad(current.deviceId, selfReportsResult, remindersRead?.accessState)
+                    if (state.session?.deviceId != current.deviceId) return@coroutineScope
                     if (!scheduleOnly) {
                         syncOfflineMaps(
                             deviceId = current.deviceId,
@@ -13143,6 +13136,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val personalTerritoriesResult = personalTerritoriesRequest?.await()
         val hallDutiesResult = hallDutiesRequest.await()
         val selfReportsResult = selfReportsRequest?.await()
+        val remindersRead = readRemindersForLoad(deviceId, assignmentsResult)
         val current = api.currentSession()
         if (current == null) {
             clearConnectionLocalData()
@@ -13231,21 +13225,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             canReadNotices = messagesResult.isSuccess ||
                 state.copy(noticesMissing = noticesMissing).canReadNotices(participantScopes),
         )
-        val reminderExactLeadTimesSupported = when {
-            assignmentsResult?.isSuccess == true ->
-                loadedAssignments?.overview != null
-            else -> state.reminders.exactLeadTimesSupported
-        }
-        val (credentialAccessState, refreshedReminders) = withContext(Dispatchers.IO) {
-            val accessState = api.backgroundCredentialAccessState()
-            val reminders = currentReminderUiState(
-                session = current,
-                exactLeadTimesSupported = reminderExactLeadTimesSupported,
-                credentialAccessState = accessState,
-            )
-            accessState to reminders
-        }
-        if (state.session?.deviceId != current.deviceId) return@coroutineScope
         state = state.withAttendanceFor(
             administrator = current.mode == DeviceMode.ADMIN,
             scopes = participantScopes,
@@ -13323,7 +13302,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 loaded = assignmentsResult?.isSuccess == true,
             ),
             adminDataFresh = false,
-            reminders = refreshedReminders,
+            reminders = remindersShownAfterLoad(remindersRead),
         ).withFullLoadFieldService(allowed = groupReportsAllowed, answer = null, picked = null)
             .withNumbersRead(
                 *numbersLoaded(
@@ -13343,14 +13322,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         messagesResult.getOrNull()?.let { showMessages(current.deviceId, it, sent) }
         inboxResult?.getOrNull()?.let { showInbox(current.deviceId, it, inboxTicket) }
         if (assignmentsResult?.isSuccess == true && !olderAssignments) {
-            onAssignmentsRead(current.deviceId, credentialAccessState)
+            onAssignmentsRead(current.deviceId, remindersRead?.accessState)
             val loadedOwn = loadedOwnAssignments(assignmentsResult.getOrNull(), from, to)
             withContext(Dispatchers.IO) {
-                notificationCoordinator.refreshNow(loadedOwn, credentialAccessState)
+                notificationCoordinator.refreshNow(loadedOwn, remindersRead?.accessState, current.deviceId)
             }
         }
         if (shiftsChanged && includeOwnAssignments) viewModelScope.launch { rereadOwnAssignments(current) }
-        syncReportReminderAfterLoad(selfReportsResult, credentialAccessState)
+        syncReportReminderAfterLoad(current.deviceId, selfReportsResult, remindersRead?.accessState)
+        if (state.session?.deviceId != current.deviceId) return@coroutineScope
         // A full reload (back to the app, say) brings an open Shepherding page up to date too.
         if (!scheduleOnly && state.tab == AppTab.SHEPHERDING && state.canManageShepherding()) refreshShepherding()
         if (!scheduleOnly && state.tab == AppTab.PUBLIC_WITNESSING) refreshPublicWitnessing()
@@ -13364,6 +13344,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         groupMonthRefusedBeforeLoad = false
         groupMonthReadPending = !refusedBefore && (groupMonthReadPending || state.groupMonthWantedOnPage())
     }
+
+    /** The reminder switches a load read, and the answer about the keys the rest of that load goes by. */
+    private class RemindersRead(
+        val ticket: Long,
+        val reportedSupport: Boolean?,
+        val reminders: ParticipantReminderUiState,
+        val accessState: BackgroundCredentialAccessState,
+    )
+
+    /**
+     * Read before a load looks at what is shown now: once it has, it goes on to fill the screens
+     * without a wait, so nothing changed meanwhile is overwritten and no emptied screen refilled.
+     * Null when the phone is not on [deviceId] any more.
+     */
+    private suspend fun readRemindersForLoad(
+        deviceId: String,
+        assignments: Result<OwnAssignments>?,
+    ): RemindersRead? {
+        val reportedSupport = assignments?.getOrNull()?.let { it.overview != null }
+        val support = reportedSupport ?: state.reminders.exactLeadTimesSupported
+        val ticket = reminderReads.send()
+        return withContext(Dispatchers.IO) {
+            val session = api.currentSession()?.takeIf { it.deviceId == deviceId } ?: return@withContext null
+            val accessState = api.backgroundCredentialAccessState()
+            RemindersRead(ticket, reportedSupport, currentReminderUiState(session, support, accessState), accessState)
+        }
+    }
+
+    private fun remindersShownAfterLoad(read: RemindersRead?): ParticipantReminderUiState =
+        if (read == null) {
+            state.reminders
+        } else {
+            reminderReads.shownAfter(read.ticket, state.reminders, read.reminders, read.reportedSupport)
+        }
 
     /** The territory servant's tools from a full load that started at [startedAt]: see [territoryServantAfterLoad]. */
     private fun loadedTerritoryServant(
@@ -13590,7 +13604,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val currentUi = state.reminders
         if (!currentUi.available || currentUi.reconnectRequired || currentUi.updating) return
-        jobs.replace(ViewModelJobSlot.REMINDER_SETTINGS_UPDATE, viewModelScope.launch {
+        viewModelScope.launch {
             saveReminderSettings(
                 sevenDaysBeforeEnabled = sevenDaysBeforeEnabled,
                 oneDayBeforeEnabled = oneDayBeforeEnabled,
@@ -13601,7 +13615,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 reminderMinute = reminderMinute,
                 keepBanners = keepBanners,
             )
-        })
+        }
     }
 
     private suspend fun saveReminderSettings(
@@ -13643,13 +13657,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             reminderHour = reminderHour ?: currentUi.reminderHour,
             reminderMinute = reminderMinute ?: currentUi.reminderMinute,
         )
-        jobs.cancel(ViewModelJobSlot.REMINDER_STATE_REFRESH)
         state = if (keepBanners) {
             state.copy(reminders = requested.copy(updating = true))
         } else {
             state.copy(reminders = requested.copy(updating = true), error = null, notice = null)
         }
-        val outcome = withContext(Dispatchers.IO) {
+        // Never cancelled: a switch the person has flipped is stored even if the app closes at once.
+        val outcome = withContext(NonCancellable + Dispatchers.IO) {
             val session = api.currentSession()
             if (session == null || !ParticipantNotificationContract.canReceiveReminders(session)) {
                 notificationCoordinator.clearForDisconnect()
@@ -13660,16 +13674,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             // reminder on since the screen's copy was read. Only the switches this call
             // names are changed, so a switch the person did not touch is never stored
             // from an old copy.
-            val settings = notificationCoordinator.currentSettings(resolvedAccessState).withReminderChoices(
-                sevenDaysBeforeEnabled = sevenDaysBeforeEnabled,
-                oneDayBeforeEnabled = oneDayBeforeEnabled,
-                dailyEnabled = dailyEnabled,
-                weeklyEnabled = weeklyEnabled,
-                monthlyReportEnabled = monthlyReportEnabled,
-                reminderHour = reminderHour,
-                reminderMinute = reminderMinute,
-            )
-            val result = notificationCoordinator.updateSettings(settings, resolvedAccessState)
+            val result = notificationCoordinator.changeSettings(resolvedAccessState) { stored ->
+                stored.withReminderChoices(
+                    sevenDaysBeforeEnabled = sevenDaysBeforeEnabled,
+                    oneDayBeforeEnabled = oneDayBeforeEnabled,
+                    dailyEnabled = dailyEnabled,
+                    weeklyEnabled = weeklyEnabled,
+                    monthlyReportEnabled = monthlyReportEnabled,
+                    reminderHour = reminderHour,
+                    reminderMinute = reminderMinute,
+                )
+            }
             val updatedReminders = currentReminderUiState(
                 session = session,
                 exactLeadTimesSupported = currentUi.exactLeadTimesSupported,
@@ -13687,6 +13702,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (state.session?.deviceId != session.deviceId) return false
         syncPush()
         val failure = reminderSettingsError(result)
+        reminderReads.saved()
         state = state.copy(
             reminders = updatedReminders,
             error = if (keepBanners) state.error ?: failure else failure,
@@ -13705,6 +13721,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     ): BackgroundCredentialAccessState? {
         val expectedDeviceId = state.session?.deviceId
         val exactLeadTimesSupported = state.reminders.exactLeadTimesSupported
+        val ticket = reminderReads.send()
         val (session, resolvedAccessState, reminders) = withContext(Dispatchers.IO) {
             val activeSession = api.currentSession()
             if (activeSession == null) {
@@ -13726,9 +13743,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return null
         }
         if (state.session?.deviceId != session.deviceId) return resolvedAccessState
-        if (!state.reminders.updating && state.reminders != reminders) {
-            state = state.copy(reminders = reminders)
-        }
+        val next = reminderReads.shownAfter(ticket, state.reminders, reminders)
+        if (state.reminders != next) state = state.copy(reminders = next)
         return resolvedAccessState
     }
 

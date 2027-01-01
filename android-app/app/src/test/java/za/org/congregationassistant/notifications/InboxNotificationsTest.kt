@@ -764,7 +764,7 @@ class InboxNotificationsTest {
         val read = viewModel.substringAfter("private suspend fun onAssignmentsRead(").substringBefore("\n    }\n")
         assertTrue(read.contains("scheduleInboxCheck()"))
         assertTrue(read.indexOf("scheduleInboxCheck()") < read.indexOf("if (!defaultsDue) return"))
-        assertEquals(2, Regex("""onAssignmentsRead\(current\.deviceId,\s*credentialAccessState\)""").findAll(viewModel).count())
+        assertEquals(2, Regex("""onAssignmentsRead\(current\.deviceId,""").findAll(viewModel).count())
         val schedule = viewModel.substringAfter("private fun scheduleInboxCheck() {").substringBefore("\n    }\n")
         assertTrue(schedule.contains("InboxNotificationWorkScheduler.schedule(app)"))
         assertTrue(schedule.contains("InboxNotificationWorkScheduler.catchUpAfterUnlock(app)"))

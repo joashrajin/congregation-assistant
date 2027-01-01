@@ -3,18 +3,12 @@ package za.org.congregationassistant.notifications
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
-import java.nio.file.Files
-import java.nio.file.Path
 import java.security.KeyStoreException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import za.org.congregationassistant.data.BackgroundCredentialAccessState
@@ -389,85 +383,65 @@ class ParticipantNotificationCoordinatorTest {
     }
 
     @Test
-    fun `reminder coordinator IO runs off caller thread under Dispatchers IO`() = runBlocking {
+    fun `a report reminder switched on between the read and the write of another switch stays on`() {
         val harness = createHarness()
-        harness.resetKeystoreCounters()
-        val callerThread = Thread.currentThread().name
+        var reads = 0
 
-        val ioThread = withContext(Dispatchers.IO) {
-            val accessState = harness.api.backgroundCredentialAccessState()
-            val result = harness.coordinator.updateSettings(
-                ParticipantNotificationSettings(dailyEnabled = true),
-                credentialAccessState = accessState,
-            )
-            assertEquals(NotificationSettingsUpdateResult.SCHEDULED, result)
-            Thread.currentThread().name
+        val result = harness.coordinator.changeSettings { stored ->
+            val changed = stored.withReminderChoices(dailyEnabled = true)
+            // A load or a background check gets in after the settings were read.
+            if (reads++ == 0) assertTrue(harness.preferences.applyMonthlyReportDefault())
+            changed
         }
 
-        assertNotEquals(callerThread, ioThread)
-        assertEquals(2, harness.totalKeystoreAliasChecks())
+        assertEquals(NotificationSettingsUpdateResult.SCHEDULED, result)
+        assertTrue(harness.preferences.settings().dailyEnabled)
+        assertTrue(harness.preferences.settings().monthlyReportEnabled)
     }
 
     @Test
-    fun `AppViewModel dispatches reminder reads, writes, permission reconciliations, and post-load syncs onto Dispatchers IO`() {
-        val source = Files.readString(
-            findRepositoryFile("android-app/app/src/main/java/za/org/congregationassistant/ui/AppViewModel.kt"),
+    fun `what was loaded for another connection starts no reminder check on this one`() {
+        val harness = createHarness()
+        harness.coordinator.updateSettings(
+            ParticipantNotificationSettings(dailyEnabled = true, monthlyReportEnabled = true),
         )
-        fun body(signature: String): String {
-            assertTrue("Expected AppViewModel to contain `$signature`", source.contains(signature))
-            return source.substringAfter(signature).substringBefore("\n    }\n")
-        }
+        harness.immediateAssignmentCount.set(0)
+        harness.reportScheduleCount.set(0)
 
-        val refreshState = body("private fun refreshReminderState() {")
-        assertTrue(refreshState.contains("jobs.replace(ViewModelJobSlot.REMINDER_STATE_REFRESH"))
+        harness.coordinator.refreshNow(loadedFor = "device-before")
+        harness.coordinator.syncReportReminderOverview(SelfReportOverview(people = emptyList()), loadedFor = "device-before")
 
-        val refreshNow = body("private suspend fun refreshReminderStateNow(")
-        assertTrue(refreshNow.contains("withContext(Dispatchers.IO)"))
-        assertTrue(refreshNow.contains("api.backgroundCredentialAccessState()"))
-        assertTrue(refreshNow.contains("state.session?.deviceId != session.deviceId"))
+        assertEquals(0, harness.immediateAssignmentCount.get())
+        assertEquals(0, harness.reportCatchUpCount.get())
+        assertEquals(0, harness.reportScheduleCount.get())
+        // And the choices of this connection are left alone.
+        assertTrue(harness.preferences.settings().dailyEnabled)
 
-        val permissionChanged = body("fun onNotificationPermissionChanged() {")
-        assertTrue(permissionChanged.contains("jobs.replace(ViewModelJobSlot.REMINDER_STATE_REFRESH"))
-        assertTrue(permissionChanged.contains("withContext(Dispatchers.IO)"))
-        assertTrue(permissionChanged.contains("notificationCoordinator.onNotificationPermissionChanged(accessState)"))
+        harness.coordinator.refreshNow(loadedFor = "device-test-1")
+        harness.coordinator.syncReportReminderOverview(SelfReportOverview(people = emptyList()), loadedFor = "device-test-1")
 
-        val updateSettings = body("private fun updateReminderSettings(")
-        assertTrue(updateSettings.contains("jobs.replace(ViewModelJobSlot.REMINDER_SETTINGS_UPDATE"))
-
-        val saveSettings = body("private suspend fun saveReminderSettings(")
-        assertTrue(saveSettings.contains("reminders = requested.copy(updating = true)"))
-        assertTrue(saveSettings.contains("withContext(Dispatchers.IO)"))
-        assertTrue(saveSettings.contains("notificationCoordinator.updateSettings(settings, resolvedAccessState)"))
-        assertTrue(saveSettings.contains("state.session?.deviceId != session.deviceId"))
-
-        val defaults = body("private suspend fun turnOnReminderDefaults(")
-        assertTrue(defaults.contains("val saved = saveReminderSettings("))
-        assertTrue(defaults.indexOf("val saved = saveReminderSettings(") < defaults.indexOf("reminderDefaultsNotice("))
-
-        val syncReport = body("private suspend fun syncReportReminderAfterLoad(")
-        assertTrue(syncReport.contains("withContext(Dispatchers.IO)"))
-        assertTrue(syncReport.contains("notificationCoordinator.syncReportReminderOverview(overview, credentialAccessState)"))
-
-        val rereadOwn = body("private suspend fun rereadOwnAssignments(session: MobileSession) {")
-        assertTrue(rereadOwn.contains("withContext(Dispatchers.IO)"))
-        assertTrue(rereadOwn.contains("notificationCoordinator.refreshNow(loadedOwnAssignments(read, from, to))"))
-
-        val loadSelfReports = body("private fun loadSelfReports() {")
-        assertTrue(loadSelfReports.contains("withContext(Dispatchers.IO)"))
-        assertTrue(loadSelfReports.contains("notificationCoordinator.syncReportReminderOverview(overview)"))
-
-        val submitSelfReport = body("fun submitSelfReport(input: SelfReportInput) {")
-        assertTrue(submitSelfReport.contains("withContext(Dispatchers.IO)"))
-        assertTrue(submitSelfReport.contains("notificationCoordinator.syncReportReminderOverview(overview)"))
+        assertEquals(1, harness.immediateAssignmentCount.get())
+        assertEquals(1, harness.reportScheduleCount.get())
     }
 
-    private fun findRepositoryFile(relativePath: String): Path {
-        var current: Path? = Path.of("").toAbsolutePath().normalize()
-        while (current != null) {
-            val candidate = current.resolve(relativePath)
-            if (Files.isRegularFile(candidate)) return candidate
-            current = current.parent
-        }
-        error("Repository file not found: $relativePath")
+    @Test
+    fun `a check that answers after the phone was disconnected switches nothing on and keeps the next connection's choices apart`() {
+        val harness = createHarness()
+        val accessState = harness.api.backgroundCredentialAccessState()
+        harness.api.clearLocalConnection()
+
+        // The answer about the keys is from before: it must not stand in for the connection.
+        assertEquals(
+            NotificationSettingsUpdateResult.PREFERENCES_UNAVAILABLE,
+            harness.coordinator.updateSettings(ParticipantNotificationSettings(dailyEnabled = true), accessState),
+        )
+        assertFalse(harness.coordinator.applyMonthlyReportDefault(accessState))
+        assertFalse(harness.coordinator.setReminderDefaultsDue(true, accessState))
+        harness.coordinator.refreshNow(credentialAccessState = accessState)
+
+        assertFalse(harness.preferences.settings().enabled)
+        assertFalse(harness.preferences.reminderDefaultsDue())
+        assertEquals(0, harness.immediateAssignmentCount.get())
+        assertEquals(0, harness.successorAssignmentCount.get())
     }
 }

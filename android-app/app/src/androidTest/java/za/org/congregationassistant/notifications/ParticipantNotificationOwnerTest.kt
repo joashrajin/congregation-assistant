@@ -175,6 +175,8 @@ class ParticipantNotificationOwnerTest {
         assertFalse(firstViewModel.state.reminders.sevenDaysBeforeEnabled)
         assertEquals(true, firstViewModel.state.reminders.exactLeadTimesSupported)
 
+        waitUntil("the switch to be stored") { !firstViewModel.state.reminders.updating }
+
         // Simulate process/ViewModel recreation while the first assignments
         // fetch is still unavailable. Turning off the last lead option must
         // not erase the session-bound proof that it can be turned on again.
@@ -337,7 +339,9 @@ class ParticipantNotificationOwnerTest {
             firstViewModel.setSevenDaysBeforeReminderEnabled(false)
         }
         assertFalse(firstViewModel.state.reminders.sevenDaysBeforeEnabled)
+        // Closing the app at once must not lose the switch: it is stored all the same.
         InstrumentationRegistry.getInstrumentation().runOnMainSync { firstStore.clear() }
+        waitUntil("the switch to be stored") { !preferences.settings().sevenDaysBeforeEnabled }
 
         val releaseRequests = CompletableDeferred<Unit>()
         installClient(session) {
