@@ -55,25 +55,25 @@
     BlinkMacSystemFont,
     "Segoe UI",
     sans-serif;
-  font-size: 18px;
+  font-size: 112.5%;
   line-height: 1.55;
   -webkit-text-size-adjust: 100%;
 }
 
 :root[data-text-scale="small"] {
-  font-size: 15.3px;
+  font-size: 95.625%;
 }
 
 :root[data-text-scale="default"] {
-  font-size: 18px;
+  font-size: 112.5%;
 }
 
 :root[data-text-scale="large"] {
-  font-size: 20.7px;
+  font-size: 129.375%;
 }
 
 :root[data-text-scale="extra_large"] {
-  font-size: 23.4px;
+  font-size: 146.25%;
 }
 
 * {
