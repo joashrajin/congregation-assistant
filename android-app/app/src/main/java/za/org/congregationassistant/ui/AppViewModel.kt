@@ -1682,6 +1682,9 @@ internal fun AppUiState.withoutConnectedData(): AppUiState {
         inboxNotifications = inboxNotifications,
         notificationAccess = notificationAccess,
         textScale = textScale,
+        // A save on its way goes on: until its answer has come no other publisher is opened, which
+        // that answer would close or give its error.
+        directorySaving = directorySaving,
         connectedDataWiped = true,
     )
     val scopes = session?.scopes.orEmpty()
@@ -3100,7 +3103,7 @@ internal fun AppUiState.withClosedDirectoryDialog(): AppUiState {
 }
 
 internal fun AppUiState.withDirectoryWriteStarted(): AppUiState =
-    copy(directorySaving = true, directoryDialogError = null, notice = null)
+    copy(directorySaving = true, directoryDialogError = null, error = null, notice = null)
 
 internal fun AppUiState.withDirectoryWriteSucceeded(added: Boolean, savedDisplayName: String): AppUiState =
     copy(
@@ -3115,6 +3118,17 @@ internal fun AppUiState.withDirectoryWriteFailed(message: String): AppUiState =
         copy(directorySaving = false, directoryDialogError = message)
     } else {
         copy(directorySaving = false, error = message)
+    }
+
+/**
+ * Why a publisher was not saved. WordPress takes two publishers with the same name, so when an added
+ * one may be there already, the dialog that is still open must not simply invite to add them again.
+ */
+internal fun publisherNotSavedMessage(reason: String, error: Throwable, added: Boolean): String =
+    if (added && error.mayHaveBeenSaved()) {
+        "$reason The publisher may have been added already: close this and refresh the list before you add them again."
+    } else {
+        reason
     }
 
 internal fun AppUiState.withDirectoryWriteScopeLost(): AppUiState =
@@ -11101,7 +11115,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 state = state.withDirectoryWriteSucceeded(added = added, savedDisplayName = saved.displayName)
                 refresh()
             } else {
-                val message = result.exceptionOrNull()?.let(::readable)
+                val message = result.exceptionOrNull()
+                    ?.let { publisherNotSavedMessage(readable(it), it, added) }
                     ?: "Couldn't save the publisher record."
                 state = state.withDirectoryWriteFailed(message)
             }

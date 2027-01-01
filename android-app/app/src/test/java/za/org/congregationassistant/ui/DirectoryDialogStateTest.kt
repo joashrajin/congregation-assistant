@@ -1,10 +1,12 @@
 package za.org.congregationassistant.ui
 
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import za.org.congregationassistant.data.ApiException
 import za.org.congregationassistant.data.DeviceMode
 import za.org.congregationassistant.data.Directory
 import za.org.congregationassistant.data.DirectoryEntry
@@ -184,5 +186,41 @@ class DirectoryDialogStateTest {
         assertNull(disconnected.directoryDialog)
         assertNull(disconnected.directoryDialogError)
         assertFalse(disconnected.directorySaving)
+    }
+
+    @Test
+    fun `a new save takes an older error off the screen`() {
+        val started = directoryState().copy(error = "Older error", notice = "Older notice")
+            .withOpenedDirectoryDialog(DirectoryDialog.Edit("p-1"))
+            .withDirectoryWriteStarted()
+        assertNull(started.error)
+        assertNull(started.notice)
+    }
+
+    @Test
+    fun `no other publisher opens while the answer of a save from before the lock is awaited`() {
+        val locked = directoryState()
+            .withOpenedDirectoryDialog(DirectoryDialog.Edit("p-1"))
+            .withDirectoryWriteStarted()
+            .withoutConnectedData()
+        assertNull(locked.directoryDialog)
+        val unlocked = locked.copy(directory = directory, tab = AppTab.DIRECTORY)
+        assertNull(unlocked.withOpenedDirectoryDialog(DirectoryDialog.Edit("p-2")).directoryDialog)
+
+        val answered = unlocked.withDirectoryWriteFailed("Connection lost.")
+        assertEquals("Connection lost.", answered.error)
+        assertEquals(
+            DirectoryDialog.Edit("p-2"),
+            answered.withOpenedDirectoryDialog(DirectoryDialog.Edit("p-2")).directoryDialog,
+        )
+    }
+
+    @Test
+    fun `only an added publisher whose answer was lost may be there already`() {
+        val lost = IOException("timeout")
+        assertTrue(publisherNotSavedMessage("No answer.", lost, added = true).startsWith("No answer. The publisher may have been added already"))
+        // Saving the same names again changes nothing, and a refusal added nobody.
+        assertEquals("No answer.", publisherNotSavedMessage("No answer.", lost, added = false))
+        assertEquals("Refused.", publisherNotSavedMessage("Refused.", ApiException(409, "conflict", "Refused."), added = true))
     }
 }

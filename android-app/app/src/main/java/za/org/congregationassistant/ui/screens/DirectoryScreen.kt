@@ -70,7 +70,9 @@ private fun ParticipantEditDialog(
     onSubmit: (ParticipantInput) -> Unit,
     onAdd: (NewParticipantInput) -> Unit,
 ) {
-    key(entry?.id ?: "new") {
+    // What is typed belongs to this person as the list had them: WordPress takes no version here, so
+    // kept text beside newer names or a newer group would undo somebody else's change without a word.
+    key(entry?.id ?: "new", entry?.firstName, entry?.lastName, entry?.groupId) {
         var firstName by rememberSaveable(entry?.id) { mutableStateOf(entry?.firstName.orEmpty()) }
         var lastName by rememberSaveable(entry?.id) { mutableStateOf(entry?.lastName.orEmpty()) }
         // A group this phone doesn't list stays as it is: saving a name fix never moves them.

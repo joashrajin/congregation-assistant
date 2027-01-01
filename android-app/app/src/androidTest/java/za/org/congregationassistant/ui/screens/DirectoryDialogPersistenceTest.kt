@@ -280,5 +280,23 @@ class DirectoryDialogPersistenceTest {
             ParticipantInput(firstName = "Miriam", lastName = "Archer", groupId = 2),
             savedInput,
         )
+
+        // Somebody else changed this very person meanwhile: their names and group are shown, and
+        // saving does not put the older ones back.
+        composeRule.runOnIdle { dialog = DirectoryDialog.Edit("p-1") }
+        composeRule.onNode(hasSetTextAction() and hasText("First name") and inDialog)
+            .performTextReplacement("Miriam")
+        composeRule.runOnIdle {
+            directory = directory.copy(
+                entries = listOf(DirectoryEntry("p-1", 2, "Monique Archer", "Monique", "Archer")),
+            )
+        }
+        composeRule.onNode(hasScrollAction() and inDialog)
+            .performScrollToNode(hasText("Save changes") and hasClickAction())
+        composeRule.onNode(hasText("Save changes") and hasClickAction() and inDialog).performClick()
+        assertEquals(
+            ParticipantInput(firstName = "Monique", lastName = "Archer", groupId = 2),
+            savedInput,
+        )
     }
 }
