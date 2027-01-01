@@ -56,6 +56,7 @@ final class Plugin {
 				Rest\Routes::class,
 				Rest\Mobile_Routes::class,
 				Rest\Hall_Bridge_Routes::class,
+				Rest\Hall_Bridge_Admin_Routes::class,
 			) as $service
 		) {
 			if ( is_callable( array( $service, 'register' ) ) ) {

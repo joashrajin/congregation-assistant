@@ -159,6 +159,10 @@ final class Admin {
 			'title'      => 'Audit Log',
 			'capability' => 'clm_view_audit',
 		),
+		'hall-bridge'            => array(
+			'title'      => 'Hall Bridge',
+			'capability' => Capabilities::MANAGE_SECURITY,
+		),
 	);
 
 	/**
@@ -200,7 +204,7 @@ final class Admin {
 		),
 		'privacy'       => array(
 			'page' => 'clm-overseer-privacy',
-			'tabs' => array( 'privacy-notice', 'settings', 'audit', 'access', 'mobile' ),
+			'tabs' => array( 'privacy-notice', 'settings', 'audit', 'access', 'mobile', 'hall-bridge' ),
 		),
 	);
 
@@ -213,6 +217,9 @@ final class Admin {
 		add_action( 'admin_menu', array( self::class, 'redirect_legacy_pages' ) );
 		add_action( 'admin_init', array( self::class, 'add_privacy_policy_content' ) );
 		add_action( 'wp_ajax_' . self::ASSET_ACTION, array( self::class, 'serve_asset' ) );
+		add_action( 'admin_post_clm_hall_bridge_create_pairing', array( self::class, 'handle_hall_bridge_create_pairing' ) );
+		add_action( 'admin_post_clm_hall_bridge_link_peer', array( self::class, 'handle_hall_bridge_link_peer' ) );
+		add_action( 'admin_post_clm_hall_bridge_disconnect_peer', array( self::class, 'handle_hall_bridge_disconnect_peer' ) );
 	}
 
 	/**
@@ -392,6 +399,10 @@ final class Admin {
 		} else {
 			$active_tab = self::default_tab( $hub, $allowed_tabs );
 		}
+		if ( 'hall-bridge' === $active_tab ) {
+			self::render_hall_bridge_screen();
+			return;
+		}
 		self::render_mount( $active_tab, self::hub_title( $hub ) );
 	}
 
@@ -492,6 +503,7 @@ final class Admin {
 			'privacy-notice' => __( 'Privacy Notice', 'clm-overseer-suite' ),
 			'settings' => __( 'Settings & Privacy', 'clm-overseer-suite' ),
 			'audit' => __( 'Audit Log', 'clm-overseer-suite' ),
+			'hall-bridge' => __( 'Hall Bridge', 'clm-overseer-suite' ),
 			'announcements' => __( 'Notice Board', 'clm-overseer-suite' ),
 			default => __( 'Overview', 'clm-overseer-suite' ),
 		};
@@ -516,8 +528,11 @@ final class Admin {
 		if ( ! self::is_plugin_screen( $hook_suffix ) ) {
 			return;
 		}
+		if ( 'hall-bridge' === self::current_module() ) {
+			return;
+		}
 
-		$version   = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.350';
+		$version   = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.351';
 		$asset_url = add_query_arg(
 			array(
 				'action' => self::ASSET_ACTION,
@@ -1252,5 +1267,481 @@ final class Admin {
 	 */
 	private static function is_plugin_screen( string $hook_suffix ): bool {
 		return str_contains( $hook_suffix, 'clm-overseer' );
+	}
+
+	/**
+	 * Render the server-side Hall Bridge management screen inside Privacy & Access.
+	 *
+	 * Never displays stored peer secrets or raw pairing tokens after initial
+	 * one-time generation.
+	 */
+	public static function render_hall_bridge_screen(): void {
+		self::hall_bridge_require_access();
+
+		$flash_key = self::hall_bridge_flash_key();
+		$flash     = get_transient( $flash_key );
+		if ( false !== $flash ) {
+			delete_transient( $flash_key );
+		}
+
+		$peers          = array();
+		$pairing        = null;
+		$store_error    = '';
+		$congregations  = array();
+		$congs_readable = true;
+
+		try {
+			$peers   = Hall_Bridge::load_peers();
+			$pairing = Hall_Bridge::load_pairing();
+		} catch ( \RuntimeException ) {
+			$store_error = __( 'The Hall Bridge peer or pairing store could not be read. Stored data has not been modified or cleared.', 'clm-overseer-suite' );
+		}
+
+		try {
+			$raw_congs = Domain\Hall_Duties::congregations();
+			foreach ( $raw_congs as $cong ) {
+				if ( ! is_array( $cong ) ) {
+					continue;
+				}
+				$id   = isset( $cong['id'] ) && is_numeric( $cong['id'] ) ? (int) $cong['id'] : 0;
+				$name = isset( $cong['name'] ) && is_string( $cong['name'] ) ? $cong['name'] : '';
+				if ( $id >= 1 && '' !== $name ) {
+					$congregations[] = array(
+						'id'   => $id,
+						'name' => $name,
+					);
+				}
+			}
+		} catch ( \Throwable ) {
+			$congregations  = array();
+			$congs_readable = false;
+		}
+
+		$default_hall_name = '';
+		try {
+			$default_hall_name = Domain\Congregation_Profile::congregation_name();
+		} catch ( \Throwable ) {
+			$default_hall_name = '';
+		}
+		$default_host_slug = '' !== $default_hall_name ? Hall_Bridge::slugify_peer_id( $default_hall_name ) : '';
+
+		$post_url = admin_url( 'admin-post.php' );
+		$tabs     = self::hub_tab_descriptors( 'privacy' );
+		?>
+		<div class="wrap clm-overseer-wrap">
+			<h1><?php echo esc_html( self::hub_title( 'privacy' ) ); ?></h1>
+			<nav class="nav-tab-wrapper" aria-label="<?php esc_attr_e( 'Privacy and Access tabs', 'clm-overseer-suite' ); ?>">
+				<?php foreach ( $tabs as $tab ) : ?>
+					<?php
+					$tab_url    = add_query_arg(
+						array(
+							'page' => $tab['page'],
+							'tab'  => $tab['key'],
+						),
+						admin_url( 'admin.php' )
+					);
+					$tab_active = 'hall-bridge' === $tab['key'];
+					?>
+					<a
+						href="<?php echo esc_url( $tab_url ); ?>"
+						class="<?php echo esc_attr( 'nav-tab' . ( $tab_active ? ' nav-tab-active' : '' ) ); ?>"
+						<?php echo $tab_active ? 'aria-current="page"' : ''; ?>
+					><?php echo esc_html( $tab['label'] ); ?></a>
+				<?php endforeach; ?>
+			</nav>
+
+			<h2><?php esc_html_e( 'Hall Bridge', 'clm-overseer-suite' ); ?></h2>
+			<p><?php esc_html_e( 'Pair congregations sharing a Kingdom Hall so hall-cleaning schedules can sync without sharing personal publisher information.', 'clm-overseer-suite' ); ?></p>
+
+			<?php if ( '' !== $store_error ) : ?>
+				<div class="notice notice-error inline" role="alert">
+					<p><?php echo esc_html( $store_error ); ?></p>
+				</div>
+			<?php endif; ?>
+
+			<?php if ( is_array( $flash ) && isset( $flash['message'] ) && is_string( $flash['message'] ) && '' !== $flash['message'] ) : ?>
+				<?php $notice_type = 'error' === ( $flash['type'] ?? '' ) ? 'notice-error' : 'notice-success'; ?>
+				<div class="<?php echo esc_attr( 'notice inline ' . $notice_type ); ?>" role="status">
+					<p><?php echo esc_html( $flash['message'] ); ?></p>
+				</div>
+			<?php endif; ?>
+
+			<?php if ( is_array( $flash ) && isset( $flash['pairingPayload'] ) && is_string( $flash['pairingPayload'] ) && '' !== $flash['pairingPayload'] ) : ?>
+				<div class="card" role="region" aria-labelledby="clm-hb-once-heading">
+					<h3 id="clm-hb-once-heading"><?php esc_html_e( 'One-Time Pairing Code', 'clm-overseer-suite' ); ?></h3>
+					<p><strong><?php esc_html_e( 'Do not share this publicly.', 'clm-overseer-suite' ); ?></strong> <?php esc_html_e( 'Copy this pairing JSON and give it directly to the partner congregation administrator. It is shown only once.', 'clm-overseer-suite' ); ?></p>
+					<?php if ( isset( $flash['expiresAt'] ) && is_string( $flash['expiresAt'] ) && '' !== $flash['expiresAt'] ) : ?>
+						<p><?php echo esc_html( sprintf( /* translators: %s: ISO-8601 expiration timestamp */ __( 'Expires at: %s', 'clm-overseer-suite' ), $flash['expiresAt'] ) ); ?></p>
+					<?php endif; ?>
+					<label for="clm-hb-pairing-payload" class="screen-reader-text"><?php esc_html_e( 'One-time pairing JSON payload', 'clm-overseer-suite' ); ?></label>
+					<textarea id="clm-hb-pairing-payload" readonly="readonly" rows="6" class="large-text code"><?php echo esc_textarea( $flash['pairingPayload'] ); ?></textarea>
+				</div>
+			<?php endif; ?>
+
+			<?php if ( is_array( $pairing ) ) : ?>
+				<?php
+				$p_expires_at = isset( $pairing['expiresAt'] ) && is_string( $pairing['expiresAt'] ) ? $pairing['expiresAt'] : '';
+				$p_expires_ts = '' !== $p_expires_at ? strtotime( $p_expires_at ) : false;
+				$p_expired    = false !== $p_expires_ts && $p_expires_ts <= time();
+				?>
+				<div class="notice notice-info inline">
+					<p>
+						<?php
+						echo esc_html(
+							sprintf(
+								/* translators: 1: hall name, 2: host peer ID, 3: expiration timestamp, 4: status label */
+								__( 'Pending pairing code for %1$s (%2$s) — expires %3$s (%4$s).', 'clm-overseer-suite' ),
+								isset( $pairing['hallName'] ) && is_string( $pairing['hallName'] ) ? $pairing['hallName'] : '',
+								isset( $pairing['hostPeerId'] ) && is_string( $pairing['hostPeerId'] ) ? $pairing['hostPeerId'] : '',
+								$p_expires_at,
+								$p_expired ? __( 'expired', 'clm-overseer-suite' ) : __( 'active', 'clm-overseer-suite' )
+							)
+						);
+						?>
+					</p>
+				</div>
+			<?php endif; ?>
+
+			<h3><?php esc_html_e( 'Generate Pairing Code', 'clm-overseer-suite' ); ?></h3>
+			<form method="post" action="<?php echo esc_url( $post_url ); ?>">
+				<input type="hidden" name="action" value="clm_hall_bridge_create_pairing" />
+				<?php wp_nonce_field( 'clm_hall_bridge_create_pairing' ); ?>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><label for="clm-hb-hall-name"><?php esc_html_e( 'Hall name', 'clm-overseer-suite' ); ?></label></th>
+						<td><input id="clm-hb-hall-name" name="hall_name" type="text" class="regular-text" required="required" minlength="2" maxlength="120" value="<?php echo esc_attr( $default_hall_name ); ?>" /></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="clm-hb-host-peer-id"><?php esc_html_e( 'Host peer ID', 'clm-overseer-suite' ); ?></label></th>
+						<td><input id="clm-hb-host-peer-id" name="host_peer_id" type="text" class="regular-text" maxlength="63" value="<?php echo esc_attr( $default_host_slug ); ?>" /></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="clm-hb-hall-uid"><?php esc_html_e( 'Hall ID (optional)', 'clm-overseer-suite' ); ?></label></th>
+						<td><input id="clm-hb-hall-uid" name="hall_uid" type="text" class="regular-text" maxlength="64" value="" /></td>
+					</tr>
+				</table>
+				<p class="submit">
+					<button type="submit" class="button button-primary"><?php esc_html_e( 'Generate pairing code', 'clm-overseer-suite' ); ?></button>
+				</p>
+			</form>
+
+			<h3><?php esc_html_e( 'Paired Congregations', 'clm-overseer-suite' ); ?></h3>
+			<?php if ( ! $congs_readable ) : ?>
+				<div class="notice notice-warning inline">
+					<p><?php esc_html_e( 'Hall cleaning congregation list could not be read. Linking is temporarily unavailable.', 'clm-overseer-suite' ); ?></p>
+				</div>
+			<?php endif; ?>
+
+			<?php if ( '' !== $store_error ) : ?>
+				<p><?php esc_html_e( 'Partner list cannot be displayed until the bridge store error is resolved.', 'clm-overseer-suite' ); ?></p>
+			<?php elseif ( array() === $peers ) : ?>
+				<p><?php esc_html_e( 'No partner congregations are paired yet.', 'clm-overseer-suite' ); ?></p>
+			<?php else : ?>
+				<table class="widefat striped">
+					<thead>
+						<tr>
+							<th scope="col"><?php esc_html_e( 'Peer ID', 'clm-overseer-suite' ); ?></th>
+							<th scope="col"><?php esc_html_e( 'Name', 'clm-overseer-suite' ); ?></th>
+							<th scope="col"><?php esc_html_e( 'Role', 'clm-overseer-suite' ); ?></th>
+							<th scope="col"><?php esc_html_e( 'Linked Hall Cleaning Congregation', 'clm-overseer-suite' ); ?></th>
+							<th scope="col"><?php esc_html_e( 'Status', 'clm-overseer-suite' ); ?></th>
+							<th scope="col"><?php esc_html_e( 'Paired', 'clm-overseer-suite' ); ?></th>
+							<th scope="col"><?php esc_html_e( 'Actions', 'clm-overseer-suite' ); ?></th>
+						</tr>
+					</thead>
+					<tbody>
+						<?php foreach ( $peers as $peer_key => $peer ) : ?>
+							<?php
+							if ( ! is_array( $peer ) ) {
+								continue;
+							}
+							$peer_id    = isset( $peer['peerId'] ) && is_string( $peer['peerId'] ) && '' !== $peer['peerId'] ? $peer['peerId'] : (string) $peer_key;
+							$peer_name  = isset( $peer['name'] ) && is_string( $peer['name'] ) ? $peer['name'] : $peer_id;
+							$peer_role  = isset( $peer['role'] ) && is_string( $peer['role'] ) ? $peer['role'] : 'partner';
+							$linked_cid = isset( $peer['congregationId'] ) && is_int( $peer['congregationId'] ) && $peer['congregationId'] >= 1 ? $peer['congregationId'] : 0;
+							$revoked_at = isset( $peer['revokedAt'] ) && is_string( $peer['revokedAt'] ) && '' !== $peer['revokedAt'] ? $peer['revokedAt'] : '';
+							$paired_at  = isset( $peer['pairedAt'] ) && is_string( $peer['pairedAt'] ) ? $peer['pairedAt'] : '';
+							$select_id  = 'clm-hb-cong-' . $peer_id;
+							?>
+							<tr>
+								<td><code><?php echo esc_html( $peer_id ); ?></code></td>
+								<td><?php echo esc_html( $peer_name ); ?></td>
+								<td><?php echo esc_html( $peer_role ); ?></td>
+								<td>
+									<form method="post" action="<?php echo esc_url( $post_url ); ?>">
+										<input type="hidden" name="action" value="clm_hall_bridge_link_peer" />
+										<input type="hidden" name="peer_id" value="<?php echo esc_attr( $peer_id ); ?>" />
+										<?php wp_nonce_field( 'clm_hall_bridge_link_peer_' . $peer_id ); ?>
+										<label for="<?php echo esc_attr( $select_id ); ?>" class="screen-reader-text"><?php echo esc_html( sprintf( /* translators: %s: peer ID */ __( 'Congregation for %s', 'clm-overseer-suite' ), $peer_id ) ); ?></label>
+										<select id="<?php echo esc_attr( $select_id ); ?>" name="congregation_id" <?php echo $congs_readable ? '' : 'disabled="disabled"'; ?>>
+											<option value=""><?php esc_html_e( '— Not linked —', 'clm-overseer-suite' ); ?></option>
+											<?php foreach ( $congregations as $cong ) : ?>
+												<option value="<?php echo esc_attr( (string) $cong['id'] ); ?>"<?php echo $linked_cid === $cong['id'] ? ' selected="selected"' : ''; ?>><?php echo esc_html( $cong['name'] ); ?></option>
+											<?php endforeach; ?>
+										</select>
+										<button type="submit" class="button button-small" <?php echo $congs_readable ? '' : 'disabled="disabled"'; ?>><?php esc_html_e( 'Save', 'clm-overseer-suite' ); ?></button>
+									</form>
+								</td>
+								<td><?php echo '' !== $revoked_at ? esc_html__( 'Revoked', 'clm-overseer-suite' ) : esc_html__( 'Active', 'clm-overseer-suite' ); ?></td>
+								<td><?php echo esc_html( $paired_at ); ?></td>
+								<td>
+									<?php if ( '' === $revoked_at ) : ?>
+										<form method="post" action="<?php echo esc_url( $post_url ); ?>">
+											<input type="hidden" name="action" value="clm_hall_bridge_disconnect_peer" />
+											<input type="hidden" name="peer_id" value="<?php echo esc_attr( $peer_id ); ?>" />
+											<?php wp_nonce_field( 'clm_hall_bridge_disconnect_peer_' . $peer_id ); ?>
+											<button type="submit" class="button button-small button-link-delete"><?php esc_html_e( 'Disconnect', 'clm-overseer-suite' ); ?></button>
+										</form>
+									<?php else : ?>
+										<span><?php echo esc_html( $revoked_at ); ?></span>
+									<?php endif; ?>
+								</td>
+							</tr>
+						<?php endforeach; ?>
+					</tbody>
+				</table>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	/** Handle POST from the Hall Bridge pairing-code generator form. */
+	public static function handle_hall_bridge_create_pairing(): never {
+		self::hall_bridge_require_access();
+		check_admin_referer( 'clm_hall_bridge_create_pairing' );
+
+		$hall_name    = isset( $_POST['hall_name'] ) && is_string( $_POST['hall_name'] ) ? sanitize_text_field( wp_unslash( $_POST['hall_name'] ) ) : '';
+		$host_peer_id = isset( $_POST['host_peer_id'] ) && is_string( $_POST['host_peer_id'] ) ? sanitize_key( wp_unslash( $_POST['host_peer_id'] ) ) : '';
+		$hall_uid     = isset( $_POST['hall_uid'] ) && is_string( $_POST['hall_uid'] ) ? sanitize_text_field( wp_unslash( $_POST['hall_uid'] ) ) : '';
+
+		if ( '' === $host_peer_id && '' !== $hall_name ) {
+			$host_peer_id = Hall_Bridge::slugify_peer_id( $hall_name );
+		}
+
+		try {
+			$result = Hall_Bridge::create_pairing_code( $hall_name, $host_peer_id, $hall_uid );
+			self::hall_bridge_audit_log( 'hall_bridge_pairing_created', $result['hallUid'], array( 'expiresAt' => $result['expiresAt'] ) );
+			self::hall_bridge_set_flash(
+				array(
+					'type'           => 'success',
+					'message'        => __( 'Pairing code created. Copy it now — it will not be shown again.', 'clm-overseer-suite' ),
+					'pairingPayload' => $result['pairingPayload'],
+					'expiresAt'      => $result['expiresAt'],
+				)
+			);
+		} catch ( \InvalidArgumentException $error ) {
+			self::hall_bridge_set_flash(
+				array(
+					'type'    => 'error',
+					'message' => $error->getMessage(),
+				)
+			);
+		} catch ( \Throwable ) {
+			self::hall_bridge_set_flash(
+				array(
+					'type'    => 'error',
+					'message' => __( 'Could not create pairing code. Stored data was not modified.', 'clm-overseer-suite' ),
+				)
+			);
+		}
+
+		wp_safe_redirect( self::hall_bridge_url() );
+		exit;
+	}
+
+	/** Handle POST linking or unlinking a peer's Hall_Duties congregation ID. */
+	public static function handle_hall_bridge_link_peer(): never {
+		self::hall_bridge_require_access();
+		$peer_id = isset( $_POST['peer_id'] ) && is_string( $_POST['peer_id'] ) ? sanitize_key( wp_unslash( $_POST['peer_id'] ) ) : '';
+		check_admin_referer( 'clm_hall_bridge_link_peer_' . $peer_id );
+
+		if ( ! Hall_Bridge::is_valid_peer_id( $peer_id ) ) {
+			self::hall_bridge_set_flash(
+				array(
+					'type'    => 'error',
+					'message' => __( 'Invalid peer ID.', 'clm-overseer-suite' ),
+				)
+			);
+			wp_safe_redirect( self::hall_bridge_url() );
+			exit;
+		}
+
+		$raw_cid         = isset( $_POST['congregation_id'] ) && is_string( $_POST['congregation_id'] ) ? trim( wp_unslash( $_POST['congregation_id'] ) ) : '';
+		$congregation_id = null;
+		if ( '' !== $raw_cid ) {
+			$parsed = absint( $raw_cid );
+			if ( $parsed < 1 ) {
+				self::hall_bridge_set_flash(
+					array(
+						'type'    => 'error',
+						'message' => __( 'Invalid congregation selection.', 'clm-overseer-suite' ),
+					)
+				);
+				wp_safe_redirect( self::hall_bridge_url() );
+				exit;
+			}
+			$valid = false;
+			try {
+				foreach ( Domain\Hall_Duties::congregations() as $cong ) {
+					if ( is_array( $cong ) && isset( $cong['id'] ) && (int) $cong['id'] === $parsed ) {
+						$valid = true;
+						break;
+					}
+				}
+			} catch ( \Throwable ) {
+				$valid = false;
+			}
+			if ( ! $valid ) {
+				self::hall_bridge_set_flash(
+					array(
+						'type'    => 'error',
+						'message' => __( 'Selected congregation was not found in Hall Cleaning settings.', 'clm-overseer-suite' ),
+					)
+				);
+				wp_safe_redirect( self::hall_bridge_url() );
+				exit;
+			}
+			$congregation_id = $parsed;
+		}
+
+		try {
+			$saved = Hall_Bridge::set_peer_congregation_id( $peer_id, $congregation_id );
+			if ( $saved ) {
+				self::hall_bridge_audit_log( 'hall_bridge_peer_linked', $peer_id, array( 'cleared' => null === $congregation_id ) );
+				self::hall_bridge_set_flash(
+					array(
+						'type'    => 'success',
+						'message' => __( 'Peer congregation link updated.', 'clm-overseer-suite' ),
+					)
+				);
+			} else {
+				self::hall_bridge_set_flash(
+					array(
+						'type'    => 'error',
+						'message' => __( 'Could not update peer congregation link.', 'clm-overseer-suite' ),
+					)
+				);
+			}
+		} catch ( \RuntimeException ) {
+			self::hall_bridge_set_flash(
+				array(
+					'type'    => 'error',
+					'message' => __( 'The Hall Bridge peer store could not be read. Stored data has not been modified.', 'clm-overseer-suite' ),
+				)
+			);
+		}
+
+		wp_safe_redirect( self::hall_bridge_url() );
+		exit;
+	}
+
+	/** Handle POST revoking/disconnecting a paired Hall Bridge peer. */
+	public static function handle_hall_bridge_disconnect_peer(): never {
+		self::hall_bridge_require_access();
+		$peer_id = isset( $_POST['peer_id'] ) && is_string( $_POST['peer_id'] ) ? sanitize_key( wp_unslash( $_POST['peer_id'] ) ) : '';
+		check_admin_referer( 'clm_hall_bridge_disconnect_peer_' . $peer_id );
+
+		if ( ! Hall_Bridge::is_valid_peer_id( $peer_id ) ) {
+			self::hall_bridge_set_flash(
+				array(
+					'type'    => 'error',
+					'message' => __( 'Invalid peer ID.', 'clm-overseer-suite' ),
+				)
+			);
+			wp_safe_redirect( self::hall_bridge_url() );
+			exit;
+		}
+
+		try {
+			$revoked = Hall_Bridge::revoke_peer( $peer_id );
+			if ( $revoked ) {
+				self::hall_bridge_audit_log( 'hall_bridge_peer_disconnected', $peer_id, array( 'status' => 'revoked' ) );
+				self::hall_bridge_set_flash(
+					array(
+						'type'    => 'success',
+						'message' => __( 'Partner congregation disconnected.', 'clm-overseer-suite' ),
+					)
+				);
+			} else {
+				self::hall_bridge_set_flash(
+					array(
+						'type'    => 'error',
+						'message' => __( 'Partner congregation could not be disconnected.', 'clm-overseer-suite' ),
+					)
+				);
+			}
+		} catch ( \RuntimeException ) {
+			self::hall_bridge_set_flash(
+				array(
+					'type'    => 'error',
+					'message' => __( 'The Hall Bridge peer store could not be read. Stored data has not been modified.', 'clm-overseer-suite' ),
+				)
+			);
+		}
+
+		wp_safe_redirect( self::hall_bridge_url() );
+		exit;
+	}
+
+	/** Fail closed unless the request uses HTTPS (or local dev) and the user holds MANAGE_SECURITY. */
+	private static function hall_bridge_require_access(): void {
+		if ( ! Security_Hardening::request_is_https() && ! Security_Hardening::insecure_local_development_allowed() ) {
+			wp_die(
+				esc_html__( 'Hall Bridge settings are available only over HTTPS.', 'clm-overseer-suite' ),
+				esc_html__( 'HTTPS required', 'clm-overseer-suite' ),
+				array( 'response' => 403 )
+			);
+		}
+		if ( true !== Access::permission( Capabilities::MANAGE_SECURITY ) ) {
+			wp_die(
+				esc_html__( 'You do not have permission to manage Hall Bridge settings.', 'clm-overseer-suite' ),
+				esc_html__( 'Access denied', 'clm-overseer-suite' ),
+				array( 'response' => 403 )
+			);
+		}
+	}
+
+	/** Return the canonical Hall Bridge admin tab URL. */
+	private static function hall_bridge_url(): string {
+		return add_query_arg(
+			array(
+				'page' => self::HUBS['privacy']['page'],
+				'tab'  => 'hall-bridge',
+			),
+			admin_url( 'admin.php' )
+		);
+	}
+
+	/** Return the per-user transient key used for one-time Hall Bridge notices. */
+	private static function hall_bridge_flash_key(): string {
+		return 'clm_hb_once_' . get_current_user_id();
+	}
+
+	/**
+	 * Store a short-lived one-time flash notice for the current admin user.
+	 *
+	 * @param array<string,string> $flash Notice payload.
+	 */
+	private static function hall_bridge_set_flash( array $flash ): void {
+		set_transient( self::hall_bridge_flash_key(), $flash, 60 );
+	}
+
+	/**
+	 * Log a Hall Bridge admin action without storing raw tokens or secrets.
+	 *
+	 * @param string              $action    Audit action identifier.
+	 * @param string              $object_id Privacy-safe object identifier.
+	 * @param array<string,mixed> $metadata  Allowlisted event metadata.
+	 */
+	private static function hall_bridge_audit_log( string $action, string $object_id, array $metadata ): void {
+		global $wpdb;
+		if ( ! isset( $wpdb ) || ! is_object( $wpdb ) ) {
+			return;
+		}
+		try {
+			Audit::log( $action, 'hall_bridge', $object_id, null, 'success', $metadata );
+		} catch ( \Throwable ) {
+			unset( $action );
+		}
 	}
 }
