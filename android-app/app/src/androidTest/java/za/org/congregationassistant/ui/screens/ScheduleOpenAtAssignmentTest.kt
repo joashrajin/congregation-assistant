@@ -279,7 +279,7 @@ class ScheduleOpenAtAssignmentTest {
         composeRule.waitForIdle()
         assertEquals(2, screen.handled)
         composeRule.onNode(hasScrollAction() and hasAnyAncestor(hasTestTag(SCHEDULE_PULL_TO_REFRESH_TAG)))
-            .performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy -> scrollBy(0f, -400f) }
+            .performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy -> check(scrollBy(0f, -400f)) }
         composeRule.waitForIdle()
         assertEquals(3, screen.handled)
         assertNull(screen.focus.value)

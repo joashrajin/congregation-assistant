@@ -204,7 +204,7 @@ class MobileApiClientRefreshTest {
             error
         }
 
-        assertTrue(failure is IOException)
+        assertTrue(IOException::class.java.isInstance(failure))
         assertSame(original, store.session)
         assertTrue(store.clearDeleteKey.isEmpty())
         assertEquals(listOf("begin", "cancel"), store.refreshJournalEvents)

@@ -215,7 +215,11 @@ internal class DeviceKeyManager internal constructor(
                 sdkInt = sdkInt,
             )
         ) {
-            runCatching { backend.deleteKey() }
+            try {
+                backend.deleteKey()
+            } catch (_: Throwable) {
+                // Best-effort cleanup before propagating the policy storage failure.
+            }
             throw IllegalStateException("The device-key policy could not be stored")
         }
         cachedAccessState = CachedAccessState(mode, BackgroundCredentialAccessState.COMPATIBLE)

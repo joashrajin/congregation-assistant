@@ -983,7 +983,7 @@ class AuxiliaryPioneerContractTest {
 
         // ...and Approve / Not approved is disabled on it, busy, so the question stays open instead of closing unsent.
         val asked = source("ui/screens/RequestsScreen.kt").substringAfter("AuxiliaryDecisionDialog(").substringBefore("onDismiss = { asking = null },")
-        assertTrue(asked.contains("canDecide = applications?.canDecide == true,"))
+        assertTrue(asked.contains("canDecide = applications.canDecide,"))
         val question = source("ui/screens/AuxiliaryPioneer.kt").substringAfter("internal fun AuxiliaryDecisionDialog(")
         assertTrue(question.contains("onClick = onConfirm,\n                enabled = canDecide,"))
         assertTrue(

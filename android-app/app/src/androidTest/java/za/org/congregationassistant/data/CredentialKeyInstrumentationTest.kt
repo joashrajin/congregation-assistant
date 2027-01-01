@@ -502,8 +502,8 @@ class CredentialKeyInstrumentationTest {
 
     private fun assertDeviceLockedFailure(block: () -> Any?) {
         try {
-            block()
-            fail("An administrator credential remained usable while locked.")
+            val result = block()
+            fail("An administrator credential remained usable while locked (returned $result).")
         } catch (_: CredentialDeviceLockedException) {
             // Expected: the caller can distinguish a temporary lock from damage.
         }

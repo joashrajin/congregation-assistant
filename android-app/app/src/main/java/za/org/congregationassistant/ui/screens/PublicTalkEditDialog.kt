@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -1242,15 +1243,15 @@ private fun HospitalityHostRow(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
+            verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
         ) {
             OutlinedButton(
                 onClick = onPick,
                 enabled = enabled && canPick,
                 modifier = Modifier
-                    .weight(1f)
                     .heightIn(min = Dimens.minTouchTarget)
                     .testTag(PUBLIC_TALK_PICK_HOSPITALITY_HOST_TAG),
             ) { Text(if (hasHost) "Change host" else "Assign host") }

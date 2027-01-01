@@ -437,7 +437,13 @@ internal fun scheduleHighlightFraction(focus: ScheduleFocusState?, anchors: Coll
     // before this runs, so the requester is attached. Only once per highlight: focus brings the
     // row into view.
     LaunchedEffect(shown) {
-        if (shown != null && focus?.takeFocus(shown) == true) runCatching { focus.requester.requestFocus() }
+        if (shown != null && focus.takeFocus(shown)) {
+            try {
+                focus.requester.requestFocus()
+            } catch (_: Throwable) {
+                // Focus target may no longer be attached if the row scrolled away.
+            }
+        }
     }
     return fraction
 }

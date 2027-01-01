@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Build
 import android.os.SystemClock
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
@@ -217,7 +218,6 @@ import za.org.congregationassistant.notifications.ParticipantNotificationCoordin
 import za.org.congregationassistant.notifications.push.GooglePush
 import za.org.congregationassistant.notifications.push.PushStore
 import za.org.congregationassistant.notifications.push.PushSync
-import za.org.congregationassistant.notifications.ParticipantNotificationSettings
 import za.org.congregationassistant.notifications.ScheduleItemLink
 import za.org.congregationassistant.notifications.withReminderChoices
 import za.org.congregationassistant.ui.screens.MeetingSlotPrimaryAction
@@ -389,22 +389,30 @@ internal suspend fun syncOfflineTerritoryMaps(
     if (store.isEmpty()) {
         // Nothing is listed yet, but a batch may be saving its first cards:
         // it is held to this list (or stopped) like one that has saved some.
-        runCatching {
+        try {
             when {
                 !territoriesPermitted -> if (saving) store.clear()
                 territoryIds != null -> store.retainOnly(deviceId, territoryIds)
             }
+        } catch (_: Throwable) {
+            // Storage trouble must not fail the load; pruning retries on the next one.
         }
         // No list, yet a first save that was stopped half-way may have left its map file.
-        runCatching { store.eraseIfUnlisted() }
+        try {
+            store.eraseIfUnlisted()
+        } catch (_: Throwable) {
+            // Best-effort cleanup of an incomplete offline save.
+        }
         if (store.isEmpty()) return@withContext null
     }
     // Storage trouble must not fail the load; pruning retries on the next one.
-    runCatching {
+    try {
         when {
             !territoriesPermitted -> store.clear()
             territoryIds != null -> store.retainOnly(deviceId, territoryIds)
         }
+    } catch (_: Throwable) {
+        // Storage trouble must not fail the load; pruning retries on the next one.
     }
     store.cards(deviceId)
 }
@@ -948,20 +956,33 @@ data class ParticipantReminderUiState(
 )
 
 /**
- * The switches and time as they are stored, for the moment a change is being saved.
- * Only what is stored is shown: this copy can be older than a background check's change.
+ * Which reminder switches the screen shows, now that they are read and saved off the main thread:
+ * an answer read before a later read or a save was shown does not bring old switches back, and none
+ * ends a save under way. Used on the main thread only.
  */
-internal fun ParticipantReminderUiState.showing(
-    stored: ParticipantNotificationSettings,
-): ParticipantReminderUiState = copy(
-    sevenDaysBeforeEnabled = stored.sevenDaysBeforeEnabled,
-    oneDayBeforeEnabled = stored.oneDayBeforeEnabled,
-    dailyEnabled = stored.dailyEnabled,
-    weeklyEnabled = stored.weeklyEnabled,
-    monthlyReportEnabled = stored.monthlyReportEnabled,
-    reminderHour = stored.reminderHour,
-    reminderMinute = stored.reminderMinute,
-)
+internal class ReminderReadOrder {
+    private val reads = ScheduleReadOrder()
+
+    /** Before the stored switches are read. */
+    fun send(): Long = reads.send()
+
+    /** A save is shown: every read sent before is older. */
+    fun saved() = reads.show(reads.send())
+
+    /** [reportedSupport] is what a load just learned from WordPress, which counts either way. */
+    fun shownAfter(
+        ticket: Long,
+        shown: ParticipantReminderUiState,
+        read: ParticipantReminderUiState,
+        reportedSupport: Boolean? = null,
+    ): ParticipantReminderUiState {
+        if (shown.updating || reads.isOlder(ticket)) {
+            return shown.copy(exactLeadTimesSupported = reportedSupport ?: shown.exactLeadTimesSupported)
+        }
+        reads.show(ticket)
+        return read
+    }
+}
 
 /**
  * Whether the reminder switches on screen must be read again after a load: the report
@@ -1015,14 +1036,6 @@ data class AppUiState(
     val fieldServicePickedIn: YearMonth? = null,
     /** The Field service page holds typed reports that are not saved yet: loads keep their month. */
     val fieldServiceUnsaved: Boolean = false,
-    /**
-     * Unsaved group report edits keyed by participant ID for [fieldServiceDraftPeriod].
-     * Kept in memory only (never written to disk or Android Bundle storage) and cleared
-     * immediately when group reports are dropped, saved, discarded, or the session resets.
-     */
-    val fieldServiceDrafts: Map<String, GroupReportDraft> = emptyMap(),
-    /** The (year to month) period that [fieldServiceDrafts] belong to, or null when none. */
-    val fieldServiceDraftPeriod: Pair<Int, Int>? = null,
     /**
      * The group reports' month is being read by the page's own refresh. Its own mark, not
      * [loading], so another screen's load never holds up the month nor is taken for it.
@@ -1079,6 +1092,9 @@ data class AppUiState(
     /** This publisher's own family's emergency info, while it is open over More or the Overview (see [withoutLeftHouseholdEmergency]). */
     val selfEmergency: SelfEmergencyUiState? = null,
     val directorySaving: Boolean = false,
+    /** ViewModel-owned state for the open add/edit publisher dialog; null while closed. */
+    val directoryDialog: DirectoryDialog? = null,
+    val directoryDialogError: String? = null,
     val tab: AppTab = AppTab.SCHEDULE,
     val loading: Boolean = false,
     /**
@@ -1399,6 +1415,7 @@ internal fun AppUiState.appDialogOpen(): Boolean =
         awayTalkExport != null ||
         territoryRecord != null ||
         territoryDialog != null ||
+        directoryDialog != null ||
         connectLinkNotUsed ||
         emergencyContacts != null ||
         emergencyManage.hasOpenDialog ||
@@ -1679,6 +1696,9 @@ internal fun AppUiState.withoutConnectedData(): AppUiState {
         inboxNotifications = inboxNotifications,
         notificationAccess = notificationAccess,
         textScale = textScale,
+        // A save on its way goes on: until its answer has come no other publisher is opened, which
+        // that answer would close or give its error.
+        directorySaving = directorySaving,
         connectedDataWiped = true,
     )
     val scopes = session?.scopes.orEmpty()
@@ -1752,7 +1772,7 @@ data class EmergencyManageUiState(
 }
 
 /**
- * Pending edits for one publisher's group report row, held in memory inside [AppUiState]
+ * Pending edits for one publisher's group report row, held in memory inside [FieldServiceDraftState]
  * so edits survive rotation, list scrolling, and tab switches without touching disk or Bundle.
  */
 data class GroupReportDraft(
@@ -1767,6 +1787,85 @@ data class GroupReportDraft(
     /** Saved since, and kept on the page only until the month is read again. */
     val saved: Boolean = false,
 )
+
+/**
+ * Isolated in-memory holder for pending group report drafts on [AppViewModel], kept outside
+ * [AppUiState] so typing in [FieldServiceScreen] does not copy the full app state or recompose
+ * the root app tree. Never written to disk or Android Bundle storage, and cleared immediately
+ * when group reports are dropped, saved, discarded, or the session resets.
+ */
+@Immutable
+data class FieldServiceDraftState(
+    val drafts: Map<String, GroupReportDraft> = emptyMap(),
+    /** The (year to month) period that [drafts] belong to, or null when none. */
+    val period: Pair<Int, Int>? = null,
+) {
+    val isEmpty: Boolean get() = drafts.isEmpty()
+
+    fun isNotEmpty(): Boolean = drafts.isNotEmpty()
+
+    fun hasUnsaved(): Boolean = drafts.values.any { it.unsavedOn(it.loaded) }
+
+    fun hasUnsavedFor(loaded: FieldServiceMonth): Boolean {
+        if (drafts.isEmpty() || period != (loaded.year to loaded.month)) return false
+        val reportsById = loaded.reports.associateBy { it.participantId }
+        return drafts.any { (participantId, draft) ->
+            reportsById[participantId]?.let(draft::unsavedOn) == true
+        }
+    }
+
+    fun withDraft(month: FieldServiceMonth, updated: EditableReport): FieldServiceDraftState {
+        val nextPeriod = month.year to month.month
+        val base = if (period == nextPeriod) drafts else emptyMap()
+        // Only a row exactly as loaded needs no draft: with the suggested "Auxiliary pioneer" tick
+        // taken off and nothing else typed there is nothing to save, but the tick must stay off.
+        val nextDrafts = if (updated == updated.report.toEditable()) {
+            base - updated.report.participantId
+        } else {
+            base + (
+                updated.report.participantId to GroupReportDraft(
+                    ministry = updated.ministry,
+                    pioneerAux = updated.pioneerAux,
+                    bibleStudies = updated.bibleStudies,
+                    hours = updated.hours,
+                    creditHours = updated.creditHours,
+                    remarks = updated.remarks,
+                    loaded = updated.report,
+                )
+                )
+        }
+        return FieldServiceDraftState(
+            drafts = nextDrafts,
+            period = if (nextDrafts.isEmpty()) null else nextPeriod,
+        )
+    }
+
+    fun cleared(): FieldServiceDraftState = FieldServiceDraftState()
+
+    /**
+     * Marks [savedParticipantIds] as saved: their rows keep showing what was sent until the month
+     * is read again, and are no longer counted as unsaved.
+     */
+    fun withSaved(savedParticipantIds: Set<String>): FieldServiceDraftState =
+        if (drafts.isEmpty()) {
+            this
+        } else {
+            copy(
+                drafts = drafts.mapValues { (participantId, draft) ->
+                    if (participantId in savedParticipantIds) draft.copy(saved = true) else draft
+                },
+            )
+        }
+
+    /** Keeps only drafts still valid once [loaded] arrived from WordPress. */
+    fun prunedFor(loaded: FieldServiceMonth): FieldServiceDraftState {
+        val remaining = pruneFieldServiceDrafts(loaded, drafts, period)
+        return FieldServiceDraftState(
+            drafts = remaining,
+            period = if (remaining.isEmpty()) null else (loaded.year to loaded.month),
+        )
+    }
+}
 
 /**
  * In-memory draft fields for an open self-report editor, keyed by participant and month in
@@ -3075,6 +3174,90 @@ internal fun hasTerritoryManageScope(state: AppUiState): Boolean =
 internal fun hasDirectoryWriteScope(state: AppUiState): Boolean =
     PARTICIPANTS_WRITE_SCOPE in state.effectiveScopes()
 
+/** Which publisher dialog is open in the Directory screen. */
+sealed interface DirectoryDialog {
+    data object Create : DirectoryDialog
+    data class Edit(val entryId: String) : DirectoryDialog
+}
+
+internal fun AppUiState.withOpenedDirectoryDialog(dialog: DirectoryDialog): AppUiState {
+    if (directorySaving || !hasDirectoryWriteScope(this)) return this
+    val valid = when (dialog) {
+        DirectoryDialog.Create -> directory?.groups?.isNotEmpty() == true
+        is DirectoryDialog.Edit -> directory?.entries?.any { it.id == dialog.entryId } == true
+    }
+    if (!valid) return this
+    return copy(directoryDialog = dialog, directoryDialogError = null)
+}
+
+internal fun AppUiState.withClosedDirectoryDialog(): AppUiState {
+    if (directorySaving || (directoryDialog == null && directoryDialogError == null)) return this
+    return copy(directoryDialog = null, directoryDialogError = null)
+}
+
+internal fun AppUiState.withDirectoryWriteStarted(): AppUiState =
+    copy(directorySaving = true, directoryDialogError = null, error = null, notice = null)
+
+internal fun AppUiState.withDirectoryWriteSucceeded(added: Boolean, savedDisplayName: String): AppUiState =
+    copy(
+        directorySaving = false,
+        directoryDialog = null,
+        directoryDialogError = null,
+        notice = if (added) "Added $savedDisplayName." else "Saved $savedDisplayName.",
+    )
+
+internal fun AppUiState.withDirectoryWriteFailed(message: String): AppUiState =
+    if (directoryDialog != null) {
+        copy(directorySaving = false, directoryDialogError = message)
+    } else {
+        copy(directorySaving = false, error = message)
+    }
+
+/**
+ * Why a publisher was not saved. WordPress takes two publishers with the same name, so when an added
+ * one may be there already, the dialog that is still open must not simply invite to add them again.
+ */
+internal fun publisherNotSavedMessage(reason: String, error: Throwable, added: Boolean): String =
+    if (added && error.mayHaveBeenSaved()) {
+        "$reason The publisher may have been added already: close this and refresh the list before you add them again."
+    } else {
+        reason
+    }
+
+internal fun AppUiState.withDirectoryWriteScopeLost(): AppUiState =
+    copy(
+        directorySaving = false,
+        directoryDialog = null,
+        directoryDialogError = null,
+        error = "This phone is no longer allowed to change publisher records.",
+    )
+
+/**
+ * Keeps [directoryDialog] open only while the device still has write access and the target
+ * publisher (or at least one group, when adding) still exists.
+ */
+internal fun AppUiState.withValidatedDirectoryDialog(): AppUiState {
+    val active = directoryDialog ?: return this
+    val valid = hasDirectoryWriteScope(this) && when (active) {
+        DirectoryDialog.Create -> directory?.groups?.isNotEmpty() == true
+        is DirectoryDialog.Edit -> directory?.entries?.any { it.id == active.entryId } == true
+    }
+    return if (valid) this else copy(directoryDialog = null, directoryDialogError = null)
+}
+
+/**
+ * Closes [directoryDialog] once Directory is no longer what the person sees so it does not wait
+ * unseen or hold back other prompts. A save already on its way goes on.
+ */
+internal fun AppUiState.withoutHiddenDirectoryDialog(): AppUiState {
+    if (directoryDialog == null) return this
+    return if (activeSurface() == ConnectedSurface.Tab(AppTab.DIRECTORY)) {
+        this
+    } else {
+        copy(directoryDialog = null, directoryDialogError = null)
+    }
+}
+
 internal fun hasFieldServiceWriteScope(state: AppUiState): Boolean =
     FIELD_SERVICE_WRITE_SCOPE in state.effectiveScopes()
 
@@ -3398,8 +3581,6 @@ internal fun AppUiState.withoutGroupLeaderReports(dropLeadership: Boolean): AppU
         fieldServiceMonthValue = 0,
         fieldServicePickedIn = null,
         fieldServiceUnsaved = false,
-        fieldServiceDrafts = emptyMap(),
-        fieldServiceDraftPeriod = null,
         fieldServiceReportBusy = false,
         pdfShare = pdfShare?.takeUnless { it.fieldServiceReport },
     )
@@ -3519,8 +3700,10 @@ internal fun AppUiState.groupMonthReadAfterOwnReport(): Boolean =
     if (isGroupLeaderPhone()) groupMonthWantedOnPage() else canViewGroupReports() && !fieldServiceUnsaved
 
 /** Whether anything of the group's reports is in memory or on its way: the month, its drafts, or its PDF. */
-internal fun AppUiState.holdsGroupReports(): Boolean =
-    fieldService != null || fieldServiceDrafts.isNotEmpty() || fieldServiceReportBusy || pdfShare?.fieldServiceReport == true
+internal fun AppUiState.holdsGroupReports(
+    drafts: FieldServiceDraftState = FieldServiceDraftState(),
+): Boolean =
+    fieldService != null || drafts.isNotEmpty() || fieldServiceReportBusy || pdfShare?.fieldServiceReport == true
 
 /**
  * Whether a month is read before it is shown: not loaded yet, or read on an earlier day. An
@@ -3921,71 +4104,24 @@ internal fun pruneFieldServiceDrafts(
     }
 }
 
-internal fun AppUiState.withFieldServiceDraft(
-    month: FieldServiceMonth,
-    updated: EditableReport,
-): AppUiState {
-    val period = month.year to month.month
-    val base = if (fieldServiceDraftPeriod == period) fieldServiceDrafts else emptyMap()
-    // Only a row exactly as loaded needs no draft: with the suggested "Auxiliary pioneer" tick
-    // taken off and nothing else typed there is nothing to save, but the tick must stay off.
-    val nextDrafts = if (updated == updated.report.toEditable()) {
-        base - updated.report.participantId
-    } else {
-        base + (
-            updated.report.participantId to GroupReportDraft(
-                ministry = updated.ministry,
-                pioneerAux = updated.pioneerAux,
-                bibleStudies = updated.bibleStudies,
-                hours = updated.hours,
-                creditHours = updated.creditHours,
-                remarks = updated.remarks,
-                loaded = updated.report,
-            )
-            )
-    }
-    return copy(
-        fieldServiceDrafts = nextDrafts,
-        fieldServiceDraftPeriod = if (nextDrafts.isEmpty()) null else period,
-        fieldServiceUnsaved = nextDrafts.values.any { it.unsavedOn(it.loaded) },
-    )
-}
-
-internal fun AppUiState.withoutFieldServiceDrafts(): AppUiState =
-    copy(
-        fieldServiceDrafts = emptyMap(),
-        fieldServiceDraftPeriod = null,
-        fieldServiceUnsaved = false,
-    )
-
-/**
- * The state after WordPress took the reports of [savedParticipantIds]: their rows keep showing
- * what was sent until the month is read again, and are no longer counted as unsaved.
- */
-internal fun AppUiState.withSavedFieldServiceDrafts(savedParticipantIds: Set<String>): AppUiState =
-    copy(
-        fieldServiceDrafts = fieldServiceDrafts.mapValues { (participantId, draft) ->
-            if (participantId in savedParticipantIds) draft.copy(saved = true) else draft
-        },
-    )
-
 /**
  * The state once a month of group reports arrived for a load whose picked month was [picked]:
  * a picked month stays picked (it is the one that loaded); otherwise the page follows WordPress.
  */
-internal fun AppUiState.withFieldServiceLoaded(loaded: FieldServiceMonth, picked: Pair<Int, Int>?): AppUiState {
-    val hadDrafts = fieldServiceDrafts.isNotEmpty()
-    val remainingDrafts = pruneFieldServiceDrafts(loaded, fieldServiceDrafts, fieldServiceDraftPeriod)
+internal fun AppUiState.withFieldServiceLoaded(
+    loaded: FieldServiceMonth,
+    picked: Pair<Int, Int>?,
+    drafts: FieldServiceDraftState = FieldServiceDraftState(),
+): AppUiState {
+    val hadDrafts = drafts.isNotEmpty()
+    val remaining = drafts.prunedFor(loaded)
     return copy(
         fieldService = loaded,
         fieldServiceYear = if (picked != null) loaded.year else 0,
         fieldServiceMonthValue = if (picked != null) loaded.month else 0,
         fieldServicePickedIn = if (picked != null) fieldServicePickedIn else null,
-        fieldServiceDrafts = remainingDrafts,
-        fieldServiceDraftPeriod = if (remainingDrafts.isEmpty()) null else (loaded.year to loaded.month),
         fieldServiceUnsaved = if (hadDrafts) {
-            val reportsById = loaded.reports.associateBy { it.participantId }
-            remainingDrafts.any { (participantId, draft) -> reportsById[participantId]?.let(draft::unsavedOn) == true }
+            remaining.hasUnsavedFor(loaded)
         } else {
             fieldServiceUnsaved
         },
@@ -4001,6 +4137,7 @@ internal fun AppUiState.withFullLoadFieldService(
     allowed: Boolean,
     answer: Result<FieldServiceMonth>?,
     picked: Pair<Int, Int>?,
+    drafts: FieldServiceDraftState = FieldServiceDraftState(),
 ): AppUiState {
     val loaded = answer?.getOrNull()
     return when {
@@ -4009,11 +4146,9 @@ internal fun AppUiState.withFullLoadFieldService(
             fieldServiceYear = 0,
             fieldServiceMonthValue = 0,
             fieldServicePickedIn = null,
-            fieldServiceDrafts = emptyMap(),
-            fieldServiceDraftPeriod = null,
             fieldServiceUnsaved = false,
         )
-        loaded != null -> withFieldServiceLoaded(loaded, picked)
+        loaded != null -> withFieldServiceLoaded(loaded, picked, drafts)
         else -> this
     }
 }
@@ -4030,11 +4165,12 @@ internal fun AppUiState.afterFieldServiceRefresh(
     readable: (Throwable) -> String,
     /** Whether the phone may still see group reports now the answer is here; if not, it is dropped. */
     stillAllowed: Boolean = true,
+    drafts: FieldServiceDraftState = FieldServiceDraftState(),
 ): AppUiState? {
     if (currentDevice != askedOn) return null
     if (!stillAllowed) return copy(fieldServiceLoading = false)
     val loaded = answer.getOrNull()
-    if (loaded != null) return withFieldServiceLoaded(loaded, picked).copy(fieldServiceLoading = false)
+    if (loaded != null) return withFieldServiceLoaded(loaded, picked, drafts).copy(fieldServiceLoading = false)
     val failure = answer.exceptionOrNull() ?: return null
     // The month on screen and anything typed into it stay: a failure (a 500 too) can be retried.
     return copy(fieldServiceLoading = false, error = readable(failure))
@@ -4119,6 +4255,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Which read of the schedule is shown, so an older answer does not take its place. */
     private val scheduleReads = ScheduleReadOrder()
+    private val reminderReads = ReminderReadOrder()
 
     /**
      * The group's month was asked for while a read of it, a save or a full load was under way:
@@ -4242,10 +4379,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var state: AppUiState
         get() = shownState
         private set(value) {
-            shownState = value.withoutHiddenTerritoryDialog().withoutLeftHouseholdEmergency().withScheduleStanding().withNormalizedNoticeWarning(shownState)
+            shownState = value.withoutHiddenTerritoryDialog().withoutHiddenDirectoryDialog().withoutLeftHouseholdEmergency().withScheduleStanding().withNormalizedNoticeWarning(shownState)
             // A read still on its way belongs to the record that just closed.
             if (value.selfEmergency != null && shownState.selfEmergency == null) selfEmergencyGeneration += 1
+            // Session sign-out, lock, or device switch immediately drops isolated group report drafts.
+            val activeDeviceId = shownState.session?.deviceId
+            if (
+                shownState.session == null ||
+                shownState.connectionTemporarilyLocked ||
+                activeDeviceId != lastFieldServiceDraftDeviceId
+            ) {
+                if (fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
+            }
+            lastFieldServiceDraftDeviceId = activeDeviceId
         }
+
+    /** The connection [fieldServiceDraftState] was typed on. */
+    private var lastFieldServiceDraftDeviceId: String? = null
+
+    /**
+     * Pending in-memory group report drafts for the current period; kept apart from [state]
+     * so typing in [FieldServiceScreen] does not copy [AppUiState] or recompose the root app tree.
+     */
+    var fieldServiceDraftState: FieldServiceDraftState by androidx.compose.runtime.mutableStateOf(FieldServiceDraftState())
+        private set
 
     private fun AppUiState.withNormalizedNoticeWarning(previous: AppUiState): AppUiState {
         val keepWarning = notice != null &&
@@ -4358,14 +4515,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val session = api.currentSession()
         // Read after the session, which is what sets it.
         val locked = api.isCredentialDeviceLocked()
-        if (session != null) {
+        val credentialAccessState = if (session != null) {
             api.backgroundCredentialAccessState()
-        } else if (locked) {
-            api.primeCredentialAccessState(DeviceMode.ADMIN)
+        } else {
+            if (locked) api.primeCredentialAccessState(DeviceMode.ADMIN)
+            null
         }
         val activeSession = session?.takeUnless { locked }
         val reminders = activeSession?.let {
-            currentReminderUiState(session = it, exactLeadTimesSupported = null)
+            currentReminderUiState(
+                session = it,
+                exactLeadTimesSupported = null,
+                credentialAccessState = credentialAccessState,
+            )
         }
         return ConnectionAtOpen(
             session = session,
@@ -4520,7 +4682,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 startupMeter = StartupMeter()
                 // Stored with the connection, so it outlasts the app being ended before the first load.
-                notificationCoordinator.setReminderDefaultsDue(true)
+                withContext(Dispatchers.IO) {
+                    notificationCoordinator.setReminderDefaultsDue(true)
+                }
                 connectedLoadFinished = false
                 refreshNotificationAccess()
                 loadConnectedData()
@@ -4616,9 +4780,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 session = session.toAppSession(),
                 tab = defaultTab(session.scopes, administrator = session.mode == DeviceMode.ADMIN),
                 textScale = state.textScale,
-                reminders = currentReminderUiState(
-                    session = session,
-                    exactLeadTimesSupported = null,
+                reminders = ParticipantReminderUiState(
+                    available = ParticipantNotificationContract.canReceiveReminders(session),
+                    checksAfterUnlock = session.mode == DeviceMode.ADMIN,
                 ),
                 // As when the app opens: the person's own setting, not the default, says whether
                 // a copy is kept and read.
@@ -4669,8 +4833,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 },
                 fieldService = state.fieldService.takeIf { groupReportsPermitted },
                 // What was typed into those reports goes with them.
-                fieldServiceDrafts = state.fieldServiceDrafts.takeIf { groupReportsPermitted }.orEmpty(),
-                fieldServiceDraftPeriod = state.fieldServiceDraftPeriod.takeIf { groupReportsPermitted },
                 fieldServiceUnsaved = state.fieldServiceUnsaved && groupReportsPermitted,
                 // An elder's Shepherding calls and notes, as his group's reports, go with the screen lock.
                 shepherding = state.shepherding.takeIf {
@@ -4692,7 +4854,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 },
                 tab = state.tab.takeIf { it in state.copy(profile = nextProfile).tabsFor(nextScopes) }
                     ?: defaultTab(nextScopes, administrator = session.mode == DeviceMode.ADMIN),
-            )
+            ).withValidatedDirectoryDialog()
+            // What was typed into those reports goes with them.
+            if (!groupReportsPermitted && fieldServiceDraftState.isNotEmpty()) {
+                fieldServiceDraftState = FieldServiceDraftState()
+            }
             // A report PDF being prepared or waiting for the share sheet goes with the month.
             if (session.mode == DeviceMode.PARTICIPANT && !groupReportsPermitted && state.holdsGroupReports()) {
                 dropGroupReports(dropLeadership = false)
@@ -4702,8 +4868,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             notificationCoordinator.permissionState() != lastObservedNotificationPermission
         ) {
             onNotificationPermissionChanged()
+        } else {
+            refreshReminderState()
         }
-        refreshReminderState()
         refreshMessageNotificationState()
         refreshInboxNotificationState()
         refreshInstantAlertState()
@@ -5850,6 +6017,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         // The next person paired on this phone sees the report card and the missing reports again.
         monthlyReportPromptHiddenFor = null
         missingReportsHiddenFor = null
+        if (fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
         val app = getApplication<Application>()
         val previousCleanup = connectionCleanup
         val previousMapsRemoval = offlineMapsRemoval
@@ -7824,7 +7992,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         } ?: return
         if (answerArrivedTooLate(session)) return
         state = state.copy(ownAssignments = state.schedule?.let { read.withScheduleContext(it) } ?: read)
-        notificationCoordinator.refreshNow(loadedOwnAssignments(read, from, to))
+        withContext(Dispatchers.IO) {
+            notificationCoordinator.refreshNow(loadedOwnAssignments(read, from, to), loadedFor = session.deviceId)
+        }
     }
 
     private fun endPublicWitnessing(message: String) {
@@ -9107,8 +9277,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * its next check is planned on the days that count now. After the load's own switch-on
      * ([onAssignmentsRead]), which plans the reminder's first check.
      */
-    private fun syncReportReminderAfterLoad(result: Result<SelfReportOverview>?) {
-        result?.getOrNull()?.let(notificationCoordinator::syncReportReminderOverview)
+    private suspend fun syncReportReminderAfterLoad(
+        deviceId: String,
+        result: Result<SelfReportOverview>?,
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ) {
+        val overview = result?.getOrNull() ?: return
+        withContext(Dispatchers.IO) {
+            notificationCoordinator.syncReportReminderOverview(overview, credentialAccessState, loadedFor = deviceId)
+        }
     }
 
     /**
@@ -9237,11 +9414,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun selectFieldServicePeriod(year: Int, month: Int) {
         if (!fieldServicePeriodKnown(year, month)) return
         if (state.fieldServiceYear == year && state.fieldServiceMonthValue == month) return
-        state = state.withoutFieldServiceDrafts().copy(
+        if (fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
+        state = state.copy(
             fieldServiceYear = year,
             fieldServiceMonthValue = month,
             fieldServicePickedIn = YearMonth.now(),
             fieldService = null,
+            fieldServiceUnsaved = false,
         )
         refreshGroupFieldService()
     }
@@ -9253,12 +9432,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Stores or removes one publisher's pending group report edit in memory. */
     fun updateFieldServiceDraft(month: FieldServiceMonth, updated: EditableReport) {
-        state = state.withFieldServiceDraft(month, updated)
+        val next = fieldServiceDraftState.withDraft(month, updated)
+        fieldServiceDraftState = next
+        val unsaved = next.hasUnsaved()
+        if (state.fieldServiceUnsaved != unsaved) state = state.copy(fieldServiceUnsaved = unsaved)
     }
 
     /** Discards all pending in-memory group report edits for the current period. */
     fun discardFieldServiceDrafts() {
-        state = state.withoutFieldServiceDrafts()
+        if (fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
+        if (state.fieldServiceUnsaved) state = state.copy(fieldServiceUnsaved = false)
     }
 
     /** Reloads the phone's own reports and, for a group manager, the group's. */
@@ -9317,9 +9500,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     request.picked,
                     ::readable,
                     stillAllowed = state.canViewGroupReports(),
+                    drafts = fieldServiceDraftState,
                 )
                     // The group reports also say whether a phone without a schedule arranges meetings.
-                    ?.let { state = it.withFieldServiceMeetingsAccessChecked() }
+                    ?.let { refreshed ->
+                        if (state.canViewGroupReports()) {
+                            result.getOrNull()?.let { fieldServiceDraftState = fieldServiceDraftState.prunedFor(it) }
+                        }
+                        state = refreshed.withFieldServiceMeetingsAccessChecked()
+                    }
                 if (result.isSuccess) state = state.withGroupReportsRead(sent).withoutOldReminders(System.currentTimeMillis())
             } finally {
                 if (state.fieldServiceLoading) state = state.copy(fieldServiceLoading = false)
@@ -9371,7 +9560,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val saved = result.getOrNull()
             if (result.isSuccess && saved != null) {
                 val savedIds = sending.map { it.participantId }.toSet()
-                state = state.withSavedFieldServiceDrafts(savedIds).copy(
+                fieldServiceDraftState = fieldServiceDraftState.withSaved(savedIds)
+                state = state.copy(
                     fieldServiceSaving = false,
                     notice = "Saved ${saved.saved} report(s)" +
                         if (saved.cleared > 0) " and cleared ${saved.cleared}." else ".",
@@ -9549,7 +9739,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (state.session?.mode != DeviceMode.PARTICIPANT) return
         val secure = deviceSecurityPolicy.isDeviceSecure()
         if (secure != state.deviceSecure) state = state.copy(deviceSecure = secure)
-        if (!secure && state.isGroupLeaderPhone() && state.holdsGroupReports()) {
+        if (!secure && state.isGroupLeaderPhone() && state.holdsGroupReports(fieldServiceDraftState)) {
             dropGroupReports(dropLeadership = false)
         }
     }
@@ -9562,6 +9752,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun dropGroupReports(dropLeadership: Boolean) {
         jobs.cancel(ViewModelJobSlot.FIELD_SERVICE_REPORT)
         val staged = state.pdfShare?.takeIf { it.fieldServiceReport }
+        if (fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
         state = state.withoutGroupLeaderReports(dropLeadership)
         if (staged != null) {
             val cacheDir = getApplication<Application>().cacheDir
@@ -10821,12 +11012,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             state = state.copy(
                 selfReports = result.fold(
                     onSuccess = {
-                        notificationCoordinator.syncReportReminderOverview(it)
                         current.withLoadedOverview(it).copy(loading = false, error = null)
                     },
                     onFailure = { current.copy(loading = false, error = selfReportError(it)) },
                 ),
             )
+            result.getOrNull()?.let { overview ->
+                withContext(Dispatchers.IO) {
+                    notificationCoordinator.syncReportReminderOverview(overview, loadedFor = session.deviceId)
+                }
+            }
         }
     }
 
@@ -10848,7 +11043,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             state = state.copy(
                 selfReports = result.fold(
                     onSuccess = {
-                        notificationCoordinator.syncReportReminderOverview(it)
                         latest.withSubmittedDraftCleared(submittedKey).withLoadedOverview(it).copy(
                             saving = false,
                             message = "Report for ${selfReportMonthLabel(input.month, input.year)} sent.",
@@ -10858,6 +11052,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     onFailure = { latest.copy(saving = false, error = selfReportError(it)) },
                 ),
             )
+            result.getOrNull()?.let { overview ->
+                withContext(Dispatchers.IO) {
+                    notificationCoordinator.syncReportReminderOverview(overview, loadedFor = session.deviceId)
+                }
+            }
             // The sender's own report, or one sent for his family, is in the group's month too, on
             // a group leader's phone and an administrator's alike: it is read again so that row
             // shows what was sent (after a read or save under way). On an administrator phone not
@@ -11352,6 +11551,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         ))
     }
 
+    /** Open the add-publisher dialog in the Directory screen. */
+    fun openDirectoryCreateDialog() {
+        state = state.withOpenedDirectoryDialog(DirectoryDialog.Create)
+    }
+
+    /** Open the edit-publisher dialog for [entryId] in the Directory screen. */
+    fun openDirectoryEditDialog(entryId: String) {
+        state = state.withOpenedDirectoryDialog(DirectoryDialog.Edit(entryId))
+    }
+
+    /** Close the publisher dialog unless a save is currently in flight. */
+    fun closeDirectoryDialog() {
+        state = state.withClosedDirectoryDialog()
+    }
+
     /** Save a publisher's names and group; brother or sister is changed only in WordPress. */
     fun saveParticipant(entryId: String, input: ParticipantInput) =
         writeParticipant(added = false) { api.updateParticipant(entryId, input) }
@@ -11364,26 +11578,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val session = api.currentSession() ?: return
         if (blockInsecureAdminAccess(session.mode)) return
         if (!hasCurrentScope(PARTICIPANTS_WRITE_SCOPE)) {
-            state = state.copy(error = "This phone is no longer allowed to change publisher records.")
+            state = state.withDirectoryWriteScopeLost()
             return
         }
         if (state.directorySaving) return
+        state = state.withDirectoryWriteStarted()
         viewModelScope.launch {
-            state = state.copy(directorySaving = true, error = null, notice = null)
             val result = captureRequest { request() }
             result.exceptionOrNull()?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
+            if (state.session?.deviceId != session.deviceId) return@launch
             val saved = result.getOrNull()
             if (result.isSuccess && saved != null) {
-                state = state.copy(
-                    directorySaving = false,
-                    notice = if (added) "Added ${saved.displayName}." else "Saved ${saved.displayName}.",
-                )
+                state = state.withDirectoryWriteSucceeded(added = added, savedDisplayName = saved.displayName)
                 refresh()
             } else {
-                state = state.copy(
-                    directorySaving = false,
-                    error = readable(result.exceptionOrNull() ?: return@launch),
-                )
+                val message = result.exceptionOrNull()
+                    ?.let { publisherNotSavedMessage(readable(it), it, added) }
+                    ?: "Couldn't save the publisher record."
+                state = state.withDirectoryWriteFailed(message)
             }
         }
     }
@@ -11419,12 +11631,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         syncPush()
         if (state.reminders.available) {
             lastObservedNotificationPermission = notificationCoordinator.permissionState()
-            val result = notificationCoordinator.onNotificationPermissionChanged()
-            refreshReminderState()
-            reminderSettingsError(result)?.let { message ->
+            val expectedDeviceId = state.session?.deviceId
+            val exactLeadTimesSupported = state.reminders.exactLeadTimesSupported
+            val ticket = reminderReads.send()
+            viewModelScope.launch {
+                // Never cancelled: this plans the checks Android has just allowed, and the return
+                // to the app that follows its dialog reads the switches again at once.
+                val (session, result, reminders) = withContext(NonCancellable + Dispatchers.IO) {
+                    val activeSession = api.currentSession()
+                    val accessState = activeSession?.let { api.backgroundCredentialAccessState() }
+                    val updateResult = notificationCoordinator.onNotificationPermissionChanged(accessState)
+                    val refreshedReminders = activeSession?.let {
+                        currentReminderUiState(
+                            session = it,
+                            exactLeadTimesSupported = exactLeadTimesSupported,
+                            credentialAccessState = accessState,
+                        )
+                    } ?: ParticipantReminderUiState()
+                    Triple(activeSession, updateResult, refreshedReminders)
+                }
+                if (state.session?.deviceId != expectedDeviceId) return@launch
+                if (session != null && session.deviceId != expectedDeviceId) return@launch
+                val failure = reminderSettingsError(result)
                 state = state.copy(
-                    error = message,
-                    notice = null,
+                    reminders = reminderReads.shownAfter(ticket, state.reminders, reminders),
+                    error = failure ?: state.error,
+                    notice = state.notice.takeIf { failure == null },
                 )
             }
         }
@@ -11488,10 +11720,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (request.connectionAsk && granted) {
             if (assignmentsReadFor != null && assignmentsReadFor == state.session?.deviceId) {
                 // The app comes back from Android's dialog next; a reload then keeps the notice.
-                keepNoticeOnResume = turnOnReminderDefaults()
+                keepNoticeOnResume = true
+                viewModelScope.launch { turnOnReminderDefaults() }
             } else {
                 // The first load didn't read the assignments: the next load that does turns them on.
-                notificationCoordinator.setReminderDefaultsDue(true)
+                viewModelScope.launch(NonCancellable + Dispatchers.IO) {
+                    notificationCoordinator.setReminderDefaultsDue(true)
+                }
             }
         }
         return outcome == NotificationRequestOutcome.NOTHING_SHOWN && !request.connectionAsk
@@ -11560,28 +11795,43 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * any load had read them. Runs in the load itself, so it never waits for
      * the screen, and the stored flag outlasts the app being ended.
      */
-    private fun onAssignmentsRead(deviceId: String) {
+    private suspend fun onAssignmentsRead(
+        deviceId: String,
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ) {
         assignmentsReadFor = deviceId
         // The monthly report reminder starts on, once per connection: for a phone that has
         // just connected and for one connected before 0.75.2. The switches are read again
         // when this load switched it on, and when a background check did so since they
         // were read, so the screen shows what is stored.
-        val reportReminderSwitchedOn = notificationCoordinator.applyMonthlyReportDefault()
-        if (
-            reportReminderSwitchNeedsReading(
+        val remindersAvailable = state.reminders.available
+        val shownMonthlyReportOn = state.reminders.monthlyReportEnabled
+        val (accessState, needsReading, defaultsDue) = withContext(Dispatchers.IO) {
+            val resolvedAccessState = credentialAccessState ?: api.backgroundCredentialAccessState()
+            val reportReminderSwitchedOn = notificationCoordinator.applyMonthlyReportDefault(resolvedAccessState)
+            val reread = reportReminderSwitchNeedsReading(
                 switchedOnNow = reportReminderSwitchedOn,
-                remindersShown = state.reminders.available,
-                shownOn = state.reminders.monthlyReportEnabled,
+                remindersShown = remindersAvailable,
+                shownOn = shownMonthlyReportOn,
                 storedOn = notificationCoordinator::monthlyReportReminderStoredOn,
             )
-        ) {
-            refreshReminderState()
+            Triple(resolvedAccessState, reread, notificationCoordinator.reminderDefaultsDue(resolvedAccessState))
         }
+        if (state.session?.deviceId != deviceId) return
         scheduleInboxCheck()
-        if (!notificationCoordinator.reminderDefaultsDue()) return
-        notificationCoordinator.setReminderDefaultsDue(false)
+        if (needsReading) {
+            refreshReminderStateNow(accessState)
+        }
+        if (!defaultsDue) return
         refreshNotificationAccess()
-        if (state.notificationAccess.status == NotificationAccess.ALLOWED) turnOnReminderDefaults()
+        if (state.notificationAccess.status == NotificationAccess.ALLOWED) {
+            turnOnReminderDefaults(accessState)
+        }
+        // Last: if the app is ended before they are on, the next load still turns them on.
+        if (state.session?.deviceId != deviceId) return
+        withContext(Dispatchers.IO) {
+            notificationCoordinator.setReminderDefaultsDue(false, accessState)
+        }
     }
 
     /**
@@ -11589,8 +11839,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * says so in a notice. The person didn't flip a switch, so an error already
      * on screen stays. True when they were turned on.
      */
-    private fun turnOnReminderDefaults(): Boolean {
-        refreshReminderState()
+    private suspend fun turnOnReminderDefaults(
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ): Boolean {
+        val resolvedAccessState = refreshReminderStateNow(credentialAccessState)
         val reminders = state.reminders
         val defaults = connectionReminderDefaults(
             available = reminders.available,
@@ -11601,10 +11853,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 reminders.weeklyEnabled,
             exactLeadTimesSupported = reminders.exactLeadTimesSupported,
         ) ?: return false
-        val saved = updateReminderSettings(
+        val saved = saveReminderSettings(
             oneDayBeforeEnabled = defaults.oneDayBefore,
             dailyEnabled = defaults.onTheDay,
             keepBanners = true,
+            credentialAccessState = resolvedAccessState,
         )
         val turnedOn = saved && (state.reminders.oneDayBeforeEnabled || state.reminders.dailyEnabled)
         if (turnedOn) state = state.copy(notice = reminderDefaultsNotice(state.reminders.oneDayBeforeEnabled))
@@ -12762,6 +13015,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val territoryServantResult = territoryServantRequest?.await()
                     val personalTerritoriesResult = personalTerritoriesRequest?.await()
                     val selfReportsResult = selfReportsRequest?.await()
+                    val remindersRead = readRemindersForLoad(session.deviceId, assignmentsResult)
                     val current = api.currentSession()
                     if (current == null) {
                         disposeTerritoryDetail(cancelRequest = true)
@@ -13076,18 +13330,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         ),
                         adminDataFresh = profileResult.isSuccess &&
                             (scheduleLoaded || (olderSchedule && state.adminDataFresh)),
-                        reminders = currentReminderUiState(
-                            session = current,
-                            exactLeadTimesSupported = when {
-                                assignmentsResult?.isSuccess == true ->
-                                    assignmentsResult.getOrNull()?.overview != null
-                                else -> state.reminders.exactLeadTimesSupported
-                            },
-                        ),
+                        reminders = remindersShownAfterLoad(remindersRead),
                     ).withFullLoadFieldService(
                         allowed = fieldServicePermitted && !fieldServiceAuthorizationLost,
                         answer = fieldServiceResult,
                         picked = fieldServiceAsk.picked,
+                        drafts = fieldServiceDraftState,
                     ).withNumbersRead(
                         *numbersLoaded(
                             schedule = scheduleLoaded,
@@ -13103,7 +13351,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         AdminNumber.CARD_REQUESTS to
                             (territoryServantResult?.takeIf(::territoryServantUnanswered) ?: cardRequestsResult),
                         AdminNumber.NOTICE_BOARD to messagesResult,
-                    ).withValidatedTerritoryDialog()
+                    ).withValidatedTerritoryDialog().withValidatedDirectoryDialog()
+                    if (!(fieldServicePermitted && !fieldServiceAuthorizationLost)) {
+                        if (fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
+                    } else {
+                        fieldServiceResult?.getOrNull()?.let { fieldServiceDraftState = fieldServiceDraftState.prunedFor(it) }
+                    }
                     // At once, so that no screen says in between that a number could not be loaded.
                     if (state.adminOverview.changes > sent) readOutdatedSchedule()
                     if (fieldServiceResult?.isSuccess == true) {
@@ -13131,13 +13384,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     if (state.pioneerSummaryReadAfterLoad(scheduleOnly, pioneerSummaryAnswers.awaiting)) loadPioneerHoursSummary()
                     forgetSavedCopiesNotPermitted(schedulePermitted, assignmentsPermitted)
                     if (assignmentsPermitted && assignmentsResult?.isSuccess == true && !olderAssignments) {
-                        onAssignmentsRead(current.deviceId)
-                        notificationCoordinator.refreshNow(
-                            loadedOwnAssignments(assignmentsResult.getOrNull(), from, to),
-                        )
+                        onAssignmentsRead(current.deviceId, remindersRead?.accessState)
+                        val loadedAssignments = loadedOwnAssignments(assignmentsResult.getOrNull(), from, to)
+                        withContext(Dispatchers.IO) {
+                            notificationCoordinator.refreshNow(loadedAssignments, remindersRead?.accessState, current.deviceId)
+                        }
                     }
                     if (shiftsChanged && assignmentsPermitted) viewModelScope.launch { rereadOwnAssignments(session) }
-                    syncReportReminderAfterLoad(selfReportsResult)
+                    syncReportReminderAfterLoad(current.deviceId, selfReportsResult, remindersRead?.accessState)
+                    if (state.session?.deviceId != current.deviceId) return@coroutineScope
                     if (!scheduleOnly) {
                         syncOfflineMaps(
                             deviceId = current.deviceId,
@@ -13193,7 +13448,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 keepSavedCopy(deviceId, OfflineSnapshotStore.Kind.PARTICIPANT, participantId)
             } else {
                 viewModelScope.launch(Dispatchers.IO) {
-                    runCatching { offlineSnapshot.remove(OfflineSnapshotStore.Kind.PARTICIPANT) }
+                    try {
+                        offlineSnapshot.remove(OfflineSnapshotStore.Kind.PARTICIPANT)
+                    } catch (_: Throwable) {
+                        // Best-effort cleanup of a stale offline participant snapshot.
+                    }
                 }
             }
         }
@@ -13230,14 +13489,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val eraseCount = offlineSnapshot.eraseCount()
         viewModelScope.launch(Dispatchers.IO) {
             // Only a copy the phone can keep helps; a storage problem never fails the load.
-            runCatching {
+            try {
                 // Turned off meanwhile, or another connection now: keep nothing. The
                 // connection on screen tells cheaply before saving; only a copy actually
                 // written is rechecked against the stored session (a Keystore decrypt),
                 // since a disconnect erases local data before it replaces the screen.
-                if (!state.storage.keepOfflineCopy || state.session?.deviceId != deviceId) return@runCatching
+                if (!state.storage.keepOfflineCopy || state.session?.deviceId != deviceId) return@launch
                 val written = offlineSnapshot.save(deviceId, kind, raw, ifEraseCount = eraseCount)
                 if (written && api.currentSession()?.deviceId != deviceId) offlineSnapshot.remove(kind)
+            } catch (_: Throwable) {
+                // Storage trouble must not fail the load.
             }
         }
     }
@@ -13498,6 +13759,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val personalTerritoriesResult = personalTerritoriesRequest?.await()
         val hallDutiesResult = hallDutiesRequest.await()
         val selfReportsResult = selfReportsRequest?.await()
+        val remindersRead = readRemindersForLoad(deviceId, assignmentsResult)
         val current = api.currentSession()
         if (current == null) {
             clearConnectionLocalData()
@@ -13566,6 +13828,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val participantScopes = nextProfile?.scopes ?: current.scopes
         // A report PDF on its way or waiting for the share sheet goes with the month.
         if (!groupReportsAllowed && state.holdsGroupReports()) dropGroupReports(dropLeadership = false)
+        if (!groupReportsAllowed && fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
         // An active elder's Shepherding calls, as GET /me says, only while the phone has a screen lock.
         val shepherdingAfterLoad = shepherdingAccess(
             administrator = current.mode == DeviceMode.ADMIN,
@@ -13665,14 +13928,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 loaded = assignmentsResult?.isSuccess == true,
             ),
             adminDataFresh = false,
-            reminders = currentReminderUiState(
-                session = current,
-                exactLeadTimesSupported = when {
-                    assignmentsResult?.isSuccess == true ->
-                        loadedAssignments?.overview != null
-                    else -> state.reminders.exactLeadTimesSupported
-                },
-            ),
+            reminders = remindersShownAfterLoad(remindersRead),
         ).withFullLoadFieldService(allowed = groupReportsAllowed, answer = null, picked = null)
             .withNumbersRead(
                 *numbersLoaded(
@@ -13689,16 +13945,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 AdminNumber.NOTICE_BOARD to messagesResult,
             )
             .withValidatedTerritoryDialog()
+            .withValidatedDirectoryDialog()
         messagesResult.getOrNull()?.let { showMessages(current.deviceId, it, sent) }
         inboxResult?.getOrNull()?.let { showInbox(current.deviceId, it, inboxTicket) }
         if (assignmentsResult?.isSuccess == true && !olderAssignments) {
-            onAssignmentsRead(current.deviceId)
-            notificationCoordinator.refreshNow(
-                loadedOwnAssignments(assignmentsResult.getOrNull(), from, to),
-            )
+            onAssignmentsRead(current.deviceId, remindersRead?.accessState)
+            val loadedOwn = loadedOwnAssignments(assignmentsResult.getOrNull(), from, to)
+            withContext(Dispatchers.IO) {
+                notificationCoordinator.refreshNow(loadedOwn, remindersRead?.accessState, current.deviceId)
+            }
         }
         if (shiftsChanged && includeOwnAssignments) viewModelScope.launch { rereadOwnAssignments(current) }
-        syncReportReminderAfterLoad(selfReportsResult)
+        syncReportReminderAfterLoad(current.deviceId, selfReportsResult, remindersRead?.accessState)
+        if (state.session?.deviceId != current.deviceId) return@coroutineScope
         // A full reload (back to the app, say) brings an open Shepherding page up to date too.
         if (!scheduleOnly && state.tab == AppTab.SHEPHERDING && state.canManageShepherding()) refreshShepherding()
         if (!scheduleOnly && state.tab == AppTab.PUBLIC_WITNESSING) refreshPublicWitnessing()
@@ -13713,6 +13972,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         groupMonthRefusedBeforeLoad = false
         groupMonthReadPending = !refusedBefore && (groupMonthReadPending || state.groupMonthWantedOnPage())
     }
+
+    /** The reminder switches a load read, and the answer about the keys the rest of that load goes by. */
+    private class RemindersRead(
+        val ticket: Long,
+        val reportedSupport: Boolean?,
+        val reminders: ParticipantReminderUiState,
+        val accessState: BackgroundCredentialAccessState,
+    )
+
+    /**
+     * Read before a load looks at what is shown now: once it has, it goes on to fill the screens
+     * without a wait, so nothing changed meanwhile is overwritten and no emptied screen refilled.
+     * Null when the phone is not on [deviceId] any more.
+     */
+    private suspend fun readRemindersForLoad(
+        deviceId: String,
+        assignments: Result<OwnAssignments>?,
+    ): RemindersRead? {
+        val reportedSupport = assignments?.getOrNull()?.let { it.overview != null }
+        val support = reportedSupport ?: state.reminders.exactLeadTimesSupported
+        val ticket = reminderReads.send()
+        return withContext(Dispatchers.IO) {
+            val session = api.currentSession()?.takeIf { it.deviceId == deviceId } ?: return@withContext null
+            val accessState = api.backgroundCredentialAccessState()
+            RemindersRead(ticket, reportedSupport, currentReminderUiState(session, support, accessState), accessState)
+        }
+    }
+
+    private fun remindersShownAfterLoad(read: RemindersRead?): ParticipantReminderUiState =
+        if (read == null) {
+            state.reminders
+        } else {
+            reminderReads.shownAfter(read.ticket, state.reminders, read.reminders, read.reportedSupport)
+        }
 
     /** The territory servant's tools from a full load that started at [startedAt]: see [territoryServantAfterLoad]. */
     private fun loadedTerritoryServant(
@@ -13865,6 +14158,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (state.pdfShare != null || isAnyPdfExportBusy()) {
             SharedReportFiles.purge(getApplication<Application>().cacheDir)
         }
+        // What was typed into the group's reports is not in the state, and the session stays.
+        fieldServiceDraftState = FieldServiceDraftState()
         // Everything loaded goes, not only the schedule: the directory, emergency
         // contacts, reports, attendance, messages and open dialogs with it.
         state = state.withoutConnectedData().copy(error = message)
@@ -13922,10 +14217,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Saves reminder choices; true when they were saved. A switch the person
-     * flips clears the banners first. With [keepBanners] (a change the person
-     * didn't make), an error or notice already on screen stays, and a failure
-     * shows only when no error is showing.
+     * Saves reminder choices off the main thread. A switch the person flips
+     * clears the banners first. With [keepBanners] (a change the person didn't
+     * make), an error or notice already on screen stays, and a failure shows
+     * only when no error is showing.
      */
     private fun updateReminderSettings(
         sevenDaysBeforeEnabled: Boolean? = null,
@@ -13936,6 +14231,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         reminderHour: Int? = null,
         reminderMinute: Int? = null,
         keepBanners: Boolean = false,
+    ) {
+        val currentUi = state.reminders
+        if (!currentUi.available || currentUi.reconnectRequired || currentUi.updating) return
+        viewModelScope.launch {
+            saveReminderSettings(
+                sevenDaysBeforeEnabled = sevenDaysBeforeEnabled,
+                oneDayBeforeEnabled = oneDayBeforeEnabled,
+                dailyEnabled = dailyEnabled,
+                weeklyEnabled = weeklyEnabled,
+                monthlyReportEnabled = monthlyReportEnabled,
+                reminderHour = reminderHour,
+                reminderMinute = reminderMinute,
+                keepBanners = keepBanners,
+            )
+        }
+    }
+
+    private suspend fun saveReminderSettings(
+        sevenDaysBeforeEnabled: Boolean? = null,
+        oneDayBeforeEnabled: Boolean? = null,
+        dailyEnabled: Boolean? = null,
+        weeklyEnabled: Boolean? = null,
+        monthlyReportEnabled: Boolean? = null,
+        reminderHour: Int? = null,
+        reminderMinute: Int? = null,
+        keepBanners: Boolean = false,
+        credentialAccessState: BackgroundCredentialAccessState? = null,
     ): Boolean {
         val currentUi = state.reminders
         if (!currentUi.available || currentUi.reconnectRequired || currentUi.updating) return false
@@ -13955,70 +14277,120 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             return false
         }
-        val session = api.currentSession()
-        if (session == null || !ParticipantNotificationContract.canReceiveReminders(session)) {
-            notificationCoordinator.clearForDisconnect()
-            state = state.copy(reminders = ParticipantReminderUiState())
-            return false
-        }
-        // What is stored is the truth: a background check may have switched the report
-        // reminder on since the screen's copy was read. Only the switches this call
-        // names are changed, so a switch the person did not touch is never stored
-        // from an old copy.
-        val settings = notificationCoordinator.currentSettings().withReminderChoices(
-            sevenDaysBeforeEnabled = sevenDaysBeforeEnabled,
-            oneDayBeforeEnabled = oneDayBeforeEnabled,
-            dailyEnabled = dailyEnabled,
-            weeklyEnabled = weeklyEnabled,
-            monthlyReportEnabled = monthlyReportEnabled,
-            reminderHour = reminderHour,
-            reminderMinute = reminderMinute,
+        val expectedDeviceId = state.session?.deviceId
+        val requested = currentUi.copy(
+            sevenDaysBeforeEnabled = sevenDaysBeforeEnabled ?: currentUi.sevenDaysBeforeEnabled,
+            oneDayBeforeEnabled = oneDayBeforeEnabled ?: currentUi.oneDayBeforeEnabled,
+            dailyEnabled = dailyEnabled ?: currentUi.dailyEnabled,
+            weeklyEnabled = weeklyEnabled ?: currentUi.weeklyEnabled,
+            monthlyReportEnabled = monthlyReportEnabled ?: currentUi.monthlyReportEnabled,
+            reminderHour = reminderHour ?: currentUi.reminderHour,
+            reminderMinute = reminderMinute ?: currentUi.reminderMinute,
         )
-        val requested = currentUi.showing(settings)
         state = if (keepBanners) {
             state.copy(reminders = requested.copy(updating = true))
         } else {
             state.copy(reminders = requested.copy(updating = true), error = null, notice = null)
         }
-        val result = notificationCoordinator.updateSettings(settings)
-        syncPush()
-        val failure = reminderSettingsError(result)
-        state = state.copy(
-            reminders = currentReminderUiState(
+        // Never cancelled: a switch the person has flipped is stored even if the app closes at once.
+        val outcome = withContext(NonCancellable + Dispatchers.IO) {
+            val session = api.currentSession()
+            if (session == null || !ParticipantNotificationContract.canReceiveReminders(session)) {
+                notificationCoordinator.clearForDisconnect()
+                return@withContext null
+            }
+            val resolvedAccessState = credentialAccessState ?: api.backgroundCredentialAccessState()
+            // What is stored is the truth: a background check may have switched the report
+            // reminder on since the screen's copy was read. Only the switches this call
+            // names are changed, so a switch the person did not touch is never stored
+            // from an old copy.
+            val result = notificationCoordinator.changeSettings(resolvedAccessState) { stored ->
+                stored.withReminderChoices(
+                    sevenDaysBeforeEnabled = sevenDaysBeforeEnabled,
+                    oneDayBeforeEnabled = oneDayBeforeEnabled,
+                    dailyEnabled = dailyEnabled,
+                    weeklyEnabled = weeklyEnabled,
+                    monthlyReportEnabled = monthlyReportEnabled,
+                    reminderHour = reminderHour,
+                    reminderMinute = reminderMinute,
+                )
+            }
+            val updatedReminders = currentReminderUiState(
                 session = session,
                 exactLeadTimesSupported = currentUi.exactLeadTimesSupported,
-            ),
+                credentialAccessState = resolvedAccessState,
+            )
+            Triple(session, result, updatedReminders)
+        }
+        if (outcome == null) {
+            if (expectedDeviceId == null || state.session?.deviceId == expectedDeviceId) {
+                state = state.copy(reminders = ParticipantReminderUiState())
+            }
+            return false
+        }
+        val (session, result, updatedReminders) = outcome
+        if (state.session?.deviceId != session.deviceId) return false
+        syncPush()
+        val failure = reminderSettingsError(result)
+        reminderReads.saved()
+        state = state.copy(
+            reminders = updatedReminders,
             error = if (keepBanners) state.error ?: failure else failure,
         )
         return failure == null
     }
 
     private fun refreshReminderState() {
-        val session = api.currentSession()
-        val reminders = if (session == null) {
-            ParticipantReminderUiState()
-        } else {
-            currentReminderUiState(
-                session = session,
-                exactLeadTimesSupported = state.reminders.exactLeadTimesSupported,
-            )
+        jobs.replace(ViewModelJobSlot.REMINDER_STATE_REFRESH, viewModelScope.launch {
+            refreshReminderStateNow()
+        })
+    }
+
+    private suspend fun refreshReminderStateNow(
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ): BackgroundCredentialAccessState? {
+        val expectedDeviceId = state.session?.deviceId
+        val exactLeadTimesSupported = state.reminders.exactLeadTimesSupported
+        val ticket = reminderReads.send()
+        val (session, resolvedAccessState, reminders) = withContext(Dispatchers.IO) {
+            val activeSession = api.currentSession()
+            if (activeSession == null) {
+                Triple(null, null, ParticipantReminderUiState())
+            } else {
+                val accessState = credentialAccessState ?: api.backgroundCredentialAccessState()
+                val nextReminders = currentReminderUiState(
+                    session = activeSession,
+                    exactLeadTimesSupported = exactLeadTimesSupported,
+                    credentialAccessState = accessState,
+                )
+                Triple(activeSession, accessState, nextReminders)
+            }
         }
-        if (state.reminders != reminders) {
-            state = state.copy(reminders = reminders)
+        if (session == null) {
+            if (expectedDeviceId == null && state.session == null && state.reminders != reminders) {
+                state = state.copy(reminders = reminders)
+            }
+            return null
         }
+        if (state.session?.deviceId != session.deviceId) return resolvedAccessState
+        val next = reminderReads.shownAfter(ticket, state.reminders, reminders)
+        if (state.reminders != next) state = state.copy(reminders = next)
+        return resolvedAccessState
     }
 
     private fun currentReminderUiState(
         session: MobileSession,
         exactLeadTimesSupported: Boolean?,
+        credentialAccessState: BackgroundCredentialAccessState? = null,
     ): ParticipantReminderUiState {
         if (!ParticipantNotificationContract.canReceiveReminders(session)) {
             return ParticipantReminderUiState()
         }
-        val reconnectRequired = notificationCoordinator.requiresSecureRepair()
-        val settings = notificationCoordinator.currentSettings()
+        val resolvedAccessState = credentialAccessState ?: api.backgroundCredentialAccessState()
+        val reconnectRequired = notificationCoordinator.requiresSecureRepair(resolvedAccessState)
+        val settings = notificationCoordinator.currentSettings(resolvedAccessState)
         val persistedExactLeadSupport =
-            notificationCoordinator.exactLeadTimesSupport()
+            notificationCoordinator.exactLeadTimesSupport(resolvedAccessState)
         val resolvedExactLeadSupport = resolveExactLeadTimesSupport(
             reportedSupport = exactLeadTimesSupported ?: persistedExactLeadSupport,
             persistedLeadChoiceEnabled =
@@ -14033,6 +14405,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             // before the durable capability marker existed.
             notificationCoordinator.recordExactLeadTimesSupport(
                 resolvedExactLeadSupport,
+                resolvedAccessState,
             )
         }
         return ParticipantReminderUiState(

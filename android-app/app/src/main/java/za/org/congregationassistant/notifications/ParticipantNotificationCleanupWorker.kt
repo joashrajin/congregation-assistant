@@ -19,7 +19,7 @@ internal class ParticipantNotificationCleanupWorker(
                 val store = ParticipantNotificationCleanupStore(applicationContext)
                 val fallbackDebts =
                     ParticipantNotificationCleanupScheduler.decodeCleanupDebts(
-                        inputData.getStringArray(
+                        inputData.getNullableStringArray(
                             ParticipantNotificationCleanupScheduler
                                 .FALLBACK_DEBTS_KEY,
                         ),

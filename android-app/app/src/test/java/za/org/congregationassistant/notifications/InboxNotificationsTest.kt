@@ -762,10 +762,10 @@ class InboxNotificationsTest {
 
         val viewModel = source("ui/AppViewModel.kt")
         // Every load that read the assignments plans it: connecting, and the first load after an update.
-        val read = viewModel.substringAfter("private fun onAssignmentsRead(deviceId: String) {").substringBefore("\n    }\n")
+        val read = viewModel.substringAfter("private suspend fun onAssignmentsRead(").substringBefore("\n    }\n")
         assertTrue(read.contains("scheduleInboxCheck()"))
-        assertTrue(read.indexOf("scheduleInboxCheck()") < read.indexOf("if (!notificationCoordinator.reminderDefaultsDue()) return"))
-        assertEquals(2, Regex("""onAssignmentsRead\(current\.deviceId\)""").findAll(viewModel).count())
+        assertTrue(read.indexOf("scheduleInboxCheck()") < read.indexOf("if (!defaultsDue) return"))
+        assertEquals(2, Regex("""onAssignmentsRead\(current\.deviceId,""").findAll(viewModel).count())
         val schedule = viewModel.substringAfter("private fun scheduleInboxCheck() {").substringBefore("\n    }\n")
         assertTrue(schedule.contains("InboxNotificationWorkScheduler.schedule(app)"))
         assertTrue(schedule.contains("InboxNotificationWorkScheduler.catchUpAfterUnlock(app)"))

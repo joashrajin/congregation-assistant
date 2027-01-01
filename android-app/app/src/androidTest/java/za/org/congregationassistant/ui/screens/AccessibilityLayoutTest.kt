@@ -1261,7 +1261,7 @@ class AccessibilityLayoutTest {
                 // The question is a dialog over the first one, which has a "Clear assignment" of its own.
                 val layouts = mutableListOf<TextLayoutResult>()
                 composeRule.onAllNodes(hasText(label) and !hasClickAction(), useUnmergedTree = true).onLast()
-                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
                 val text = layouts.single()
                 (1 until text.lineCount).forEach { line ->
                     assertEquals("$label breaks at a space", ' ', label[text.getLineStart(line) - 1])
@@ -3503,8 +3503,10 @@ class AccessibilityLayoutTest {
             assertEquals(words, row.fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
             words.forEach { word ->
                 val layouts = mutableListOf<TextLayoutResult>()
-                composeRule.onNode(hasText(word) and hasAnyAncestor(hasTestTag(moreRowTag(entry))), useUnmergedTree = true)
-                    .fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                assertTrue(
+                    composeRule.onNode(hasText(word) and hasAnyAncestor(hasTestTag(moreRowTag(entry))), useUnmergedTree = true)
+                        .fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts) == true,
+                )
                 val layout = layouts.single()
                 assertFalse("$word must not be cut short", (0 until layout.lineCount).any(layout::isLineEllipsized))
                 assertFalse("$word must keep its height", layout.didOverflowHeight)
@@ -6178,8 +6180,10 @@ class AccessibilityLayoutTest {
         repeat(3) {
             val button = waitButton() ?: return
             button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            runCatching {
+            try {
                 composeRule.waitUntil(timeoutMillis = 5_000) { waitButton() == null }
+            } catch (_: Throwable) {
+                // Retry clicking the ANR dialog wait button on the next iteration.
             }
         }
         assertTrue(
@@ -8838,5 +8842,83 @@ class AccessibilityLayoutTest {
                 request("req-3", "terr-1", 1, "Hollybank", 1, "declined"),
             ),
         )
+    }
+
+    @Test
+    fun fieldService_largeTextSharePdfDialogScrollsToLastGroupAndShares() {
+        val groups = (1..14).map { TerritoryGroup(it, "Group $it") }
+        val march = FieldServiceMonth(
+            month = 3,
+            year = 2030,
+            reports = listOf(fieldServiceReport("pub-1", "Ruth Moyo", groupId = 1)),
+            groups = groups,
+        )
+        var sharedGroup: Int? = -1
+        setContentWithFontScale(2f) {
+            CongregationAssistantTheme(darkTheme = false) {
+                FieldServiceScreen(
+                    month = march,
+                    year = march.year,
+                    monthValue = march.month,
+                    loading = false,
+                    saving = false,
+                    canWrite = true,
+                    onRefresh = {},
+                    onSelectPeriod = { _, _ -> },
+                    onSave = {},
+                    onShareReport = { sharedGroup = it },
+                )
+            }
+        }
+        scrollFieldServiceTo(hasTestTag(FIELD_SERVICE_SHARE_PDF_TAG))
+        composeRule.onNodeWithTag(FIELD_SERVICE_SHARE_PDF_TAG).assertIsDisplayed().performClick()
+
+        val lastGroup = composeRule.onNode(hasText("Group 14") and hasAnyAncestor(isDialog()))
+        lastGroup.performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(FIELD_SERVICE_SHARE_PDF_CONFIRM_TAG).assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals(14, sharedGroup) }
+    }
+
+    @Test
+    fun noticeFiles_largeTextStacksFilenameAboveWrappingOpenAndRemoveButtons() {
+        val filename = "Congregation-weekend-schedule-and-cleaning-rota.pdf"
+        var openedIndex: Int? = null
+        var removedIndex: Int? = null
+        setContentWithFontScale(2f) {
+            CongregationAssistantTheme(darkTheme = false) {
+                Column(modifier = Modifier.width(260.dp)) {
+                    NoticeFiles(
+                        rules = postingBoard(),
+                        enabled = true,
+                        files = listOf(filename to 2048L),
+                        savedAtOnce = true,
+                        onAdd = {},
+                        onRemove = { removedIndex = it },
+                        fileIds = listOf("file-1"),
+                        onOpen = { openedIndex = it },
+                    )
+                }
+            }
+        }
+        val filenameNode = composeRule.onNodeWithText("$filename (2 KB)").assertIsDisplayed()
+        val openNode = composeRule.onNode(hasContentDescription("Open $filename")).assertIsDisplayed()
+        val removeNode = composeRule.onNode(hasContentDescription("Remove $filename")).assertIsDisplayed()
+
+        val filenameBounds = filenameNode.getUnclippedBoundsInRoot()
+        val openBounds = openNode.getUnclippedBoundsInRoot()
+        val removeBounds = removeNode.getUnclippedBoundsInRoot()
+        assertTrue("Filename should sit above Open button.", filenameBounds.bottom <= openBounds.top)
+        assertTrue("Filename should sit above Remove button.", filenameBounds.bottom <= removeBounds.top)
+        assertTrue(
+            "Open and Remove buttons should not overlap.",
+            openBounds.right <= removeBounds.left || openBounds.bottom <= removeBounds.top,
+        )
+
+        openNode.performClick()
+        removeNode.performClick()
+        composeRule.runOnIdle {
+            assertEquals(0, openedIndex)
+            assertEquals(0, removedIndex)
+        }
     }
 }
