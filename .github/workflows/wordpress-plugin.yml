@@ -129,7 +129,9 @@ jobs:
           for file in \
             wordpress-plugin/clm-overseer-suite/assets/*.js \
             wordpress-plugin/clm-overseer-suite/assets/*.mjs \
-            wordpress-plugin/clm-overseer-suite/tests/*.node-test.mjs; do
+            wordpress-plugin/clm-overseer-suite/tests/*.node-test.mjs \
+            wordpress-plugin/clm-overseer-suite/bin/make-web-app-icons.mjs \
+            eslint.config.mjs; do
             node --check "$file"
           done
 
@@ -137,11 +139,7 @@ jobs:
         run: node --test wordpress-plugin/clm-overseer-suite/tests/*.node-test.mjs
 
       - name: Run ESLint for plugin JavaScript and tests
-        run: >-
-          ./node_modules/.bin/eslint
-          wordpress-plugin/clm-overseer-suite/assets
-          wordpress-plugin/clm-overseer-suite/tests
-          vitest.wordpress.config.ts
+        run: npm run lint
 
       - name: Type-check plugin JavaScript tests
         run: ./node_modules/.bin/tsc --noEmit --project tsconfig.wordpress-tests.json
