@@ -666,6 +666,7 @@ function mountOverlayModal(overlay, focusTarget, canDismiss, onDismissed, option
       disarmConfirmInside(overlay);
       overlay.removeEventListener('clm-ops-dialog-dismiss', onDismissEvent);
       syncDialogOpen();
+      if (options && typeof options.onClose === 'function') options.onClose();
     },
   };
   if (callerPlacesFocus) mountOptions.opener = null;
@@ -1066,6 +1067,81 @@ function dialogConfirmStatus(dialog) {
   const line = newConfirmStatus(dialog.ownerDocument);
   dialog.appendChild(line);
   return line;
+}
+
+const FILTER_STATUS_DEBOUNCE_MS = 275;
+
+/**
+ * Mirrors createFilterStatusRegion from participant-web-core-v1.mjs for ops views.
+ * Mount `node` in the DOM (inside the active aria-modal="true" dialog for modal pickers)
+ * before the first filter interaction.
+ */
+function createFilterStatusRegion(doc, options) {
+  const targetDoc = doc || document;
+  const opts = options || {};
+  const visible = Boolean(opts.visible);
+  const className = typeof opts.className === 'string' ? opts.className : '';
+  const debounceMs = typeof opts.debounceMs === 'number' ? opts.debounceMs : FILTER_STATUS_DEBOUNCE_MS;
+  const node = targetDoc.createElement('p');
+  if (visible) {
+    if (className) node.className = className;
+  } else {
+    node.className = className ? 'clm-sr-only ' + className : 'clm-sr-only';
+  }
+  node.setAttribute('role', 'status');
+  node.setAttribute('aria-live', 'polite');
+  node.setAttribute('aria-atomic', 'true');
+  node.textContent = '';
+
+  let timer = null;
+  let lastAnnounced = '';
+
+  function cancel() {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  }
+
+  function write(text) {
+    const nextText = text === undefined || text === null ? '' : String(text);
+    if (!node.isConnected && !visible) return;
+    if (nextText === lastAnnounced && node.textContent === nextText) return;
+    lastAnnounced = nextText;
+    node.textContent = nextText;
+  }
+
+  function announceNow(text) {
+    cancel();
+    write(text);
+  }
+
+  function announceDebounced(text) {
+    cancel();
+    const nextText = text === undefined || text === null ? '' : String(text);
+    if (!node.isConnected && !visible) return;
+    timer = setTimeout(function () {
+      timer = null;
+      if (!node.isConnected) return;
+      if (nextText === lastAnnounced && node.textContent === nextText) return;
+      lastAnnounced = nextText;
+      node.textContent = nextText;
+    }, debounceMs);
+  }
+
+  function clear() {
+    cancel();
+    lastAnnounced = '';
+    node.textContent = '';
+  }
+
+  return {
+    node: node,
+    announceNow: announceNow,
+    announceDebounced: announceDebounced,
+    cancel: cancel,
+    clear: clear,
+  };
 }
 
 /** The modal dialog an element is in, or null. */
@@ -5191,7 +5267,7 @@ async function renderFamilies(container, ctx, h) {
   const groupFilter = document.createElement('select');
   groupFilter.setAttribute('aria-label', 'Filter families by group');
   groupFilter.hidden = true;
-  groupFilter.addEventListener('change', function () { paint(); });
+  groupFilter.addEventListener('change', function () { paint({ announce: true }); });
   toolbar.appendChild(groupFilter);
   const addButton = document.createElement('button');
   addButton.type = 'button';
@@ -5213,6 +5289,9 @@ async function renderFamilies(container, ctx, h) {
   toolbar.appendChild(addButton);
   const emergencyLink = sectionLinkButton(ctx, 'emergency', 'Open Emergency');
   if (emergencyLink) toolbar.appendChild(emergencyLink);
+
+  const filterStatus = createFilterStatusRegion(document);
+  shell.body.appendChild(filterStatus.node);
 
   const list = document.createElement('div');
   list.className = 'clm-ops-list';
@@ -5297,17 +5376,27 @@ async function renderFamilies(container, ctx, h) {
     return card;
   }
 
-  function paint() {
+  function paint(options) {
+    const announce = Boolean(options && options.announce);
     list.replaceChildren();
     const sections = familiesByGroup(data, groupFilter.hidden ? 0 : Number(groupFilter.value) || 0);
     if (sections.length === 0) {
-      list.appendChild(h.text('p', 'clm-ops-message', data.families.length === 0 ? 'No families yet.' : 'No families in this group yet.'));
+      const emptyText = data.families.length === 0 ? 'No families yet.' : 'No families in this group yet.';
+      list.appendChild(h.text('p', 'clm-ops-message', emptyText));
+      if (announce) filterStatus.announceNow(emptyText);
       return;
     }
+    let total = 0;
     sections.forEach(function (section) {
       list.appendChild(h.text('h3', 'clm-ops-group-heading', section.label));
-      section.families.forEach(function (family) { list.appendChild(familyCard(family)); });
+      section.families.forEach(function (family) {
+        total += 1;
+        list.appendChild(familyCard(family));
+      });
     });
+    if (announce) {
+      filterStatus.announceNow(total === 1 ? '1 family shown.' : total + ' families shown.');
+    }
   }
 
   function paintGroupFilter() {
@@ -5439,6 +5528,10 @@ async function renderEmergency(container, ctx, h) {
   toolbar.className = 'clm-ops-toolbar';
   shell.body.appendChild(toolbar);
 
+  const familiesStatus = createFilterStatusRegion(document, { visible: true, className: 'clm-ops-message' });
+  familiesStatus.node.hidden = true;
+  shell.body.appendChild(familiesStatus.node);
+
   const list = document.createElement('div');
   list.className = 'clm-ops-list';
   shell.body.appendChild(list);
@@ -5524,15 +5617,12 @@ async function renderEmergency(container, ctx, h) {
     const filtered = state.groupId > 0
       ? state.families.filter(function (f) { return Number(f.groupId) === state.groupId; })
       : state.families;
+    familiesStatus.node.hidden = false;
     if (filtered.length === 0) {
-      list.appendChild(h.text('p', 'clm-ops-message', 'No families are recorded for your groups yet.'));
+      familiesStatus.announceNow('No families are recorded for your groups yet.');
       return;
     }
-    list.appendChild(h.text(
-      'p',
-      'clm-ops-message',
-      filtered.length === 1 ? '1 family' : filtered.length + ' families'
-    ));
+    familiesStatus.announceNow(filtered.length === 1 ? '1 family' : filtered.length + ' families');
     filtered.forEach(function (family) {
       const card = document.createElement('div');
       card.className = 'clm-ops-card';
@@ -5640,6 +5730,8 @@ async function renderEmergency(container, ctx, h) {
 
   function renderCurrentView() {
     if (state.view === 'requests' && state.canManage) {
+      familiesStatus.node.hidden = true;
+      familiesStatus.clear();
       renderRequestsList();
     } else {
       renderFamiliesList();
@@ -5650,6 +5742,8 @@ async function renderEmergency(container, ctx, h) {
   let loads = 0;
 
   async function loadRequests(reloadOptions, shownBefore) {
+    familiesStatus.node.hidden = true;
+    familiesStatus.clear();
     const preserve = Boolean(reloadOptions && reloadOptions.preserveOnNetworkError);
     const previousNodes = preserve && hasLoaded ? shownBefore || paintedNodes(list) : null;
     const current = ++loads;
@@ -9931,6 +10025,7 @@ function buildProgrammeOutlinePicker(h, outlines, selected, onlyHis) {
   searchInput.type = 'search';
   searchInput.placeholder = 'Search outlines';
   const searchField = makeOpsField(h, 'Filter outlines', searchInput);
+  const filterStatus = createFilterStatusRegion(document);
   const listBox = document.createElement('div');
   listBox.className = 'clm-talk-outline-list';
   const rows = [];
@@ -9952,16 +10047,37 @@ function buildProgrammeOutlinePicker(h, outlines, selected, onlyHis) {
     listBox.appendChild(row);
     rows.push({ row: row, text: text.toLowerCase() });
   });
+  const emptyState = h.text('p', 'clm-ops-message', 'No outlines match.');
+  emptyState.hidden = true;
   if (rows.length === 0) {
     listBox.appendChild(h.text('p', 'clm-ops-message', onlyHis === true ? 'He has no outlines.' : 'No outlines are in the catalogue yet.'));
+  } else {
+    listBox.appendChild(emptyState);
   }
   searchInput.addEventListener('input', function () {
     const q = searchInput.value.trim().toLowerCase();
+    let visibleCount = 0;
     rows.forEach(function (item) {
-      item.row.hidden = q !== '' && item.text.indexOf(q) === -1;
+      const hide = q !== '' && item.text.indexOf(q) === -1;
+      item.row.hidden = hide;
+      if (!hide) visibleCount += 1;
     });
+    if (rows.length > 0) {
+      emptyState.hidden = visibleCount > 0;
+    }
+    filterStatus.announceDebounced(
+      visibleCount === 0
+        ? 'No outlines match.'
+        : (visibleCount === 1 ? '1 outline matches.' : visibleCount + ' outlines match.')
+    );
   });
-  return { searchField: searchField, searchInput: searchInput, listBox: listBox };
+  return {
+    searchField: searchField,
+    searchInput: searchInput,
+    listBox: listBox,
+    statusNode: filterStatus.node,
+    cancelStatus: filterStatus.cancel,
+  };
 }
 
 /**
@@ -10012,11 +10128,14 @@ function openLocalSpeakerDialog(h, ctx, programme, speaker, onSaved) {
   }
 
   box.dialog.appendChild(picker.searchField);
+  box.dialog.appendChild(picker.statusNode);
   box.dialog.appendChild(picker.listBox);
   box.dialog.appendChild(box.errBox);
   box.dialog.appendChild(saveBtn);
   box.dialog.appendChild(closeBtn);
-  closeModal = mountOverlayModal(box.overlay, picker.searchInput, function () { return !box.isSaving(); });
+  closeModal = mountOverlayModal(box.overlay, picker.searchInput, function () { return !box.isSaving(); }, null, {
+    onClose: picker.cancelStatus,
+  });
 }
 
 function openVisitingSpeakerDialog(h, ctx, programme, original, onSaved) {
@@ -10091,11 +10210,14 @@ function openVisitingSpeakerDialog(h, ctx, programme, original, onSaved) {
     box.dialog.appendChild(activeWrap);
   }
   box.dialog.appendChild(picker.searchField);
+  box.dialog.appendChild(picker.statusNode);
   box.dialog.appendChild(picker.listBox);
   box.dialog.appendChild(box.errBox);
   box.dialog.appendChild(saveBtn);
   box.dialog.appendChild(closeBtn);
-  closeModal = mountOverlayModal(box.overlay, nameInput, function () { return !box.isSaving(); });
+  closeModal = mountOverlayModal(box.overlay, nameInput, function () { return !box.isSaving(); }, null, {
+    onClose: picker.cancelStatus,
+  });
 }
 
 /** What auto-fill chooses waits until it is published, also in a month that is published. */

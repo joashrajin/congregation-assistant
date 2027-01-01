@@ -5,6 +5,7 @@ import {
 	canonicalJson,
 	CIRCUIT_OVERSEER_NAME_LIMIT,
 	clockDisagreesWithSite,
+	createFilterStatusRegion,
 	createPdfShareController,
 	deliverPdf,
 	deviceIsoDate,
@@ -4914,7 +4915,10 @@ if (root) {
 		return outlineBoxes.some(({ box, sent }) => box.checked !== sent);
 	}
 
+	let cancelOutlineFilterStatus = null;
+
 	function outlineChooser(data) {
+		cancelOutlineFilterStatus?.();
 		const section = element("section", "clm-outlines");
 		section.setAttribute("aria-label", "Your public talk outlines");
 		const outlines = Array.isArray(data?.outlines) ? data.outlines : [];
@@ -4930,15 +4934,28 @@ if (root) {
 			return { box, label, sent: box.checked };
 		});
 		outlineBoxes = boxes;
+		const filterStatus = createFilterStatusRegion(document);
+		cancelOutlineFilterStatus = () => filterStatus.cancel();
+		const emptyState = element("p", "clm-empty-state", "No outlines match.");
+		emptyState.hidden = true;
 		const filter = document.createElement("input");
 		filter.type = "search";
 		// The label above says what the box is for; this says what can be typed.
 		filter.placeholder = "Number or title";
 		filter.addEventListener("input", () => {
 			const query = filter.value.trim().toLowerCase();
+			let visibleCount = 0;
 			for (const item of boxes) {
-				item.label.hidden = query !== "" && !item.label.textContent.toLowerCase().includes(query);
+				const hide = query !== "" && !item.label.textContent.toLowerCase().includes(query);
+				item.label.hidden = hide;
+				if (!hide) visibleCount += 1;
 			}
+			emptyState.hidden = boxes.length === 0 || visibleCount > 0;
+			filterStatus.announceDebounced(
+				visibleCount === 0
+					? "No outlines match."
+					: (visibleCount === 1 ? "1 outline matches." : `${visibleCount} outlines match.`)
+			);
 		});
 		const save = element("button", "clm-button clm-button--primary", pending ? "Replace pending suggestion" : "Send to the overseer");
 		save.type = "button";
@@ -4957,7 +4974,9 @@ if (root) {
 		section.append(
 			element("p", "", "Choose the outlines you can give. Nothing changes until the public talk overseer accepts the list."),
 			labeledControl("Search outlines", filter),
+			filterStatus.node,
 			...boxes.map((item) => item.label),
+			emptyState,
 			save
 		);
 		if (pending) section.append(element("p", "", "A suggestion is already waiting. Sending replaces it."));
@@ -10133,6 +10152,7 @@ if (root) {
 			visitorIds: original ? original.visitors.map((v) => v.participantId) : [],
 			notes: original ? (original.notes || "") : "",
 		};
+		let activeHouseholdField = null;
 		openParticipantDialog((overlay, say, dialog) => {
 			overlay.append(element("h2", "clm-section-title", original ? "Edit shepherding call" : "Add shepherding call"));
 			// Ticked in the list below, which may be too long to show it.
@@ -10179,6 +10199,7 @@ if (root) {
 					draft.householdParticipantId = ids[0] ?? null;
 				},
 			});
+			activeHouseholdField = householdField;
 
 			const statusField = element("label", "clm-app-field");
 			statusField.append(element("span", "", "Status"));
@@ -10262,7 +10283,12 @@ if (root) {
 
 			form.append(dateField, householdField, statusField, visitorsField, notesField, saveBtn);
 			overlay.append(form);
-		}, opener);
+		}, opener, {
+			onClose: () => {
+				activeHouseholdField?.clmCancelFilterStatus?.();
+				activeHouseholdField = null;
+			},
+		});
 	}
 
 	function captureShepherdingControlFocus(active, activeInShepherding) {
@@ -10322,7 +10348,23 @@ if (root) {
 		if (doneAnchor) fallbackFocus();
 	}
 
-	function renderShepherdingCalls() {
+	const shepherdingCallsFilterStatus = createFilterStatusRegion(document);
+	const clearShepherdingContent = () => {
+		if (!(shepherdingContent instanceof HTMLElement)) return;
+		if (shepherdingCallsFilterStatus.node.parentNode !== shepherdingContent) {
+			shepherdingContent.replaceChildren(shepherdingCallsFilterStatus.node);
+			return;
+		}
+		const children = shepherdingContent.childNodes ? [...shepherdingContent.childNodes] : [...(shepherdingContent.children || [])];
+		for (const child of children) {
+			if (child !== shepherdingCallsFilterStatus.node) {
+				if (typeof child.remove === "function") child.remove();
+				else if (typeof shepherdingContent.removeChild === "function") shepherdingContent.removeChild(child);
+			}
+		}
+	};
+
+	function renderShepherdingCalls({ announceFilter = false } = {}) {
 		if (!(shepherdingContent instanceof HTMLElement)) return;
 		if (
 			shepherdingSection === "last-visits"
@@ -10360,7 +10402,7 @@ if (root) {
 				doneAnchor = pendingAnchor;
 			}
 		}
-		shepherdingContent.replaceChildren();
+		clearShepherdingContent();
 		const bundle = currentShepherdingBundle;
 		if (!bundle) {
 			shepherdingContent.append(element("p", "clm-empty-state", "Loading shepherding calls…"));
@@ -10417,7 +10459,7 @@ if (root) {
 			chip.addEventListener("click", () => {
 				pendingShepherdingDoneFocus = null;
 				shepherdingFilter = option.id;
-				renderShepherdingCalls();
+				renderShepherdingCalls({ announceFilter: true });
 			});
 			if (shepherdingFilter === option.id) activeFilterChip = chip;
 			if (focusedFilterId && option.id === focusedFilterId) focusTarget = chip;
@@ -10434,8 +10476,14 @@ if (root) {
 					? "No calls in the last year."
 					: (shepherdingFilter === "all" ? "No calls are arranged." : "No calls are arranged from today."));
 			shepherdingContent.append(element("p", "clm-empty-state", emptyText));
+			if (announceFilter) shepherdingCallsFilterStatus.announceNow(emptyText);
 			restoreShepherdingFocus({ focusTarget, activeFilterChip, addBtn, doneButtons, focusedControl, doneAnchor });
 			return;
+		}
+		if (announceFilter) {
+			shepherdingCallsFilterStatus.announceNow(
+				shown.length === 1 ? "1 shepherding call shown." : `${shown.length} shepherding calls shown.`
+			);
 		}
 
 		for (const call of shown) {

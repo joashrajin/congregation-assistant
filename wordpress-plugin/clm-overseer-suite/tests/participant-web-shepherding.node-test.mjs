@@ -546,7 +546,7 @@ test('the shepherding dialog names each field once: no nested labels, the date r
 	// "Visit date" is on the page once, as the date's own label: no group around it says it again.
 	assert.equal(dateInput.closest('fieldset'), null);
 	assert.equal([...dlg.querySelectorAll('span, legend')].filter((node) => node.textContent === 'Visit date').length, 1);
-	assert.equal(dlg.querySelector('.clm-sr-only'), null);
+	assert.equal(dlg.querySelector('.clm-sr-only:not([role="status"])'), null);
 
 	const tbdCb = dateInput.labels[0].parentElement.querySelector('input[type="checkbox"]');
 	assert.equal(tbdCb.labels.length, 1);

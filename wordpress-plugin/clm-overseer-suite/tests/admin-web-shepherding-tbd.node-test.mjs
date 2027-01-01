@@ -598,7 +598,7 @@ test('the admin shepherding dialog names each field once: no nested labels, the 
 	// "Visit date" is on the page once, as the date's own label: no group around it says it again.
 	assert.equal(dateInput.closest('fieldset'), null);
 	assert.equal([...dlg.querySelectorAll('span, legend')].filter((node) => node.textContent === 'Visit date').length, 1);
-	assert.equal(dlg.querySelector('.clm-sr-only'), null);
+	assert.equal(dlg.querySelector('.clm-sr-only:not([role="status"])'), null);
 
 	const tbdCb = harness.tbdBox();
 	assert.equal(tbdCb.labels.length, 1);
