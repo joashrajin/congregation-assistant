@@ -377,6 +377,20 @@ final class ServiceScheduleBehaviorTest extends TestCase {
 		self::assertTrue($cached_projected[0]['needsReview']);
 		self::assertFalse($cached_projected[1]['needsReview']);
 
+		// Another participant of the same group gets his own away periods, whoever comes first.
+		$other_encrypted = Security::encrypt_json(
+			array('awayPeriods' => array(array('start' => '2030-07-15', 'end' => '2030-07-17', 'days' => 'both', 'note' => ''))),
+			'participant.private',
+			'participant-other',
+			7
+		);
+		$row_other_ok   = array_replace($make_row('asgn-other-ok', '2030-07-09', '2030-W28', $other_encrypted), array('participant_id' => 'participant-other'));
+		$row_other_away = array_replace($make_row('asgn-other-away', '2030-07-16', '2030-W29', $other_encrypted), array('participant_id' => 'participant-other'));
+		self::assertSame(
+			array(true, false, false, true),
+			array_column(Service_Schedule::mobile_projections(array($row_away, $row_other_ok, $row_available, $row_other_away), false), 'needsReview')
+		);
+
 		// Unreadable encrypted payload on the first row keeps fail-closed full-range absence across all rows.
 		$row_unreadable_1 = $make_row('asgn-bad-1', '2030-07-09', '2030-W28', 'not-valid-ciphertext');
 		$row_unreadable_2 = $make_row('asgn-bad-2', '2030-07-16', '2030-W29', 'not-valid-ciphertext');

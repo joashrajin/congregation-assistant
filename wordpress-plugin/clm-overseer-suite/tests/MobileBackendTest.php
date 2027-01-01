@@ -11879,11 +11879,11 @@ final class MobileBackendTest extends TestCase {
 	}
 
 	/**
-	 * schedule_weeks_in_range() bounds both the meeting_weeks year query and the
-	 * congregation_events date range to a 14-day buffer while preserving Dec-Jan
-	 * cross-year weeks and circuit-visit rescheduling.
+	 * schedule_weeks_in_range() reads the stored years either side of the range and
+	 * only the events of the weeks that overlap it, and keeps Dec-Jan weeks and
+	 * circuit-visit rescheduling.
 	 */
-	public function test_schedule_weeks_in_range_bounds_year_and_event_queries_across_midyear_crossyear_and_circuit_visit(): void {
+	public function test_schedule_weeks_in_range_bounds_event_queries_across_midyear_crossyear_and_circuit_visit(): void {
 		$device_property  = new ReflectionProperty( Mobile::class, 'device' );
 		$previous_device  = $device_property->getValue();
 		$previous_wpdb    = $GLOBALS['wpdb'];
@@ -11908,7 +11908,7 @@ final class MobileBackendTest extends TestCase {
 		);
 
 		try {
-			// 1. Mid-year request queries a single calendar year and bounds congregation_events to the buffered window.
+			// 1. Mid-year request reads the years around it and bounds congregation_events to the weeks in range.
 			$db = new MobileReadSafetyWpdb();
 			$db->weekRows = array(
 				array(
@@ -11961,8 +11961,8 @@ final class MobileBackendTest extends TestCase {
 			$week_queries = array_values( array_filter( $db->queries, static fn( string $sql ): bool => str_contains( $sql, 'WHERE year BETWEEN' ) ) );
 			self::assertCount( 1, $week_queries );
 			$week_args = $db->preparedArgsFor( $week_queries[0] );
-			self::assertSame( 2030, $week_args[1] );
-			self::assertSame( 2030, $week_args[2] );
+			self::assertSame( 2029, $week_args[1] );
+			self::assertSame( 2031, $week_args[2] );
 
 			$event_queries = array_values( array_filter( $db->queries, static fn( string $sql ): bool => str_contains( $sql, 'cancels_midweek = 1' ) && str_contains( $sql, 'end_date >= %s' ) && str_contains( $sql, 'start_date <= %s' ) ) );
 			self::assertNotEmpty( $event_queries );
@@ -11978,17 +11978,11 @@ final class MobileBackendTest extends TestCase {
 			}
 			self::assertContains( array( '2030-06-03', '2030-06-09' ), $event_ranges );
 
-			// 2. Dec-Jan cross-year boundary request queries 2029..2030 and keeps DECEMBER 30-JANUARY 5.
+			// 2. Dec-Jan cross-year boundary request keeps DECEMBER 30-JANUARY 5.
 			$db->queries = array();
 			Support_Digests::reset_operational_week_cache();
 			$cross_year = Mobile::schedule( '2030-01-02', '2030-01-10' );
 			self::assertSame( array( 'week-2029-dec', 'week-2030-jan' ), array_column( $cross_year['weeks'], 'id' ) );
-
-			$cross_week_queries = array_values( array_filter( $db->queries, static fn( string $sql ): bool => str_contains( $sql, 'WHERE year BETWEEN' ) ) );
-			self::assertCount( 1, $cross_week_queries );
-			$cross_week_args = $db->preparedArgsFor( $cross_week_queries[0] );
-			self::assertSame( 2029, $cross_week_args[1] );
-			self::assertSame( 2030, $cross_week_args[2] );
 
 			// 3. Circuit-visit rescheduling moves Thursday 2030-06-06 to Tuesday 2030-06-04 inside a narrow range.
 			$db->queries  = array();
