@@ -367,6 +367,7 @@ class MeetingsAndVisitsStateTest {
             "state.groupVisits?.pdfBusy == true",
             "state.fieldServiceMeetings?.pdfBusy == true",
             "state.openingNoticeFile != null",
+            "state.maintenancePdfBusy",
         )
         allBusyFlags.forEach { busy -> assertTrue(busy, busyHelper.contains(busy)) }
         val guard = share.substringBefore("PDF_ALREADY_PREPARING_MESSAGE")
@@ -374,8 +375,8 @@ class MeetingsAndVisitsStateTest {
         assertTrue(share.contains("current.copy(dialogError = PDF_ALREADY_PREPARING_MESSAGE)"))
         // Every export uses the shared busy guard so none can omit another export's flag.
         val guards = Regex("""if \((.*)\) \{\n\s+state = state\.copy\([^\n]*PDF_ALREADY_PREPARING_MESSAGE""").findAll(source).map { it.groupValues[1] }.toList()
-        assertEquals(8, guards.size)
-        assertEquals(8, guards.count { it == "isAnyPdfExportBusy()" })
+        assertEquals(9, guards.size)
+        assertEquals(9, guards.count { it == "isAnyPdfExportBusy()" })
         // A late answer is wiped and never shared; a failure stays in the dialog.
         // Cancel can land while the lock is checked: the check is not stopped half-way, and the flag
         // Cancel clears is read after it, so the wipe and the delete in launchPdfShare still run.

@@ -26,6 +26,7 @@ internal enum class MoreEntry(val title: String, val tab: AppTab? = null) {
     PUBLIC_WITNESSING("Public witnessing", AppTab.PUBLIC_WITNESSING),
     NOTICE_BOARD("Notice board", AppTab.MESSAGES),
     HALL_CLEANING("Hall cleaning", AppTab.HALL_DUTIES),
+    MAINTENANCE("Maintenance", AppTab.MAINTENANCE),
     SHEPHERDING("Shepherding", AppTab.SHEPHERDING),
     CONNECT("Connect phones", AppTab.CONNECT),
     SETTINGS("Settings", AppTab.SETTINGS),
@@ -51,7 +52,7 @@ internal val MORE_LAYOUT: List<MoreLayoutGroup> = listOf(
         listOf(MoreEntry.REQUESTS, MoreEntry.PUBLIC_TALKS, MoreEntry.ATTENDANCE, MoreEntry.SPECIAL_EVENTS),
     ),
     MoreLayoutGroup("Field service", listOf(MoreEntry.REPORTS, MoreEntry.FIELD_SERVICE_MEETINGS, MoreEntry.PUBLIC_WITNESSING)),
-    MoreLayoutGroup("Congregation", listOf(MoreEntry.NOTICE_BOARD, MoreEntry.HALL_CLEANING, MoreEntry.SHEPHERDING)),
+    MoreLayoutGroup("Congregation", listOf(MoreEntry.NOTICE_BOARD, MoreEntry.HALL_CLEANING, MoreEntry.MAINTENANCE, MoreEntry.SHEPHERDING)),
     MoreLayoutGroup(
         "For you",
         listOf(
@@ -165,6 +166,7 @@ private fun moreStatus(entry: MoreEntry, openRequests: Int?, facts: MoreFacts): 
     MoreEntry.REMINDERS -> MoreStatus(if (facts.remindersOn) "On" else "Off")
     MoreEntry.TEXT_SIZE -> MoreStatus(facts.textSize)
     MoreEntry.FIELD_SERVICE_MEETINGS,
+    MoreEntry.MAINTENANCE,
     MoreEntry.SHEPHERDING,
     MoreEntry.CONNECT,
     MoreEntry.SETTINGS,

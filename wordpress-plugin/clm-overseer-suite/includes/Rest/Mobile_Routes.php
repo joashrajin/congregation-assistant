@@ -2114,6 +2114,164 @@ final class Mobile_Routes {
 			false,
 			Controller::id_arg()
 		);
+		// Maintenance task cards: KHC/Assistant manage in-app (no WP login needed);
+		// main assignees and helpers tick checklists, request help, complete, and view PDFs.
+		$maintenance_scopes = array( 'assignments:self', 'schedule:read', 'session:self' );
+		self::mobile_route(
+			'/maintenance',
+			'GET',
+			$maintenance_scopes,
+			static fn(): \WP_REST_Response|\WP_Error => Controller::run( static fn(): array => Mobile::maintenance_overview() )
+		);
+		self::mobile_route(
+			'/maintenance/candidates',
+			'GET',
+			$maintenance_scopes,
+			static fn( \WP_REST_Request $request ) => Controller::run(
+				static fn(): array => Mobile::maintenance_candidates( $request->get_param( 'assignmentId' ) )
+			)
+		);
+		self::mobile_route(
+			'/maintenance/assignments',
+			'POST',
+			$maintenance_scopes,
+			static fn( \WP_REST_Request $request ) => Controller::run(
+				static fn(): array => Mobile::create_maintenance_assignment(
+					Controller::body( $request, array( 'cardId', 'mainAssigneeId', 'congregationId', 'helperIds', 'dueDate', 'scheduledMonth', 'instructionsNote' ), 8192 )
+				),
+				201
+			)
+		);
+		self::mobile_route(
+			'/maintenance/assignments/(?P<id>[A-Za-z0-9_-]{1,64})',
+			'PATCH',
+			$maintenance_scopes,
+			static fn( \WP_REST_Request $request ) => Controller::run(
+				static fn(): array => Mobile::update_maintenance_assignment(
+					(string) $request['id'],
+					Controller::body( $request, array( 'mainAssigneeId', 'congregationId', 'helperIds', 'dueDate', 'scheduledMonth', 'instructionsNote', 'rowVersion' ), 8192 )
+				)
+			),
+			false,
+			Controller::id_arg()
+		);
+		self::mobile_route(
+			'/maintenance/assignments/(?P<id>[A-Za-z0-9_-]{1,64})/checklist',
+			'POST',
+			$maintenance_scopes,
+			static fn( \WP_REST_Request $request ) => Controller::run(
+				static fn(): array => Mobile::update_maintenance_checklist(
+					(string) $request['id'],
+					Controller::body( $request, array( 'itemId', 'status' ), 2048 )
+				)
+			),
+			false,
+			Controller::id_arg()
+		);
+		self::mobile_route(
+			'/maintenance/assignments/(?P<id>[A-Za-z0-9_-]{1,64})/complete',
+			'POST',
+			$maintenance_scopes,
+			static fn( \WP_REST_Request $request ) => Controller::run(
+				static fn(): array => Mobile::complete_maintenance_assignment(
+					(string) $request['id'],
+					Controller::body( $request, array( 'completedDate', 'durationMinutes', 'volunteerCount', 'repairNotes', 'rowVersion' ), 16384 )
+				)
+			),
+			false,
+			Controller::id_arg()
+		);
+		self::mobile_route(
+			'/maintenance/assignments/(?P<id>[A-Za-z0-9_-]{1,64})/record',
+			'POST',
+			$maintenance_scopes,
+			static fn( \WP_REST_Request $request ) => Controller::run(
+				static fn(): array => Mobile::record_maintenance_assignment( (string) $request['id'] )
+			),
+			false,
+			Controller::id_arg()
+		);
+		self::mobile_route(
+			'/maintenance/assignments/(?P<id>[A-Za-z0-9_-]{1,64})/cancel',
+			'POST',
+			$maintenance_scopes,
+			static fn( \WP_REST_Request $request ) => Controller::run(
+				static fn(): array => Mobile::cancel_maintenance_assignment(
+					(string) $request['id'],
+					Controller::optional_body( $request, array( 'rowVersion' ), 1024 )
+				)
+			),
+			false,
+			Controller::id_arg()
+		);
+		self::mobile_route(
+			'/maintenance/assignments/(?P<id>[A-Za-z0-9_-]{1,64})/helper-requests',
+			'POST',
+			$maintenance_scopes,
+			static fn( \WP_REST_Request $request ) => Controller::run(
+				static fn(): array => Mobile::create_maintenance_helper_request(
+					(string) $request['id'],
+					Controller::body( $request, array( 'requestedParticipantIds', 'note' ), 4096 )
+				),
+				201
+			),
+			false,
+			Controller::id_arg()
+		);
+		self::mobile_route(
+			'/maintenance/helper-requests/(?P<id>[A-Za-z0-9_-]{1,64})/handle',
+			'POST',
+			$maintenance_scopes,
+			static fn( \WP_REST_Request $request ) => Controller::run(
+				static fn(): array => Mobile::handle_maintenance_helper_request(
+					(string) $request['id'],
+					Controller::body( $request, array( 'decision', 'addHelperIds' ), 4096 )
+				)
+			),
+			false,
+			Controller::id_arg()
+		);
+		self::mobile_route(
+			'/maintenance/assignments/(?P<id>[A-Za-z0-9_-]{1,64})/pdf',
+			'GET',
+			$maintenance_scopes,
+			static fn( \WP_REST_Request $request ) => Controller::run(
+				static fn(): \WP_REST_Response => Mobile::maintenance_assignment_pdf( (string) $request['id'] )
+			),
+			false,
+			Controller::id_arg()
+		);
+		self::mobile_route(
+			'/maintenance/cards/(?P<id>[A-Za-z0-9_-]{1,64})/skip-month',
+			'POST',
+			$maintenance_scopes,
+			static fn( \WP_REST_Request $request ) => Controller::run(
+				static fn(): array => Mobile::skip_maintenance_month(
+					(string) $request['id'],
+					Controller::body( $request, array( 'month', 'rowVersion' ), 1024 )
+				)
+			),
+			false,
+			Controller::id_arg()
+		);
+		self::mobile_route(
+			'/maintenance/cards/(?P<id>[A-Za-z0-9_-]{1,64})/pdf',
+			'GET',
+			$maintenance_scopes,
+			static fn( \WP_REST_Request $request ) => Controller::run(
+				static fn(): \WP_REST_Response => Mobile::maintenance_card_pdf( (string) $request['id'] )
+			),
+			false,
+			Controller::id_arg()
+		);
+		self::mobile_route(
+			'/maintenance/yearly-schedule/pdf',
+			'GET',
+			$maintenance_scopes,
+			static fn( \WP_REST_Request $request ) => Controller::run(
+				static fn(): \WP_REST_Response => Mobile::maintenance_yearly_schedule_pdf( $request->get_param( 'year' ) )
+			)
+		);
 		// phpcs:enable Generic.CodeAnalysis.UnusedFunctionParameter.Found
 	}
 

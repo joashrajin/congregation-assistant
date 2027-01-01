@@ -2026,3 +2026,7 @@ Open the app with a network connection and choose **Refresh**. If it still
 differs from WordPress, ask an administrator to review cancelled,
 review-required, or recently changed source assignments. The server remains
 authoritative.
+
+## Maintenance Task Cards
+
+When a publisher is assigned a maintenance task card or appointed as the Kingdom Hall Contact or Assistant, **Maintenance** appears under **More** (no WordPress login required for KHC/Assistant). Team members can tick checklist items (`Done` / `N/A`), view/download the original and filled-in PDFs, and — for the main assignee only — request helpers (name picker for Elders/Ministerial Servants, plain text box for other publishers) and report the card done. After that only a manager can change the ticks. The Kingdom Hall Contact and the Assistant also see the cards that are due, with the month of each overdue card and who has it. They can skip that month, give a card out, and cancel an assignment. Cards are added, imported and changed in WordPress.

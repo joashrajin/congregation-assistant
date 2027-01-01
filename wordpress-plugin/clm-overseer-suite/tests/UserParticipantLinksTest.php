@@ -629,7 +629,7 @@ final class UserParticipantLinksTest extends TestCase {
 	}
 
 	public function test_schema_1_0_27_declares_a_unique_participant_link(): void {
-		self::assertSame('1.0.94', Installer::SCHEMA_VERSION);
+		self::assertSame('1.0.95', Installer::SCHEMA_VERSION);
 		$method = new ReflectionMethod(Installer::class, 'install_schema');
 		try {
 			$method->invoke(null);

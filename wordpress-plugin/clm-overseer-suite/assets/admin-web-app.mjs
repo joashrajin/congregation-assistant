@@ -143,6 +143,16 @@ function writeOwnWeekOpen(open) {
 	}
 }
 
+/** As WordPress checks a PDF before it keeps it: %PDF- at the start and %%EOF anywhere. */
+function hasPdfMarks(bytes) {
+	const mark = (text, at) => Array.from(text).every((letter, index) => bytes[at + index] === letter.charCodeAt(0));
+	if (!mark("%PDF-", 0)) return false;
+	for (let at = bytes.lastIndexOf(0x25); at > 0; at = bytes.lastIndexOf(0x25, at - 1)) {
+		if (mark("%%EOF", at)) return true;
+	}
+	return false;
+}
+
 /**
  * A function ./core gained after plugin 0.1.202, or null while this page still holds an older
  * core. The browser keeps the first ./core a page loads for as long as the page stays open, and
@@ -1300,23 +1310,29 @@ export function createAdminClient({ restRoot, origin, deviceId, privateKey, getS
 	}
 
 	/**
-	 * Signed GET of a PDF (the month's report sheets). Returns the bytes and a safe file name.
+	 * Signed GET of a PDF (the month's report sheets). Returns the bytes and a safe file name,
+	 * [fallbackName] when WordPress gave none. A task card keeps the name of the file it came from,
+	 * also with spaces in it. [asStored] takes a congregation's own file as WordPress stored it, with
+	 * any number of bytes after its end.
 	 * The server serves the bytes only on the exact route, once, with no-store headers.
 	 */
-	async function requestPdf(path, { query = {} } = {}) {
+	async function requestPdf(path, { query = {}, fallbackName = "field-service-report.pdf", asStored = false } = {}) {
 		const response = await signedDownload(path, query);
 		const mediaType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
 		if (mediaType !== "application/pdf") {
 			throw new Error("The report was not a PDF document.");
 		}
 		const bytes = new Uint8Array(await response.arrayBuffer());
-		if (!isPdfBytes(bytes, MAX_REPORT_PDF_BYTES)) {
+		const valid = asStored
+			? bytes.length <= MAX_REPORT_PDF_BYTES && hasPdfMarks(bytes)
+			: isPdfBytes(bytes, MAX_REPORT_PDF_BYTES);
+		if (!valid) {
 			bytes.fill(0);
-			throw new Error("The report is not a valid PDF document.");
+			throw new Error(asStored ? "The file is not a valid PDF document." : "The report is not a valid PDF document.");
 		}
 		const disposition = response.headers.get("content-disposition") || "";
-		const named = /filename="([A-Za-z0-9._-]{1,120}\.pdf)"/.exec(disposition);
-		return { bytes, filename: named ? named[1] : "field-service-report.pdf" };
+		const named = /filename="([A-Za-z0-9._ ,&'()+-]{1,180}\.pdf)"/i.exec(disposition);
+		return { bytes, filename: named ? named[1] : fallbackName };
 	}
 
 	/** Signed GET of a notice's file, of the type and at most the size its notice says. */
@@ -1384,6 +1400,7 @@ export function tabsForScopes(scopes, opsSections = [], {
 	specialEvents = false,
 	connectPhones = false,
 	publicWitnessing = false,
+	maintenance = false,
 } = {}) {
 	const list = Array.isArray(scopes) ? scopes : [];
 	const tabs = [];
@@ -1408,6 +1425,9 @@ export function tabsForScopes(scopes, opsSections = [], {
 	// The person's own shifts, like their Overview: only for a device linked to a publisher.
 	if (publicWitnessing === true && list.includes("assignments:self")) {
 		tabs.push({ id: "public-witnessing", label: "Public witnessing" });
+	}
+	if (maintenance === true && (list.includes("assignments:self") || list.includes("schedule:read"))) {
+		tabs.push({ id: "maintenance", label: "Maintenance" });
 	}
 	if (specialEvents === true && list.includes("schedule:read")) {
 		tabs.push({ id: "special-events", label: "Special events" });
@@ -1508,7 +1528,7 @@ export function screenTrailFromMore(trail, screen, tabs) {
 }
 
 // Inbox notices that a request waits for an answer.
-const REQUEST_NOTICE_KINDS = new Set(["publisher_request", "territory_request", "notice_proposal", "emergency_info_request"]);
+const REQUEST_NOTICE_KINDS = new Set(["publisher_request", "territory_request", "notice_proposal", "emergency_info_request", "maintenance_helper_request"]);
 // Inbox notices about a notice an elder wrote: that it waits, and the answer to it.
 const NOTICE_BOARD_KINDS = new Set(["notice_proposal", "notice_approved", "notice_declined"]);
 const SERVANT_WRITE_PATH = /^territory-servant\/(?:cards\/[^/]+\/(?:issue|return)|requests\/[^/]+\/(?:approve|decline))$/;
@@ -3499,6 +3519,7 @@ export async function mountAdminShell(handover) {
 		state.detailTerritoryId = null;
 		state.profile = null;
 		state.profileReads += 1;
+		endMaintenanceView();
 		state.inbox = null;
 		state.inboxOpen = false;
 		state.inboxFromMore = false;
@@ -4074,6 +4095,11 @@ export async function mountAdminShell(handover) {
 		return !state.needsOnlineBoot && state.profile?.publicWitnessing === true && newerCoreFunction("createPublicWitnessingView") !== null;
 	}
 
+	/** Task cards assigned to this person, or managed by the Kingdom Hall Contact, Assistant, Coordinator or Secretary. */
+	function canSeeMaintenance() {
+		return !state.needsOnlineBoot && state.profile?.maintenance === true && newerCoreFunction("createMaintenanceView") !== null;
+	}
+
 	function canManageConnectLinks() {
 		if (state.needsOnlineBoot || !hasScope("schedule:read")) return false;
 		return state.profile?.wpRole === "clm_coordinator" || state.profile?.wpRole === "clm_secretary";
@@ -4133,6 +4159,7 @@ export async function mountAdminShell(handover) {
 	}
 
 	function computeTabs() {
+		if (!canSeeMaintenance()) endMaintenanceView();
 		const callsEnabled = canManageShepherding();
 		const visitsEnabled = canManageGroupVisits();
 		state.tabs = tabsForScopes(state.scopes, state.opsSections, {
@@ -4147,6 +4174,7 @@ export async function mountAdminShell(handover) {
 			specialEvents: canManageSpecialEvents(),
 			connectPhones: canManageConnectLinks() || canManageDevices(),
 			publicWitnessing: canBookPublicWitnessing(),
+			maintenance: canSeeMaintenance(),
 		});
 	}
 
@@ -4317,13 +4345,14 @@ export async function mountAdminShell(handover) {
 	 * Attendance and Public Witnessing as GET me now allows them, in the menu and on the page, and
 	 * whether the elders ask for the family's emergency information, on the Overview.
 	 */
-	async function takeProfileAccess({ canViewAttendance, canEditAttendance, attendanceEntry, publicWitnessing, emergencyInfoRequest }, asked) {
+	async function takeProfileAccess({ canViewAttendance, canEditAttendance, attendanceEntry, publicWitnessing, maintenance, emergencyInfoRequest }, asked) {
 		const before = attendanceAccessKind(state.scopes, state.profile);
 		const couldBook = canBookPublicWitnessing();
+		const hadMaintenance = canSeeMaintenance();
 		const askedBefore = JSON.stringify(state.profile?.emergencyInfoRequest ?? null);
-		state.profile = { ...state.profile, canViewAttendance, canEditAttendance, attendanceEntry, publicWitnessing, emergencyInfoRequest };
+		state.profile = { ...state.profile, canViewAttendance, canEditAttendance, attendanceEntry, publicWitnessing, maintenance, emergencyInfoRequest };
 		state.refreshedProfile = state.profile;
-		if (attendanceAccessKind(state.scopes, state.profile) !== before || canBookPublicWitnessing() !== couldBook) {
+		if (attendanceAccessKind(state.scopes, state.profile) !== before || canBookPublicWitnessing() !== couldBook || canSeeMaintenance() !== hadMaintenance) {
 			state.opsSections = opsSectionsForScopes(state.scopes, state.profile);
 			computeTabs();
 			renderNav();
@@ -4332,7 +4361,7 @@ export async function mountAdminShell(handover) {
 		} else if (JSON.stringify(emergencyInfoRequest ?? null) !== askedBefore) {
 			redrawOverview();
 		}
-		if (await closeEndedPublicWitnessing() || await redrawOpsSection(before, asked)) message(SECTIONS_CHANGED_MESSAGE, "info");
+		if (await closeEndedPublicWitnessing() || await closeEndedMaintenance() || await redrawOpsSection(before, asked)) message(SECTIONS_CHANGED_MESSAGE, "info");
 	}
 
 	/**
@@ -4345,6 +4374,13 @@ export async function mountAdminShell(handover) {
 		takeOwnShifts([]);
 		if (!sectionShown("public-witnessing")) return false;
 		content.replaceChildren();
+		await showTab(state.tabs[0].id);
+		return true;
+	}
+
+	/** The same for the task cards, which computeTabs has emptied. True when the page was changed. */
+	async function closeEndedMaintenance() {
+		if (canSeeMaintenance() || !sectionShown("maintenance")) return false;
 		await showTab(state.tabs[0].id);
 		return true;
 	}
@@ -4427,7 +4463,7 @@ export async function mountAdminShell(handover) {
 			}
 			computeTabs();
 			renderNav();
-			if (!await closeEndedPublicWitnessing()) await redrawOpsSection(attendanceBefore);
+			if (!await closeEndedPublicWitnessing() && !await closeEndedMaintenance()) await redrawOpsSection(attendanceBefore);
 			message(SECTIONS_CHANGED_MESSAGE, "error", true);
 		} catch (syncError) {
 			// Disconnected from the privacy notice: the page has said so.
@@ -4469,6 +4505,7 @@ export async function mountAdminShell(handover) {
 		shepherding: "M12 21s-7-4.5-9-9.5A5.4 5.4 0 0 1 12 6a5.4 5.4 0 0 1 9 5.5C19 16.5 12 21 12 21Z",
 		"special-events": "M12 3l2.2 4.5 5 .7-3.6 3.5.9 5L12 14.3 7.5 16.7l.9-5L4.8 8.2l5-.7L12 3Z",
 		"public-witnessing": "M5 4h14l-1 10H6L5 4Zm2 10v5m10-5v5M7 19a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm10 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z",
+		maintenance: "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z",
 		connect: "M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11.4 4.5M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07l1.4-1.4",
 		settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z",
 		more: "M5 12h.01M12 12h.01M19 12h.01",
@@ -4769,7 +4806,7 @@ export async function mountAdminShell(handover) {
 			{ title: "Meetings", rows: meetings },
 			{ title: "Field service", rows: service },
 			// Whatever has no place of its own is here too, so no section can be left out.
-			{ title: "Congregation", rows: sections("messages", "hall", "shepherding", ...tabs.keys()) },
+			{ title: "Congregation", rows: sections("messages", "hall", "maintenance", "shepherding", ...tabs.keys()) },
 			{ title: "For you", rows: ownMoreRows() },
 			{ title: "This app", rows: app },
 		];
@@ -5702,12 +5739,28 @@ export async function mountAdminShell(handover) {
 					&& state.tabs.some((tab) => tab.id === "public-witnessing");
 				// Also for the author, whose own notices for approval are there.
 				const toNoticeBoard = NOTICE_BOARD_KINDS.has(item.kind) && state.tabs.some((tab) => tab.id === "messages");
+				const toMaintenance = item.category === "maintenance" && state.tabs.some((tab) => tab.id === "maintenance");
 				// A month that is not published yet, at the week of its first name: the bar that publishes it is there.
 				if (item.kind === "schedule_draft" && state.tabs.some((tab) => tab.id === "schedule")) {
 					openScheduleAt(isValidIsoDate(item.occurrenceDate) ? item.occurrenceDate : congregationToday());
 					return;
 				}
-				const targetTab = toWitnessing
+				if (item.category === "maintenance" && !toMaintenance) {
+					// Their first card, given since GET me was read: it says what is true now.
+					message("Loading task cards\u2026");
+					readProfileOnRefresh().then(() => {
+						if (!state.mounted || !state.inboxOpen) return;
+						if (state.tabs.some((tab) => tab.id === "maintenance")) {
+							openTaskCardNext(item);
+							return showTab("maintenance", { focusTitle: true });
+						}
+						message("There are no task cards to open. Refresh to check again.");
+					}).catch(() => {});
+					return;
+				}
+				const targetTab = toMaintenance
+					? "maintenance"
+					: toWitnessing
 					? "public-witnessing"
 					: toNoticeBoard
 					? "messages"
@@ -5718,6 +5771,7 @@ export async function mountAdminShell(handover) {
 						: item.targetTab === "field_service" && !ownAnswer && item.category !== "public_witnessing"
 							? (state.tabs.find((tab) => tab.ops && String(tab.ops).includes("field"))?.id || "overview")
 							: "overview";
+				if (toMaintenance) openTaskCardNext(item);
 				const shown = showTab(targetTab, { fromMore: false }).then(() => {
 					if (ownAnswer && sectionShown("overview") && ownSectionNames().includes("auxiliary-pioneer")) {
 						openOwnSection("auxiliary-pioneer");
@@ -5956,6 +6010,8 @@ export async function mountAdminShell(handover) {
 			await renderSpecialEventsTab();
 		} else if (tab.id === "public-witnessing") {
 			await renderPublicWitnessingTab();
+		} else if (tab.id === "maintenance") {
+			await renderMaintenanceTab();
 		} else if (tab.id === "connect") {
 			await renderConnectTab();
 		}
@@ -18338,6 +18394,68 @@ export async function mountAdminShell(handover) {
 		} finally {
 			setLocalBusy(false);
 		}
+	}
+
+	let maintenanceView = null;
+
+	/** The access or the connection ended: the task cards go, with what was typed on them. */
+	function endMaintenanceView() {
+		maintenanceView?.view.clear();
+		maintenanceView = null;
+	}
+
+	/**
+	 * Maintenance, built by ./core as the participant app shows it. One view for as long as it may
+	 * be seen, so that what is typed on a task card outlives a Refresh and a look at another section.
+	 */
+	async function renderMaintenanceTab() {
+		maintenanceView ??= makeMaintenanceView();
+		const { view, container } = maintenanceView;
+		content.replaceChildren(container);
+		setLocalBusy(true);
+		try {
+			if (await view.load()) sectionMessage("maintenance", "Task cards updated.", "success", false, { passive: true });
+		} finally {
+			setLocalBusy(false);
+		}
+	}
+
+	/** Maintenance opens on the task card the message is about; on the list without one (also over an older ./core). */
+	function openTaskCardNext(item) {
+		if (!item.assignmentId) return;
+		maintenanceView ??= makeMaintenanceView();
+		maintenanceView.view.openNext?.(item.assignmentId);
+	}
+
+	function makeMaintenanceView() {
+		const container = element("div", "clm-maintenance");
+		const view = newerCoreFunction("createMaintenanceView")({
+			doc: document,
+			container,
+			request: (method, route, body, query = {}) => client.request(method, route, method === "GET" ? { query, timeoutMs: READ_TIMEOUT_MS } : { body }),
+			confirm: ({ title, body, confirmLabel, danger }, proceed) => openConfirmDialog({
+				title,
+				body,
+				confirmLabel,
+				danger,
+				onConfirm: () => {
+					closeDialog();
+					proceed();
+				},
+			}),
+			fetchPdf: (route, fallbackName) => client.requestPdf(route, { fallbackName, asStored: true }),
+			say: (text, kind, focus) => sectionMessage("maintenance", text, kind, focus),
+			shown: () => sectionShown("maintenance") && container.isConnected,
+			requestsAnswered: () => {
+				rereadInboxWithRequests().catch(() => {});
+			},
+			failed: async (error) => {
+				if (!isScopeError(error)) return false;
+				await handleScopeError(error);
+				return true;
+			},
+		});
+		return { view, container };
 	}
 
 	/* ---------------- Connect links ----------------------------------- */

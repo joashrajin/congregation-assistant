@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.345
+Stable tag: 0.1.346
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -619,9 +619,24 @@ Always verify an encrypted backup and key escrow before arming a purge. A failed
 table drop retains the site UUID/options/capabilities so removal can be safely
 diagnosed and retried; WordPress Multisite purge is not supported.
 
+== Bundled third-party libraries ==
+
+* **PDF.js 4.10.38** (Apache-2.0, https://github.com/mozilla/pdf.js), which includes **OpenJPEG** (BSD-2-Clause, https://github.com/uclouvain/openjpeg): bundled locally under `assets/pdfjs/` (`pdf.min.mjs`, `pdf.worker.min.mjs`, `LICENSE` for PDF.js and `LICENSE_OPENJPEG` for OpenJPEG) to read task card PDFs in the administrator's own browser, without a request to another site.
+
 == Changelog ==
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
+
+= 0.1.346 =
+
+* **Maintenance:** a new page under **Meetings** in WordPress for the yearly maintenance plan of the Kingdom Hall. The Coordinator or Secretary chooses a Kingdom Hall Contact and an optional Assistant. In the Android app and the web app they give out cards, take a card back, answer requests for helpers, skip a month, and mark cards as done and recorded, without a WordPress login. Cards are added, imported and changed in WordPress, and so is the team of a card that was given out.
+* **Task cards:** the plan starts empty. Add your own cards, or import PDF cards you have: the PDF is read in your own browser and shown for you to check before anything is saved. When a PDF can't be kept, its text is saved and the page says why.
+* **Due and overdue:** a planned month that was not done stays on the **Due** list, marked overdue with its month, until the card is done or the month is skipped, also when somebody has the card. The Contact and the Assistant get one Inbox reminder a month. A card is not overdue for months before it was added.
+* **Work through a card together:** the person responsible and the helpers tick the same checklist in the app, under **More**. Only the person responsible and those who look after Maintenance can report it done and write what still needs repair. After that, only those who look after Maintenance can change the ticks.
+* **Asking for helpers:** elders and ministerial servants can ask for somebody by name; other publishers describe whom they need. Whoever asked gets an Inbox message with the answer. When a card is taken back, its team is told too, and so is somebody who is taken off the team.
+* **Print:** a task card as it was filled in, and the yearly plan, where a month that was skipped has its own mark.
+* **Shared Kingdom Halls:** a card can be given to another congregation from **Other congregations at the Kingdom Hall** in Settings. It then sends no reminders here.
+* Goes with Android app 0.101.0. Older apps keep working. Upgrades the database to schema 1.0.95.
 
 = 0.1.345 =
 
@@ -699,13 +714,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * When a talk becomes a livestream, the brothers whose part falls away are told, the Watchtower conductor too. Tell a visiting speaker yourself. A livestream can become a talk again in WordPress.
 * Coordinators can also add and change a livestream in the web app. Older versions of the Android app show it with both names after the title, but cannot change it.
 * The database gets three new columns (schema 1.0.94). Goes with Android app 0.99.1 and earlier.
-
-= 0.1.336 =
-
-* **Families have a place of their own.** In WordPress there is a **Families** tab under People & Groups, and in both apps under People. It lists the families of each service group with their members, the primary contact and who can send reports, and there you add, change and delete a family. It does not load or show any emergency details. Only the Coordinator and the Secretary have it at first, as before.
-* **Emergency** still does everything it did: the emergency information, the invitation links, the requests to delete and the export.
-* **Ask the families to look at their emergency information.** On the Emergency screen in WordPress, **Emergency info request** asks every family at once. The primary contact, and whoever may send the family's reports, gets one notification and a card on the Overview of the app. They change the details, or press **Still up to date**. The card goes away once the family has answered.
-* The same page shows which families have answered and how to reach the others: in the app, with a secure link, or by asking them yourself.
-* The apps and WordPress now say "family" everywhere, no longer "household".
-* Small repairs in WordPress: the preview of **Auto-fill** for talks and the page with the hall cleaning plan no longer show the word "null", and on a phone a page with a table is no longer wider than the screen.
-* Goes with Android app 0.99.0. The database does not change.

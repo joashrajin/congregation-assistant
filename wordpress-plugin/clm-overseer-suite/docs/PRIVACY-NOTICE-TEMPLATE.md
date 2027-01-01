@@ -578,3 +578,7 @@ submitted.
 8. Retire or redirect the legacy Cloudflare privacy pages only after cutover,
    then remove old databases, media, exports, and backups under the approved
    schedule.
+
+## Kingdom Hall maintenance task cards
+
+If your congregation enables Maintenance Task Cards, we record Kingdom Hall Contact and Assistant appointments, task card assignments (main assignee, team helpers, due dates, checklist ticks), completion notes, and helper requests. Notes and uploaded original PDFs are encrypted at rest; only your own task team and authorized maintenance managers can view an assignment and its filled-in PDF. Completed, recorded or cancelled assignments are purged after 18 months, and deleting a publisher record removes or anonymizes their maintenance references.

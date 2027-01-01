@@ -196,6 +196,9 @@ final class ParticipantsBulkWpdb {
 		if (str_contains($query, '`wp_clm_congregation_events`')) {
 			return array();
 		}
+		if (str_contains($query, '`wp_clm_maintenance_')) {
+			return array();
+		}
 		if (str_contains($query, '`wp_clm_support_revision_assignments`')) {
 			return array();
 		}
@@ -219,6 +222,10 @@ final class ParticipantsBulkWpdb {
 			return $rows;
 		}
 		return array_values($this->participants);
+	}
+
+	public function esc_like(string $value): string {
+		return addcslashes($value, '_%\\');
 	}
 
 	/** @return array<string,mixed>|null */

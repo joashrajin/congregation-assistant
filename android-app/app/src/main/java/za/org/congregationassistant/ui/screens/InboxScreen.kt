@@ -54,6 +54,7 @@ internal fun inboxCategoryLabel(category: String): String = when (category) {
     "public_witnessing" -> "Public witnessing"
     "notice_board" -> "Notice board"
     "emergency" -> "Emergency"
+    "maintenance" -> "Maintenance"
     else -> "Update"
 }
 

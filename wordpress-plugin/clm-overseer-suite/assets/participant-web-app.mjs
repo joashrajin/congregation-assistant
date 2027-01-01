@@ -128,6 +128,7 @@ import {
 	witnessingShiftsStatus,
 	createNoticeProposalsView,
 	createPublicWitnessingView,
+	createMaintenanceView,
 	shiftIsoDate,
 	shortSiteDate,
 	siteDateFromUtc,
@@ -214,12 +215,13 @@ function createDialogValidationState(alertEl, prefix) {
 }
 
 // Inbox notices that a request waits for an answer, and what opening one can say.
-const REQUEST_NOTICE_KINDS = new Set(["publisher_request", "territory_request", "emergency_info_request"]);
+const REQUEST_NOTICE_KINDS = new Set(["publisher_request", "territory_request", "emergency_info_request", "maintenance_helper_request"]);
 // Inbox notices about a notice that waited for approval: they open the Notice board.
 const NOTICE_BOARD_KINDS = new Set(["notice_proposal", "notice_approved", "notice_declined"]);
 const CARD_REQUESTS_HEADING_ID = "clm-territory-requests-title";
 const CARD_HEADING_CONTROL = "card-heading";
 const CARD_REQUESTS_NOT_LOADED = "The card requests could not be loaded. Check your connection and try again.";
+const TASK_CARDS_NOT_LOADED = "The task cards could not be loaded. Check your connection and try again.";
 const PERSONAL_TERRITORIES_NOT_LOADED = "Your territory cards could not be loaded. Tap Refresh assignments to try again.";
 const TERRITORIES_HELD_BACK = "There is a newer list. Cancel or send the open form to see it.";
 const REQUEST_NOT_ANSWERED_HERE = "This request cannot be answered on this connection. Answer it in WordPress, or in the app connected as an administrator.";
@@ -439,6 +441,7 @@ if (root) {
 	const territoriesNav = document.querySelector("#clm-territories-nav");
 	const attendanceContent = document.querySelector("#clm-attendance-content");
 	const publicWitnessingContent = document.querySelector("#clm-public-witnessing-content");
+	const maintenanceContent = document.querySelector("#clm-maintenance-content");
 	const moreContent = document.querySelector("#clm-more-content");
 	const participantBackButton = document.querySelector("#clm-participant-back");
 	const participantTitle = document.querySelector("#clm-participant-title");
@@ -448,7 +451,7 @@ if (root) {
 	const resetConnectionButton = document.querySelector("#clm-reset-unusable-connection");
 	const viewButtons = Array.from(document.querySelectorAll("[data-clm-view]"));
 	// The pages that open from More: it stays the one marked in the bottom bar while they show.
-	const MORE_VIEWS = Object.freeze(["notices", "attendance", "hall-cleaning", "outlines", "shepherding", "public-witnessing", "settings"]);
+	const MORE_VIEWS = Object.freeze(["notices", "attendance", "hall-cleaning", "outlines", "shepherding", "public-witnessing", "maintenance", "settings"]);
 	// The page the one shown was opened from ("more", or "overview" for its "See all notices" and
 	// "See all shifts"), where the way back at the top then goes; null without one. From More it can
 	// also be the Inbox (its bell) or the Report view (a pioneer's hours), and both open from
@@ -3198,6 +3201,8 @@ if (root) {
 		reportLoading = false;
 		reportRetryButton = null;
 		reportSelfPioneerStatus = null;
+		if (keepGroupReports) holdMaintenanceView();
+		else endMaintenanceView();
 		syncParticipantNav();
 		refreshShownSettings = () => {};
 		for (const content of [overviewContent, scheduleContent, scheduleAnnouncer, settingsContent, reportContent, territoriesContent]) {
@@ -3499,10 +3504,16 @@ if (root) {
 					openEmergencyFromAlert();
 					return;
 				}
+				if (item.category === "maintenance" && !maintenanceAvailable()) {
+					openMaintenanceFromAlert(item).catch(() => {});
+					return;
+				}
 				if (territoryAlert && territoriesAvailable()) {
 					showView("territories");
 				} else if (witnessingAlert) {
 					showView(item.kind !== "public_witnessing_late_cancel" && publicWitnessingAvailable() ? "public-witnessing" : "overview");
+				} else if (item.category === "maintenance") {
+					showTaskCard(item);
 				} else {
 					showView(item.targetTab === "field_service" ? "report" : "overview");
 				}
@@ -5312,6 +5323,7 @@ if (root) {
 	/* The Notice board: every notice for this person, opened or not. */
 
 	const NOTICES_LOADING = "Loading notices…";
+	const TASK_CARDS_LOADING = "Loading task cards…";
 
 	function renderNotices() {
 		if (!(noticesContent instanceof HTMLElement)) return;
@@ -9724,9 +9736,9 @@ if (root) {
 	}
 
 	/** How a view of ./core that draws itself (public witnessing, notices for approval) sends a request. */
-	function requestForView(method, route, body) {
+	function requestForView(method, route, body, query = {}) {
 		return authenticatedJson(
-			method, route, {}, body, currentProfile?.deviceId ?? null, method === "GET" ? OFFLINE_READ_TIMEOUT_MS : 0
+			method, route, query, body, currentProfile?.deviceId ?? null, method === "GET" ? OFFLINE_READ_TIMEOUT_MS : 0
 		);
 	}
 
@@ -9795,6 +9807,92 @@ if (root) {
 		if (activeView === "public-witnessing") showView("overview");
 	}
 
+	function maintenanceAvailable() {
+		return currentProfile?.maintenance === true;
+	}
+
+	let maintenanceView = null;
+	let maintenanceDeviceId = null;
+
+	function maintenance() {
+		const deviceId = currentProfile?.deviceId ?? null;
+		// What was typed is for the connection it was typed on.
+		if (maintenanceView !== null && maintenanceDeviceId !== deviceId) {
+			maintenanceView.clear();
+			maintenanceView = null;
+		}
+		if (maintenanceView === null) {
+			maintenanceDeviceId = deviceId;
+			maintenanceView = createMaintenanceView({
+				doc: document,
+				container: maintenanceContent,
+				request: requestForView,
+				confirm: confirmForView,
+				fetchPdf: async (route, fallbackName) => {
+					const file = await authenticatedFile(route, {}, "application/pdf", 8 * 1024 * 1024, currentProfile?.deviceId ?? null);
+					const match = String(file.disposition || "").match(/filename="([^"]+)"/i);
+					return { bytes: file.bytes, filename: match ? match[1] : fallbackName };
+				},
+				say: setMessage,
+				shown: () => activeView === "maintenance",
+				requestsAnswered: () => {
+					rereadInboxWithRequests().catch(() => {});
+				},
+				failed: (error) => endViewsIfConnectionEnded(error, "The task cards could not be loaded."),
+			});
+		}
+		return maintenanceView;
+	}
+
+	function endMaintenanceView() {
+		maintenanceView?.clear();
+		maintenanceView = null;
+		if (activeView === "maintenance") showView("overview");
+	}
+
+	/** Only a refresh failed: what was typed on a task card stays in memory, hidden, until one succeeds. */
+	function holdMaintenanceView() {
+		maintenanceView?.hold();
+		if (activeView === "maintenance") showView("overview");
+	}
+
+	/** The task card a message is about, or the list for a message without one (also over an older ./core). */
+	function showTaskCard(item) {
+		if (item.assignmentId) maintenance().openNext?.(item.assignmentId);
+		showView("maintenance");
+	}
+
+	/** A task card's message, for somebody who had none when the page was read: GET me says what is true now. */
+	async function openMaintenanceFromAlert(item) {
+		const deviceId = currentProfile?.deviceId ?? null;
+		const viewAtTap = activeView;
+		setMessage(TASK_CARDS_LOADING);
+		try {
+			// Over the saved copy everything is read again: one page alone would be newer than the rest.
+			if (offlineSnapshotSavedAt !== null) await loadAssignments();
+			else {
+				const { maintenance: open } = validateProfile(await authenticatedJson("GET", "me", {}, null, deviceId, OFFLINE_READ_TIMEOUT_MS), deviceId);
+				if (!currentProfile || currentProfile.deviceId !== deviceId) return;
+				currentProfile = { ...currentProfile, maintenance: open };
+				syncParticipantNav();
+			}
+		} catch (error) {
+			if (await endViewsIfConnectionEnded(error, TASK_CARDS_NOT_LOADED)) return;
+			setMessage(errorText(error, TASK_CARDS_NOT_LOADED), "error", true);
+			return;
+		}
+		if (toastTextNode?.textContent === TASK_CARDS_LOADING) hideConnectedToast();
+		// Disconnected, or gone on to something else meanwhile.
+		if (!currentProfile || currentProfile.deviceId !== deviceId || privacyNoticeStep || adminHandedOver) return;
+		if (activeView !== viewAtTap || dialogOpen()) return;
+		if (maintenanceAvailable()) {
+			showTaskCard(item);
+			focusViewTitle();
+		} else if (offlineSnapshotSavedAt === null) {
+			setMessage("You have no task cards right now.");
+		}
+	}
+
 	/** Whether one of More's pages is this person's to open now. */
 	function moreViewAvailable(view) {
 		if (view === "shepherding") return shepherdingAvailable();
@@ -9802,6 +9900,7 @@ if (root) {
 		if (view === "outlines") return outlinesOffered();
 		if (view === "attendance") return attendanceAvailable();
 		if (view === "public-witnessing") return publicWitnessingAvailable();
+		if (view === "maintenance") return maintenanceAvailable();
 		return true;
 	}
 
@@ -9823,6 +9922,9 @@ if (root) {
 		if (territoriesNav instanceof HTMLElement) territoriesNav.hidden = !territoriesAvailable();
 		if (!shepherdingAvailable()) endShepherdingView();
 		if (!publicWitnessingAvailable()) endPublicWitnessingView();
+		// Neither a failed refresh nor the saved copy says that they ended.
+		if (currentProfile?.maintenance === false) endMaintenanceView();
+		else if (!maintenanceAvailable()) holdMaintenanceView();
 		// WordPress says they may no longer, or may see more or less of it than before. While only
 		// a refresh failed (no live connection), what was typed stays in memory, hidden (see
 		// clearPrivateViews).
@@ -10030,6 +10132,7 @@ if (root) {
 				rows: [
 					row("notices", "Notice board", noticeBoardStatus()),
 					...(hallPlanEditable() ? [row("hall-cleaning", "Hall cleaning", hallCleaningStatus())] : []),
+					...(maintenanceAvailable() ? [row("maintenance", "Maintenance")] : []),
 					...(shepherdingAvailable() ? [row("shepherding", "Shepherding")] : []),
 				],
 			},
@@ -10809,6 +10912,7 @@ if (root) {
 		territories: "Maps",
 		more: "More",
 		"public-witnessing": "Public witnessing",
+		maintenance: "Maintenance",
 		settings: "Settings",
 	};
 
@@ -10858,6 +10962,7 @@ if (root) {
 			[attendanceContent, activeView !== "attendance"],
 			[territoriesContent, activeView !== "territories"],
 			[publicWitnessingContent, activeView !== "public-witnessing"],
+			[maintenanceContent, activeView !== "maintenance"],
 			[moreContent, activeView !== "more"],
 		];
 		const activeEl = typeof document !== "undefined" ? document.activeElement : null;
@@ -10943,6 +11048,7 @@ if (root) {
 			showTerritoriesUpdate();
 		} else withdrawTerritoriesHeldBack();
 		if (activeView === "public-witnessing") publicWitnessing().load();
+		if (activeView === "maintenance") maintenance().load();
 		// Loaded when the tab opens, on its own: never with the Overview's reads,
 		// so a refresh keeps few requests in flight at the hosting provider's edge.
 		if (activeView === "schedule") loadSchedule().catch((error) => setMessage(error.message, "error", true));
@@ -11966,6 +12072,15 @@ if (root) {
 			publicWitnessing().load()
 				.then((loaded) => {
 					if (loaded) setMessage("Public witnessing shifts updated.", "success");
+				})
+				.finally(() => setBusy(false));
+			return;
+		}
+		if (activeView === "maintenance" && maintenanceAvailable()) {
+			setBusy(true);
+			maintenance().load()
+				.then((loaded) => {
+					if (loaded) setMessage("Task cards updated.", "success");
 				})
 				.finally(() => setBusy(false));
 			return;
