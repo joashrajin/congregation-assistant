@@ -78,9 +78,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+          cache: gradle
+          cache-dependency-path: |
+            android-app/*.gradle.kts
+            android-app/app/*.gradle.kts
+            android-app/gradle/verification-metadata.xml
+            android-app/gradle/wrapper/gradle-wrapper.properties
 
       - name: Set up Android SDK tools
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
@@ -125,9 +128,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+          cache: gradle
+          cache-dependency-path: |
+            android-app/*.gradle.kts
+            android-app/app/*.gradle.kts
+            android-app/gradle/verification-metadata.xml
+            android-app/gradle/wrapper/gradle-wrapper.properties
 
       - name: Set up Android SDK tools
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
@@ -150,32 +156,10 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h /
 
-      # Compile before the emulator starts so the emulator is not starved of CPU
-      # and memory while Gradle builds; the emulator step then only installs and runs.
+      # Compile before the emulator starts, so that Gradle does not take the
+      # processor and memory the emulator needs; the tests then only install and run.
       - name: Build app and instrumentation APKs
         run: ./gradlew --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest
-
-      - name: Cache AVD snapshot
-        id: avd-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.android/avd
-            ~/.android/adb*
-          key: avd-v1-${{ runner.os }}-api31-default-x86_64-pixel_4
-
-      - name: Create AVD and generate snapshot for caching
-        if: steps.avd-cache.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        with:
-          api-level: 31
-          arch: x86_64
-          profile: pixel_4
-          force-avd-creation: false
-          disable-animations: false
-          enable-hw-keyboard: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: echo "Generated AVD snapshot for caching."
 
       - name: Run accessibility tests on Android 12
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
@@ -184,11 +168,10 @@ jobs:
           arch: x86_64
           profile: pixel_4
           working-directory: android-app
-          force-avd-creation: false
           disable-animations: true
           # The on-screen keyboard slides over a button between two steps of a test.
           enable-hw-keyboard: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
             python3 scripts/assert_instrumentation_results.py --clear-stale-results app/build/outputs/androidTest-results/connected/debug
             ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
@@ -218,9 +201,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+          cache: gradle
+          cache-dependency-path: |
+            android-app/*.gradle.kts
+            android-app/app/*.gradle.kts
+            android-app/gradle/verification-metadata.xml
+            android-app/gradle/wrapper/gradle-wrapper.properties
 
       - name: Set up Android SDK tools
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
@@ -235,32 +221,10 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      # Compile before the emulator starts so the emulator is not starved of CPU
-      # and memory while Gradle builds; the emulator step then only installs and runs.
+      # Compile before the emulator starts, so that Gradle does not take the
+      # processor and memory the emulator needs; the tests then only install and run.
       - name: Build app and instrumentation APKs
         run: ./gradlew --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest
-
-      - name: Cache AVD snapshot
-        id: avd-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.android/avd
-            ~/.android/adb*
-          key: avd-v1-${{ runner.os }}-api35-default-x86_64-pixel_4
-
-      - name: Create AVD and generate snapshot for caching
-        if: steps.avd-cache.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        with:
-          api-level: 35
-          arch: x86_64
-          profile: pixel_4
-          force-avd-creation: false
-          disable-animations: false
-          enable-hw-keyboard: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: echo "Generated AVD snapshot for caching."
 
       - name: Exercise every credential-boundary test on Android 15
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
@@ -269,11 +233,10 @@ jobs:
           arch: x86_64
           profile: pixel_4
           working-directory: android-app
-          force-avd-creation: false
           disable-animations: true
           # The on-screen keyboard slides over a button between two steps of a test.
           enable-hw-keyboard: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
             python3 scripts/assert_instrumentation_results.py --clear-stale-results app/build/outputs/androidTest-results/connected/debug
             ./gradlew --no-daemon --stacktrace connectedDebugAndroidTest
@@ -308,9 +271,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+          cache: gradle
+          cache-dependency-path: |
+            android-app/*.gradle.kts
+            android-app/app/*.gradle.kts
+            android-app/gradle/verification-metadata.xml
+            android-app/gradle/wrapper/gradle-wrapper.properties
 
       - name: Set up Android SDK tools
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
@@ -330,30 +296,6 @@ jobs:
       - name: Build app and instrumentation APKs
         run: ./gradlew --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest
 
-      - name: Cache AVD snapshot
-        id: avd-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.android/avd
-            ~/.android/adb*
-          key: avd-v1-${{ runner.os }}-api37.0-google_apis-x86_64-pixel_4
-
-      - name: Create AVD and generate snapshot for caching
-        if: steps.avd-cache.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        with:
-          api-level: '37.0'
-          target: google_apis
-          arch: x86_64
-          profile: pixel_4
-          ram-size: 4096M
-          force-avd-creation: false
-          disable-animations: false
-          enable-hw-keyboard: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: echo "Generated AVD snapshot for caching."
-
       - name: Exercise the full test matrix and launch the app on the target OS
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
@@ -363,14 +305,13 @@ jobs:
           profile: pixel_4
           ram-size: 4096M
           working-directory: android-app
-          force-avd-creation: false
           # The action's built-in animation toggle runs straight after
           # sys.boot_completed, before the preview image's services settle
           # ("Failure calling service input"); do it after the readiness wait.
           disable-animations: false
           # The on-screen keyboard slides over a button between two steps of a test.
           enable-hw-keyboard: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
             bash scripts/wait_for_device_services.sh
             adb shell settings put global window_animation_scale 0.0
@@ -426,7 +367,7 @@ jobs:
           LC_ALL: C
         run: |
           python3 -m unittest discover -s scripts -p 'test_*.py'
-          ./gradlew --no-daemon --no-build-cache --stacktrace testDebugUnitTest lintRelease
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest lintRelease
           bash scripts/assert_no_lint_findings.sh app/build/reports/lint-results-release.sarif
 
       - name: Materialize protected signing key
@@ -458,7 +399,7 @@ jobs:
           CA_ANDROID_KEY_ALIAS: ${{ secrets.CA_ANDROID_KEY_ALIAS }}
           CA_ANDROID_KEY_PASSWORD: ${{ secrets.CA_ANDROID_KEY_PASSWORD }}
         run: |
-          ./gradlew --no-daemon --no-build-cache --no-configuration-cache --stacktrace \
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace \
             verifyReleaseApk verifyReleaseBundle bundleRelease
 
       - name: Delete the materialized signing key
