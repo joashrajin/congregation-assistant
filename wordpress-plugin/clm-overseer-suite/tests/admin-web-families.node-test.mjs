@@ -167,7 +167,8 @@ test('with no families yet the page says so, and not that they could not be read
 test('when the families cannot be read the page says why, and never that there are none', async (t) => {
 	const shown = await openFamilies(t, { answers: { 'GET /families': () => { throw refused('You cannot manage families.', 403); } } });
 	assert.match(shown.root.textContent, /You cannot manage families\./);
-	assert.equal(shown.list().textContent, 'Families unavailable. Refresh to try again.');
+	assert.equal(shown.list().querySelector('.clm-ops-message')?.textContent, 'Families unavailable. Refresh to try again.');
+	assert.equal(shown.list().querySelector('button[data-clm-retry="1"]')?.textContent, 'Try again');
 	assert.doesNotMatch(shown.root.textContent, /No families yet|updated/i);
 	assert.equal(button(shown.root, 'Add family').disabled, true, 'the groups are not known yet');
 	assert.deepEqual(shown.messages.map((message) => message.kind), ['error']);

@@ -4,6 +4,10 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* **Inline Try again buttons in the administrator web app:** when a section fails to load on a weak or dropped connection, Requests, Territory cards, Notices, Hall cleaning, Meetings for field service, Field service reports, Directory, Families, Emergency info, Deletion requests, Roster, My assignments, Attendance, Attendance graphs, and Public talks now show an inline **Try again** button that reloads the section in place.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.
