@@ -3147,13 +3147,14 @@ final class Field_Service_Meetings {
 	}
 
 	/**
-	 * A date some days later.
+	 * A date some days later, or earlier when $days is negative. The sign is
+	 * written once: some PHP versions read "+-1 days" as a day later.
 	 *
 	 * @param string $date Y-m-d.
 	 * @param int    $days Days to add.
 	 */
 	private static function add_days( string $date, int $days ): string {
-		return ( new \DateTimeImmutable( $date, new \DateTimeZone( 'UTC' ) ) )->modify( '+' . $days . ' days' )->format( 'Y-m-d' );
+		return ( new \DateTimeImmutable( $date, new \DateTimeZone( 'UTC' ) ) )->modify( sprintf( '%+d days', $days ) )->format( 'Y-m-d' );
 	}
 
 	/**
