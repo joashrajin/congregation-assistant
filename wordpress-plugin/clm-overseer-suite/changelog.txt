@@ -4,6 +4,13 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.349 =
+
+* **Connected phones:** a phone or web app no longer loses its connection when the website's database has a short problem just while it checks the login. The app keeps the login and tries again. Before, WordPress could answer as if the login had ended, and the app then asked for a new code. Works with the apps people have now.
+* The same when a phone asks twice because the first answer takes too long: it keeps its connection.
+* A phone that was disconnected, and a person who left or lost their access, are refused as before.
+* The database does not change.
+
 = 0.1.347 =
 
 * **Pinned notice:** the picture or PDF of the pinned notice is there as soon as the app opens, also without a connection (the administrator web app needs one to open). The apps keep only the files of the pinned notice, encrypted on the device, and delete them when the notice is no longer pinned or when saved copies are turned off.

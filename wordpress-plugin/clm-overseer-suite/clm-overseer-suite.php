@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Congregation Assistant
  * Description: Privacy-focused congregation scheduling and group-overseer operations.
- * Version: 0.1.347
+ * Version: 0.1.349
  * Requires at least: 6.9
  * Requires PHP: 8.2
  * Author: Joash Rajin
@@ -28,7 +28,7 @@ if (
 	return;
 }
 
-define( 'CLM_OVERSEER_SUITE_VERSION', '0.1.347' );
+define( 'CLM_OVERSEER_SUITE_VERSION', '0.1.349' );
 define( 'CLM_OVERSEER_SUITE_FILE', __FILE__ );
 define( 'CLM_OVERSEER_SUITE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'CLM_OVERSEER_SUITE_URL', plugin_dir_url( __FILE__ ) );

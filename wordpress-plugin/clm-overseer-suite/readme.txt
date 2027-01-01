@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.347
+Stable tag: 0.1.349
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -627,6 +627,13 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.349 =
+
+* **Connected phones:** a phone or web app no longer loses its connection when the website's database has a short problem just while it checks the login. The app keeps the login and tries again. Before, WordPress could answer as if the login had ended, and the app then asked for a new code. Works with the apps people have now.
+* The same when a phone asks twice because the first answer takes too long: it keeps its connection.
+* A phone that was disconnected, and a person who left or lost their access, are refused as before.
+* The database does not change.
+
 = 0.1.347 =
 
 * **Pinned notice:** the picture or PDF of the pinned notice is there as soon as the app opens, also without a connection (the administrator web app needs one to open). The apps keep only the files of the pinned notice, encrypted on the device, and delete them when the notice is no longer pinned or when saved copies are turned off.
@@ -702,11 +709,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 
 * **Service duties in the web app can be changed again.** On an iPhone, iPad or computer, changing a **cart group** was always refused, and so was giving a field service lead to a brother from another group. The app now sends the group of whoever you choose, as WordPress and the Android app do.
 * Goes with Android app 0.99.3 and earlier. The database does not change.
-
-= 0.1.338 =
-
-* **Branch programme:** what was called **Livestream from the branch office** is now **Branch programme (livestream or recording)**, because a congregation may watch the recording. The apps, the schedule and the PDF say **Branch programme** instead of Livestream.
-* A brother can say **I can't do this part** for a prayer at a branch programme in the Android app too, from app 0.99.2. That version also shows such a request to the coordinators; an older one leaves it out.
-* Left without a title, a branch programme is called like the special event of that day, and now of several like the shortest: the programme of that weekend, not a campaign that goes on for weeks around it.
-* When a branch programme moves to another date, it is called like the special event there, unless you chose the title yourself.
-* Goes with Android app 0.99.2 and earlier.
