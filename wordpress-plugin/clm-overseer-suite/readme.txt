@@ -631,7 +631,7 @@ The ten most recent releases are listed here. The full release history is in `ch
 * Shepherding in the web app and the **Territory Dashboard** in WordPress are easier to follow with a screen reader. "Mark done", "Edit" and "Delete" also say whose call it is.
 * **Emergency** in the web app: the contacts of a family have a button to call, as in the Android app, and "Try again" when they could not be loaded.
 * **Attendance** and **Hall cleaning** in WordPress warn you before you leave with something not saved. While they save, the page waits, so nothing typed in between gets lost. "Download S-88" asks first when there are counts that are not saved.
-* The iPhone and iPad web app stays connected when something between the phone and the site gives a wrong answer, such as the sign-in page of a guest Wi-Fi.
+* The iPhone and iPad web app stays connected and shows its saved copy when a firewall, or the hosting in front of the site, answers instead of WordPress.
 * The iPhone and iPad web app follows the text size that is set in the browser.
 * In the web app, the windows of **Hall cleaning** and **Territories** stay open with what you typed until WordPress has saved it. If that fails, the window says why.
 * In the web app, approving a territory request for the service group works again. Dates in the territory windows are chosen from a calendar, and the circuit overseer's name is only asked for when it is needed.
