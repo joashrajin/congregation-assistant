@@ -203,6 +203,7 @@ API31_EXECUTED_TESTS = {
             "fieldService_adminWaitsForTheMonthWordPressNames",
             "fieldService_largeTextGoalCardShowsARegularPioneersLoggedHoursOrSaysTheyAreLoading",
             "fieldService_aMonthSwitchConfirmationEndsWithTheUnsavedReportsItAskedAbout",
+            "fieldService_largeTextSharePdfDialogScrollsToLastGroupAndShares",
             "fieldService_participantOpensOnTheirOwnReportWithFamilyBelow",
             "infoTip_aTextTallerThanTheScreenScrollsToItsEnd",
             "moreScreen_aPublishersRowsStayReadableInTheDark",
@@ -243,6 +244,7 @@ API31_EXECUTED_TESTS = {
             "noticeBoard_whatIsTypedIsThereAgainAfterEveryWayOut",
             "noticeDetailDialog_staysOpenWhileOpeningFileAndShowsInlineError",
             "noticeFiles_areShownThemselvesWithoutTheirNames",
+            "noticeFiles_largeTextStacksFilenameAboveWrappingOpenAndRemoveButtons",
             "notices_openingOneInFullForgetsWhatWentWrongWithItsFileBefore",
             "notices_theDocumentIsAboveTheTextAndEnoughWithoutOne",
             "scheduleHistory_largeTextConfirmsBeforeRestoringAVersion",
@@ -572,8 +574,8 @@ API31_EXECUTED_TESTS = {
         }
     ),
 }
-EXPECTED_TOTAL_TESTS = 368
-EXPECTED_API31_PASSED_TESTS = 362
+EXPECTED_TOTAL_TESTS = 370
+EXPECTED_API31_PASSED_TESTS = 364
 RESULT_PUBLICATION_TIMEOUT_SECONDS = 15.0
 RESULT_PUBLICATION_POLL_SECONDS = 0.1
 RESULT_PUBLICATION_SETTLE_SECONDS = 0.5

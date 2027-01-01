@@ -8839,4 +8839,82 @@ class AccessibilityLayoutTest {
             ),
         )
     }
+
+    @Test
+    fun fieldService_largeTextSharePdfDialogScrollsToLastGroupAndShares() {
+        val groups = (1..14).map { TerritoryGroup(it, "Group $it") }
+        val march = FieldServiceMonth(
+            month = 3,
+            year = 2030,
+            reports = listOf(fieldServiceReport("pub-1", "Ruth Moyo", groupId = 1)),
+            groups = groups,
+        )
+        var sharedGroup: Int? = -1
+        setContentWithFontScale(2f) {
+            CongregationAssistantTheme(darkTheme = false) {
+                FieldServiceScreen(
+                    month = march,
+                    year = march.year,
+                    monthValue = march.month,
+                    loading = false,
+                    saving = false,
+                    canWrite = true,
+                    onRefresh = {},
+                    onSelectPeriod = { _, _ -> },
+                    onSave = {},
+                    onShareReport = { sharedGroup = it },
+                )
+            }
+        }
+        scrollFieldServiceTo(hasTestTag(FIELD_SERVICE_SHARE_PDF_TAG))
+        composeRule.onNodeWithTag(FIELD_SERVICE_SHARE_PDF_TAG).assertIsDisplayed().performClick()
+
+        val lastGroup = composeRule.onNode(hasText("Group 14") and hasAnyAncestor(isDialog()))
+        lastGroup.performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(FIELD_SERVICE_SHARE_PDF_CONFIRM_TAG).assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertEquals(14, sharedGroup) }
+    }
+
+    @Test
+    fun noticeFiles_largeTextStacksFilenameAboveWrappingOpenAndRemoveButtons() {
+        val filename = "Congregation-weekend-schedule-and-cleaning-rota.pdf"
+        var openedIndex: Int? = null
+        var removedIndex: Int? = null
+        setContentWithFontScale(2f) {
+            CongregationAssistantTheme(darkTheme = false) {
+                Column(modifier = Modifier.width(260.dp)) {
+                    NoticeFiles(
+                        rules = postingBoard(),
+                        enabled = true,
+                        files = listOf(filename to 2048L),
+                        savedAtOnce = true,
+                        onAdd = {},
+                        onRemove = { removedIndex = it },
+                        fileIds = listOf("file-1"),
+                        onOpen = { openedIndex = it },
+                    )
+                }
+            }
+        }
+        val filenameNode = composeRule.onNodeWithText("$filename (2 KB)").assertIsDisplayed()
+        val openNode = composeRule.onNode(hasContentDescription("Open $filename")).assertIsDisplayed()
+        val removeNode = composeRule.onNode(hasContentDescription("Remove $filename")).assertIsDisplayed()
+
+        val filenameBounds = filenameNode.getUnclippedBoundsInRoot()
+        val openBounds = openNode.getUnclippedBoundsInRoot()
+        val removeBounds = removeNode.getUnclippedBoundsInRoot()
+        assertTrue("Filename should sit above Open button.", filenameBounds.bottom <= openBounds.top)
+        assertTrue("Filename should sit above Remove button.", filenameBounds.bottom <= removeBounds.top)
+        assertTrue(
+            "Open and Remove buttons should not overlap.",
+            openBounds.right <= removeBounds.left || openBounds.bottom <= removeBounds.top,
+        )
+
+        openNode.performClick()
+        removeNode.performClick()
+        composeRule.runOnIdle {
+            assertEquals(0, openedIndex)
+            assertEquals(0, removedIndex)
+        }
+    }
 }
