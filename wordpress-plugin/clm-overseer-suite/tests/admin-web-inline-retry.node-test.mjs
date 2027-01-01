@@ -185,6 +185,12 @@ async function mountAdminShell(t, { routes, scopes } = {}) {
 	return {
 		doc,
 		content: doc.querySelector('#clm-admin-content'),
+		title: doc.querySelector('#clm-admin-title'),
+		refresh: doc.querySelector('#clm-admin-refresh'),
+		toast: () => {
+			const node = doc.querySelector('.clm-admin-toast');
+			return node && !node.hidden ? node.textContent : '';
+		},
 		showTab: (id) => mounted.showTab(id),
 	};
 }
@@ -631,5 +637,204 @@ test('all ten ops views in admin-web-ops.mjs render inline Try again on initial 
 			`${v.label} recovered content`
 		);
 		assert.equal(container.querySelector('button[data-clm-retry="1"]'), null, `${v.label} removes retry button on recovery`);
+	}
+});
+
+const retryIn = (root) => root.querySelector('button[data-clm-retry="1"]');
+const hallPlan = () => ({
+	canEdit: false,
+	sharedCongregation: 'Other congregation',
+	ownGroupId: 1,
+	thisWeek: '2030-01-07',
+	from: '2030-01-07',
+	groups: [{ id: 1, label: 'Group North' }],
+	weeks: [{ weekStart: '2030-01-07', cleaning: null, gardening: null }],
+});
+const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+test('Hall cleaning: no other section stays under its title, the reason is read once, and the focus ends on the page title', async (t) => {
+	let hold = null;
+	let fail = true;
+	const shell = await mountAdminShell(t, {
+		routes: async (route) => {
+			if (route !== 'hall-duties') return null;
+			if (hold) await hold.promise;
+			return fail ? json({ message: 'Hall cleaning unavailable.' }, 503) : json(hallPlan());
+		},
+	});
+	await shell.showTab('messages');
+	assert.match(shell.content.textContent, /No notices are showing/);
+	hold = deferred();
+	const opening = shell.showTab('hall');
+	assert.doesNotMatch(shell.content.textContent, /No notices are showing/);
+	hold.resolve();
+	await opening;
+
+	assert.equal(shell.doc.activeElement, shell.content.querySelector('.clm-load-error-alert'));
+	assert.match(shell.toast(), /Hall cleaning unavailable\./);
+	assert.equal(shell.doc.querySelector('.clm-admin-toast').getAttribute('aria-live'), 'off');
+
+	fail = false;
+	retryIn(shell.content).focus();
+	retryIn(shell.content).click();
+	await waitFor(() => shell.content.textContent.includes('Not planned yet'), 'the plan');
+	await settle();
+	assert.equal(shell.doc.activeElement, shell.title);
+	assert.doesNotMatch(shell.toast(), /unavailable/);
+});
+
+test('a load that fails late leaves what a later one has drawn', async (t) => {
+	for (const [tab, route, good, shown] of [
+		['hall', 'hall-duties', hallPlan(), /Not planned yet/],
+		['field-service-meetings', 'field-service-meetings', fsmFixture.bundle, new RegExp(fsmFixture.bundle.meetings[0].locationLabel)],
+		['territory', 'territory-cards', { contractVersion: 1, accessMode: 'all', cards: [] }, /All territory cards/],
+		['requests', 'assignment-notices', { contractVersion: 1, kinds: ['meeting_part'], handledDays: 14, publisherNotices: [], handledNotices: [] }, /No open/],
+	]) {
+		await t.test(tab, async (t) => {
+			const first = deferred();
+			// The Overview may ask for the same while it opens.
+			let calls = -1;
+			const shell = await mountAdminShell(t, {
+				routes: async (asked) => {
+					if (asked !== route || calls < 0) return null;
+					calls += 1;
+					if (calls > 1) return json(structuredClone(good));
+					await first.promise;
+					return json({ message: 'Too late.' }, 503);
+				},
+			});
+			await settle();
+			calls = 0;
+			const left = shell.showTab(tab);
+			await waitFor(() => calls === 1, 'the first load');
+			await shell.showTab('messages');
+			await shell.showTab(tab);
+			assert.match(shell.content.textContent, shown);
+			first.resolve();
+			await left;
+			assert.match(shell.content.textContent, shown);
+			assert.equal(retryIn(shell.content), null);
+			assert.doesNotMatch(shell.toast(), /Too late/);
+		});
+	}
+});
+
+test('a list that came with Try again is kept when the next refresh has no connection, and a retry left behind says nothing elsewhere', async (t) => {
+	let answer = 'fail';
+	let hold = null;
+	let asked = 0;
+	const shell = await mountAdminShell(t, {
+		routes: async (route) => {
+			if (route !== 'participants') return null;
+			asked += 1;
+			if (hold) await hold.promise;
+			if (answer === 'offline') throw new TypeError('Failed to fetch');
+			if (answer === 'fail') return json({ message: 'Too many requests.' }, 429);
+			return json({
+				groups: [{ id: 1, label: 'Group North' }],
+				participants: [{ id: 'p-1', groupId: 1, firstName: 'Nora', lastName: 'Directory', displayName: 'Nora Directory', gender: 'F' }],
+			});
+		},
+	});
+	await shell.showTab('ops:directory');
+	assert.ok(retryIn(shell.content));
+	await settle();
+	assert.equal(asked, 1, 'nothing is repeated without a tap');
+
+	// Typing a name to look for does not turn "unavailable" into "no publishers".
+	const search = shell.content.querySelector('input[type="search"], input');
+	search.value = 'Nora';
+	search.dispatchEvent(new shell.doc.defaultView.Event('input', { bubbles: true }));
+	assert.ok(retryIn(shell.content));
+
+	// Left while it tries again: the page shown now has nothing to do with it.
+	hold = deferred();
+	retryIn(shell.content).click();
+	await waitFor(() => asked === 2, 'the retry');
+	await shell.showTab('messages');
+	hold.resolve();
+	hold = null;
+	await settle();
+	assert.equal(shell.toast(), '');
+
+	await shell.showTab('ops:directory');
+	answer = 'good';
+	retryIn(shell.content).focus();
+	retryIn(shell.content).click();
+	assert.equal(shell.doc.activeElement, shell.content.querySelector('.clm-ops-heading'));
+	await waitFor(() => shell.content.textContent.includes('Nora Directory'), 'the directory');
+	await settle();
+
+	answer = 'offline';
+	shell.refresh.click();
+	await waitFor(() => /offline or could not reach WordPress/.test(shell.toast()), 'the note without a connection');
+	assert.match(shell.content.textContent, /Nora Directory/);
+	assert.equal(retryIn(shell.content), null);
+});
+
+/** One section of admin-web-ops.mjs on a page of its own. */
+async function openOps(t, section, request) {
+	const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: `${origin}/clm/app/` });
+	const saved = Object.getOwnPropertyDescriptor(globalThis, 'document');
+	Object.defineProperty(globalThis, 'document', { value: dom.window.document, configurable: true, writable: true });
+	t.after(() => {
+		if (saved) Object.defineProperty(globalThis, 'document', saved);
+		else delete globalThis.document;
+		dom.window.close();
+	});
+	const root = dom.window.document.querySelector('#root');
+	await renderOpsSection(section, root, {
+		scopes: ['field-service:read', 'field-service:write', 'emergency:read'],
+		profile: { wpRole: 'clm_coordinator', canManageEmergency: true },
+		request,
+		helpers: {},
+	});
+	return { root, tap: (name) => [...root.querySelectorAll('button')].find((button) => button.textContent.trim() === name).click() };
+}
+
+function failure(status) {
+	return Object.assign(new Error('Not now.'), { status });
+}
+
+test('Reports: Try again asks for the month shown now', async (t) => {
+	const asked = [];
+	const { root, tap } = await openOps(t, 'field-service', async (_method, path, options) => {
+		if (path !== '/field-service') return {};
+		asked.push(`${options.query.year}-${options.query.month}`);
+		if (asked.length > 1) throw failure(503);
+		return { year: 2030, month: 3, groups: [], reports: [] };
+	});
+	tap('Previous');
+	await waitFor(() => retryIn(root) !== null, 'February failed');
+	tap('Previous');
+	await waitFor(() => asked.length === 3 && retryIn(root) !== null, 'January failed');
+	retryIn(root).click();
+	await waitFor(() => asked.length === 4, 'the retry');
+	assert.deepEqual(asked.slice(1), ['2030-2', '2030-1', '2030-1']);
+});
+
+test('Emergency: deletion requests that answer after Families was chosen leave the families alone', async (t) => {
+	for (const fails of [true, false]) {
+		await t.test(fails ? 'a failure' : 'an answer', async (t) => {
+			let hold = null;
+			const families = [{ id: 1, name: 'Rivera Household', groupId: 1, groupLabel: 'Group North', hasRecord: true }];
+			const { root, tap } = await openOps(t, 'emergency', async (_method, path) => {
+				if (path !== '/emergency-deletion-requests') return { canManageEmergency: true, groups: [{ id: 1, label: 'Group North' }], families };
+				if (!hold) throw failure(503);
+				await hold.promise;
+				if (fails) throw failure(503);
+				return { requests: [] };
+			});
+			tap('Deletion requests');
+			await waitFor(() => retryIn(root) !== null, 'the requests failed');
+			hold = deferred();
+			retryIn(root).click();
+			tap('Families');
+			hold.resolve();
+			await settle();
+			assert.match(root.textContent, /Rivera Household/);
+			assert.equal(retryIn(root), null);
+			assert.equal(root.querySelector('.clm-ops-error').hidden, true);
+		});
 	}
 });

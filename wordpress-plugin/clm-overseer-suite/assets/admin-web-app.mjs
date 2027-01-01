@@ -4469,6 +4469,40 @@ export async function mountAdminShell(handover) {
 		state.messageTab = tabId;
 	}
 
+	const sectionLoads = new Map();
+
+	/** Counts a load of [tabId]. Answers whether it is still the last one: one that fails late must not go over what a later one drew. */
+	function startSectionLoad(tabId) {
+		const turn = (sectionLoads.get(tabId) ?? 0) + 1;
+		sectionLoads.set(tabId, turn);
+		return () => sectionLoads.get(tabId) === turn;
+	}
+
+	/**
+	 * What [tabId] shows when it could not be loaded: why, with Try again. The note by the
+	 * bottom bar ([note], when it says more) is not read out as well. [below] keeps what the
+	 * section already shows. Once Try again worked, the focus goes to the page's title.
+	 */
+	function showSectionLoadError(tabId, words, retry, loadingText, { note = words, below = false } = {}) {
+		if (!sectionShown(tabId)) return;
+		const tryAgain = () => {
+			// The note goes with what it was about.
+			clearSectionMessage();
+			return retry();
+		};
+		const { card, alert } = renderAdminLoadErrorState(below ? null : content, words, tryAgain, {
+			doc: document,
+			embedded: below,
+			loadingText,
+			focusTarget: () => (sectionShown(tabId) ? titleHeading : null),
+		});
+		if (below) {
+			content.append(card);
+			adminFocusElement(alert);
+		}
+		sectionMessage(tabId, note, "error", false, { quiet: true });
+	}
+
 	/**
 	 * On the way to the Inbox or More, a section's own words leave the page
 	 * message: its "Loading…" would otherwise stay, as the answer that replaces
@@ -12192,6 +12226,7 @@ export async function mountAdminShell(handover) {
 	 */
 	async function renderRequestsTab({ afterChange = false, goneId = null } = {}) {
 		const parseRequests = newerCoreFunction("parsePublisherRequests");
+		const latest = startSectionLoad("requests");
 		setLocalBusy(true);
 		if (!afterChange) sectionMessage("requests", "Loading publisher requests…", "info", false, { passive: true });
 		// The applications for auxiliary pioneer service are read beside the notices, on their
@@ -12234,6 +12269,7 @@ export async function mountAdminShell(handover) {
 				drawRequests(state.requestsFeed);
 				return false;
 			}
+			if (!latest() && !isScopeError(error)) return false;
 			content.replaceChildren();
 			// The applications loaded on their own route still show.
 			if (auxiliaryApplicationsShown()) drawRequests(null);
@@ -12247,23 +12283,7 @@ export async function mountAdminShell(handover) {
 				return false;
 			}
 			const errMsg = error instanceof Error && error.message ? error.message : "Requests could not be loaded.";
-			if (auxiliaryApplicationsShown()) {
-				const { card } = renderAdminLoadErrorState(
-					null,
-					errMsg,
-					() => renderRequestsTab(),
-					{ doc: document, embedded: true, loadingText: "Loading publisher requests…" }
-				);
-				content.append(card);
-			} else {
-				renderAdminLoadErrorState(
-					content,
-					errMsg,
-					() => renderRequestsTab(),
-					{ doc: document, loadingText: "Loading publisher requests…" }
-				);
-			}
-			sectionMessage("requests", errMsg, "error", true);
+			showSectionLoadError("requests", errMsg, () => renderRequestsTab(), "Loading publisher requests…", { below: auxiliaryApplicationsShown() });
 			return false;
 		} finally {
 			setLocalBusy(false);
@@ -12533,6 +12553,7 @@ export async function mountAdminShell(handover) {
 			renderTerritoryDetail(state.detail);
 			return Promise.resolve();
 		}
+		const latest = startSectionLoad("territory");
 		setLocalBusy(true);
 		sectionMessage("territory", "Loading territory cards…", "info", false, { passive: true });
 		return reloadTerritory().then(
@@ -12548,6 +12569,7 @@ export async function mountAdminShell(handover) {
 				sectionMessage("territory", "Territory cards updated.", "success", false, { passive: true });
 			},
 			async (error) => {
+				if (!latest() && !isScopeError(error)) return;
 				if (offline && offline.shouldFallbackToOffline(error)) {
 					if (await useSavedTerritoryMaps()) {
 						renderOfflinePortfolio();
@@ -12570,15 +12592,13 @@ export async function mountAdminShell(handover) {
 					state.cachedTerritoryCards = [];
 					state.requests = null;
 					state.requestGroups = [];
-					if (sectionShown("territory")) {
-						renderAdminLoadErrorState(
-							content,
-							"Territory cards need a connection. Check your connection and try again.",
-							() => renderTerritoryTab(false),
-							{ doc: document, loadingText: "Loading territory cards…" }
-						);
-					}
-					sectionMessage("territory", ADMIN_UNREACHABLE_MESSAGE, "error", true);
+					showSectionLoadError(
+						"territory",
+						"Territory cards need a connection. Check your connection and try again.",
+						() => renderTerritoryTab(false),
+						"Loading territory cards…",
+						{ note: ADMIN_UNREACHABLE_MESSAGE }
+					);
 					return;
 				}
 				state.portfolio = null;
@@ -12594,15 +12614,7 @@ export async function mountAdminShell(handover) {
 				if (serverErrorCode(error) === "territory_servant_required") return endServantMode();
 				if (isScopeError(error)) return handleScopeError(error);
 				const errMsg = error instanceof Error && error.message ? error.message : "Territory cards could not be loaded.";
-				if (sectionShown("territory")) {
-					renderAdminLoadErrorState(
-						content,
-						errMsg,
-						() => renderTerritoryTab(false),
-						{ doc: document, loadingText: "Loading territory cards…" }
-					);
-				}
-				sectionMessage("territory", errMsg, "error", true);
+				showSectionLoadError("territory", errMsg, () => renderTerritoryTab(false), "Loading territory cards…");
 			}
 		).finally(() => setLocalBusy(false));
 	}
@@ -12629,7 +12641,7 @@ export async function mountAdminShell(handover) {
 				content,
 				"Territory cards are unavailable. Check your connection and try again.",
 				() => renderTerritoryTab(false),
-				{ doc: document, loadingText: "Loading territory cards…" }
+				{ doc: document, loadingText: "Loading territory cards…", focusTarget: () => (sectionShown("territory") ? titleHeading : null) }
 			);
 			return;
 		}
@@ -14246,7 +14258,7 @@ export async function mountAdminShell(handover) {
 	 * [inPlace] the page stays as it is until then. [restoreKey] is the control that gets the focus
 	 * back (see captureNoticeFocusTarget). True when the board was drawn.
 	 */
-	async function renderMessagesTab(answer = null, { inPlace = false, restoreKey = null } = {}) {
+	async function renderMessagesTab(answer = null, { inPlace = false, restoreKey = null, tryingAgain = false } = {}) {
 		// Called again after a send: an alert may have opened the Inbox meanwhile.
 		if (!sectionShown("messages")) return false;
 		// A later draw (the person left and an alert brought them back while this one waited) takes over.
@@ -14267,7 +14279,8 @@ export async function mountAdminShell(handover) {
 			}
 		};
 		setLocalBusy(true);
-		if (!inPlace) content.replaceChildren();
+		// Try again stays until the answer, and says that it is trying.
+		if (!inPlace && !tryingAgain) content.replaceChildren();
 		if (!inPlace && answer === null) boardFileRows.clear();
 		try {
 			const raw = answer === null ? await client.request("GET", "messages", { query: { board: "1" } }) : null;
@@ -14368,15 +14381,17 @@ export async function mountAdminShell(handover) {
 				await handleScopeError(error);
 			} else if (latest()) {
 				const errMsg = error instanceof Error && error.message ? error.message : "Notices are unavailable.";
-				if (sectionShown("messages") && !inPlace) {
-					renderAdminLoadErrorState(
-						content,
+				if (inPlace) {
+					sectionMessage("messages", errMsg, "error", true);
+				} else {
+					showSectionLoadError(
+						"messages",
 						isNetworkFailure(error) ? "This needs a connection." : errMsg,
-						() => renderMessagesTab(),
-						{ doc: document, loadingText: "Loading notices…" }
+						() => renderMessagesTab(null, { tryingAgain: true }),
+						"Loading notices…",
+						{ note: errMsg }
 					);
 				}
-				sectionMessage("messages", errMsg, "error", true);
 			}
 			return false;
 		} finally {
@@ -14408,10 +14423,13 @@ export async function mountAdminShell(handover) {
 		return picker;
 	}
 
-	async function renderHallTab() {
+	async function renderHallTab({ tryingAgain = false } = {}) {
 		// Called again after a change: an alert may have opened the Inbox meanwhile.
 		if (!sectionShown("hall")) return;
+		const latest = startSectionLoad("hall");
 		setLocalBusy(true);
+		// Try again stays until the answer, and says that it is trying.
+		if (!tryingAgain) content.replaceChildren();
 		try {
 			state.hallPlan = parseHallDuties(await client.request("GET", "hall-duties"));
 			// The Overview and More have it too, over an answer still on its way to them.
@@ -14460,17 +14478,15 @@ export async function mountAdminShell(handover) {
 			if (isScopeError(error)) {
 				if (sectionShown("hall")) content.replaceChildren();
 				await handleScopeError(error);
-			} else {
+			} else if (latest()) {
 				const errMsg = error instanceof Error && error.message ? error.message : "Hall cleaning is unavailable.";
-				if (sectionShown("hall")) {
-					renderAdminLoadErrorState(
-						content,
-						isNetworkFailure(error) ? "This needs a connection." : errMsg,
-						() => renderHallTab(),
-						{ doc: document, loadingText: "Loading hall cleaning…" }
-					);
-				}
-				sectionMessage("hall", errMsg, "error", true);
+				showSectionLoadError(
+					"hall",
+					isNetworkFailure(error) ? "This needs a connection." : errMsg,
+					() => renderHallTab({ tryingAgain: true }),
+					"Loading hall cleaning…",
+					{ note: errMsg }
+				);
 			}
 		} finally {
 			setLocalBusy(false);
@@ -16434,6 +16450,7 @@ export async function mountAdminShell(handover) {
 			draw();
 			return;
 		}
+		const latest = startSectionLoad("field-service-meetings");
 		setLocalBusy(true);
 		sectionMessage("field-service-meetings", "Loading meetings for field service…", "info", false, { passive: true });
 		try {
@@ -16446,17 +16463,9 @@ export async function mountAdminShell(handover) {
 			if (isScopeError(error)) {
 				if (sectionShown("field-service-meetings")) content.replaceChildren();
 				await handleScopeError(error);
-			} else {
+			} else if (latest()) {
 				const errMsg = error instanceof Error && error.message ? error.message : "Couldn\u2019t load the meetings.";
-				if (sectionShown("field-service-meetings")) {
-					renderAdminLoadErrorState(
-						content,
-						errMsg,
-						() => renderFieldServiceMeetingsTab(false),
-						{ doc: document, loadingText: "Loading meetings for field service…" }
-					);
-				}
-				sectionMessage("field-service-meetings", errMsg, "error", true);
+				showSectionLoadError("field-service-meetings", errMsg, () => renderFieldServiceMeetingsTab(false), "Loading meetings for field service…");
 			}
 		} finally {
 			setLocalBusy(false);
@@ -19111,6 +19120,17 @@ export async function mountAdminShell(handover) {
 		let loading = true;
 		let inPlaceReloading = false;
 		let inPlaceReloadFailure = null;
+		// The section is there: kept for a refresh that cannot reach WordPress, and reloaded in place.
+		const sectionLoaded = () => {
+			state.opsLoaded = { tabId: tab.id, nodes: [...content.childNodes], reload: ownReload, dirtyGuard: ownDirtyGuard };
+			activeOpsReload = ownReload;
+			// It opened on what the Overview's row named: drawn again, it stays where the person is.
+			if (initialPeriod) state.attendancePeriod = { year: initialPeriod.year, month: initialPeriod.month };
+			state.reportsFilter = "";
+			message(`${tab.label} updated.`, "success", false, { passive: true });
+		};
+		const showsOwnError = () => [...content.querySelectorAll(".clm-ops-error")]
+			.some((node) => node instanceof HTMLElement && !node.hidden && node.textContent !== "");
 		// Reads the My report card again, on the section that has one.
 		let refreshSelfSummary = () => {};
 		try {
@@ -19209,6 +19229,11 @@ export async function mountAdminShell(handover) {
 					deliverPdf,
 					createPdfShareController: createAdminPdfShareController,
 					formatWordPressUtcTime: newerCoreFunction("formatWordPressUtcTime"),
+					// The section's own Try again worked: from now on it is a loaded section like any other.
+					sectionRetried: () => {
+						if (loading || render !== opsRenders || !sectionShown(tab.id) || ownSectionCovers() || showsOwnError()) return;
+						sectionLoaded();
+					},
 					// From one section to another (Families and Emergency), as the People switcher does.
 					openSection: (name) => {
 						if (state.tabs.some((item) => item.id === `ops:${name}`)) showTab(`ops:${name}`, { focusTitle: true }).catch(() => {});
@@ -19254,14 +19279,9 @@ export async function mountAdminShell(handover) {
 			if (render !== opsRenders || !sectionShown(tab.id) || ownSectionCovers()) return;
 			// A section that could not load says so in its own error line; one that
 			// only missed an optional read loaded and is shown as it is.
-			const sectionFailed = loadFailure !== null && [...content.querySelectorAll(".clm-ops-error")]
-				.some((node) => node instanceof HTMLElement && !node.hidden && node.textContent !== "");
+			const sectionFailed = loadFailure !== null && showsOwnError();
 			if (!sectionFailed) {
-				state.opsLoaded = { tabId: tab.id, nodes: [...content.childNodes], reload: ownReload, dirtyGuard: ownDirtyGuard };
-				// It opened on what the Overview's row named: drawn again, it stays where the person is.
-				if (initialPeriod) state.attendancePeriod = { year: initialPeriod.year, month: initialPeriod.month };
-				state.reportsFilter = "";
-				message(`${tab.label} updated.`, "success", false, { passive: true });
+				sectionLoaded();
 			} else if (previous && isNetworkFailure(loadFailure)) {
 				// Offline: what was on screen stays, as the Overview and Schedule keep theirs, and
 				// a report sent from its My report card reloads that list, not the one just failed.

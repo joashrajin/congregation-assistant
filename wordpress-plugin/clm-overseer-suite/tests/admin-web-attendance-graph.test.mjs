@@ -596,8 +596,8 @@ describe('Monthly averages', () => {
 		expect(alert.hidden).toBe(false);
 		expect(alert.textContent).toBe('Meeting attendance requires access to every active group. (status 403, congregation_scope_required)');
 		const panel = averagesPanel(container);
-		expect(panel.querySelector('.clm-ops-graph-body .clm-ops-message').textContent).toBe('Monthly averages unavailable. Refresh to try again.');
-		expect(panel.querySelector('.clm-ops-graph-body button[data-clm-retry="1"]').textContent).toBe('Try again');
+		expect(panel.querySelector('.clm-ops-graph-body .clm-ops-message').textContent).toBe('Monthly averages unavailable.');
+		expect(panel.querySelector('.clm-ops-graph-body button')).toBeNull();
 
 		fail = false;
 		buttonNamed(panel, 'Refresh').click();
@@ -863,7 +863,7 @@ describe('loading', () => {
 		const alert = container.querySelector('[role="alert"]');
 		expect(alert.hidden).toBe(false);
 		expect(meetingsPanel(container).querySelector('.clm-ops-graph-body .clm-ops-message').textContent)
-			.toBe('Meeting headcounts unavailable. Refresh to try again.');
+			.toBe('Meeting headcounts unavailable.');
 		expect(meetingsPanel(container).querySelector('.clm-ops-graph-body button[data-clm-retry="1"]').textContent)
 			.toBe('Try again');
 		buttonNamed(container, 'Monthly averages').click();

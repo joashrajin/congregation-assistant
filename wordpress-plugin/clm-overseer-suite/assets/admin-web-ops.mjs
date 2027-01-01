@@ -390,6 +390,10 @@ function makeHelpers(ctx) {
   function withdrawMessage(text) {
     if (typeof external.withdrawMessage === 'function') external.withdrawMessage(text);
   }
+  // For the shell (an older one has no such thing): a section that could not load is there after Try again.
+  function sectionRetried() {
+    if (typeof external.sectionRetried === 'function') external.sectionRetried();
+  }
   function formatWordPressUtcTime(raw) {
     if (typeof external.formatWordPressUtcTime === 'function') {
       return external.formatWordPressUtcTime(raw);
@@ -403,6 +407,7 @@ function makeHelpers(ctx) {
     status: status,
     showMessage: showMessage,
     withdrawMessage: withdrawMessage,
+    sectionRetried: sectionRetried,
     formatWordPressUtcTime: formatWordPressUtcTime,
   };
 }
@@ -484,19 +489,26 @@ function sectionShell(h, title, description) {
   body.className = 'clm-ops-body';
   wrap.appendChild(body);
   let noted = null;
+  let wasOnPage = false;
+  function showError(err) {
+    const text = errorText(err);
+    alert.hidden = false;
+    alert.textContent = '';
+    alert.appendChild(document.createTextNode(text));
+    // The line above announces it; the note by the bottom bar only shows it.
+    h.showMessage(text, 'error', { quiet: true });
+    noted = text;
+  }
   return {
     wrap: wrap,
     body: body,
-    showError: function (err) {
-      const text = errorText(err);
-      alert.hidden = false;
-      alert.textContent = '';
-      alert.appendChild(document.createTextNode(text));
-      // The line above announces it; the note by the bottom bar only shows it.
-      h.showMessage(text, 'error', { quiet: true });
-      noted = text;
+    showError: showError,
+    /** The same for a load: when the section was left meanwhile, the page shown now has nothing to do with it. */
+    showLoadError: function (err) {
+      if (!wasOnPage || wrap.isConnected) showError(err);
     },
     clearError: function () {
+      wasOnPage = wasOnPage || wrap.isConnected;
       alert.hidden = true;
       alert.textContent = '';
       // The note goes with the line it repeats, unless it says something else by now.
@@ -520,14 +532,23 @@ function loadingRow(h, message) {
   return row;
 }
 
+/** True while list only says that it is loading, or that it could not be: a filter has nothing to draw there. */
+function awaitsLoad(list) {
+  return typeof list.querySelector === 'function' && list.querySelector('[data-clm-loading], .clm-load-error-card') !== null;
+}
+
 /**
- * Render an inline load-error message with a single-flight Try again button.
- * Reuses the shared .clm-load-error-retry button styles without adding imports.
+ * Says in container that a load failed with err, with a Try again button that runs onRetry
+ * once per tap. Not after a 403: WordPress would refuse it again. The section's own alert,
+ * which says why, is the caller's. The focus the button takes with it when it goes is given
+ * to the section's heading, and the shell hears when the section is there after all.
  */
-function renderOpsLoadError(h, container, message, onRetry) {
+function renderOpsLoadError(h, shell, container, message, err, onRetry) {
   const wrap = document.createElement('div');
   wrap.className = 'clm-load-error-card clm-load-error-card--embedded';
   wrap.appendChild(h.text('p', 'clm-ops-message', message));
+  container.replaceChildren(wrap);
+  if (err && err.status === 403) return;
   const retryButton = document.createElement('button');
   retryButton.type = 'button';
   retryButton.className = 'clm-button clm-button--primary clm-load-error-retry';
@@ -535,29 +556,30 @@ function renderOpsLoadError(h, container, message, onRetry) {
   retryButton.dataset.clmRetry = '1';
   retryButton.setAttribute('aria-disabled', 'false');
   retryButton.setAttribute('aria-busy', 'false');
+  function keepFocus() {
+    const active = document.activeElement;
+    const lost = !active || active === document.body || active === document.documentElement;
+    if (lost && !retryButton.isConnected && shell.wrap.isConnected) focusSectionHeading(shell.wrap);
+  }
   let retrying = false;
   retryButton.addEventListener('click', function () {
-    if (retrying || retryButton.disabled || retryButton.getAttribute('aria-disabled') === 'true') return;
+    if (retrying || retryButton.disabled) return;
     retrying = true;
     retryButton.setAttribute('aria-disabled', 'true');
     retryButton.setAttribute('aria-busy', 'true');
     retryButton.textContent = 'Trying again\u2026';
-    let result;
-    try {
-      result = typeof onRetry === 'function' ? onRetry() : undefined;
-    } catch (err) {
-      result = Promise.reject(err);
-    }
-    Promise.resolve(result).catch(function () {}).finally(function () {
+    const tried = Promise.resolve(onRetry());
+    keepFocus();
+    tried.catch(function () {}).then(function () {
       retrying = false;
       retryButton.setAttribute('aria-disabled', 'false');
       retryButton.setAttribute('aria-busy', 'false');
       retryButton.textContent = 'Try again';
+      keepFocus();
+      if (!awaitsLoad(container)) h.sectionRetried();
     });
   });
   wrap.appendChild(retryButton);
-  container.replaceChildren(wrap);
-  return { wrap: wrap, retryButton: retryButton };
 }
 
 /** What a list shows now, to put back after a reload that fails offline; null while it only says it is loading. */
@@ -2089,8 +2111,8 @@ async function renderFieldService(container, ctx, h) {
         syncDirtyState();
         return;
       }
-      shell.showError(err);
-      renderOpsLoadError(h, list, 'Reports unavailable. Refresh to try again.', function () {
+      shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Reports unavailable.', err, function () {
         return load();
       });
       return;
@@ -3792,8 +3814,8 @@ async function renderDirectory(container, ctx, h) {
         return;
       }
       countAnnouncer.cancel();
-      shell.showError(err);
-      renderOpsLoadError(h, list, 'Directory unavailable. Refresh to try again.', function () {
+      shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Directory unavailable.', err, function () {
         return load();
       });
       return;
@@ -3824,10 +3846,10 @@ async function renderDirectory(container, ctx, h) {
   }
 
   searchInput.addEventListener('input', function () {
-    paint({ debounceCount: true });
+    if (!awaitsLoad(list)) paint({ debounceCount: true });
   });
   groupFilter.addEventListener('change', function () {
-    paint();
+    if (!awaitsLoad(list)) paint();
   });
   if (refreshButton) {
     refreshButton.addEventListener('click', function () {
@@ -5233,7 +5255,7 @@ async function renderFamilies(container, ctx, h) {
   const groupFilter = document.createElement('select');
   groupFilter.setAttribute('aria-label', 'Filter families by group');
   groupFilter.hidden = true;
-  groupFilter.addEventListener('change', function () { paint(); });
+  groupFilter.addEventListener('change', function () { if (!awaitsLoad(list)) paint(); });
   toolbar.appendChild(groupFilter);
   const addButton = document.createElement('button');
   addButton.type = 'button';
@@ -5400,8 +5422,8 @@ async function renderFamilies(container, ctx, h) {
         return;
       }
       const lost = focusedControl();
-      shell.showError(err);
-      renderOpsLoadError(h, list, 'Families unavailable. Refresh to try again.', function () {
+      shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Families unavailable.', err, function () {
         return load();
       });
       focusControl(lost);
@@ -5521,7 +5543,7 @@ async function renderEmergency(container, ctx, h) {
       groupSelect.value = String(state.groupId);
       groupSelect.addEventListener('change', function () {
         state.groupId = Number(groupSelect.value) || 0;
-        renderCurrentView();
+        if (!awaitsLoad(list)) renderCurrentView();
       });
       toolbar.appendChild(groupSelect);
     }
@@ -5531,6 +5553,8 @@ async function renderEmergency(container, ctx, h) {
     familiesTab.textContent = 'Families';
     if (state.view === 'families') familiesTab.classList.add('clm-ops-primary');
     familiesTab.addEventListener('click', function () {
+      // What went wrong with the requests is not about the families.
+      if (state.view === 'requests') shell.clearError();
       state.view = 'families';
       renderToolbar();
       renderCurrentView();
@@ -5702,16 +5726,17 @@ async function renderEmergency(container, ctx, h) {
       const res = await ctx.request('GET', '/emergency-deletion-requests', {});
       if (current !== loads) return;
       state.requests = Array.isArray(res && res.requests) ? res.requests : [];
-      renderRequestsList();
+      if (state.view === 'requests') renderRequestsList();
     } catch (err) {
-      if (current !== loads) return;
+      // Also when the families were chosen meanwhile: they stay.
+      if (current !== loads || state.view !== 'requests') return;
       if (previousNodes && isOpsNetworkFailure(err)) {
         list.replaceChildren.apply(list, previousNodes);
         shell.clearError();
         return;
       }
-      shell.showError(err);
-      renderOpsLoadError(h, list, 'Deletion requests unavailable. Refresh to try again.', function () {
+      shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Deletion requests unavailable.', err, function () {
         return loadRequests();
       });
     }
@@ -5733,8 +5758,8 @@ async function renderEmergency(container, ctx, h) {
         shell.clearError();
         return;
       }
-      shell.showError(err);
-      renderOpsLoadError(h, list, 'Emergency info unavailable. Refresh to try again.', function () {
+      shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Emergency info unavailable.', err, function () {
         return load();
       });
       return;
@@ -5886,8 +5911,8 @@ async function renderRoster(container, ctx, h) {
         shell.clearError();
         return;
       }
-      shell.showError(err);
-      renderOpsLoadError(h, list, 'Roster unavailable. Refresh to try again.', function () {
+      shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Roster unavailable.', err, function () {
         return load();
       });
       return;
@@ -6008,8 +6033,8 @@ async function renderMyAssignments(container, ctx, h) {
         ));
         list.appendChild(h.text('p', 'clm-ops-message', 'Your assignments aren\u2019t available yet. Refresh to try again.'));
       } else {
-        shell.showError(err);
-        renderOpsLoadError(h, list, 'Your assignments aren\u2019t available yet. Refresh to try again.', function () {
+        shell.showLoadError(err);
+        renderOpsLoadError(h, shell, list, 'Your assignments aren\u2019t available yet.', err, function () {
           return load();
         });
       }
@@ -6502,8 +6527,8 @@ async function renderAttendanceRecord(view, ctx, h, shell, canWrite, onSaved, re
         if (!view.hidden) shell.clearError();
         return;
       }
-      if (!view.hidden) shell.showError(err);
-      renderOpsLoadError(h, list, 'Attendance unavailable. Refresh to try again.', function () {
+      if (!view.hidden) shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Attendance unavailable.', err, function () {
         return load();
       });
       return;
@@ -7483,7 +7508,7 @@ function createGraphPanel(h, shell, options) {
       }
       state.data = null;
       state.error = err;
-      renderOpsLoadError(h, body, options.unavailableText, function () {
+      renderOpsLoadError(h, shell, body, options.unavailableText, err, function () {
         return load();
       });
       if (isOnScreen(node)) shell.showError(err);
@@ -7555,7 +7580,7 @@ function createAveragesPanel(ctx, h, shell) {
   const panel = createGraphPanel(h, shell, {
     hideInlineRefresh: hasTopbarRefresh(ctx),
     loadingText: 'Loading monthly averages…',
-    unavailableText: 'Monthly averages unavailable. Refresh to try again.',
+    unavailableText: 'Monthly averages unavailable.',
     request: function () {
       asked = wanted;
       return ctx.request('GET', '/attendance/service-year', { query: serviceYearQuery(asked) });
@@ -7600,7 +7625,7 @@ function createMeetingsPanel(ctx, h, shell) {
   const panel = createGraphPanel(h, shell, {
     hideInlineRefresh: hasTopbarRefresh(ctx),
     loadingText: 'Loading every meeting…',
-    unavailableText: 'Meeting headcounts unavailable. Refresh to try again.',
+    unavailableText: 'Meeting headcounts unavailable.',
     request: function () {
       return ctx.request('GET', '/attendance/recent', { query: {} });
     },
@@ -9071,8 +9096,8 @@ async function renderTalkDetails(container, ctx, h) {
       }
       draftHost.innerHTML = '';
       draftHost.hidden = true;
-      shell.showError(err);
-      renderOpsLoadError(h, list, 'Public talks unavailable. Refresh to try again.', function () {
+      shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Public talks unavailable.', err, function () {
         return load();
       });
       return false;
