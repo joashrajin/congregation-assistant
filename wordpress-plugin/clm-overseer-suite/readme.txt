@@ -634,6 +634,7 @@ The ten most recent releases are listed here. The full release history is in `ch
 * The iPhone and iPad web app follows the text size that is set in the browser.
 * The points on a territory map in WordPress can be used with a screen reader.
 * Whoever uses the keyboard in WordPress, or in the window to swap an assignment, always sees the field they are in: the bar at the top no longer covers it.
+* On the public forms a screen reader reads the name of a field, the hint and the error separately, and each message once. The star for "required" stands beside the name. A file that is too large is shown at the field of the file.
 * The warnings before a schedule is published and the boxes of the emergency form have borders that are easier to see, and the buttons of the public forms keep their border in high contrast mode.
 
 = 0.1.344 =

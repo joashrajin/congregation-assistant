@@ -64,7 +64,9 @@ function emergencyHtml() {
 	<header class="clm-public-header">
 		<p id="clm-target-summary">Checking your secure invitation…</p>
 	</header>
-	<div id="clm-public-message" class="clm-notice" role="status" aria-live="polite" tabindex="-1"></div>
+	<div id="clm-public-message" class="clm-notice" tabindex="-1"></div>
+	<p id="clm-public-status-live" class="clm-sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+	<p id="clm-public-alert-live" class="clm-sr-only" role="alert" aria-live="assertive" aria-atomic="true"></p>
 	<p id="clm-session-status-live" class="clm-sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
 	<p id="clm-session-alert-live" class="clm-sr-only" role="alert" aria-live="assertive" aria-atomic="true"></p>
 	<div id="clm-session-warning" class="clm-notice clm-notice--warning clm-session-banner" hidden>
@@ -137,7 +139,9 @@ function talkHtml() {
 	<header class="clm-public-header">
 		<p id="clm-target-summary">Checking your secure invitation…</p>
 	</header>
-	<div id="clm-public-message" class="clm-notice" role="status" aria-live="polite" tabindex="-1"></div>
+	<div id="clm-public-message" class="clm-notice" tabindex="-1"></div>
+	<p id="clm-public-status-live" class="clm-sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+	<p id="clm-public-alert-live" class="clm-sr-only" role="alert" aria-live="assertive" aria-atomic="true"></p>
 	<p id="clm-session-status-live" class="clm-sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
 	<p id="clm-session-alert-live" class="clm-sr-only" role="alert" aria-live="assertive" aria-atomic="true"></p>
 	<div id="clm-session-warning" class="clm-notice clm-notice--warning clm-session-banner" hidden>
@@ -1157,7 +1161,7 @@ test('a failed submission gives the Extend button back', async () => {
 	}
 });
 
-test('public notice switches to assertive alert on errors before text updates and restores polite status afterwards', async () => {
+test('public notice routes announcements through static polite and assertive live regions and re-announces repeated validation errors', async () => {
 	const salt = b64url(new Uint8Array(32).fill(0xaa));
 	let submitAttempts = 0;
 	const harness = createHarness(emergencyHtml(), async (url) => {
@@ -1188,54 +1192,120 @@ test('public notice switches to assertive alert on errors before text updates an
 		await flush();
 		const { document, Event, Node } = harness.window;
 		const notice = document.querySelector('#clm-public-message');
-		assert.equal(notice.getAttribute('role'), 'status');
-		assert.equal(notice.getAttribute('aria-live'), 'polite');
+		const statusLive = document.querySelector('#clm-public-status-live');
+		const alertLive = document.querySelector('#clm-public-alert-live');
+
+		assert.equal(notice.getAttribute('role'), null);
+		assert.equal(notice.getAttribute('aria-live'), null);
+		assert.equal(statusLive.getAttribute('role'), 'status');
+		assert.equal(statusLive.getAttribute('aria-live'), 'polite');
+		assert.equal(statusLive.getAttribute('aria-atomic'), 'true');
+		assert.equal(alertLive.getAttribute('role'), 'alert');
+		assert.equal(alertLive.getAttribute('aria-live'), 'assertive');
+		assert.equal(alertLive.getAttribute('aria-atomic'), 'true');
+		// Focus moved to the notice, which reads it out: the live region must not say it again.
+		assert.match(notice.textContent, /Your invitation is ready/);
+		assert.equal(document.activeElement, notice);
+		assert.equal(statusLive.textContent, '');
+		assert.equal(alertLive.textContent, '');
 
 		const textContentDesc = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
-		const writes = [];
-		Object.defineProperty(notice, 'textContent', {
+		const alertWrites = [];
+		Object.defineProperty(alertLive, 'textContent', {
 			configurable: true,
 			get() {
 				return textContentDesc.get.call(this);
 			},
 			set(value) {
-				writes.push({
-					text: value,
-					role: this.getAttribute('role'),
-					ariaLive: this.getAttribute('aria-live'),
-				});
+				alertWrites.push(value);
 				textContentDesc.set.call(this, value);
 			},
 		});
 
 		const form = document.querySelector('#clm-deletion-form');
+		// Repeated invalid submits repeat VALIDATION_SUMMARY_MESSAGE and force a clear + next-tick re-announce.
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		assert.equal(notice.getAttribute('role'), null);
+		assert.equal(notice.getAttribute('aria-live'), null);
+		assert.equal(alertLive.textContent, 'Please review the highlighted fields and try again.');
+		assert.equal(statusLive.textContent, '');
+
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		assert.equal(alertLive.textContent, '');
+		await flush(2);
+		assert.equal(alertLive.textContent, 'Please review the highlighted fields and try again.');
+		assert.deepEqual(alertWrites.slice(-3), [
+			'Please review the highlighted fields and try again.',
+			'',
+			'Please review the highlighted fields and try again.',
+		]);
+
+		// A newer announcement before the deferred repeat timer fires cancels the stale write.
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		assert.equal(alertLive.textContent, '');
 		form.elements.namedItem('requesterName').value = 'Jane Smith';
 		form.elements.namedItem('requesterContact').value = '0412 555 019';
 		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
 		await flush();
 
 		assert.equal(notice.textContent, 'The submitted information was invalid.');
-		assert.equal(notice.getAttribute('role'), 'alert');
-		assert.equal(notice.getAttribute('aria-live'), 'assertive');
-		assert.deepEqual(writes.at(-1), {
-			text: 'The submitted information was invalid.',
-			role: 'alert',
-			ariaLive: 'assertive',
-		});
+		assert.equal(notice.getAttribute('role'), null);
+		assert.equal(notice.getAttribute('aria-live'), null);
+		assert.equal(alertLive.textContent, 'The submitted information was invalid.');
+		assert.equal(statusLive.textContent, '');
+		assert.notEqual(alertWrites.at(-1), 'Please review the highlighted fields and try again.');
 
 		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
 		await flush();
 
 		assert.match(notice.textContent, /deletion request was sent securely/);
-		assert.equal(notice.getAttribute('role'), 'status');
-		assert.equal(notice.getAttribute('aria-live'), 'polite');
-		const postErrorWrites = writes.slice(-2);
-		assert.equal(postErrorWrites[0].role, 'status');
-		assert.equal(postErrorWrites[0].ariaLive, 'polite');
-		assert.match(postErrorWrites[0].text, /Encrypting and submitting/);
-		assert.equal(postErrorWrites[1].role, 'status');
-		assert.equal(postErrorWrites[1].ariaLive, 'polite');
-		assert.match(postErrorWrites[1].text, /deletion request was sent securely/);
+		assert.equal(notice.getAttribute('role'), null);
+		assert.equal(notice.getAttribute('aria-live'), null);
+		assert.equal(statusLive.textContent, notice.textContent);
+		assert.equal(alertLive.textContent, '');
+	} finally {
+		harness.cleanup();
+	}
+});
+
+test('an older cached page without the public live regions still announces its messages', async () => {
+	const salt = b64url(new Uint8Array(32).fill(0xab));
+	const htmlWithoutPublicLiveRegions = emergencyHtml()
+		.replace(/<p id="clm-public-status-live"[^>]*><\/p>\s*/, '')
+		.replace(/<p id="clm-public-alert-live"[^>]*><\/p>\s*/, '');
+	const harness = createHarness(htmlWithoutPublicLiveRegions, async (url) => {
+		if (url.endsWith('/session')) {
+			return {
+				ok: true,
+				async json() {
+					return {
+						ok: true,
+						purpose: 'emergency',
+						csrf: 'csrf-token-no-public-live',
+						transportSalt: salt,
+						aad: 'clm-aad-no-public-live',
+						expiresIn: 900,
+						target: { label: 'Smith Household' },
+						consent: { text: 'Approved notice' },
+					};
+				},
+			};
+		}
+		return { ok: true, async json() { return { ok: true }; } };
+	});
+	try {
+		await flush();
+		const { document, Event } = harness.window;
+		const notice = document.querySelector('#clm-public-message');
+		assert.equal(document.querySelector('#clm-public-status-live'), null);
+		assert.equal(document.querySelector('#clm-public-alert-live'), null);
+		assert.match(notice.textContent, /Your invitation is ready/);
+
+		const form = document.querySelector('#clm-deletion-form');
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		assert.equal(notice.textContent, 'Please review the highlighted fields and try again.');
+		assert.equal(notice.getAttribute('role'), 'alert');
+		assert.equal(notice.getAttribute('aria-live'), 'assertive');
 	} finally {
 		harness.cleanup();
 	}
@@ -1780,11 +1850,27 @@ test('public-forms stylesheet pins #clm-session-warning as sticky and template i
 	assert.match(template, /id="clm-emergency-contact-phone-hint"/);
 	assert.match(
 		template,
-		/<input name="emergencyContactPhone" autocomplete="off" required maxlength="40" inputmode="tel" aria-describedby="clm-emergency-contact-phone-hint">/
+		/<input id="clm-emergency-contact-phone" name="emergencyContactPhone" autocomplete="off" required maxlength="40" inputmode="tel" aria-describedby="clm-emergency-contact-phone-hint">/
 	);
-	assert.match(template, /<input name="consentName" required maxlength="120" autocomplete="name">/);
-	assert.match(template, /<input name="requesterName" required maxlength="120" autocomplete="name">/);
+	assert.match(template, /<input id="clm-consent-name" name="consentName" required maxlength="120" autocomplete="name">/);
+	assert.match(template, /<input id="clm-requester-name" name="requesterName" required maxlength="120" autocomplete="name">/);
 	assert.doesNotMatch(template, /<input[^>]*name="requesterContact"[^>]*autocomplete=/);
+	assert.match(
+		template,
+		/<div id="clm-public-message" class="clm-notice" tabindex="-1">/
+	);
+	assert.doesNotMatch(
+		template,
+		/<div id="clm-public-message"[^>]*(role=|aria-live=)/
+	);
+	assert.match(
+		template,
+		/<p id="clm-public-status-live" class="clm-sr-only" role="status" aria-live="polite" aria-atomic="true"><\/p>/
+	);
+	assert.match(
+		template,
+		/<p id="clm-public-alert-live" class="clm-sr-only" role="alert" aria-live="assertive" aria-atomic="true"><\/p>/
+	);
 	assert.match(
 		template,
 		/<p id="clm-session-status-live" class="clm-sr-only" role="status" aria-live="polite" aria-atomic="true"><\/p>/
@@ -1796,6 +1882,14 @@ test('public-forms stylesheet pins #clm-session-warning as sticky and template i
 	assert.match(
 		template,
 		/<p id="clm-session-warning-text" class="clm-session-banner__text"><\/p>/
+	);
+	assert.ok(
+		template.indexOf('id="clm-public-status-live"') > template.indexOf('id="clm-public-message"'),
+		'Public status live region must mount beside #clm-public-message.'
+	);
+	assert.ok(
+		template.indexOf('id="clm-public-alert-live"') > template.indexOf('id="clm-public-message"'),
+		'Public alert live region must mount beside #clm-public-message.'
 	);
 	assert.ok(
 		template.indexOf('id="clm-session-status-live"') < template.indexOf('id="clm-session-warning"'),
@@ -2135,6 +2229,396 @@ test('session banner keeps CSS fallback when layout height is 0, tracks window r
 		assert.equal(banner.hidden, true);
 		assert.equal(rootEl.classList.contains('clm-has-session-banner'), false);
 		assert.equal(rootEl.style.getPropertyValue('--clm-session-banner-offset'), '');
+	} finally {
+		harness.cleanup();
+	}
+});
+
+test('public-form.php keeps all hints and non-checkbox controls outside labels with explicit for/id pairing', () => {
+	const template = fs.readFileSync(path.resolve(__dirname, '../templates/public-form.php'), 'utf8');
+	const html = template
+		.replace(/<\?php\s+esc_html_e\(\s*'([^']+)'[^?]*\?>/g, '$1')
+		.replace(/<\?php[\s\S]*?\?>/g, '');
+	const dom = new JSDOM(html);
+	const { document } = dom.window;
+
+	const forms = Array.from(document.querySelectorAll('form.clm-public-form'));
+	assert.equal(forms.length, 3);
+
+	const seenIds = new Set();
+	let nonCheckboxCount = 0;
+	for (const form of forms) {
+		for (const control of form.querySelectorAll('input, textarea, select')) {
+			if (control.type === 'checkbox') {
+				continue;
+			}
+			nonCheckboxCount += 1;
+			assert.equal(control.closest('label'), null, `Non-checkbox control ${control.name} must not sit inside a <label>`);
+			assert.ok(control.closest('.clm-field'), `Non-checkbox control ${control.name} must sit inside .clm-field`);
+			assert.ok(control.id, `Non-checkbox control ${control.name} must have an id`);
+			assert.equal(seenIds.has(control.id), false, `Duplicate control id: ${control.id}`);
+			seenIds.add(control.id);
+			const explicitLabel = form.querySelector(`label[for="${control.id}"]`);
+			assert.ok(explicitLabel, `Control #${control.id} must have a matching <label for="${control.id}">`);
+			assert.equal(
+				explicitLabel.querySelector('input, textarea, select'),
+				null,
+				`Explicit label for #${control.id} must not wrap a form control`
+			);
+		}
+	}
+	assert.equal(nonCheckboxCount, 39);
+
+	for (const hint of document.querySelectorAll('.clm-field-hint, #clm-same-address-hint')) {
+		assert.equal(hint.closest('label'), null, `Hint #${hint.id} must not sit inside a <label>`);
+	}
+
+	const sameAddressCheckbox = document.querySelector('#clm-same-as-current-address');
+	assert.ok(sameAddressCheckbox);
+	assert.equal(sameAddressCheckbox.getAttribute('aria-describedby'), 'clm-same-address-hint');
+	assert.equal(sameAddressCheckbox.closest('label'), null);
+	assert.equal(sameAddressCheckbox.closest('.clm-checkbox-card')?.tagName, 'DIV');
+	const sameAddressLabel = document.querySelector('label[for="clm-same-as-current-address"]');
+	assert.ok(sameAddressLabel);
+	assert.equal(sameAddressLabel.querySelector('#clm-same-address-hint'), null);
+
+	const mediaUploadRow = document.querySelector('#clm-media-upload-row');
+	assert.ok(mediaUploadRow);
+	assert.equal(mediaUploadRow.tagName, 'DIV');
+	assert.equal(mediaUploadRow.classList.contains('clm-field'), true);
+	assert.equal(mediaUploadRow.hidden, true);
+});
+
+test('field errors stay outside labels and preserve phone and address hint aria-describedby during error injection and clearing', async () => {
+	const salt = b64url(new Uint8Array(32).fill(0x7c));
+	const html = emergencyHtml()
+		.replace(
+			'<input name="contactPhone" required autocomplete="tel" inputmode="tel">',
+			'<div class="clm-field"><label for="clm-contact-phone">Contact phone<span aria-hidden="true"> *</span></label><input id="clm-contact-phone" name="contactPhone" required autocomplete="tel" inputmode="tel" aria-describedby="clm-contact-phone-hint"><span id="clm-contact-phone-hint" class="clm-field-hint">Example: +1 (555) 014-8200</span></div>'
+		)
+		.replace(
+			'<input id="clm-same-as-current-address" name="sameAsCurrentAddress" type="checkbox">\n\t\t<span id="clm-same-address-hint"></span>',
+			'<div class="clm-checkbox-card"><input id="clm-same-as-current-address" name="sameAsCurrentAddress" type="checkbox" aria-describedby="clm-same-address-hint"><div class="clm-checkbox-card__body"><label class="clm-checkbox-card__title" for="clm-same-as-current-address">Same as current address</label><span id="clm-same-address-hint" class="clm-checkbox-card__hint">Check this box to use your current address as your emergency address.</span></div></div>'
+		);
+
+	const harness = createHarness(html, async (url) => {
+		if (url.endsWith('/session')) {
+			return {
+				ok: true,
+				async json() {
+					return {
+						ok: true,
+						purpose: 'emergency',
+						csrf: 'csrf-token-a11y',
+						transportSalt: salt,
+						aad: 'clm-aad-a11y',
+						expiresIn: 900,
+						target: { label: 'Ramirez Household' },
+						consent: { text: 'Approved notice' },
+					};
+				},
+			};
+		}
+		return {
+			ok: false,
+			status: 400,
+			async json() {
+				return {
+					message: 'Please fix the highlighted fields.',
+					data: {
+						fields: {
+							sameAsCurrentAddress: 'Confirm whether your emergency address matches your current address.',
+						},
+					},
+				};
+			},
+		};
+	});
+
+	try {
+		await flush();
+		const { document, Event } = harness.window;
+		const form = document.querySelector('#clm-emergency-form');
+		const contactPhone = form.elements.namedItem('contactPhone');
+		const sameAddressBox = form.elements.namedItem('sameAsCurrentAddress');
+		const sameAddressLabel = document.querySelector('label[for="clm-same-as-current-address"]');
+		const sameAddressHint = document.querySelector('#clm-same-address-hint');
+
+		// Client validation error on contactPhone inserts outside <label> and keeps base hint in aria-describedby.
+		form.elements.namedItem('contactName').value = 'Elena Ramirez';
+		contactPhone.value = '123';
+		form.elements.namedItem('current_line1').value = '14 Oak Street';
+		form.elements.namedItem('current_city').value = 'Springfield';
+		form.elements.namedItem('current_country').value = 'Australia';
+		form.elements.namedItem('emergencyContactName').value = 'David Chen';
+		form.elements.namedItem('emergencyContactPhone').value = '+1 (555) 014-8200';
+		sameAddressBox.checked = true;
+		sameAddressBox.dispatchEvent(new Event('change'));
+		form.elements.namedItem('consentName').value = 'Elena Ramirez';
+		form.elements.namedItem('consentAccepted').checked = true;
+
+		assert.equal(sameAddressLabel.textContent, 'Same as current address');
+		assert.match(sameAddressHint.textContent, /14 Oak Street, Springfield/);
+
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		await flush();
+
+		const phoneError = document.querySelector('#clm-error-clm-emergency-form-contactPhone');
+		assert.ok(phoneError);
+		assert.equal(phoneError.closest('label'), null);
+		assert.ok(phoneError.closest('.clm-field'));
+		assert.equal(contactPhone.getAttribute('aria-invalid'), 'true');
+		assert.equal(
+			contactPhone.getAttribute('aria-describedby'),
+			'clm-error-clm-emergency-form-contactPhone clm-contact-phone-hint'
+		);
+
+		// Fixing contactPhone clears error and restores base aria-describedby.
+		contactPhone.value = '+1 (555) 014-8200';
+		contactPhone.dispatchEvent(new Event('input', { bubbles: true }));
+		assert.equal(document.querySelector('#clm-error-clm-emergency-form-contactPhone'), null);
+		assert.equal(contactPhone.getAttribute('aria-describedby'), 'clm-contact-phone-hint');
+
+		// Server error targeting sameAsCurrentAddress inserts after .clm-checkbox-card and preserves #clm-same-address-hint.
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		await flush();
+
+		const sameAddressError = document.querySelector('#clm-error-clm-emergency-form-sameAsCurrentAddress');
+		assert.ok(sameAddressError);
+		assert.equal(sameAddressError.closest('label'), null);
+		assert.equal(sameAddressError.closest('.clm-checkbox-card'), null);
+		assert.equal(sameAddressError.previousElementSibling, sameAddressBox.closest('.clm-checkbox-card'));
+		assert.equal(sameAddressBox.getAttribute('aria-invalid'), 'true');
+		assert.equal(
+			sameAddressBox.getAttribute('aria-describedby'),
+			'clm-error-clm-emergency-form-sameAsCurrentAddress clm-same-address-hint'
+		);
+
+		// Toggling sameAsCurrentAddress clears error and restores #clm-same-address-hint.
+		sameAddressBox.checked = false;
+		sameAddressBox.dispatchEvent(new Event('change', { bubbles: true }));
+		assert.equal(document.querySelector('#clm-error-clm-emergency-form-sameAsCurrentAddress'), null);
+		assert.equal(sameAddressBox.hasAttribute('aria-invalid'), false);
+		assert.equal(sameAddressBox.getAttribute('aria-describedby'), 'clm-same-address-hint');
+	} finally {
+		harness.cleanup();
+	}
+});
+
+test('a tap anywhere on the same-address card still reaches its label', () => {
+	const css = fs.readFileSync(path.resolve(__dirname, '../assets/public-forms.css'), 'utf8');
+	const rule = (selector) => css.split(`\n${selector} {\n`)[1]?.split('}')[0] ?? '';
+	// The hint is outside the label, so the label is stretched over the whole card,
+	// and the card itself must be the box it is stretched to.
+	assert.match(rule('.clm-checkbox-card'), /position: relative;/);
+	assert.doesNotMatch(rule('.clm-checkbox-card__title'), /position:/);
+	assert.doesNotMatch(rule('.clm-checkbox-card__body'), /position:/);
+	const stretched = rule('.clm-checkbox-card__title::after');
+	assert.match(stretched, /position: absolute;/);
+	assert.match(stretched, /inset: 0;/);
+	assert.match(stretched, /content: "";/);
+});
+
+test('talk form validates oversized and unsupported mediaFile selections inline before submission and clears errors when media is unchecked', async () => {
+	const salt = b64url(new Uint8Array(32).fill(0x71));
+	let uploadCalls = 0;
+	let talkSubmitCalls = 0;
+	const harness = createHarness(talkHtml(), async (url) => {
+		if (url.endsWith('/session')) {
+			return {
+				ok: true,
+				async json() {
+					return {
+						ok: true,
+						purpose: 'talk',
+						csrf: 'csrf-token-media-validate',
+						transportSalt: salt,
+						aad: 'clm-aad-media-validate',
+						expiresIn: 900,
+						target: { date: '2030-05-05', speakerName: 'Bro. Lee', talkNumber: 42, title: 'Faith in Action' },
+						media: {
+							enabled: true,
+							uploadUrl: 'https://example.test/wp-json/clm/v1/public/talk-media',
+							maxBytes: 1024,
+							acceptedTypes: ['image/png', 'image/jpeg'],
+							message: 'Upload PNG or JPEG images up to 8 MiB.',
+						},
+					};
+				},
+			};
+		}
+		if (url.endsWith('/talk-media')) {
+			uploadCalls += 1;
+			return { ok: true, async json() { return { ok: true }; } };
+		}
+		talkSubmitCalls += 1;
+		return { ok: true, async json() { return { ok: true }; } };
+	});
+
+	try {
+		await flush();
+		const { document, Event, File } = harness.window;
+		const form = document.querySelector('#clm-talk-form');
+		const hasMedia = form.elements.namedItem('hasMedia');
+		const mediaNotes = form.elements.namedItem('mediaNotes');
+		const mediaFile = form.elements.namedItem('mediaFile');
+		const alertLive = document.querySelector('#clm-public-alert-live');
+
+		hasMedia.checked = true;
+		hasMedia.dispatchEvent(new Event('change'));
+		form.elements.namedItem('songNumber').value = '15';
+		mediaNotes.value = 'Slide deck image';
+
+		// Oversized file fails in requireValid() before any network call.
+		const oversizedFile = new File([new Uint8Array(2048)], 'too-big.png', { type: 'image/png' });
+		Object.defineProperty(mediaFile, 'files', { value: [oversizedFile], configurable: true });
+
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		await flush(2);
+
+		assert.equal(uploadCalls, 0);
+		assert.equal(talkSubmitCalls, 0);
+		assert.equal(mediaFile.getAttribute('aria-invalid'), 'true');
+		assert.equal(mediaFile.getAttribute('aria-describedby'), 'clm-error-clm-talk-form-mediaFile');
+		assert.equal(document.activeElement, mediaFile);
+		const sizeErrorEl = form.querySelector('#clm-error-clm-talk-form-mediaFile.clm-field-error');
+		assert.ok(sizeErrorEl);
+		assert.equal(sizeErrorEl.textContent, 'Choose a file no larger than 8 MiB.');
+		assert.equal(alertLive.textContent, 'Please review the highlighted fields and try again.');
+
+		// Unsupported MIME type also fails in requireValid() with inline error and focus.
+		const badTypeFile = new File([new Uint8Array([1, 2, 3])], 'notes.pdf', { type: 'application/pdf' });
+		Object.defineProperty(mediaFile, 'files', { value: [badTypeFile], configurable: true });
+		mediaFile.dispatchEvent(new Event('change', { bubbles: true }));
+		assert.equal(mediaFile.getAttribute('aria-invalid'), null);
+		assert.equal(form.querySelector('#clm-error-clm-talk-form-mediaFile'), null);
+
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		await flush(2);
+
+		assert.equal(uploadCalls, 0);
+		assert.equal(talkSubmitCalls, 0);
+		assert.equal(mediaFile.getAttribute('aria-invalid'), 'true');
+		assert.equal(mediaFile.getAttribute('aria-describedby'), 'clm-error-clm-talk-form-mediaFile');
+		assert.equal(document.activeElement, mediaFile);
+		const typeErrorEl = form.querySelector('#clm-error-clm-talk-form-mediaFile.clm-field-error');
+		assert.ok(typeErrorEl);
+		assert.equal(typeErrorEl.textContent, 'Choose one of the listed image, audio, or video file types.');
+
+		// Unchecking hasMedia clears the inline error and aria-invalid state on mediaFile.
+		hasMedia.checked = false;
+		hasMedia.dispatchEvent(new Event('change'));
+		assert.equal(mediaFile.disabled, true);
+		assert.equal(mediaFile.getAttribute('aria-invalid'), null);
+		assert.equal(mediaFile.getAttribute('aria-describedby'), null);
+		assert.equal(form.querySelector('#clm-error-clm-talk-form-mediaFile'), null);
+	} finally {
+		harness.cleanup();
+	}
+});
+
+test('only an upload failure about the file itself is shown on the file field', async () => {
+	const salt = b64url(new Uint8Array(32).fill(0x72));
+	const plain = 'The submitted information was invalid.';
+	const unavailable = 'This secure link is unavailable.';
+	const summary = 'Please review the highlighted fields and try again.';
+	const reply = (status, message) => () => ({ ok: false, status, async json() { return { message }; } });
+	let uploadReply = null;
+	let uploadCalls = 0;
+	const harness = createHarness(talkHtml(), async (url) => {
+		if (url.endsWith('/session')) {
+			return {
+				ok: true,
+				async json() {
+					return {
+						ok: true,
+						purpose: 'talk',
+						csrf: 'csrf-token-media-runtime',
+						transportSalt: salt,
+						aad: 'clm-aad-media-runtime',
+						expiresIn: 900,
+						target: { date: '2030-05-05', speakerName: 'Example speaker', talkNumber: 42, title: 'Example title' },
+						media: {
+							enabled: true,
+							uploadUrl: 'https://example.test/wp-json/clm/v1/public/talk-media',
+							maxBytes: 1024,
+							acceptedTypes: ['image/png'],
+							message: 'Upload PNG images up to 8 MiB.',
+						},
+					};
+				},
+			};
+		}
+		assert.ok(url.endsWith('/talk-media'), 'The talk must not be submitted after a failed upload.');
+		uploadCalls += 1;
+		return uploadReply();
+	});
+
+	try {
+		await flush();
+		const { document, Event, File } = harness.window;
+		const form = document.querySelector('#clm-talk-form');
+		const hasMedia = form.elements.namedItem('hasMedia');
+		const mediaFile = form.elements.namedItem('mediaFile');
+		const notice = document.querySelector('#clm-public-message');
+		const alertLive = document.querySelector('#clm-public-alert-live');
+		const inlineError = () => form.querySelector('#clm-error-clm-talk-form-mediaFile')?.textContent ?? null;
+		const submitWith = async (arrayBuffer) => {
+			const file = new File([new Uint8Array([1, 2, 3, 4])], 'slides.png', { type: 'image/png' });
+			file.arrayBuffer = arrayBuffer;
+			Object.defineProperty(mediaFile, 'files', { value: [file], configurable: true });
+			form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+			await flush();
+		};
+		const readable = async () => new Uint8Array([1, 2, 3, 4]).buffer;
+
+		hasMedia.checked = true;
+		hasMedia.dispatchEvent(new Event('change'));
+		form.elements.namedItem('songNumber').value = '15';
+		form.elements.namedItem('mediaNotes').value = 'Slide deck image';
+
+		// About the file: on the field, with a general summary so nothing is read out twice.
+		const aboutTheFile = [
+			[async () => new Uint8Array([1, 2]).buffer, null, 'The selected file changed while it was being read.'],
+			[
+				async () => { throw new Error('NotReadableError: technical browser text'); },
+				null,
+				'The selected file could not be read. Choose it again or choose another file.',
+			],
+			[readable, reply(413, plain), 'The selected file is too large.'],
+		];
+		for (const [arrayBuffer, answer, expected] of aboutTheFile) {
+			uploadReply = answer;
+			await submitWith(arrayBuffer);
+			assert.equal(inlineError(), expected);
+			assert.equal(mediaFile.getAttribute('aria-invalid'), 'true');
+			assert.equal(mediaFile.getAttribute('aria-describedby'), 'clm-error-clm-talk-form-mediaFile');
+			assert.equal(document.activeElement, mediaFile);
+			assert.equal(notice.textContent, summary);
+			assert.equal(alertLive.textContent, summary);
+		}
+		assert.equal(uploadCalls, 1);
+
+		// Anything else: the general message, and the chosen file is not blamed.
+		const notAboutTheFile = [
+			[reply(400, plain), plain],
+			[reply(403, unavailable), unavailable],
+			[reply(409, plain), plain],
+			[reply(429, unavailable), unavailable],
+			[reply(503, unavailable), unavailable],
+			[() => { throw new harness.window.TypeError('Connection lost'); }, 'Connection lost'],
+		];
+		for (const [answer, expected] of notAboutTheFile) {
+			uploadReply = answer;
+			await submitWith(readable);
+			assert.equal(inlineError(), null);
+			assert.equal(mediaFile.hasAttribute('aria-invalid'), false);
+			assert.equal(mediaFile.hasAttribute('aria-describedby'), false);
+			assert.equal(notice.textContent, expected);
+			assert.equal(document.activeElement, notice);
+			assert.equal(form.querySelector('button[type="submit"]').disabled, false);
+		}
+		assert.equal(uploadCalls, 1 + notAboutTheFile.length);
 	} finally {
 		harness.cleanup();
 	}
