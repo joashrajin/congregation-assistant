@@ -2321,7 +2321,7 @@ final class Exports {
 	 * @return string ZIP archive bytes.
 	 * @throws \RuntimeException When an entry or archive bound is invalid.
 	 */
-	private static function zip( array $files ): string {
+	public static function zip( array $files ): string {
 		$source_bytes = array_sum( array_map( 'strlen', $files ) );
 		if ( $source_bytes > self::MAX_ARCHIVE_SOURCE_BYTES ) {
 			throw new \RuntimeException( 'Archive source is too large.' );
@@ -2391,7 +2391,7 @@ final class Exports {
 	 * @param string $value Text value.
 	 * @return string Escaped HTML text.
 	 */
-	private static function html( string $value ): string {
+	public static function html( string $value ): string {
 		return htmlspecialchars( self::xml_text( $value ), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8' );
 	}
 
@@ -2401,7 +2401,7 @@ final class Exports {
 	 * @param string $value Text value.
 	 * @return string Escaped XML text.
 	 */
-	private static function xml( string $value ): string {
+	public static function xml( string $value ): string {
 		return htmlspecialchars( self::xml_text( $value ), ENT_QUOTES | ENT_SUBSTITUTE | ENT_XML1, 'UTF-8' );
 	}
 

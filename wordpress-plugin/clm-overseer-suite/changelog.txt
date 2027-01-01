@@ -4,6 +4,10 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.349 =
+
+* **Meeting Schedule Exports:** Word schedule exports now share the same ZIP archive validation, size limits, and XML escaping as other plugin exports.
+
 = 0.1.348 =
 
 * **Field Service Meetings:** when you change the day of a meeting whose groups take turns, from a page you opened before the last meeting, the group that went is no longer put first again. This happened on servers with some versions of PHP, such as 8.3.6.
