@@ -4,6 +4,11 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* **Public invitation forms:** status and error announcements now use dedicated static live regions so screen readers reliably announce status changes and repeated validation errors.
+* **Public talk confirmation:** oversized or unsupported media file selections are now validated inline with field-level error text and focus before upload, and runtime media upload failures map inline to the file input.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.

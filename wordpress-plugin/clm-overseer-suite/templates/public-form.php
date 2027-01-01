@@ -17,7 +17,7 @@ defined( 'ABSPATH' ) || exit;
 $purpose              = Public_Forms::current_page_purpose();
 $is_emergency         = 'emergency' === $purpose;
 $page_title           = $is_emergency ? __( 'Emergency information', 'clm-overseer-suite' ) : __( 'Public talk confirmation', 'clm-overseer-suite' );
-$version              = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.344';
+$version              = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.345';
 $wordpress_com_hosted = Security_Hardening::wordpress_com_hosted();
 try {
 	$session_url        = Public_Forms::public_rest_url( 'clm/v1/public/session' );
@@ -76,13 +76,16 @@ $render_required_note = static function (): void {
 			<p id="clm-target-summary" class="clm-summary"><?php esc_html_e( 'Checking your secure invitation…', 'clm-overseer-suite' ); ?></p>
 		</header>
 
-		<div id="clm-public-message" class="clm-notice" role="status" aria-live="polite" tabindex="-1">
+		<div id="clm-public-message" class="clm-notice" tabindex="-1">
 			<?php if ( $wordpress_com_hosted ) : ?>
 				<?php esc_html_e( 'This page does not use tracking tools, ads, or external fonts. WordPress.com hosts this site and may process standard hosting and security details as described in the Privacy Policy.', 'clm-overseer-suite' ); ?>
 			<?php else : ?>
 				<?php esc_html_e( 'This page does not use tracking tools, ads, or external fonts. The site’s hosting provider may process standard hosting and security details as described in the Privacy Policy.', 'clm-overseer-suite' ); ?>
 			<?php endif; ?>
 		</div>
+
+		<p id="clm-public-status-live" class="clm-sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+		<p id="clm-public-alert-live" class="clm-sr-only" role="alert" aria-live="assertive" aria-atomic="true"></p>
 
 		<p id="clm-session-status-live" class="clm-sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
 		<p id="clm-session-alert-live" class="clm-sr-only" role="alert" aria-live="assertive" aria-atomic="true"></p>

@@ -64,7 +64,9 @@ function emergencyHtml() {
 	<header class="clm-public-header">
 		<p id="clm-target-summary">Checking your secure invitation…</p>
 	</header>
-	<div id="clm-public-message" class="clm-notice" role="status" aria-live="polite" tabindex="-1"></div>
+	<div id="clm-public-message" class="clm-notice" tabindex="-1"></div>
+	<p id="clm-public-status-live" class="clm-sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+	<p id="clm-public-alert-live" class="clm-sr-only" role="alert" aria-live="assertive" aria-atomic="true"></p>
 	<p id="clm-session-status-live" class="clm-sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
 	<p id="clm-session-alert-live" class="clm-sr-only" role="alert" aria-live="assertive" aria-atomic="true"></p>
 	<div id="clm-session-warning" class="clm-notice clm-notice--warning clm-session-banner" hidden>
@@ -137,7 +139,9 @@ function talkHtml() {
 	<header class="clm-public-header">
 		<p id="clm-target-summary">Checking your secure invitation…</p>
 	</header>
-	<div id="clm-public-message" class="clm-notice" role="status" aria-live="polite" tabindex="-1"></div>
+	<div id="clm-public-message" class="clm-notice" tabindex="-1"></div>
+	<p id="clm-public-status-live" class="clm-sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+	<p id="clm-public-alert-live" class="clm-sr-only" role="alert" aria-live="assertive" aria-atomic="true"></p>
 	<p id="clm-session-status-live" class="clm-sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
 	<p id="clm-session-alert-live" class="clm-sr-only" role="alert" aria-live="assertive" aria-atomic="true"></p>
 	<div id="clm-session-warning" class="clm-notice clm-notice--warning clm-session-banner" hidden>
@@ -1157,7 +1161,7 @@ test('a failed submission gives the Extend button back', async () => {
 	}
 });
 
-test('public notice switches to assertive alert on errors before text updates and restores polite status afterwards', async () => {
+test('public notice routes announcements through static polite and assertive live regions and re-announces repeated validation errors', async () => {
 	const salt = b64url(new Uint8Array(32).fill(0xaa));
 	let submitAttempts = 0;
 	const harness = createHarness(emergencyHtml(), async (url) => {
@@ -1188,54 +1192,117 @@ test('public notice switches to assertive alert on errors before text updates an
 		await flush();
 		const { document, Event, Node } = harness.window;
 		const notice = document.querySelector('#clm-public-message');
-		assert.equal(notice.getAttribute('role'), 'status');
-		assert.equal(notice.getAttribute('aria-live'), 'polite');
+		const statusLive = document.querySelector('#clm-public-status-live');
+		const alertLive = document.querySelector('#clm-public-alert-live');
+
+		assert.equal(notice.getAttribute('role'), null);
+		assert.equal(notice.getAttribute('aria-live'), null);
+		assert.equal(statusLive.getAttribute('role'), 'status');
+		assert.equal(statusLive.getAttribute('aria-live'), 'polite');
+		assert.equal(statusLive.getAttribute('aria-atomic'), 'true');
+		assert.equal(alertLive.getAttribute('role'), 'alert');
+		assert.equal(alertLive.getAttribute('aria-live'), 'assertive');
+		assert.equal(alertLive.getAttribute('aria-atomic'), 'true');
+		assert.equal(statusLive.textContent, notice.textContent);
+		assert.equal(alertLive.textContent, '');
 
 		const textContentDesc = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
-		const writes = [];
-		Object.defineProperty(notice, 'textContent', {
+		const alertWrites = [];
+		Object.defineProperty(alertLive, 'textContent', {
 			configurable: true,
 			get() {
 				return textContentDesc.get.call(this);
 			},
 			set(value) {
-				writes.push({
-					text: value,
-					role: this.getAttribute('role'),
-					ariaLive: this.getAttribute('aria-live'),
-				});
+				alertWrites.push(value);
 				textContentDesc.set.call(this, value);
 			},
 		});
 
 		const form = document.querySelector('#clm-deletion-form');
+		// Repeated invalid submits repeat VALIDATION_SUMMARY_MESSAGE and force a clear + next-tick re-announce.
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		assert.equal(notice.getAttribute('role'), null);
+		assert.equal(notice.getAttribute('aria-live'), null);
+		assert.equal(alertLive.textContent, 'Please review the highlighted fields and try again.');
+		assert.equal(statusLive.textContent, '');
+
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		assert.equal(alertLive.textContent, '');
+		await flush(2);
+		assert.equal(alertLive.textContent, 'Please review the highlighted fields and try again.');
+		assert.deepEqual(alertWrites.slice(-3), [
+			'Please review the highlighted fields and try again.',
+			'',
+			'Please review the highlighted fields and try again.',
+		]);
+
+		// A newer announcement before the deferred repeat timer fires cancels the stale write.
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		assert.equal(alertLive.textContent, '');
 		form.elements.namedItem('requesterName').value = 'Jane Smith';
 		form.elements.namedItem('requesterContact').value = '0412 555 019';
 		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
 		await flush();
 
 		assert.equal(notice.textContent, 'The submitted information was invalid.');
-		assert.equal(notice.getAttribute('role'), 'alert');
-		assert.equal(notice.getAttribute('aria-live'), 'assertive');
-		assert.deepEqual(writes.at(-1), {
-			text: 'The submitted information was invalid.',
-			role: 'alert',
-			ariaLive: 'assertive',
-		});
+		assert.equal(notice.getAttribute('role'), null);
+		assert.equal(notice.getAttribute('aria-live'), null);
+		assert.equal(alertLive.textContent, 'The submitted information was invalid.');
+		assert.equal(statusLive.textContent, '');
+		assert.notEqual(alertWrites.at(-1), 'Please review the highlighted fields and try again.');
 
 		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
 		await flush();
 
 		assert.match(notice.textContent, /deletion request was sent securely/);
-		assert.equal(notice.getAttribute('role'), 'status');
-		assert.equal(notice.getAttribute('aria-live'), 'polite');
-		const postErrorWrites = writes.slice(-2);
-		assert.equal(postErrorWrites[0].role, 'status');
-		assert.equal(postErrorWrites[0].ariaLive, 'polite');
-		assert.match(postErrorWrites[0].text, /Encrypting and submitting/);
-		assert.equal(postErrorWrites[1].role, 'status');
-		assert.equal(postErrorWrites[1].ariaLive, 'polite');
-		assert.match(postErrorWrites[1].text, /deletion request was sent securely/);
+		assert.equal(notice.getAttribute('role'), null);
+		assert.equal(notice.getAttribute('aria-live'), null);
+		assert.equal(statusLive.textContent, notice.textContent);
+		assert.equal(alertLive.textContent, '');
+	} finally {
+		harness.cleanup();
+	}
+});
+
+test('setMessage degrades gracefully when public live region nodes are absent', async () => {
+	const salt = b64url(new Uint8Array(32).fill(0xab));
+	const htmlWithoutPublicLiveRegions = emergencyHtml()
+		.replace(/<p id="clm-public-status-live"[^>]*><\/p>\s*/, '')
+		.replace(/<p id="clm-public-alert-live"[^>]*><\/p>\s*/, '');
+	const harness = createHarness(htmlWithoutPublicLiveRegions, async (url) => {
+		if (url.endsWith('/session')) {
+			return {
+				ok: true,
+				async json() {
+					return {
+						ok: true,
+						purpose: 'emergency',
+						csrf: 'csrf-token-no-public-live',
+						transportSalt: salt,
+						aad: 'clm-aad-no-public-live',
+						expiresIn: 900,
+						target: { label: 'Smith Household' },
+						consent: { text: 'Approved notice' },
+					};
+				},
+			};
+		}
+		return { ok: true, async json() { return { ok: true }; } };
+	});
+	try {
+		await flush();
+		const { document, Event } = harness.window;
+		const notice = document.querySelector('#clm-public-message');
+		assert.equal(document.querySelector('#clm-public-status-live'), null);
+		assert.equal(document.querySelector('#clm-public-alert-live'), null);
+		assert.match(notice.textContent, /Your invitation is ready/);
+
+		const form = document.querySelector('#clm-deletion-form');
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		assert.equal(notice.textContent, 'Please review the highlighted fields and try again.');
+		assert.equal(notice.getAttribute('role'), null);
+		assert.equal(notice.getAttribute('aria-live'), null);
 	} finally {
 		harness.cleanup();
 	}
@@ -1787,6 +1854,22 @@ test('public-forms stylesheet pins #clm-session-warning as sticky and template i
 	assert.doesNotMatch(template, /<input[^>]*name="requesterContact"[^>]*autocomplete=/);
 	assert.match(
 		template,
+		/<div id="clm-public-message" class="clm-notice" tabindex="-1">/
+	);
+	assert.doesNotMatch(
+		template,
+		/<div id="clm-public-message"[^>]*(role=|aria-live=)/
+	);
+	assert.match(
+		template,
+		/<p id="clm-public-status-live" class="clm-sr-only" role="status" aria-live="polite" aria-atomic="true"><\/p>/
+	);
+	assert.match(
+		template,
+		/<p id="clm-public-alert-live" class="clm-sr-only" role="alert" aria-live="assertive" aria-atomic="true"><\/p>/
+	);
+	assert.match(
+		template,
 		/<p id="clm-session-status-live" class="clm-sr-only" role="status" aria-live="polite" aria-atomic="true"><\/p>/
 	);
 	assert.match(
@@ -1796,6 +1879,14 @@ test('public-forms stylesheet pins #clm-session-warning as sticky and template i
 	assert.match(
 		template,
 		/<p id="clm-session-warning-text" class="clm-session-banner__text"><\/p>/
+	);
+	assert.ok(
+		template.indexOf('id="clm-public-status-live"') > template.indexOf('id="clm-public-message"'),
+		'Public status live region must mount beside #clm-public-message.'
+	);
+	assert.ok(
+		template.indexOf('id="clm-public-alert-live"') > template.indexOf('id="clm-public-message"'),
+		'Public alert live region must mount beside #clm-public-message.'
 	);
 	assert.ok(
 		template.indexOf('id="clm-session-status-live"') < template.indexOf('id="clm-session-warning"'),
@@ -2135,6 +2226,198 @@ test('session banner keeps CSS fallback when layout height is 0, tracks window r
 		assert.equal(banner.hidden, true);
 		assert.equal(rootEl.classList.contains('clm-has-session-banner'), false);
 		assert.equal(rootEl.style.getPropertyValue('--clm-session-banner-offset'), '');
+	} finally {
+		harness.cleanup();
+	}
+});
+
+test('talk form validates oversized and unsupported mediaFile selections inline before submission and clears errors when media is unchecked', async () => {
+	const salt = b64url(new Uint8Array(32).fill(0x71));
+	let uploadCalls = 0;
+	let talkSubmitCalls = 0;
+	const harness = createHarness(talkHtml(), async (url) => {
+		if (url.endsWith('/session')) {
+			return {
+				ok: true,
+				async json() {
+					return {
+						ok: true,
+						purpose: 'talk',
+						csrf: 'csrf-token-media-validate',
+						transportSalt: salt,
+						aad: 'clm-aad-media-validate',
+						expiresIn: 900,
+						target: { date: '2030-05-05', speakerName: 'Bro. Lee', talkNumber: 42, title: 'Faith in Action' },
+						media: {
+							enabled: true,
+							uploadUrl: 'https://example.test/wp-json/clm/v1/public/talk-media',
+							maxBytes: 1024,
+							acceptedTypes: ['image/png', 'image/jpeg'],
+							message: 'Upload PNG or JPEG images up to 8 MiB.',
+						},
+					};
+				},
+			};
+		}
+		if (url.endsWith('/talk-media')) {
+			uploadCalls += 1;
+			return { ok: true, async json() { return { ok: true }; } };
+		}
+		talkSubmitCalls += 1;
+		return { ok: true, async json() { return { ok: true }; } };
+	});
+
+	try {
+		await flush();
+		const { document, Event, File } = harness.window;
+		const form = document.querySelector('#clm-talk-form');
+		const hasMedia = form.elements.namedItem('hasMedia');
+		const mediaNotes = form.elements.namedItem('mediaNotes');
+		const mediaFile = form.elements.namedItem('mediaFile');
+		const alertLive = document.querySelector('#clm-public-alert-live');
+
+		hasMedia.checked = true;
+		hasMedia.dispatchEvent(new Event('change'));
+		form.elements.namedItem('songNumber').value = '15';
+		mediaNotes.value = 'Slide deck image';
+
+		// Oversized file fails in requireValid() before any network call.
+		const oversizedFile = new File([new Uint8Array(2048)], 'too-big.png', { type: 'image/png' });
+		Object.defineProperty(mediaFile, 'files', { value: [oversizedFile], configurable: true });
+
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		await flush(2);
+
+		assert.equal(uploadCalls, 0);
+		assert.equal(talkSubmitCalls, 0);
+		assert.equal(mediaFile.getAttribute('aria-invalid'), 'true');
+		assert.equal(mediaFile.getAttribute('aria-describedby'), 'clm-error-clm-talk-form-mediaFile');
+		assert.equal(document.activeElement, mediaFile);
+		const sizeErrorEl = form.querySelector('#clm-error-clm-talk-form-mediaFile.clm-field-error');
+		assert.ok(sizeErrorEl);
+		assert.equal(sizeErrorEl.textContent, 'Choose a file no larger than 8 MiB.');
+		assert.equal(alertLive.textContent, 'Please review the highlighted fields and try again.');
+
+		// Unsupported MIME type also fails in requireValid() with inline error and focus.
+		const badTypeFile = new File([new Uint8Array([1, 2, 3])], 'notes.pdf', { type: 'application/pdf' });
+		Object.defineProperty(mediaFile, 'files', { value: [badTypeFile], configurable: true });
+		mediaFile.dispatchEvent(new Event('change', { bubbles: true }));
+		assert.equal(mediaFile.getAttribute('aria-invalid'), null);
+		assert.equal(form.querySelector('#clm-error-clm-talk-form-mediaFile'), null);
+
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		await flush(2);
+
+		assert.equal(uploadCalls, 0);
+		assert.equal(talkSubmitCalls, 0);
+		assert.equal(mediaFile.getAttribute('aria-invalid'), 'true');
+		assert.equal(mediaFile.getAttribute('aria-describedby'), 'clm-error-clm-talk-form-mediaFile');
+		assert.equal(document.activeElement, mediaFile);
+		const typeErrorEl = form.querySelector('#clm-error-clm-talk-form-mediaFile.clm-field-error');
+		assert.ok(typeErrorEl);
+		assert.equal(typeErrorEl.textContent, 'Choose one of the listed image, audio, or video file types.');
+
+		// Unchecking hasMedia clears the inline error and aria-invalid state on mediaFile.
+		hasMedia.checked = false;
+		hasMedia.dispatchEvent(new Event('change'));
+		assert.equal(mediaFile.disabled, true);
+		assert.equal(mediaFile.getAttribute('aria-invalid'), null);
+		assert.equal(mediaFile.getAttribute('aria-describedby'), null);
+		assert.equal(form.querySelector('#clm-error-clm-talk-form-mediaFile'), null);
+	} finally {
+		harness.cleanup();
+	}
+});
+
+test('talk form maps runtime uploadTalkMedia failures inline to mediaFile with focus', async () => {
+	const salt = b64url(new Uint8Array(32).fill(0x72));
+	let uploadCalls = 0;
+	const harness = createHarness(talkHtml(), async (url) => {
+		if (url.endsWith('/session')) {
+			return {
+				ok: true,
+				async json() {
+					return {
+						ok: true,
+						purpose: 'talk',
+						csrf: 'csrf-token-media-runtime',
+						transportSalt: salt,
+						aad: 'clm-aad-media-runtime',
+						expiresIn: 900,
+						target: { date: '2030-05-05', speakerName: 'Bro. Lee', talkNumber: 42, title: 'Faith in Action' },
+						media: {
+							enabled: true,
+							uploadUrl: 'https://example.test/wp-json/clm/v1/public/talk-media',
+							maxBytes: 1024,
+							acceptedTypes: ['image/png'],
+							message: 'Upload PNG images up to 8 MiB.',
+						},
+					};
+				},
+			};
+		}
+		if (url.endsWith('/talk-media')) {
+			uploadCalls += 1;
+			return {
+				ok: false,
+				async json() {
+					return { message: 'The uploaded file could not be verified as a valid PNG image.' };
+				},
+			};
+		}
+		return { ok: true, async json() { return { ok: true }; } };
+	});
+
+	try {
+		await flush();
+		const { document, Event, File } = harness.window;
+		const form = document.querySelector('#clm-talk-form');
+		const hasMedia = form.elements.namedItem('hasMedia');
+		const mediaNotes = form.elements.namedItem('mediaNotes');
+		const mediaFile = form.elements.namedItem('mediaFile');
+		const alertLive = document.querySelector('#clm-public-alert-live');
+
+		hasMedia.checked = true;
+		hasMedia.dispatchEvent(new Event('change'));
+		form.elements.namedItem('songNumber').value = '15';
+		mediaNotes.value = 'Slide deck image';
+
+		// Case 1: file changes while being read (runtime check inside uploadTalkMedia).
+		const changedFile = new File([new Uint8Array([1, 2, 3, 4])], 'slides.png', { type: 'image/png' });
+		changedFile.arrayBuffer = async () => new Uint8Array([1, 2]).buffer;
+		Object.defineProperty(mediaFile, 'files', { value: [changedFile], configurable: true });
+
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		await flush();
+
+		assert.equal(uploadCalls, 0);
+		assert.equal(mediaFile.getAttribute('aria-invalid'), 'true');
+		assert.equal(mediaFile.getAttribute('aria-describedby'), 'clm-error-clm-talk-form-mediaFile');
+		assert.equal(document.activeElement, mediaFile);
+		assert.equal(
+			form.querySelector('#clm-error-clm-talk-form-mediaFile.clm-field-error')?.textContent,
+			'The selected file changed while it was being read.'
+		);
+		assert.equal(alertLive.textContent, 'The selected file changed while it was being read.');
+
+		// Case 2: server rejects the uploaded file during /talk-media request.
+		const validSizedFile = new File([new Uint8Array([1, 2, 3, 4])], 'slides.png', { type: 'image/png' });
+		validSizedFile.arrayBuffer = async () => new Uint8Array([1, 2, 3, 4]).buffer;
+		Object.defineProperty(mediaFile, 'files', { value: [validSizedFile], configurable: true });
+		mediaFile.dispatchEvent(new Event('change', { bubbles: true }));
+
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		await flush();
+
+		assert.equal(uploadCalls, 1);
+		assert.equal(mediaFile.getAttribute('aria-invalid'), 'true');
+		assert.equal(mediaFile.getAttribute('aria-describedby'), 'clm-error-clm-talk-form-mediaFile');
+		assert.equal(document.activeElement, mediaFile);
+		assert.equal(
+			form.querySelector('#clm-error-clm-talk-form-mediaFile.clm-field-error')?.textContent,
+			'The uploaded file could not be verified as a valid PNG image.'
+		);
+		assert.equal(alertLive.textContent, 'The uploaded file could not be verified as a valid PNG image.');
 	} finally {
 		harness.cleanup();
 	}
