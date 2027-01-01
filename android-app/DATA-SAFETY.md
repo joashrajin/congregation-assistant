@@ -409,7 +409,7 @@ a phone setting: the app neither reads nor changes it.
   sent. What a person types into their own report, or an administrator or
   group leader into the group's reports, and has not yet sent or saved, is
   held in the app's memory while it is open (`AppViewModel`:
-  `SelfReportUiState.drafts`, `AppUiState.fieldServiceDrafts`), so turning
+  `SelfReportUiState.drafts`, `AppViewModel.fieldServiceDraftState`), so turning
   the phone or visiting another tab does not lose it. It is never written to
   preferences, files, the offline copy or Android's saved instance state, and
   it is dropped on disconnect, when another connection takes over, when the

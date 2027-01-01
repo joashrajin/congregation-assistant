@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Build
 import android.os.SystemClock
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
@@ -1008,14 +1009,6 @@ data class AppUiState(
     /** The Field service page holds typed reports that are not saved yet: loads keep their month. */
     val fieldServiceUnsaved: Boolean = false,
     /**
-     * Unsaved group report edits keyed by participant ID for [fieldServiceDraftPeriod].
-     * Kept in memory only (never written to disk or Android Bundle storage) and cleared
-     * immediately when group reports are dropped, saved, discarded, or the session resets.
-     */
-    val fieldServiceDrafts: Map<String, GroupReportDraft> = emptyMap(),
-    /** The (year to month) period that [fieldServiceDrafts] belong to, or null when none. */
-    val fieldServiceDraftPeriod: Pair<Int, Int>? = null,
-    /**
      * The group reports' month is being read by the page's own refresh. Its own mark, not
      * [loading], so another screen's load never holds up the month nor is taken for it.
      */
@@ -1739,7 +1732,7 @@ data class EmergencyManageUiState(
 }
 
 /**
- * Pending edits for one publisher's group report row, held in memory inside [AppUiState]
+ * Pending edits for one publisher's group report row, held in memory inside [FieldServiceDraftState]
  * so edits survive rotation, list scrolling, and tab switches without touching disk or Bundle.
  */
 data class GroupReportDraft(
@@ -1754,6 +1747,85 @@ data class GroupReportDraft(
     /** Saved since, and kept on the page only until the month is read again. */
     val saved: Boolean = false,
 )
+
+/**
+ * Isolated in-memory holder for pending group report drafts on [AppViewModel], kept outside
+ * [AppUiState] so typing in [FieldServiceScreen] does not copy the full app state or recompose
+ * the root app tree. Never written to disk or Android Bundle storage, and cleared immediately
+ * when group reports are dropped, saved, discarded, or the session resets.
+ */
+@Immutable
+data class FieldServiceDraftState(
+    val drafts: Map<String, GroupReportDraft> = emptyMap(),
+    /** The (year to month) period that [drafts] belong to, or null when none. */
+    val period: Pair<Int, Int>? = null,
+) {
+    val isEmpty: Boolean get() = drafts.isEmpty()
+
+    fun isNotEmpty(): Boolean = drafts.isNotEmpty()
+
+    fun hasUnsaved(): Boolean = drafts.values.any { it.unsavedOn(it.loaded) }
+
+    fun hasUnsavedFor(loaded: FieldServiceMonth): Boolean {
+        if (drafts.isEmpty() || period != (loaded.year to loaded.month)) return false
+        val reportsById = loaded.reports.associateBy { it.participantId }
+        return drafts.any { (participantId, draft) ->
+            reportsById[participantId]?.let(draft::unsavedOn) == true
+        }
+    }
+
+    fun withDraft(month: FieldServiceMonth, updated: EditableReport): FieldServiceDraftState {
+        val nextPeriod = month.year to month.month
+        val base = if (period == nextPeriod) drafts else emptyMap()
+        // Only a row exactly as loaded needs no draft: with the suggested "Auxiliary pioneer" tick
+        // taken off and nothing else typed there is nothing to save, but the tick must stay off.
+        val nextDrafts = if (updated == updated.report.toEditable()) {
+            base - updated.report.participantId
+        } else {
+            base + (
+                updated.report.participantId to GroupReportDraft(
+                    ministry = updated.ministry,
+                    pioneerAux = updated.pioneerAux,
+                    bibleStudies = updated.bibleStudies,
+                    hours = updated.hours,
+                    creditHours = updated.creditHours,
+                    remarks = updated.remarks,
+                    loaded = updated.report,
+                )
+                )
+        }
+        return FieldServiceDraftState(
+            drafts = nextDrafts,
+            period = if (nextDrafts.isEmpty()) null else nextPeriod,
+        )
+    }
+
+    fun cleared(): FieldServiceDraftState = FieldServiceDraftState()
+
+    /**
+     * Marks [savedParticipantIds] as saved: their rows keep showing what was sent until the month
+     * is read again, and are no longer counted as unsaved.
+     */
+    fun withSaved(savedParticipantIds: Set<String>): FieldServiceDraftState =
+        if (drafts.isEmpty()) {
+            this
+        } else {
+            copy(
+                drafts = drafts.mapValues { (participantId, draft) ->
+                    if (participantId in savedParticipantIds) draft.copy(saved = true) else draft
+                },
+            )
+        }
+
+    /** Keeps only drafts still valid once [loaded] arrived from WordPress. */
+    fun prunedFor(loaded: FieldServiceMonth): FieldServiceDraftState {
+        val remaining = pruneFieldServiceDrafts(loaded, drafts, period)
+        return FieldServiceDraftState(
+            drafts = remaining,
+            period = if (remaining.isEmpty()) null else (loaded.year to loaded.month),
+        )
+    }
+}
 
 /**
  * In-memory draft fields for an open self-report editor, keyed by participant and month in
@@ -3363,8 +3435,6 @@ internal fun AppUiState.withoutGroupLeaderReports(dropLeadership: Boolean): AppU
         fieldServiceMonthValue = 0,
         fieldServicePickedIn = null,
         fieldServiceUnsaved = false,
-        fieldServiceDrafts = emptyMap(),
-        fieldServiceDraftPeriod = null,
         fieldServiceReportBusy = false,
         pdfShare = pdfShare?.takeUnless { it.fieldServiceReport },
     )
@@ -3484,8 +3554,10 @@ internal fun AppUiState.groupMonthReadAfterOwnReport(): Boolean =
     if (isGroupLeaderPhone()) groupMonthWantedOnPage() else canViewGroupReports() && !fieldServiceUnsaved
 
 /** Whether anything of the group's reports is in memory or on its way: the month, its drafts, or its PDF. */
-internal fun AppUiState.holdsGroupReports(): Boolean =
-    fieldService != null || fieldServiceDrafts.isNotEmpty() || fieldServiceReportBusy || pdfShare?.fieldServiceReport == true
+internal fun AppUiState.holdsGroupReports(
+    drafts: FieldServiceDraftState = FieldServiceDraftState(),
+): Boolean =
+    fieldService != null || drafts.isNotEmpty() || fieldServiceReportBusy || pdfShare?.fieldServiceReport == true
 
 /**
  * Whether a month is read before it is shown: not loaded yet, or read on an earlier day. An
@@ -3886,71 +3958,24 @@ internal fun pruneFieldServiceDrafts(
     }
 }
 
-internal fun AppUiState.withFieldServiceDraft(
-    month: FieldServiceMonth,
-    updated: EditableReport,
-): AppUiState {
-    val period = month.year to month.month
-    val base = if (fieldServiceDraftPeriod == period) fieldServiceDrafts else emptyMap()
-    // Only a row exactly as loaded needs no draft: with the suggested "Auxiliary pioneer" tick
-    // taken off and nothing else typed there is nothing to save, but the tick must stay off.
-    val nextDrafts = if (updated == updated.report.toEditable()) {
-        base - updated.report.participantId
-    } else {
-        base + (
-            updated.report.participantId to GroupReportDraft(
-                ministry = updated.ministry,
-                pioneerAux = updated.pioneerAux,
-                bibleStudies = updated.bibleStudies,
-                hours = updated.hours,
-                creditHours = updated.creditHours,
-                remarks = updated.remarks,
-                loaded = updated.report,
-            )
-            )
-    }
-    return copy(
-        fieldServiceDrafts = nextDrafts,
-        fieldServiceDraftPeriod = if (nextDrafts.isEmpty()) null else period,
-        fieldServiceUnsaved = nextDrafts.values.any { it.unsavedOn(it.loaded) },
-    )
-}
-
-internal fun AppUiState.withoutFieldServiceDrafts(): AppUiState =
-    copy(
-        fieldServiceDrafts = emptyMap(),
-        fieldServiceDraftPeriod = null,
-        fieldServiceUnsaved = false,
-    )
-
-/**
- * The state after WordPress took the reports of [savedParticipantIds]: their rows keep showing
- * what was sent until the month is read again, and are no longer counted as unsaved.
- */
-internal fun AppUiState.withSavedFieldServiceDrafts(savedParticipantIds: Set<String>): AppUiState =
-    copy(
-        fieldServiceDrafts = fieldServiceDrafts.mapValues { (participantId, draft) ->
-            if (participantId in savedParticipantIds) draft.copy(saved = true) else draft
-        },
-    )
-
 /**
  * The state once a month of group reports arrived for a load whose picked month was [picked]:
  * a picked month stays picked (it is the one that loaded); otherwise the page follows WordPress.
  */
-internal fun AppUiState.withFieldServiceLoaded(loaded: FieldServiceMonth, picked: Pair<Int, Int>?): AppUiState {
-    val hadDrafts = fieldServiceDrafts.isNotEmpty()
-    val remainingDrafts = pruneFieldServiceDrafts(loaded, fieldServiceDrafts, fieldServiceDraftPeriod)
+internal fun AppUiState.withFieldServiceLoaded(
+    loaded: FieldServiceMonth,
+    picked: Pair<Int, Int>?,
+    drafts: FieldServiceDraftState = FieldServiceDraftState(),
+): AppUiState {
+    val hadDrafts = drafts.isNotEmpty()
+    val remaining = drafts.prunedFor(loaded)
     return copy(
         fieldService = loaded,
         fieldServiceYear = if (picked != null) loaded.year else 0,
         fieldServiceMonthValue = if (picked != null) loaded.month else 0,
         fieldServicePickedIn = if (picked != null) fieldServicePickedIn else null,
-        fieldServiceDrafts = remainingDrafts,
-        fieldServiceDraftPeriod = if (remainingDrafts.isEmpty()) null else (loaded.year to loaded.month),
         fieldServiceUnsaved = if (hadDrafts) {
-            val reportsById = loaded.reports.associateBy { it.participantId }
-            remainingDrafts.any { (participantId, draft) -> reportsById[participantId]?.let(draft::unsavedOn) == true }
+            remaining.hasUnsavedFor(loaded)
         } else {
             fieldServiceUnsaved
         },
@@ -3966,6 +3991,7 @@ internal fun AppUiState.withFullLoadFieldService(
     allowed: Boolean,
     answer: Result<FieldServiceMonth>?,
     picked: Pair<Int, Int>?,
+    drafts: FieldServiceDraftState = FieldServiceDraftState(),
 ): AppUiState {
     val loaded = answer?.getOrNull()
     return when {
@@ -3974,11 +4000,9 @@ internal fun AppUiState.withFullLoadFieldService(
             fieldServiceYear = 0,
             fieldServiceMonthValue = 0,
             fieldServicePickedIn = null,
-            fieldServiceDrafts = emptyMap(),
-            fieldServiceDraftPeriod = null,
             fieldServiceUnsaved = false,
         )
-        loaded != null -> withFieldServiceLoaded(loaded, picked)
+        loaded != null -> withFieldServiceLoaded(loaded, picked, drafts)
         else -> this
     }
 }
@@ -3995,11 +4019,12 @@ internal fun AppUiState.afterFieldServiceRefresh(
     readable: (Throwable) -> String,
     /** Whether the phone may still see group reports now the answer is here; if not, it is dropped. */
     stillAllowed: Boolean = true,
+    drafts: FieldServiceDraftState = FieldServiceDraftState(),
 ): AppUiState? {
     if (currentDevice != askedOn) return null
     if (!stillAllowed) return copy(fieldServiceLoading = false)
     val loaded = answer.getOrNull()
-    if (loaded != null) return withFieldServiceLoaded(loaded, picked).copy(fieldServiceLoading = false)
+    if (loaded != null) return withFieldServiceLoaded(loaded, picked, drafts).copy(fieldServiceLoading = false)
     val failure = answer.exceptionOrNull() ?: return null
     // The month on screen and anything typed into it stay: a failure (a 500 too) can be retried.
     return copy(fieldServiceLoading = false, error = readable(failure))
@@ -4196,13 +4221,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * leaves Territories, its dialog closes too (see [withoutHiddenTerritoryDialog]), and so does
      * the family's emergency info with More or the Overview (see [withoutLeftHouseholdEmergency]).
      */
+    private var lastFieldServiceDraftDeviceId: String? = null
+
     var state: AppUiState
         get() = shownState
         private set(value) {
             shownState = value.withoutHiddenTerritoryDialog().withoutLeftHouseholdEmergency().withScheduleStanding().withNormalizedNoticeWarning(shownState)
             // A read still on its way belongs to the record that just closed.
             if (value.selfEmergency != null && shownState.selfEmergency == null) selfEmergencyGeneration += 1
+            // Session sign-out, lock, or device switch immediately drops isolated group report drafts.
+            val activeDeviceId = shownState.session?.deviceId
+            if (
+                shownState.session == null ||
+                shownState.connectionTemporarilyLocked ||
+                activeDeviceId != lastFieldServiceDraftDeviceId
+            ) {
+                if (fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
+            }
+            lastFieldServiceDraftDeviceId = activeDeviceId
         }
+
+    /**
+     * Pending in-memory group report drafts for the current period; kept apart from [state]
+     * so typing in [FieldServiceScreen] does not copy [AppUiState] or recompose the root app tree.
+     */
+    var fieldServiceDraftState: FieldServiceDraftState by androidx.compose.runtime.mutableStateOf(FieldServiceDraftState())
+        private set
 
     private fun AppUiState.withNormalizedNoticeWarning(previous: AppUiState): AppUiState {
         val keepWarning = notice != null &&
@@ -4624,8 +4668,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 },
                 fieldService = state.fieldService.takeIf { groupReportsPermitted },
                 // What was typed into those reports goes with them.
-                fieldServiceDrafts = state.fieldServiceDrafts.takeIf { groupReportsPermitted }.orEmpty(),
-                fieldServiceDraftPeriod = state.fieldServiceDraftPeriod.takeIf { groupReportsPermitted },
                 fieldServiceUnsaved = state.fieldServiceUnsaved && groupReportsPermitted,
                 // An elder's Shepherding calls and notes, as his group's reports, go with the screen lock.
                 shepherding = state.shepherding.takeIf {
@@ -4648,6 +4690,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 tab = state.tab.takeIf { it in state.copy(profile = nextProfile).tabsFor(nextScopes) }
                     ?: defaultTab(nextScopes, administrator = session.mode == DeviceMode.ADMIN),
             )
+            // What was typed into those reports goes with them.
+            if (!groupReportsPermitted && fieldServiceDraftState.isNotEmpty()) {
+                fieldServiceDraftState = FieldServiceDraftState()
+            }
             // A report PDF being prepared or waiting for the share sheet goes with the month.
             if (session.mode == DeviceMode.PARTICIPANT && !groupReportsPermitted && state.holdsGroupReports()) {
                 dropGroupReports(dropLeadership = false)
@@ -5766,6 +5812,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         // The next person paired on this phone sees the report card and the missing reports again.
         monthlyReportPromptHiddenFor = null
         missingReportsHiddenFor = null
+        if (fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
         val app = getApplication<Application>()
         val previousCleanup = connectionCleanup
         val previousMapsRemoval = offlineMapsRemoval
@@ -8830,11 +8877,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun selectFieldServicePeriod(year: Int, month: Int) {
         if (!fieldServicePeriodKnown(year, month)) return
         if (state.fieldServiceYear == year && state.fieldServiceMonthValue == month) return
-        state = state.withoutFieldServiceDrafts().copy(
+        if (fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
+        state = state.copy(
             fieldServiceYear = year,
             fieldServiceMonthValue = month,
             fieldServicePickedIn = YearMonth.now(),
             fieldService = null,
+            fieldServiceUnsaved = false,
         )
         refreshGroupFieldService()
     }
@@ -8846,12 +8895,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Stores or removes one publisher's pending group report edit in memory. */
     fun updateFieldServiceDraft(month: FieldServiceMonth, updated: EditableReport) {
-        state = state.withFieldServiceDraft(month, updated)
+        val next = fieldServiceDraftState.withDraft(month, updated)
+        fieldServiceDraftState = next
+        val unsaved = next.hasUnsaved()
+        if (state.fieldServiceUnsaved != unsaved) state = state.copy(fieldServiceUnsaved = unsaved)
     }
 
     /** Discards all pending in-memory group report edits for the current period. */
     fun discardFieldServiceDrafts() {
-        state = state.withoutFieldServiceDrafts()
+        if (fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
+        if (state.fieldServiceUnsaved) state = state.copy(fieldServiceUnsaved = false)
     }
 
     /** Reloads the phone's own reports and, for a group manager, the group's. */
@@ -8910,9 +8963,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     request.picked,
                     ::readable,
                     stillAllowed = state.canViewGroupReports(),
+                    drafts = fieldServiceDraftState,
                 )
                     // The group reports also say whether a phone without a schedule arranges meetings.
-                    ?.let { state = it.withFieldServiceMeetingsAccessChecked() }
+                    ?.let { refreshed ->
+                        if (state.canViewGroupReports()) {
+                            result.getOrNull()?.let { fieldServiceDraftState = fieldServiceDraftState.prunedFor(it) }
+                        }
+                        state = refreshed.withFieldServiceMeetingsAccessChecked()
+                    }
                 if (result.isSuccess) state = state.withGroupReportsRead(sent).withoutOldReminders(System.currentTimeMillis())
             } finally {
                 if (state.fieldServiceLoading) state = state.copy(fieldServiceLoading = false)
@@ -8964,7 +9023,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val saved = result.getOrNull()
             if (result.isSuccess && saved != null) {
                 val savedIds = sending.map { it.participantId }.toSet()
-                state = state.withSavedFieldServiceDrafts(savedIds).copy(
+                fieldServiceDraftState = fieldServiceDraftState.withSaved(savedIds)
+                state = state.copy(
                     fieldServiceSaving = false,
                     notice = "Saved ${saved.saved} report(s)" +
                         if (saved.cleared > 0) " and cleared ${saved.cleared}." else ".",
@@ -9142,7 +9202,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (state.session?.mode != DeviceMode.PARTICIPANT) return
         val secure = deviceSecurityPolicy.isDeviceSecure()
         if (secure != state.deviceSecure) state = state.copy(deviceSecure = secure)
-        if (!secure && state.isGroupLeaderPhone() && state.holdsGroupReports()) {
+        if (!secure && state.isGroupLeaderPhone() && state.holdsGroupReports(fieldServiceDraftState)) {
             dropGroupReports(dropLeadership = false)
         }
     }
@@ -9155,6 +9215,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun dropGroupReports(dropLeadership: Boolean) {
         jobs.cancel(ViewModelJobSlot.FIELD_SERVICE_REPORT)
         val staged = state.pdfShare?.takeIf { it.fieldServiceReport }
+        if (fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
         state = state.withoutGroupLeaderReports(dropLeadership)
         if (staged != null) {
             val cacheDir = getApplication<Application>().cacheDir
@@ -12678,6 +12739,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         allowed = fieldServicePermitted && !fieldServiceAuthorizationLost,
                         answer = fieldServiceResult,
                         picked = fieldServiceAsk.picked,
+                        drafts = fieldServiceDraftState,
                     ).withNumbersRead(
                         *numbersLoaded(
                             schedule = scheduleLoaded,
@@ -12694,6 +12756,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             (territoryServantResult?.takeIf(::territoryServantUnanswered) ?: cardRequestsResult),
                         AdminNumber.NOTICE_BOARD to messagesResult,
                     ).withValidatedTerritoryDialog()
+                    if (!(fieldServicePermitted && !fieldServiceAuthorizationLost)) {
+                        if (fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
+                    } else {
+                        fieldServiceResult?.getOrNull()?.let { fieldServiceDraftState = fieldServiceDraftState.prunedFor(it) }
+                    }
                     // At once, so that no screen says in between that a number could not be loaded.
                     if (state.adminOverview.changes > sent) readOutdatedSchedule()
                     if (fieldServiceResult?.isSuccess == true) {
@@ -13129,6 +13196,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val participantScopes = nextProfile?.scopes ?: current.scopes
         // A report PDF on its way or waiting for the share sheet goes with the month.
         if (!groupReportsAllowed && state.holdsGroupReports()) dropGroupReports(dropLeadership = false)
+        if (!groupReportsAllowed && fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
         // An active elder's Shepherding calls, as GET /me says, only while the phone has a screen lock.
         val shepherdingAfterLoad = shepherdingAccess(
             administrator = current.mode == DeviceMode.ADMIN,
