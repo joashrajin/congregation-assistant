@@ -2849,7 +2849,9 @@ if (root) {
 		if (unanswered) {
 			return "The secure connection could not be refreshed because the congregation server did not answer. Check your internet connection, then try again.";
 		}
-		return "The congregation server could not refresh the secure connection right now. Wait a moment, then try again.";
+		// WordPress failed, or something in front of it answered. "Did not answer" also makes
+		// shouldFallbackToOffline() show the saved copy, as when nothing answers at all.
+		return "The congregation server did not answer as expected, so this device could not refresh the secure connection right now. Wait a moment, then try again.";
 	}
 
 	async function refreshWithJournal(expectedVersion, expectedDeviceId) {
@@ -2945,7 +2947,6 @@ if (root) {
 				// Unless its clock is wrong, or was when this was signed: a device that starts with a
 				// wrong clock corrects it as it goes online.
 				const clockWrong = refused && clockDisagreesWithSite(answerDate, [signedAt, Date.now()]);
-				const recovery = recoveryRecord("ended");
 				const settlement = await settleRefreshFailure({
 					record,
 					status: error?.status,
@@ -2956,7 +2957,7 @@ if (root) {
 					owner,
 					deviceId: session.deviceId,
 					settleClaim: settleRefreshClaim,
-					uncertainReplacement: recovery,
+					uncertainReplacement: recoveryRecord("ended"),
 				});
 				if (settlement.retainConnection) {
 					if (!settlement.settled) {
@@ -2965,7 +2966,7 @@ if (root) {
 					throw new Error(retainedRefreshMessage(error, !answered, clockWrong));
 				}
 				if (!settlement.settled) {
-					throw new Error("The uncertain refresh warning could not be saved. Close this web app without reconnecting; the original refresh journal was kept.");
+					throw new Error("WordPress refused this device, but the warning about it could not be saved. Close this web app and open it again.");
 				}
 				throw connectionEndedError(connectionEndedMessage);
 			} finally {

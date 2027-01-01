@@ -342,8 +342,9 @@ been used, still revokes the device. Every request also needs the device's
 signature, so a copied token alone cannot use this.
 
 The Android app keeps its credentials and its refresh journal when a refresh's
-outcome is unknown, and retries with the same token; only a 401/403 answer to a
-refresh erases the connection. Reusing a public key for a second live device is
+outcome is unknown, and retries with the same token; only the plugin's own
+`401 clm_mobile_auth_failed` answer to a refresh, with a right clock, erases the
+connection. Reusing a public key for a second live device is
 rejected.
 
 The web app writes its signing and encryption keys to IndexedDB, reads them
@@ -352,13 +353,15 @@ real persistence round trip in the running app, not a guarantee against later
 browser or operating-system eviction. It claims a short-lived, owner-bound
 enrollment journal before consuming a pairing code, then journals one-use
 refresh rotation before the request. Both paths use conditional IndexedDB
-updates so a losing or delayed tab cannot erase another tab's connection. When
-a refresh gets no answer, times out, gets a 5xx, or its page closes before the
-answer is saved, the web app keeps the connection and later retries with the
-same refresh token, which the recovery window above accepts because the new
-credentials were never stored or used. A refusal, a malformed or misleading
-answer, a damaged refresh journal, or a failed local save still clears only its
-owned record and requires revocation/re-pairing. These controls do not make browser storage equivalent to
+updates so a losing or delayed tab cannot erase another tab's connection. The
+web app has the same rule as Android: when a refresh gets no answer, any other
+answer than that refusal (a `401` or `403` from something in front of WordPress,
+a 5xx, an unexpected 2xx, credentials that are malformed or not new), or its
+answer cannot be saved, it stores nothing from it, keeps the connection and
+later retries with the same refresh token, which the recovery window above
+accepts because the new credentials were never stored or used. Only the
+plugin's own refusal with a right clock, or a damaged refresh journal, clears
+its owned record and requires re-pairing. These controls do not make browser storage equivalent to
 Android Keystore:
 same-origin script compromise, malicious browser extensions, device
 compromise, or browser-profile extraction remain relevant threats. The

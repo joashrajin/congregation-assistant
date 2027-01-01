@@ -1579,10 +1579,13 @@ The app coordinates both enrollment and refresh rotation across tabs. It
 claims a short-lived, owner-bound enrollment journal before consuming a
 pairing code, and writes a durable refresh journal before using the one-time
 refresh credential. Only the exact journal owner may replace or remove that
-record. If a refresh gets no answer, times out, fails on the server, or its
-page closes before the answer is saved, the app keeps the connection and tries
-again later with the same refresh credential: WordPress accepts it once more
-while the login it issued has never been used. Since plugin 0.1.330 it also
+record. If a refresh gets no answer, times out, fails on the server, is answered
+by something in front of WordPress (a `401`, a `403` or a page of its own), gets
+credentials that are malformed or not new, or its answer cannot be saved, the
+app stores nothing from it, keeps the connection and tries again at the next
+request with the same refresh credential: WordPress accepts it once more while
+the login it issued has never been used. Until then the saved copy is shown, as
+when the device is offline, or **Try again** without one. Since plugin 0.1.330 it also
 keeps the connection when WordPress refuses the refresh while the device's clock
 is wrong: WordPress refuses every request signed more than five minutes off, so
 such a refusal says nothing about the connection. The app compares the clock with
@@ -1592,10 +1595,11 @@ wrong and tries again later. An administrator's app that cannot start, for this
 or another reason, shows **Try again** and **Disconnect this device** while the
 device is connected, and the form for a code only once it is disconnected.
 
-If WordPress refuses the refresh with a clock that is right, answers with
-something malformed or misleading, or the local save is uncertain, the app
-clears only its own claim and requires an administrator to check connected
-devices before pairing again, rather than erasing another window's connection.
+Only WordPress's own refusal (`401 clm_mobile_auth_failed`) with a clock that is
+right, or a refresh journal that is damaged, ends the connection. The app then
+clears only its own claim, never another window's connection, and asks for
+**Reset** and a new code. A device that an older version left with the
+interrupted-refresh warning still shows it until **Reset**.
 
 Disconnect cleanup is also conditional on the exact device that requested it,
 so a delayed browser window cannot erase a newer pairing created in another
@@ -1945,9 +1949,9 @@ disconnect the device server-side. The app finds out at its next request:
 since plugin 0.1.222 it then erases its saved copy and closes its sections at
 once (participant and administrator), says WordPress no longer accepts the
 device, and asks for **Reset** before a new one-time code. The same happens
-after a restart. Only WordPress's own refusal of the refresh counts as this; a
-refusal from something in front of WordPress keeps the interrupted-refresh
-warning, which asks for the old device to be disconnected.
+after a restart. Only WordPress's own refusal of the refresh counts as this;
+after a refusal from something in front of WordPress the app stays connected
+and tries again.
 
 Revoke immediately when a device is lost, sold, repaired, shared, or no longer
 authorized. Clearing browser data removes the local connection but should not
