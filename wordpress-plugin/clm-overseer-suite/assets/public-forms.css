@@ -503,6 +503,11 @@ textarea:disabled {
 }
 
 @media (forced-colors: active) {
+	.clm-primary-button,
+	.clm-secondary-button {
+		border-color: ButtonBorder;
+	}
+
 	input:focus-visible,
 	textarea:focus-visible,
 	button:focus-visible,

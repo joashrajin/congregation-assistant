@@ -4,6 +4,10 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* Higher-contrast borders on warning callouts and emergency form groups in the web app (in both light and dark modes), and visible button borders on public forms in Forced Colors / High Contrast mode.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.

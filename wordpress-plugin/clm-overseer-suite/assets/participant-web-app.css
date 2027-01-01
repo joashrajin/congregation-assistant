@@ -4383,9 +4383,10 @@ html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm
 }
 
 .clm-draft-callout--warning {
-  background: color-mix(in srgb, #fe932c 14%, var(--clm-app-surface));
-  border: 1px solid color-mix(in srgb, #fe932c 40%, var(--clm-app-border));
-  border-left: 4px solid #fe932c;
+  color: var(--clm-app-warning-text);
+  background: var(--clm-app-warning-bg);
+  border: 1px solid var(--clm-app-warning-border);
+  border-left: 4px solid var(--clm-app-warning-border);
 }
 
 .clm-draft-callout--offline {
@@ -4612,7 +4613,7 @@ html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm
 }
 
 .clm-emergency-fieldset {
-  border: 1px solid rgba(15, 23, 42, 0.14);
+  border: 1px solid var(--clm-app-control-border);
   border-radius: 12px;
   padding: 0.75rem 0.9rem;
   display: grid;
