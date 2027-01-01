@@ -30,16 +30,88 @@ final class PluginTest extends TestCase {
 
 	public function test_every_wordpress_runtime_smoke_script_is_statically_checked(): void {
 		$root = dirname(__DIR__);
-		$scripts = glob($root . '/bin/wp-*.php');
+		$scripts = glob($root . '/bin/*.php');
 		self::assertIsArray($scripts);
 		self::assertNotEmpty($scripts);
 
-		$phpcs = (string) file_get_contents($root . '/phpcs.xml.dist');
-		$phpstan = (string) file_get_contents($root . '/phpstan.neon.dist');
+		$phpcsSource = (string) file_get_contents($root . '/phpcs.xml.dist');
+		$phpcsXml = simplexml_load_string($phpcsSource);
+		self::assertInstanceOf(SimpleXMLElement::class, $phpcsXml);
+
+		$phpcsFiles = array();
+		foreach ($phpcsXml->file as $fileNode) {
+			$phpcsFiles[] = trim((string) $fileNode);
+		}
+		$phpcsDirectoryIncluded = in_array('bin', $phpcsFiles, true);
+		if ($phpcsDirectoryIncluded) {
+			$phpExtensionsRestricted = false;
+			foreach ($phpcsXml->arg as $argNode) {
+				if ((string) $argNode['name'] === 'extensions' && (string) $argNode['value'] === 'php') {
+					$phpExtensionsRestricted = true;
+					break;
+				}
+			}
+			self::assertTrue($phpExtensionsRestricted, 'phpcs.xml.dist must restrict extensions to php when scanning bin/.');
+		}
+
+		$phpcsExcludes = array();
+		foreach ($phpcsXml->{'exclude-pattern'} as $excludeNode) {
+			$phpcsExcludes[] = trim((string) $excludeNode);
+		}
+
+		$phpstanSource = (string) file_get_contents($root . '/phpstan.neon.dist');
+		$phpstanPaths = array();
+		$phpstanExcludes = array();
+		$section = '';
+		foreach (preg_split('/\R/', $phpstanSource) ?: array() as $line) {
+			if (preg_match('/^  paths:\s*$/', $line) === 1) {
+				$section = 'paths';
+				continue;
+			}
+			if (preg_match('/^  excludePaths:\s*$/', $line) === 1) {
+				$section = 'excludePaths';
+				continue;
+			}
+			if (preg_match('/^  [A-Za-z0-9_]+:/', $line) === 1 || preg_match('/^[A-Za-z0-9_]+:/', $line) === 1) {
+				$section = '';
+				continue;
+			}
+			if ($section === 'paths' && preg_match('/^\s+-\s+(.+?)\s*$/', $line, $match) === 1) {
+				$phpstanPaths[] = trim($match[1], " '\"");
+			} elseif ($section === 'excludePaths' && preg_match('/^\s+-\s+(.+?)\s*$/', $line, $match) === 1) {
+				$phpstanExcludes[] = trim($match[1], " '\"");
+			}
+		}
+		$phpstanDirectoryIncluded = in_array('bin', $phpstanPaths, true);
+
 		foreach ($scripts as $script) {
 			$relative = 'bin/' . basename($script);
-			self::assertStringContainsString('<file>' . $relative . '</file>', $phpcs, $relative . ' is missing from PHPCS.');
-			self::assertStringContainsString('- ' . $relative, $phpstan, $relative . ' is missing from PHPStan.');
+			self::assertTrue(
+				$phpcsDirectoryIncluded || in_array($relative, $phpcsFiles, true),
+				$relative . ' is missing from PHPCS.'
+			);
+			self::assertTrue(
+				$phpstanDirectoryIncluded || in_array($relative, $phpstanPaths, true),
+				$relative . ' is missing from PHPStan.'
+			);
+
+			foreach ($phpcsExcludes as $pattern) {
+				$normalized = ltrim($pattern, './');
+				$excluded = $normalized === 'bin'
+					|| $normalized === $relative
+					|| str_starts_with($normalized, 'bin/')
+					|| fnmatch($normalized, $relative);
+				self::assertFalse($excluded, $relative . ' must not be excluded from PHPCS (' . $pattern . ').');
+			}
+
+			foreach ($phpstanExcludes as $pattern) {
+				$normalized = ltrim($pattern, './');
+				$excluded = $normalized === 'bin'
+					|| $normalized === $relative
+					|| str_starts_with($normalized, 'bin/')
+					|| fnmatch($normalized, $relative);
+				self::assertFalse($excluded, $relative . ' must not be excluded from PHPStan (' . $pattern . ').');
+			}
 		}
 	}
 
