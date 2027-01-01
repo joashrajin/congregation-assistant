@@ -7,6 +7,7 @@ The full release history of Congregation Assistant, newest first. The readme lis
 = 0.1.345 =
 
 * Notifications on phones no longer wait for emails. Every hour they go out first, and sending reminders for public talks stops after 20 seconds when the mail server is slow. What is left is sent an hour later.
+* The schedule and "My assignments" open faster on phones, because the server works out only the weeks the phone asks for.
 * **Families** and **Emergency** in the web app: after you choose another primary contact, the keyboard and a screen reader stay at that choice.
 * Shepherding in the web app and the **Territory Dashboard** in WordPress are easier to follow with a screen reader. "Mark done", "Edit" and "Delete" also say whose call it is.
 * **Emergency** in the web app: the contacts of a family have a button to call, as in the Android app, and "Try again" when they could not be loaded.
