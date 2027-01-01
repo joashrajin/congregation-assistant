@@ -6510,7 +6510,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun keepOnlyPinnedFiles(deviceId: String, messages: CongregationMessages) {
         val ids = messages.pinnedFiles().map { (_, file) -> file.id }.toSet()
         pinnedFileIds = ids
-        viewModelScope.launch(Dispatchers.IO) { runCatching { offlineSnapshot.keepOnlyPinnedFiles(pinnedFileIds.orEmpty()) } }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                offlineSnapshot.keepOnlyPinnedFiles(pinnedFileIds.orEmpty())
+            } catch (_: Exception) {
+                // The next answer with the notices tries again.
+            }
+        }
         ids.forEach { id -> state.noticePreviews[id]?.let { keepPinnedFile(deviceId, id, it.bytes) } }
     }
 
@@ -6519,13 +6525,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!state.storage.keepOfflineCopy) return
         val eraseCount = offlineSnapshot.eraseCount()
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
+            try {
                 fun wanted() = state.storage.keepOfflineCopy && fileId in pinnedFileIds.orEmpty()
-                if (!wanted() || state.session?.deviceId != deviceId) return@runCatching
+                if (!wanted() || state.session?.deviceId != deviceId) return@launch
                 val written = offlineSnapshot.keepPinnedFile(deviceId, fileId, bytes, ifEraseCount = eraseCount)
                 if (written && (!wanted() || api.currentSession()?.deviceId != deviceId)) {
                     offlineSnapshot.keepOnlyPinnedFiles(pinnedFileIds.orEmpty() - fileId)
                 }
+            } catch (_: Exception) {
+                // It is read from WordPress again the next time.
             }
         }
     }
@@ -13530,7 +13538,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!state.storage.keepOfflineCopy) {
             // Left by a run that ended before it was erased, or by an older version.
             viewModelScope.launch(Dispatchers.IO) {
-                runCatching { if (offlineSnapshot.sizeBytes() > 0 && !state.storage.keepOfflineCopy) offlineSnapshot.clear() }
+                try {
+                    if (offlineSnapshot.sizeBytes() > 0 && !state.storage.keepOfflineCopy) offlineSnapshot.clear()
+                } catch (_: Exception) {
+                    // The next start tries again.
+                }
             }
             return
         }

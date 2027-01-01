@@ -57,7 +57,8 @@ class RequestPermitsTest {
         runCurrent()
         assertEquals(listOf("a", "b", "e"), started)
         end("b")
-        runCatching { permits.withPermit(first = true) { error("Lost") } }
+        val lost = runCatching { permits.withPermit(first = true) { error("Lost") } }
+        assertEquals("Lost", lost.exceptionOrNull()?.message)
         end("e")
         ask("f")
         ask("g")
