@@ -802,89 +802,56 @@ describe("field-service sticky save bar, live dirty counter, and progress filter
 		expect(notice?.querySelector(".clm-field-service-refresh-notice-action")?.textContent?.trim()).toBe("Refresh list");
 	});
 
-	it("preserves or moves focus cleanly across Remind success, rate-limited, no-op, and error states", async () => {
-		// 1. Success: Remind stays permanently disabled as Reminded and moves focus to the row's ministry checkbox.
-		{
-			const { mount } = await startFieldServiceView([
-				existingReport(0, { id: null, participantId: "p-success", participant: { firstName: "Sipho", lastName: "Zulu" }, canRemind: true }),
-			]);
-			const remindBtn = mount.querySelector<HTMLButtonElement>('[data-clm-remind="p-success"]') as HTMLButtonElement;
-			const ministryCheckbox = mount.querySelector<HTMLInputElement>('input[name="r0_ministry"]') as HTMLInputElement;
-			remindBtn.focus();
-			remindBtn.click();
-			remindBtn.blur();
-			await vi.waitFor(() => expect(remindBtn.textContent?.trim()).toBe("Reminded"));
-			expect(remindBtn.disabled).toBe(true);
-			expect(document.activeElement).toBe(ministryCheckbox);
+	it("keeps the keyboard focus where the Remind button was, whatever comes of the reminder", async () => {
+		const row = (participantId: string) => existingReport(0, { id: null, participantId, participant: { firstName: "Sipho", lastName: "Zulu" }, canRemind: true });
+		const press = (mount: HTMLElement, participantId: string) => {
+			const button = mount.querySelector<HTMLButtonElement>(`[data-clm-remind="${participantId}"]`) as HTMLButtonElement;
+			button.focus();
+			button.click();
+			// A browser drops the focus of a button that is disabled while the reminder is sent.
+			button.blur();
+			return button;
+		};
+		const feedback = (mount: HTMLElement) => mount.querySelector<HTMLElement>(".clm-field-service-save-feedback") as HTMLElement;
+
+		// 1. Sent, and 2. already reminded today: the "Reminded" label that takes the button's place has the focus.
+		for (const [participantId, options] of [
+			["p-success", {}],
+			["p-rate", { remindResponse: { sent: 0, skipped: 0, rateLimited: 1, results: [] } }],
+		] as const) {
+			const { mount } = await startFieldServiceView([row(participantId)], undefined, options);
+			press(mount, participantId);
+			await vi.waitFor(() => expect(mount.querySelector(`[data-clm-reminded="${participantId}"]`)?.textContent?.trim()).toBe("Reminded"));
+			await vi.waitFor(() => expect(document.activeElement).toBe(mount.querySelector(`[data-clm-reminded="${participantId}"]`)));
+			expect(mount.querySelector(`[data-clm-remind="${participantId}"]`)).toBeNull();
 		}
 
-		// 2. Rate-limited: Remind stays permanently disabled as Reminded and moves focus to the row's ministry checkbox.
+		// 3. No app: the label that says so has the focus.
 		{
-			const { mount } = await startFieldServiceView(
-				[existingReport(0, { id: null, participantId: "p-rate", participant: { firstName: "Sipho", lastName: "Zulu" }, canRemind: true })],
-				undefined,
-				{ remindResponse: { sent: 0, skipped: 0, rateLimited: 1, results: [] } },
-			);
-			const remindBtn = mount.querySelector<HTMLButtonElement>('[data-clm-remind="p-rate"]') as HTMLButtonElement;
-			const ministryCheckbox = mount.querySelector<HTMLInputElement>('input[name="r0_ministry"]') as HTMLInputElement;
-			remindBtn.focus();
-			remindBtn.click();
-			remindBtn.blur();
-			await vi.waitFor(() => expect(remindBtn.textContent?.trim()).toBe("Reminded"));
-			expect(remindBtn.disabled).toBe(true);
-			expect(document.activeElement).toBe(ministryCheckbox);
+			const { mount } = await startFieldServiceView([row("p-noop")], undefined, { remindResponse: { sent: 0, skipped: 1, rateLimited: 0, results: [{ participantId: "p-noop", status: "no_app" }] } });
+			press(mount, "p-noop");
+			await vi.waitFor(() => expect(feedback(mount)?.textContent).toContain("does not use the app"));
+			await vi.waitFor(() => expect(document.activeElement).toBe(mount.querySelector('[data-clm-remind-status="no_app"]')));
 		}
 
-		// 3. No-op: Remind is re-enabled and focus returns to Remind.
+		// 4. Error: Remind is re-enabled and the error has the focus.
 		{
-			const { mount } = await startFieldServiceView(
-				[existingReport(0, { id: null, participantId: "p-noop", participant: { firstName: "Sipho", lastName: "Zulu" }, canRemind: true })],
-				undefined,
-				{ remindResponse: { sent: 0, skipped: 1, rateLimited: 0, results: [{ participantId: "p-noop", status: "no_app" }] } },
-			);
-			const remindBtn = mount.querySelector<HTMLButtonElement>('[data-clm-remind="p-noop"]') as HTMLButtonElement;
-			remindBtn.focus();
-			remindBtn.click();
-			remindBtn.blur();
-			await vi.waitFor(() => expect(mount.querySelector(".clm-field-service-save-feedback")?.textContent).toContain("does not use the app"));
-			expect(remindBtn.disabled).toBe(false);
-			expect(document.activeElement).toBe(remindBtn);
+			const { mount } = await startFieldServiceView([row("p-err")], undefined, { failRemind: "Could not reach reminder service." });
+			const button = press(mount, "p-err");
+			await vi.waitFor(() => expect(feedback(mount)?.textContent).toBe("Could not reach reminder service."));
+			expect(button.disabled).toBe(false);
+			expect(feedback(mount).getAttribute("role")).toBe("alert");
+			expect(document.activeElement).toBe(feedback(mount));
 		}
 
-		// 4. Error: Remind is re-enabled and error alert feedback keeps focus.
-		{
-			const { mount } = await startFieldServiceView(
-				[existingReport(0, { id: null, participantId: "p-err", participant: { firstName: "Sipho", lastName: "Zulu" }, canRemind: true })],
-				undefined,
-				{ failRemind: "Could not reach reminder service." },
-			);
-			const remindBtn = mount.querySelector<HTMLButtonElement>('[data-clm-remind="p-err"]') as HTMLButtonElement;
-			remindBtn.focus();
-			remindBtn.click();
-			remindBtn.blur();
-			await vi.waitFor(() => expect(mount.querySelector(".clm-field-service-save-feedback")?.textContent).toBe("Could not reach reminder service."));
-			const feedback = mount.querySelector<HTMLElement>(".clm-field-service-save-feedback") as HTMLElement;
-			expect(remindBtn.disabled).toBe(false);
-			expect(feedback.getAttribute("role")).toBe("alert");
-			expect(document.activeElement).toBe(feedback);
-		}
-
-		// 5. Fallback to saveFeedback when no control in the row is focusable.
-		{
-			const { mount } = await startFieldServiceView([
-				existingReport(0, { id: null, participantId: "p-fallback", participant: { firstName: "Sipho", lastName: "Zulu" }, canRemind: true }),
-			]);
-			const remindBtn = mount.querySelector<HTMLButtonElement>('[data-clm-remind="p-fallback"]') as HTMLButtonElement;
-			const rowEl = remindBtn.closest("tr") as HTMLTableRowElement;
-			for (const control of rowEl.querySelectorAll<HTMLInputElement>("input")) {
-				control.disabled = true;
-			}
-			remindBtn.focus();
-			remindBtn.click();
-			remindBtn.blur();
-			await vi.waitFor(() => expect(remindBtn.textContent?.trim()).toBe("Reminded"));
-			const feedback = mount.querySelector<HTMLElement>(".clm-field-service-save-feedback") as HTMLElement;
-			expect(document.activeElement).toBe(feedback);
+		// 5. Nothing takes the button's place: the row's first control has the focus, or the message when there is none.
+		for (const usable of [true, false]) {
+			const { mount } = await startFieldServiceView([row("p-self")], undefined, { remindResponse: { sent: 0, skipped: 1, rateLimited: 0, results: [{ participantId: "p-self", status: "self" }] } });
+			const ministry = mount.querySelector<HTMLInputElement>('input[name="r0_ministry"]') as HTMLInputElement;
+			if (!usable) for (const control of (ministry.closest("tr") as HTMLTableRowElement).querySelectorAll<HTMLInputElement>("input")) control.disabled = true;
+			press(mount, "p-self");
+			await vi.waitFor(() => expect(mount.querySelector('[data-clm-remind="p-self"]')).toBeNull());
+			await vi.waitFor(() => expect(document.activeElement).toBe(usable ? ministry : feedback(mount)));
 		}
 	});
 });
