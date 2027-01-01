@@ -1,6 +1,7 @@
 <?php
 /**
- * Shared transactional group-ownership reassignment for group combinations.
+ * Shared transactional group-ownership reassignment for group combinations and
+ * for groups that are retired or deactivated.
  *
  * @package CLM_Overseer_Suite
  */
@@ -168,6 +169,123 @@ final class Group_Combine_Reassignment {
 			'assignments' => $live_count,
 			'revisions'   => $moved_details,
 		);
+	}
+
+	/**
+	 * Give the live and saved assignments of a group that is no longer active to the groups of their people.
+	 *
+	 * Every reader and writer of a month asks for the rows of active groups only, so rows left with
+	 * the old group would be hidden and would block the whole month. Unlike a combination the rows
+	 * can go to several groups. The caller owns the transaction and has deactivated the group.
+	 *
+	 * @param int      $source_group_id      Group that is no longer active.
+	 * @param callable $group_for            The active group for one participant identifier.
+	 * @param string   $label                Lowercase domain label for error messages (e.g. 'meeting' or 'support').
+	 * @param string   $assignments_table    Unprefixed live assignments table name.
+	 * @param string   $details_table        Unprefixed revision detail table name.
+	 * @param string   $revisions_table      Unprefixed revision header table name.
+	 * @param callable $load_revision        Loads and optionally locks one revision header by ID.
+	 * @param callable $load_revision_rows   Loads and optionally locks all detail rows for one revision.
+	 * @param callable $uses_group_ownership Whether the revision's state token authenticates group ownership.
+	 * @param callable $build_state_token    Computes the state token for a revision's rows as they are given to it.
+	 * @phpstan-param callable(string): int                                            $group_for
+	 * @phpstan-param callable(string, bool): array<string,mixed>                      $load_revision
+	 * @phpstan-param callable(string, bool): list<array<string,mixed>>                $load_revision_rows
+	 * @phpstan-param callable(array<string,mixed>): bool                              $uses_group_ownership
+	 * @phpstan-param callable(array<string,mixed>, list<array<string,mixed>>): string $build_state_token
+	 * @return array{assignments:int,revisions:int} Moved live and saved detail rows.
+	 * @throws \RuntimeException When the rows cannot be moved completely.
+	 */
+	public static function reassign_to_people(
+		int $source_group_id,
+		callable $group_for,
+		string $label,
+		string $assignments_table,
+		string $details_table,
+		string $revisions_table,
+		callable $load_revision,
+		callable $load_revision_rows,
+		callable $uses_group_ownership,
+		callable $build_state_token
+	): array {
+		global $wpdb;
+		if ( ! Db::in_transaction() ) {
+			self::fail( ucfirst( $label ) . ' assignment group migration requires an active transaction.' );
+		}
+		$target_for = static function ( mixed $participant_id ) use ( $group_for, $source_group_id, $label ): int {
+			$target = $group_for( (string) $participant_id );
+			if ( 0 >= $target || $target === $source_group_id ) {
+				self::fail( ucfirst( $label ) . ' assignment group migration received invalid groups.' );
+			}
+			return $target;
+		};
+
+		$assignments = Tables::name( $assignments_table );
+		$live        = 0;
+		foreach ( self::distinct_values( $assignments, 'participant_id', $source_group_id, $label ) as $participant_id ) {
+			$live += Db::assert_write(
+				$wpdb->update(
+					$assignments,
+					array( 'group_id' => $target_for( $participant_id ) ),
+					array(
+						'group_id'       => $source_group_id,
+						'participant_id' => $participant_id,
+					)
+				),
+				ucfirst( $label ) . ' assignments could not be given to the groups of their people.'
+			);
+		}
+
+		$details = Tables::name( $details_table );
+		$saved   = 0;
+		foreach ( self::distinct_values( $details, 'revision_id', $source_group_id, $label ) as $revision_id ) {
+			$revision = $load_revision( $revision_id, true );
+			$rows     = $load_revision_rows( $revision_id, true );
+			foreach ( $rows as $index => $row ) {
+				if ( (int) ( $row['group_id'] ?? 0 ) !== $source_group_id ) {
+					continue;
+				}
+				$rows[ $index ]['group_id'] = $target_for( $row['participant_id'] ?? '' );
+				$saved                     += Db::assert_write(
+					$wpdb->update( $details, array( 'group_id' => $rows[ $index ]['group_id'] ), array( 'id' => $row['id'] ) ),
+					'Saved ' . $label . ' assignments could not be given to the groups of their people.'
+				);
+			}
+			// A version whose rows are not all there stays refused: its count is checked too when it is restored.
+			if ( $uses_group_ownership( $revision ) ) {
+				Db::assert_write(
+					$wpdb->update(
+						Tables::name( $revisions_table ),
+						array( 'state_token' => $build_state_token( $revision, $rows ) ),
+						array( 'id' => $revision_id )
+					),
+					'Saved ' . $label . ' version metadata could not be re-authenticated.'
+				);
+			}
+		}
+		return array(
+			'assignments' => $live,
+			'revisions'   => $saved,
+		);
+	}
+
+	/**
+	 * The people or the saved versions that a group still has rows for.
+	 *
+	 * @param string $table    Prefixed table name.
+	 * @param string $column   participant_id or revision_id.
+	 * @param int    $group_id Group that is no longer active.
+	 * @param string $label    Domain label for the error message.
+	 * @return list<string>
+	 */
+	private static function distinct_values( string $table, string $column, int $group_id, string $label ): array {
+		global $wpdb;
+		Db::clear_error();
+		$values = $wpdb->get_col( $wpdb->prepare( 'SELECT DISTINCT %i FROM %i WHERE group_id = %d ORDER BY %i', $column, $table, $group_id, $column ) );
+		if ( Db::has_error() || ! is_array( $values ) ) {
+			self::fail( ucfirst( $label ) . ' assignments of a group could not be read.' );
+		}
+		return array_values( array_map( static fn( mixed $value ): string => Input::id( $value, $column ), $values ) );
 	}
 
 	/**

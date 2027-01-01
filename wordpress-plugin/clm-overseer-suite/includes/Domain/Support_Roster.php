@@ -486,6 +486,33 @@ final class Support_Roster {
 	}
 
 	/**
+	 * Give the support duties of a retired or deactivated group to the groups of their people.
+	 *
+	 * @param int      $source_group_id Group that is no longer active.
+	 * @param callable $group_for       The active group for one participant identifier.
+	 * @phpstan-param callable(string): int $group_for
+	 * @return array{assignments:int,revisions:int} Moved live and saved detail rows.
+	 */
+	public static function reassign_group_ownership_to_people( int $source_group_id, callable $group_for ): array {
+		return Group_Combine_Reassignment::reassign_to_people(
+			$source_group_id,
+			$group_for,
+			'support',
+			'support_assignments',
+			'support_revision_assignments',
+			'support_revisions',
+			static fn( string $revision_id, bool $for_update ): array => self::revision_row( $revision_id, $for_update ),
+			static fn( string $revision_id, bool $for_update ): array => self::revision_assignment_rows( $revision_id, $for_update ),
+			static fn( array $revision ): bool => self::revision_uses_group_ownership( $revision ),
+			static fn( array $revision, array $rows ): string => self::assignment_state_token(
+				(string) $revision['structure_hash'],
+				array_map( static fn( array $row ): array => self::revision_assignment_state_row( $row ), $rows ),
+				true
+			)
+		);
+	}
+
+	/**
 	 * List basic-eligible support candidates for one week and role.
 	 *
 	 * This is an advisory roster projection, not a rotation-ranked offer:

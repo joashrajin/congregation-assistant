@@ -784,7 +784,7 @@ final class GroupBuilderTest extends TestCase {
 		self::assertCount(1, array_filter($this->db->auditRows, static fn (array $row): bool => 'group.builder.push' === ($row['action_name'] ?? null)));
 	}
 
-	public function test_retirement_push_moves_current_membership_and_retires_group_without_rewriting_history(): void {
+	public function test_retirement_push_moves_current_membership_and_retires_group_without_rewriting_reports(): void {
 		$this->grantManageAccess();
 		$actorId = (int) $GLOBALS['clm_test_current_user_id'];
 		$otherUserId = 999999;
@@ -799,7 +799,6 @@ final class GroupBuilderTest extends TestCase {
 		$this->db->participants['cam'] = $this->person('cam', 'Cam', 'South', 2, true);
 		$this->db->groups[1]['primary_participant_id'] = 'cam';
 		$this->db->reports['r-south'] = array('id' => 'r-south', 'participant_id' => 'cam', 'group_id' => 2);
-		$this->db->assignments['a-south'] = array('id' => 'a-south', 'participant_id' => 'cam', 'group_id' => 2);
 		$this->db->emergencyInvites['invite-south'] = array(
 			'id' => 'invite-south',
 			'family_id' => 'family-south',
@@ -853,7 +852,6 @@ final class GroupBuilderTest extends TestCase {
 		self::assertSame(2, (int) $this->db->groups[1]['display_order']);
 		self::assertSame('South', $this->db->groups[1]['label']);
 		self::assertSame(2, (int) $this->db->reports['r-south']['group_id']);
-		self::assertSame(2, (int) $this->db->assignments['a-south']['group_id']);
 		self::assertSame(1, (int) $this->db->emergencyInvites['invite-south']['disabled']);
 		self::assertNotNull($this->db->emergencyInvites['invite-south']['revoked_at']);
 		self::assertArrayNotHasKey('session-south', $this->db->publicSessions);
@@ -874,8 +872,8 @@ final class GroupBuilderTest extends TestCase {
 		self::assertArrayHasKey('group-builder-session', $GLOBALS['clm_test_sessions'][$actorId]);
 		self::assertArrayNotHasKey('other-session', $GLOBALS['clm_test_sessions'][$actorId]);
 		self::assertSame(array(), $GLOBALS['clm_test_sessions'][$otherUserId]);
+		// The parts and duties of its people do go along: GroupDeactivationSchedulesTest.
 		self::assertFalse((bool) array_filter($this->db->queries, static fn (string $query): bool => str_contains($query, 'wp_clm_field_service_reports') && str_contains($query, 'UPDATE')));
-		self::assertFalse((bool) array_filter($this->db->queries, static fn (string $query): bool => str_contains($query, 'wp_clm_assignments') && str_contains($query, 'UPDATE')));
 	}
 
 	public function test_retirement_requires_access_to_stage_and_explicit_fresh_confirmation_to_push(): void {
