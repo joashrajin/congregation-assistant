@@ -219,10 +219,14 @@ legend,
 	grid-column: 1 / -1;
 }
 
-label {
+.clm-field {
 	display: grid;
 	align-content: start;
 	gap: 6px;
+}
+
+label {
+	display: block;
 	font-weight: 650;
 }
 
@@ -299,7 +303,8 @@ input[type="checkbox"][aria-invalid="true"]:not(:focus-visible) {
 	font-weight: 600;
 }
 
-.clm-checkbox input {
+.clm-checkbox input,
+.clm-checkbox-card input {
 	flex: 0 0 auto;
 	width: 21px;
 	height: 21px;
@@ -307,10 +312,16 @@ input[type="checkbox"][aria-invalid="true"]:not(:focus-visible) {
 }
 
 .clm-checkbox-card {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
 	padding: 14px 16px;
 	border: 1px solid #c5ced7;
 	border-radius: 8px;
 	background: #f4f8fc;
+}
+
+.clm-checkbox-card input {
 	cursor: pointer;
 }
 
@@ -322,6 +333,7 @@ input[type="checkbox"][aria-invalid="true"]:not(:focus-visible) {
 .clm-checkbox-card__title {
 	font-weight: 700;
 	color: var(--clm-public-text);
+	cursor: pointer;
 }
 
 .clm-checkbox-card__hint {

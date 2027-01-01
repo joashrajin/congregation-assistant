@@ -1780,10 +1780,10 @@ test('public-forms stylesheet pins #clm-session-warning as sticky and template i
 	assert.match(template, /id="clm-emergency-contact-phone-hint"/);
 	assert.match(
 		template,
-		/<input name="emergencyContactPhone" autocomplete="off" required maxlength="40" inputmode="tel" aria-describedby="clm-emergency-contact-phone-hint">/
+		/<input id="clm-emergency-contact-phone" name="emergencyContactPhone" autocomplete="off" required maxlength="40" inputmode="tel" aria-describedby="clm-emergency-contact-phone-hint">/
 	);
-	assert.match(template, /<input name="consentName" required maxlength="120" autocomplete="name">/);
-	assert.match(template, /<input name="requesterName" required maxlength="120" autocomplete="name">/);
+	assert.match(template, /<input id="clm-consent-name" name="consentName" required maxlength="120" autocomplete="name">/);
+	assert.match(template, /<input id="clm-requester-name" name="requesterName" required maxlength="120" autocomplete="name">/);
 	assert.doesNotMatch(template, /<input[^>]*name="requesterContact"[^>]*autocomplete=/);
 	assert.match(
 		template,
@@ -2135,6 +2135,177 @@ test('session banner keeps CSS fallback when layout height is 0, tracks window r
 		assert.equal(banner.hidden, true);
 		assert.equal(rootEl.classList.contains('clm-has-session-banner'), false);
 		assert.equal(rootEl.style.getPropertyValue('--clm-session-banner-offset'), '');
+	} finally {
+		harness.cleanup();
+	}
+});
+
+test('public-form.php keeps all hints and non-checkbox controls outside labels with explicit for/id pairing', () => {
+	const template = fs.readFileSync(path.resolve(__dirname, '../templates/public-form.php'), 'utf8');
+	const html = template
+		.replace(/<\?php\s+esc_html_e\(\s*'([^']+)'[^?]*\?>/g, '$1')
+		.replace(/<\?php[\s\S]*?\?>/g, '');
+	const dom = new JSDOM(html);
+	const { document } = dom.window;
+
+	const forms = Array.from(document.querySelectorAll('form.clm-public-form'));
+	assert.equal(forms.length, 3);
+
+	const seenIds = new Set();
+	let nonCheckboxCount = 0;
+	for (const form of forms) {
+		for (const control of form.querySelectorAll('input, textarea, select')) {
+			if (control.type === 'checkbox') {
+				continue;
+			}
+			nonCheckboxCount += 1;
+			assert.equal(control.closest('label'), null, `Non-checkbox control ${control.name} must not sit inside a <label>`);
+			assert.ok(control.closest('.clm-field'), `Non-checkbox control ${control.name} must sit inside .clm-field`);
+			assert.ok(control.id, `Non-checkbox control ${control.name} must have an id`);
+			assert.equal(seenIds.has(control.id), false, `Duplicate control id: ${control.id}`);
+			seenIds.add(control.id);
+			const explicitLabel = form.querySelector(`label[for="${control.id}"]`);
+			assert.ok(explicitLabel, `Control #${control.id} must have a matching <label for="${control.id}">`);
+			assert.equal(
+				explicitLabel.querySelector('input, textarea, select'),
+				null,
+				`Explicit label for #${control.id} must not wrap a form control`
+			);
+		}
+	}
+	assert.equal(nonCheckboxCount, 39);
+
+	for (const hint of document.querySelectorAll('.clm-field-hint, #clm-same-address-hint')) {
+		assert.equal(hint.closest('label'), null, `Hint #${hint.id} must not sit inside a <label>`);
+	}
+
+	const sameAddressCheckbox = document.querySelector('#clm-same-as-current-address');
+	assert.ok(sameAddressCheckbox);
+	assert.equal(sameAddressCheckbox.getAttribute('aria-describedby'), 'clm-same-address-hint');
+	assert.equal(sameAddressCheckbox.closest('label'), null);
+	assert.equal(sameAddressCheckbox.closest('.clm-checkbox-card')?.tagName, 'DIV');
+	const sameAddressLabel = document.querySelector('label[for="clm-same-as-current-address"]');
+	assert.ok(sameAddressLabel);
+	assert.equal(sameAddressLabel.querySelector('#clm-same-address-hint'), null);
+
+	const mediaUploadRow = document.querySelector('#clm-media-upload-row');
+	assert.ok(mediaUploadRow);
+	assert.equal(mediaUploadRow.tagName, 'DIV');
+	assert.equal(mediaUploadRow.classList.contains('clm-field'), true);
+	assert.equal(mediaUploadRow.hidden, true);
+});
+
+test('field errors stay outside labels and preserve phone and address hint aria-describedby during error injection and clearing', async () => {
+	const salt = b64url(new Uint8Array(32).fill(0x7c));
+	const html = emergencyHtml()
+		.replace(
+			'<input name="contactPhone" required autocomplete="tel" inputmode="tel">',
+			'<div class="clm-field"><label for="clm-contact-phone">Contact phone<span aria-hidden="true"> *</span></label><input id="clm-contact-phone" name="contactPhone" required autocomplete="tel" inputmode="tel" aria-describedby="clm-contact-phone-hint"><span id="clm-contact-phone-hint" class="clm-field-hint">Example: +1 (555) 014-8200</span></div>'
+		)
+		.replace(
+			'<input id="clm-same-as-current-address" name="sameAsCurrentAddress" type="checkbox">\n\t\t<span id="clm-same-address-hint"></span>',
+			'<div class="clm-checkbox-card"><input id="clm-same-as-current-address" name="sameAsCurrentAddress" type="checkbox" aria-describedby="clm-same-address-hint"><div class="clm-checkbox-card__body"><label class="clm-checkbox-card__title" for="clm-same-as-current-address">Same as current address</label><span id="clm-same-address-hint" class="clm-checkbox-card__hint">Check this box to use your current address as your emergency address.</span></div></div>'
+		);
+
+	const harness = createHarness(html, async (url) => {
+		if (url.endsWith('/session')) {
+			return {
+				ok: true,
+				async json() {
+					return {
+						ok: true,
+						purpose: 'emergency',
+						csrf: 'csrf-token-a11y',
+						transportSalt: salt,
+						aad: 'clm-aad-a11y',
+						expiresIn: 900,
+						target: { label: 'Ramirez Household' },
+						consent: { text: 'Approved notice' },
+					};
+				},
+			};
+		}
+		return {
+			ok: false,
+			status: 400,
+			async json() {
+				return {
+					message: 'Please fix the highlighted fields.',
+					data: {
+						fields: {
+							sameAsCurrentAddress: 'Confirm whether your emergency address matches your current address.',
+						},
+					},
+				};
+			},
+		};
+	});
+
+	try {
+		await flush();
+		const { document, Event } = harness.window;
+		const form = document.querySelector('#clm-emergency-form');
+		const contactPhone = form.elements.namedItem('contactPhone');
+		const sameAddressBox = form.elements.namedItem('sameAsCurrentAddress');
+		const sameAddressLabel = document.querySelector('label[for="clm-same-as-current-address"]');
+		const sameAddressHint = document.querySelector('#clm-same-address-hint');
+
+		// Client validation error on contactPhone inserts outside <label> and keeps base hint in aria-describedby.
+		form.elements.namedItem('contactName').value = 'Elena Ramirez';
+		contactPhone.value = '123';
+		form.elements.namedItem('current_line1').value = '14 Oak Street';
+		form.elements.namedItem('current_city').value = 'Springfield';
+		form.elements.namedItem('current_country').value = 'Australia';
+		form.elements.namedItem('emergencyContactName').value = 'David Chen';
+		form.elements.namedItem('emergencyContactPhone').value = '+1 (555) 014-8200';
+		sameAddressBox.checked = true;
+		sameAddressBox.dispatchEvent(new Event('change'));
+		form.elements.namedItem('consentName').value = 'Elena Ramirez';
+		form.elements.namedItem('consentAccepted').checked = true;
+
+		assert.equal(sameAddressLabel.textContent, 'Same as current address');
+		assert.match(sameAddressHint.textContent, /14 Oak Street, Springfield/);
+
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		await flush();
+
+		const phoneError = document.querySelector('#clm-error-clm-emergency-form-contactPhone');
+		assert.ok(phoneError);
+		assert.equal(phoneError.closest('label'), null);
+		assert.ok(phoneError.closest('.clm-field'));
+		assert.equal(contactPhone.getAttribute('aria-invalid'), 'true');
+		assert.equal(
+			contactPhone.getAttribute('aria-describedby'),
+			'clm-error-clm-emergency-form-contactPhone clm-contact-phone-hint'
+		);
+
+		// Fixing contactPhone clears error and restores base aria-describedby.
+		contactPhone.value = '+1 (555) 014-8200';
+		contactPhone.dispatchEvent(new Event('input', { bubbles: true }));
+		assert.equal(document.querySelector('#clm-error-clm-emergency-form-contactPhone'), null);
+		assert.equal(contactPhone.getAttribute('aria-describedby'), 'clm-contact-phone-hint');
+
+		// Server error targeting sameAsCurrentAddress inserts after .clm-checkbox-card and preserves #clm-same-address-hint.
+		form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+		await flush();
+
+		const sameAddressError = document.querySelector('#clm-error-clm-emergency-form-sameAsCurrentAddress');
+		assert.ok(sameAddressError);
+		assert.equal(sameAddressError.closest('label'), null);
+		assert.equal(sameAddressError.closest('.clm-checkbox-card'), null);
+		assert.equal(sameAddressError.previousElementSibling, sameAddressBox.closest('.clm-checkbox-card'));
+		assert.equal(sameAddressBox.getAttribute('aria-invalid'), 'true');
+		assert.equal(
+			sameAddressBox.getAttribute('aria-describedby'),
+			'clm-error-clm-emergency-form-sameAsCurrentAddress clm-same-address-hint'
+		);
+
+		// Toggling sameAsCurrentAddress clears error and restores #clm-same-address-hint.
+		sameAddressBox.checked = false;
+		sameAddressBox.dispatchEvent(new Event('change', { bubbles: true }));
+		assert.equal(document.querySelector('#clm-error-clm-emergency-form-sameAsCurrentAddress'), null);
+		assert.equal(sameAddressBox.hasAttribute('aria-invalid'), false);
+		assert.equal(sameAddressBox.getAttribute('aria-describedby'), 'clm-same-address-hint');
 	} finally {
 		harness.cleanup();
 	}

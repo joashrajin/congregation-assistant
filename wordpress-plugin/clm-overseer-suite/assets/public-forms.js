@@ -519,9 +519,12 @@
 			errorEl = document.createElement("span");
 			errorEl.id = errorId;
 			errorEl.className = "clm-field-error";
-			const checkboxLabel = control.type === "checkbox" ? control.closest("label.clm-checkbox") : null;
-			if (checkboxLabel) {
-				checkboxLabel.insertAdjacentElement("afterend", errorEl);
+			const checkboxWrapper =
+				control.type === "checkbox"
+					? control.closest(".clm-checkbox-card") || control.closest("label.clm-checkbox")
+					: null;
+			if (checkboxWrapper) {
+				checkboxWrapper.insertAdjacentElement("afterend", errorEl);
 			} else {
 				control.insertAdjacentElement("afterend", errorEl);
 			}
