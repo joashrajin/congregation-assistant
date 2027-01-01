@@ -350,7 +350,7 @@ function createStatusAnnouncer(node, delayMs) {
     if (!node || node.isConnected === false) return;
     timer = setTimeout(function () {
       timer = null;
-      if (!node || node.isConnected === false) return;
+      if (!node || node.isConnected === false || node.textContent === text) return;
       node.textContent = text;
     }, wait);
   }
@@ -358,6 +358,26 @@ function createStatusAnnouncer(node, delayMs) {
     cancel: cancel,
     write: write,
     schedule: schedule,
+  };
+}
+
+/**
+ * The line a screen reader reads out after a filter changed what a list shows; nobody sees it. The
+ * same as createFilterStatusRegion in ./core, which this file cannot count on (see
+ * newerCoreFunction in admin-web-app.mjs).
+ */
+function createFilterStatus(h) {
+  const node = h.status('p', 'clm-sr-only', '');
+  const announcer = createStatusAnnouncer(node);
+  return {
+    node: node,
+    clear: function () { announcer.write(''); },
+    announceCount: function (count, one, many, none, typed) {
+      // A choice made is answered also when it shows as many as the one before it.
+      if (!typed) node.textContent = '';
+      const verb = typed ? (count === 1 ? 'matches' : 'match') : 'shown';
+      announcer.schedule(count === 0 ? none : count + ' ' + (count === 1 ? one : many) + ' ' + verb + '.');
+    },
   };
 }
 
@@ -390,11 +410,21 @@ function makeHelpers(ctx) {
   function withdrawMessage(text) {
     if (typeof external.withdrawMessage === 'function') external.withdrawMessage(text);
   }
+  // For the shell (an older one has no such thing): a section that could not load is there after Try again.
+  function sectionRetried() {
+    if (typeof external.sectionRetried === 'function') external.sectionRetried();
+  }
   function formatWordPressUtcTime(raw) {
     if (typeof external.formatWordPressUtcTime === 'function') {
       return external.formatWordPressUtcTime(raw);
     }
     return raw !== undefined && raw !== null ? String(raw) : '';
+  }
+  // Marks the field a dialog's error is about (see createValidationState in ./core). A page opened
+  // before an update has none to give: the error is said all the same.
+  function validationState(alertEl) {
+    if (typeof external.createValidationState === 'function') return external.createValidationState(alertEl);
+    return { sync: function () {}, clear: function () {} };
   }
   return {
     text: function (tag, className, text) {
@@ -403,7 +433,9 @@ function makeHelpers(ctx) {
     status: status,
     showMessage: showMessage,
     withdrawMessage: withdrawMessage,
+    sectionRetried: sectionRetried,
     formatWordPressUtcTime: formatWordPressUtcTime,
+    validationState: validationState,
   };
 }
 
@@ -484,19 +516,26 @@ function sectionShell(h, title, description) {
   body.className = 'clm-ops-body';
   wrap.appendChild(body);
   let noted = null;
+  let wasOnPage = false;
+  function showError(err) {
+    const text = errorText(err);
+    alert.hidden = false;
+    alert.textContent = '';
+    alert.appendChild(document.createTextNode(text));
+    // The line above announces it; the note by the bottom bar only shows it.
+    h.showMessage(text, 'error', { quiet: true });
+    noted = text;
+  }
   return {
     wrap: wrap,
     body: body,
-    showError: function (err) {
-      const text = errorText(err);
-      alert.hidden = false;
-      alert.textContent = '';
-      alert.appendChild(document.createTextNode(text));
-      // The line above announces it; the note by the bottom bar only shows it.
-      h.showMessage(text, 'error', { quiet: true });
-      noted = text;
+    showError: showError,
+    /** The same for a load: when the section was left meanwhile, the page shown now has nothing to do with it. */
+    showLoadError: function (err) {
+      if (!wasOnPage || wrap.isConnected) showError(err);
     },
     clearError: function () {
+      wasOnPage = wasOnPage || wrap.isConnected;
       alert.hidden = true;
       alert.textContent = '';
       // The note goes with the line it repeats, unless it says something else by now.
@@ -518,6 +557,56 @@ function loadingRow(h, message) {
   const row = h.text('p', 'clm-ops-message', message);
   if (row && typeof row.setAttribute === 'function') row.setAttribute('data-clm-loading', '');
   return row;
+}
+
+/** True while list only says that it is loading, or that it could not be: a filter has nothing to draw there. */
+function awaitsLoad(list) {
+  return typeof list.querySelector === 'function' && list.querySelector('[data-clm-loading], .clm-load-error-card') !== null;
+}
+
+/**
+ * Says in container that a load failed with err, with a Try again button that runs onRetry
+ * once per tap. Not after a 403: WordPress would refuse it again. The section's own alert,
+ * which says why, is the caller's. The focus the button takes with it when it goes is given
+ * to the section's heading, and the shell hears when the section is there after all.
+ */
+function renderOpsLoadError(h, shell, container, message, err, onRetry) {
+  const wrap = document.createElement('div');
+  wrap.className = 'clm-load-error-card clm-load-error-card--embedded';
+  wrap.appendChild(h.text('p', 'clm-ops-message', message));
+  container.replaceChildren(wrap);
+  if (err && err.status === 403) return;
+  const retryButton = document.createElement('button');
+  retryButton.type = 'button';
+  retryButton.className = 'clm-button clm-button--primary clm-load-error-retry';
+  retryButton.textContent = 'Try again';
+  retryButton.dataset.clmRetry = '1';
+  retryButton.setAttribute('aria-disabled', 'false');
+  retryButton.setAttribute('aria-busy', 'false');
+  function keepFocus() {
+    const active = document.activeElement;
+    const lost = !active || active === document.body || active === document.documentElement;
+    if (lost && !retryButton.isConnected && shell.wrap.isConnected) focusSectionHeading(shell.wrap);
+  }
+  let retrying = false;
+  retryButton.addEventListener('click', function () {
+    if (retrying || retryButton.disabled) return;
+    retrying = true;
+    retryButton.setAttribute('aria-disabled', 'true');
+    retryButton.setAttribute('aria-busy', 'true');
+    retryButton.textContent = 'Trying again\u2026';
+    const tried = Promise.resolve(onRetry());
+    keepFocus();
+    tried.catch(function () {}).then(function () {
+      retrying = false;
+      retryButton.setAttribute('aria-disabled', 'false');
+      retryButton.setAttribute('aria-busy', 'false');
+      retryButton.textContent = 'Try again';
+      keepFocus();
+      if (!awaitsLoad(container)) h.sectionRetried();
+    });
+  });
+  wrap.appendChild(retryButton);
 }
 
 /** What a list shows now, to put back after a reload that fails offline; null while it only says it is loading. */
@@ -666,6 +755,7 @@ function mountOverlayModal(overlay, focusTarget, canDismiss, onDismissed, option
       disarmConfirmInside(overlay);
       overlay.removeEventListener('clm-ops-dialog-dismiss', onDismissEvent);
       syncDialogOpen();
+      if (options && typeof options.onClose === 'function') options.onClose();
     },
   };
   if (callerPlacesFocus) mountOptions.opener = null;
@@ -2049,9 +2139,10 @@ async function renderFieldService(container, ctx, h) {
         syncDirtyState();
         return;
       }
-      list.innerHTML = '';
-      shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Reports unavailable. Refresh to try again.'));
+      shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Reports unavailable.', err, function () {
+        return load();
+      });
       return;
     }
     if (current !== loads) return;
@@ -3751,9 +3842,10 @@ async function renderDirectory(container, ctx, h) {
         return;
       }
       countAnnouncer.cancel();
-      list.innerHTML = '';
-      shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Directory unavailable. Refresh to try again.'));
+      shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Directory unavailable.', err, function () {
+        return load();
+      });
       return;
     }
     if (current !== loads) return;
@@ -3782,10 +3874,10 @@ async function renderDirectory(container, ctx, h) {
   }
 
   searchInput.addEventListener('input', function () {
-    paint({ debounceCount: true });
+    if (!awaitsLoad(list)) paint({ debounceCount: true });
   });
   groupFilter.addEventListener('change', function () {
-    paint();
+    if (!awaitsLoad(list)) paint();
   });
   if (refreshButton) {
     refreshButton.addEventListener('click', function () {
@@ -3894,8 +3986,11 @@ function openParticipantDialog(h, ctx, shell, groups, entry, onSaved) {
   // is changed only in WordPress.
   let brotherInput = null;
   let sisterInput = null;
+  let genderGroup = null;
   if (!entry) {
-    dialog.appendChild(h.text('h4', 'clm-ops-dialog-sub', 'Brother or sister'));
+    genderGroup = makeOpsFieldset(h, 'Brother or sister', {
+      legendClassName: 'clm-ops-dialog-sub',
+    });
     const choices = [
       ['M', 'Brother \u2014 can be given every kind of part'],
       ['F', 'Sister \u2014 not given parts for brothers only'],
@@ -3908,9 +4003,10 @@ function openParticipantDialog(h, ctx, shell, groups, entry, onSaved) {
       radio.value = choice[0];
       wrap.appendChild(radio);
       wrap.appendChild(h.text('span', 'clm-ops-check-label', choice[1]));
-      dialog.appendChild(wrap);
+      genderGroup.appendChild(wrap);
       return radio;
     });
+    dialog.appendChild(genderGroup);
     brotherInput = choices[0];
     sisterInput = choices[1];
   }
@@ -3942,19 +4038,19 @@ function openParticipantDialog(h, ctx, shell, groups, entry, onSaved) {
     const groupId = Number(groupSelect.value);
     const gender = brotherInput && brotherInput.checked ? 'M' : (sisterInput && sisterInput.checked ? 'F' : '');
     if (firstName === '' || firstName.length > MAX_NAME) {
-      box.showError('Enter a first name.');
+      box.showError('Enter a first name.', firstInput);
       return;
     }
     if (lastName === '' || lastName.length > MAX_NAME) {
-      box.showError('Enter a last name.');
+      box.showError('Enter a last name.', lastInput);
       return;
     }
     if (!(groupId > 0)) {
-      box.showError('Choose the publisher\u2019s group.');
+      box.showError('Choose the publisher\u2019s group.', groupSelect);
       return;
     }
     if (!entry && gender === '') {
-      box.showError('Choose brother or sister.');
+      box.showError('Choose brother or sister.', genderGroup);
       return;
     }
     if (!hasScope(ctx, SCOPE_PARTICIPANTS_WRITE)) {
@@ -4319,10 +4415,13 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
   const notesField = emergencyFieldInput(h, 'Notes (optional)', isEdit ? (existingDetail.notes || '') : '', { multiline: true, rows: 2, maxLength: EMERGENCY_FAMILY_NOTES_MAX });
   dialog.appendChild(notesField.wrap);
 
-  dialog.appendChild(h.text('h4', 'clm-ops-dialog-sub', 'Family members'));
+  const membersFieldset = makeOpsFieldset(h, 'Family members', {
+    legendClassName: 'clm-ops-dialog-sub',
+  });
   const membersWrap = document.createElement('div');
   membersWrap.appendChild(loadingRow(h, 'Loading publishers\u2026'));
-  dialog.appendChild(membersWrap);
+  membersFieldset.appendChild(membersWrap);
+  dialog.appendChild(membersFieldset);
 
   const memberState = new Map();
   // Members of this family who have left or are no longer active (current is false).
@@ -4368,13 +4467,18 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
       cb.type = 'checkbox';
       cb.checked = current.checked;
       checkWrap.appendChild(cb);
-      let labelName = String(p.lastName || '') + (p.firstName ? ', ' + String(p.firstName) : '');
+      const memberName = String(p.lastName || '') + (p.firstName ? ', ' + String(p.firstName) : '');
+      let labelName = memberName;
       if (notCurrent.has(pid)) labelName += ' (no longer current)';
       else if (p.active === false) labelName += ' (Inactive)';
       checkWrap.appendChild(h.text('span', 'clm-ops-check-label', labelName));
       row.appendChild(checkWrap);
 
-      const detailBox = document.createElement('div');
+      const detailBox = makeOpsFieldset(h, memberName.trim() || 'Member', {
+        className: 'clm-ops-member-details',
+        // His name stands right above, beside the tick box.
+        legendClassName: 'clm-sr-only',
+      });
       detailBox.hidden = !current.checked;
 
       const relField = emergencyFieldInput(h, 'Relationship', current.relationship || 'member', { maxLength: EMERGENCY_RELATIONSHIP_MAX });
@@ -4470,11 +4574,11 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
     const name = nameField.control.value.trim();
     const groupId = Number(groupSelect.value) || 0;
     if (name === '') {
-      box.showError('Enter a family name.');
+      box.showError('Enter a family name.', nameField.control);
       return;
     }
     if (!(groupId > 0)) {
-      box.showError('Choose a group.');
+      box.showError('Choose a group.', groupSelect);
       return;
     }
     const members = [];
@@ -5191,7 +5295,7 @@ async function renderFamilies(container, ctx, h) {
   const groupFilter = document.createElement('select');
   groupFilter.setAttribute('aria-label', 'Filter families by group');
   groupFilter.hidden = true;
-  groupFilter.addEventListener('change', function () { paint(); });
+  groupFilter.addEventListener('change', function () { if (!awaitsLoad(list)) paint({ announce: true }); });
   toolbar.appendChild(groupFilter);
   const addButton = document.createElement('button');
   addButton.type = 'button';
@@ -5213,6 +5317,9 @@ async function renderFamilies(container, ctx, h) {
   toolbar.appendChild(addButton);
   const emergencyLink = sectionLinkButton(ctx, 'emergency', 'Open Emergency');
   if (emergencyLink) toolbar.appendChild(emergencyLink);
+
+  const filterStatus = createFilterStatus(h);
+  shell.body.appendChild(filterStatus.node);
 
   const list = document.createElement('div');
   list.className = 'clm-ops-list';
@@ -5297,17 +5404,26 @@ async function renderFamilies(container, ctx, h) {
     return card;
   }
 
-  function paint() {
+  function paint(options) {
+    const announce = Boolean(options && options.announce);
     list.replaceChildren();
+    if (!announce) filterStatus.clear();
     const sections = familiesByGroup(data, groupFilter.hidden ? 0 : Number(groupFilter.value) || 0);
     if (sections.length === 0) {
-      list.appendChild(h.text('p', 'clm-ops-message', data.families.length === 0 ? 'No families yet.' : 'No families in this group yet.'));
+      const emptyText = data.families.length === 0 ? 'No families yet.' : 'No families in this group yet.';
+      list.appendChild(h.text('p', 'clm-ops-message', emptyText));
+      if (announce) filterStatus.announceCount(0, '', '', emptyText);
       return;
     }
+    let total = 0;
     sections.forEach(function (section) {
       list.appendChild(h.text('h3', 'clm-ops-group-heading', section.label));
-      section.families.forEach(function (family) { list.appendChild(familyCard(family)); });
+      section.families.forEach(function (family) {
+        total += 1;
+        list.appendChild(familyCard(family));
+      });
     });
+    if (announce) filterStatus.announceCount(total, 'family', 'families', '');
   }
 
   function paintGroupFilter() {
@@ -5358,9 +5474,10 @@ async function renderFamilies(container, ctx, h) {
         return;
       }
       const lost = focusedControl();
-      list.replaceChildren();
-      shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Families unavailable. Refresh to try again.'));
+      shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Families unavailable.', err, function () {
+        return load();
+      });
       focusControl(lost);
       return;
     }
@@ -5439,6 +5556,9 @@ async function renderEmergency(container, ctx, h) {
   toolbar.className = 'clm-ops-toolbar';
   shell.body.appendChild(toolbar);
 
+  const filterStatus = createFilterStatus(h);
+  shell.body.appendChild(filterStatus.node);
+
   const list = document.createElement('div');
   list.className = 'clm-ops-list';
   shell.body.appendChild(list);
@@ -5478,7 +5598,7 @@ async function renderEmergency(container, ctx, h) {
       groupSelect.value = String(state.groupId);
       groupSelect.addEventListener('change', function () {
         state.groupId = Number(groupSelect.value) || 0;
-        renderCurrentView();
+        if (!awaitsLoad(list)) renderCurrentView(true);
       });
       toolbar.appendChild(groupSelect);
     }
@@ -5488,6 +5608,8 @@ async function renderEmergency(container, ctx, h) {
     familiesTab.textContent = 'Families';
     if (state.view === 'families') familiesTab.classList.add('clm-ops-primary');
     familiesTab.addEventListener('click', function () {
+      // What went wrong with the requests is not about the families.
+      if (state.view === 'requests') shell.clearError();
       state.view = 'families';
       renderToolbar();
       renderCurrentView();
@@ -5519,11 +5641,13 @@ async function renderEmergency(container, ctx, h) {
     }
   }
 
-  function renderFamiliesList() {
+  function renderFamiliesList(announce) {
     list.replaceChildren();
     const filtered = state.groupId > 0
       ? state.families.filter(function (f) { return Number(f.groupId) === state.groupId; })
       : state.families;
+    if (announce) filterStatus.announceCount(filtered.length, 'family', 'families', 'No families are recorded for your groups yet.');
+    else filterStatus.clear();
     if (filtered.length === 0) {
       list.appendChild(h.text('p', 'clm-ops-message', 'No families are recorded for your groups yet.'));
       return;
@@ -5589,11 +5713,13 @@ async function renderEmergency(container, ctx, h) {
     });
   }
 
-  function renderRequestsList() {
+  function renderRequestsList(announce) {
     list.replaceChildren();
     const filtered = state.groupId > 0
       ? state.requests.filter(function (r) { return Number(r.groupId) === state.groupId; })
       : state.requests;
+    if (announce) filterStatus.announceCount(filtered.length, 'deletion request', 'deletion requests', 'No deletion requests recorded.');
+    else filterStatus.clear();
     if (filtered.length === 0) {
       list.appendChild(h.text('p', 'clm-ops-message', 'No deletion requests recorded.'));
       return;
@@ -5638,11 +5764,11 @@ async function renderEmergency(container, ctx, h) {
     });
   }
 
-  function renderCurrentView() {
+  function renderCurrentView(announce) {
     if (state.view === 'requests' && state.canManage) {
-      renderRequestsList();
+      renderRequestsList(announce);
     } else {
-      renderFamiliesList();
+      renderFamiliesList(announce);
     }
   }
 
@@ -5659,17 +5785,19 @@ async function renderEmergency(container, ctx, h) {
       const res = await ctx.request('GET', '/emergency-deletion-requests', {});
       if (current !== loads) return;
       state.requests = Array.isArray(res && res.requests) ? res.requests : [];
-      renderRequestsList();
+      if (state.view === 'requests') renderRequestsList();
     } catch (err) {
-      if (current !== loads) return;
+      // Also when the families were chosen meanwhile: they stay.
+      if (current !== loads || state.view !== 'requests') return;
       if (previousNodes && isOpsNetworkFailure(err)) {
         list.replaceChildren.apply(list, previousNodes);
         shell.clearError();
         return;
       }
-      list.replaceChildren();
-      shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Deletion requests unavailable. Refresh to try again.'));
+      shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Deletion requests unavailable.', err, function () {
+        return loadRequests();
+      });
     }
   }
 
@@ -5689,9 +5817,10 @@ async function renderEmergency(container, ctx, h) {
         shell.clearError();
         return;
       }
-      list.replaceChildren();
-      shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Emergency info unavailable. Refresh to try again.'));
+      shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Emergency info unavailable.', err, function () {
+        return load();
+      });
       return;
     }
     if (current !== loads) return;
@@ -5841,9 +5970,10 @@ async function renderRoster(container, ctx, h) {
         shell.clearError();
         return;
       }
-      list.innerHTML = '';
-      shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Roster unavailable. Refresh to try again.'));
+      shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Roster unavailable.', err, function () {
+        return load();
+      });
       return;
     }
     if (current !== loads) return;
@@ -5960,10 +6090,13 @@ async function renderMyAssignments(container, ctx, h) {
           'Not linked',
           'This device is not linked to an active participant. Link the account in WordPress, then pair again.'
         ));
+        list.appendChild(h.text('p', 'clm-ops-message', 'Your assignments aren\u2019t available yet. Refresh to try again.'));
       } else {
-        shell.showError(err);
+        shell.showLoadError(err);
+        renderOpsLoadError(h, shell, list, 'Your assignments aren\u2019t available yet.', err, function () {
+          return load();
+        });
       }
-      list.appendChild(h.text('p', 'clm-ops-message', 'Your assignments aren\u2019t available yet. Refresh to try again.'));
       return;
     }
     if (current !== loads) return;
@@ -6453,9 +6586,10 @@ async function renderAttendanceRecord(view, ctx, h, shell, canWrite, onSaved, re
         if (!view.hidden) shell.clearError();
         return;
       }
-      list.innerHTML = '';
-      if (!view.hidden) shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Attendance unavailable. Refresh to try again.'));
+      if (!view.hidden) shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Attendance unavailable.', err, function () {
+        return load();
+      });
       return;
     }
     if (current !== loads) return;
@@ -7433,8 +7567,9 @@ function createGraphPanel(h, shell, options) {
       }
       state.data = null;
       state.error = err;
-      body.innerHTML = '';
-      body.appendChild(h.text('p', 'clm-ops-message', options.unavailableText));
+      renderOpsLoadError(h, shell, body, options.unavailableText, err, function () {
+        return load();
+      });
       if (isOnScreen(node)) shell.showError(err);
     }).then(function () {
       if (generation !== state.generation) return;
@@ -7504,7 +7639,7 @@ function createAveragesPanel(ctx, h, shell) {
   const panel = createGraphPanel(h, shell, {
     hideInlineRefresh: hasTopbarRefresh(ctx),
     loadingText: 'Loading monthly averages…',
-    unavailableText: 'Monthly averages unavailable. Refresh to try again.',
+    unavailableText: 'Monthly averages unavailable.',
     request: function () {
       asked = wanted;
       return ctx.request('GET', '/attendance/service-year', { query: serviceYearQuery(asked) });
@@ -7549,7 +7684,7 @@ function createMeetingsPanel(ctx, h, shell) {
   const panel = createGraphPanel(h, shell, {
     hideInlineRefresh: hasTopbarRefresh(ctx),
     loadingText: 'Loading every meeting…',
-    unavailableText: 'Meeting headcounts unavailable. Refresh to try again.',
+    unavailableText: 'Meeting headcounts unavailable.',
     request: function () {
       return ctx.request('GET', '/attendance/recent', { query: {} });
     },
@@ -9018,11 +9153,12 @@ async function renderTalkDetails(container, ctx, h) {
         shell.clearError();
         return false;
       }
-      list.innerHTML = '';
       draftHost.innerHTML = '';
       draftHost.hidden = true;
-      shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Public talks unavailable. Refresh to try again.'));
+      shell.showLoadError(err);
+      renderOpsLoadError(h, shell, list, 'Public talks unavailable.', err, function () {
+        return load();
+      });
       return false;
     }
     if (generation !== loads) return false;
@@ -9167,9 +9303,12 @@ function openOpsModalShell(h, titleText, options) {
   errBox.className = 'clm-ops-error';
   errBox.setAttribute('role', 'alert');
   errBox.hidden = true;
-  function showError(msg) {
+  const validation = h.validationState(errBox);
+  overlay.addEventListener('clm-ops-dialog-dismiss', validation.clear);
+  function showError(msg, control, related) {
     errBox.textContent = msg || '';
     errBox.hidden = !msg;
+    validation.sync(msg || '', 'error', control, related);
   }
   let saving = false;
   let focusedButton = null;
@@ -9227,6 +9366,23 @@ function makeOpsField(h, labelText, control) {
   wrap.appendChild(h.text('span', 'clm-ops-field-label', labelText));
   wrap.appendChild(control);
   return wrap;
+}
+
+function makeOpsFieldset(h, legendText, options) {
+  const opts = options || {};
+  const className = opts.className || 'clm-app-fieldset';
+  const legendClassName = opts.legendClassName || '';
+  const fieldset = document.createElement('fieldset');
+  fieldset.className = className;
+  const legend = h.text('legend', legendClassName, legendText);
+  // Also set here, not only in the stylesheet: a page that was open before an
+  // update loads this module beside the stylesheet it already had, which has
+  // no rule for the group and would draw the browser's own border around it.
+  fieldset.style.cssText = 'position:relative;border:0;margin:0;padding:0;min-width:0';
+  // As the heading it replaces: bold, and as far from what follows as the rest of the dialog.
+  if (legendClassName !== 'clm-sr-only') legend.style.cssText = 'padding:0;margin:0 0 0.75rem;font:inherit;font-weight:700';
+  fieldset.appendChild(legend);
+  return fieldset;
 }
 
 /**
@@ -9523,17 +9679,17 @@ function openAwayTalkDialog(h, ctx, programme, original, todayIso, onSaved) {
   function submit() {
     box.showError('');
     if (!dateInput.value || !speakerSelect.value || !destInput.value.trim()) {
-      box.showError('Enter the date, speaker, and congregation.');
+      box.showError('Enter the date, speaker, and congregation.', !dateInput.value ? dateInput : (!speakerSelect.value ? speakerSelect : destInput));
       return;
     }
     const mode = outlineSelect.value;
     if (mode === '') {
-      box.showError('Choose an outline, a custom title, or To be announced.');
+      box.showError('Choose an outline, a custom title, or To be announced.', outlineSelect);
       return;
     }
     const isCustom = mode === AWAY_OUTLINE_CUSTOM;
     if (isCustom && !customTitleInput.value.trim()) {
-      box.showError('Enter the talk title.');
+      box.showError('Enter the talk title.', customTitleInput, [outlineSelect]);
       return;
     }
     const outlineId = isCustom || mode === AWAY_OUTLINE_LATER ? null : mode;
@@ -9931,6 +10087,7 @@ function buildProgrammeOutlinePicker(h, outlines, selected, onlyHis) {
   searchInput.type = 'search';
   searchInput.placeholder = 'Search outlines';
   const searchField = makeOpsField(h, 'Filter outlines', searchInput);
+  const filterStatus = createFilterStatus(h);
   const listBox = document.createElement('div');
   listBox.className = 'clm-talk-outline-list';
   const rows = [];
@@ -9957,11 +10114,21 @@ function buildProgrammeOutlinePicker(h, outlines, selected, onlyHis) {
   }
   searchInput.addEventListener('input', function () {
     const q = searchInput.value.trim().toLowerCase();
+    let visibleCount = 0;
     rows.forEach(function (item) {
-      item.row.hidden = q !== '' && item.text.indexOf(q) === -1;
+      const hide = q !== '' && item.text.indexOf(q) === -1;
+      item.row.hidden = hide;
+      if (!hide) visibleCount += 1;
     });
+    filterStatus.announceCount(visibleCount, 'outline', 'outlines', 'No outlines match.', q !== '');
   });
-  return { searchField: searchField, searchInput: searchInput, listBox: listBox };
+  return {
+    searchField: searchField,
+    searchInput: searchInput,
+    listBox: listBox,
+    statusNode: filterStatus.node,
+    clearStatus: filterStatus.clear,
+  };
 }
 
 /**
@@ -10012,11 +10179,14 @@ function openLocalSpeakerDialog(h, ctx, programme, speaker, onSaved) {
   }
 
   box.dialog.appendChild(picker.searchField);
+  box.dialog.appendChild(picker.statusNode);
   box.dialog.appendChild(picker.listBox);
   box.dialog.appendChild(box.errBox);
   box.dialog.appendChild(saveBtn);
   box.dialog.appendChild(closeBtn);
-  closeModal = mountOverlayModal(box.overlay, picker.searchInput, function () { return !box.isSaving(); });
+  closeModal = mountOverlayModal(box.overlay, picker.searchInput, function () { return !box.isSaving(); }, null, {
+    onClose: picker.clearStatus,
+  });
 }
 
 function openVisitingSpeakerDialog(h, ctx, programme, original, onSaved) {
@@ -10091,11 +10261,14 @@ function openVisitingSpeakerDialog(h, ctx, programme, original, onSaved) {
     box.dialog.appendChild(activeWrap);
   }
   box.dialog.appendChild(picker.searchField);
+  box.dialog.appendChild(picker.statusNode);
   box.dialog.appendChild(picker.listBox);
   box.dialog.appendChild(box.errBox);
   box.dialog.appendChild(saveBtn);
   box.dialog.appendChild(closeBtn);
-  closeModal = mountOverlayModal(box.overlay, nameInput, function () { return !box.isSaving(); });
+  closeModal = mountOverlayModal(box.overlay, nameInput, function () { return !box.isSaving(); }, null, {
+    onClose: picker.clearStatus,
+  });
 }
 
 /** What auto-fill chooses waits until it is published, also in a month that is published. */
@@ -10162,15 +10335,15 @@ function openAutofillDialog(h, ctx, todayIso, waits, onApplied) {
     const weeks = Number(weeksInput.value);
     const repeatWeeks = Number(repeatInput.value);
     if (!fromInput.value || fromInput.value < todayIso) {
-      box.showError('Auto-fill starts today or later.');
+      box.showError('Auto-fill starts today or later.', fromInput);
       return;
     }
     if (!Number.isInteger(weeks) || weeks < 1 || weeks > 26) {
-      box.showError('Choose between 1 and 26 weeks.');
+      box.showError('Choose between 1 and 26 weeks.', weeksInput);
       return;
     }
     if (!Number.isInteger(repeatWeeks) || repeatWeeks < 4 || repeatWeeks > 104) {
-      box.showError('Repeat gap must be between 4 and 104 weeks.');
+      box.showError('Repeat gap must be between 4 and 104 weeks.', repeatInput);
       return;
     }
     previewBtn.disabled = true;
@@ -10342,7 +10515,7 @@ function openTalkImportDialog(h, ctx, onImported) {
   previewBtn.addEventListener('click', async function () {
     box.showError('');
     if (!csvInput.value.trim()) {
-      box.showError('Paste CSV rows to preview.');
+      box.showError('Paste CSV rows to preview.', csvInput);
       return;
     }
     checked = null;
@@ -12184,11 +12357,11 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
     box.showError('');
     const date = dateInput.value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      box.showError(programme.isLivestream() ? 'Choose the branch programme\u2019s date.' : 'Choose the talk\u2019s date.');
+      box.showError(programme.isLivestream() ? 'Choose the branch programme\u2019s date.' : 'Choose the talk\u2019s date.', dateInput);
       return;
     }
     if (date < today) {
-      box.showError('Choose today or a later date.');
+      box.showError('Choose today or a later date.', dateInput);
       return;
     }
     if (programme.isLivestream()) {
@@ -12211,7 +12384,7 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
     const chairmanId = chairmanSelect.value || null;
     const readerId = readerSelect.value || null;
     if (!visiting.input.checked && !speakerId) {
-      box.showError('Choose the local speaker, or turn on Visiting speaker.');
+      box.showError('Choose the local speaker, or turn on Visiting speaker.', speakerSelect, [visiting.input]);
       return;
     }
     const people = [speakerId, chairmanId, readerId].filter(function (id) { return !!id; });

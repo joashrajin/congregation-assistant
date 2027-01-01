@@ -796,7 +796,7 @@ test('Admin Shepherding: Coordinator sees Calls + Group visits, Service Overseer
 	assert.equal(soCalls.some((c) => c.route.startsWith('shepherding-calls')), false);
 });
 
-test('Admin Connect creates a link, clears secret on tab change, and enforces 2-step typed-name revoke without calling /devices', async (t) => {
+test('Admin Connect creates a link, clears secret on tab change, and enforces 2-step typed-name revoke alongside /devices', async (t) => {
 	const calls = [];
 	const liveLinks = structuredClone(connectFixture.overview);
 	const harness = await mountOpsShell(t, {
@@ -822,7 +822,7 @@ test('Admin Connect creates a link, clears secret on tab change, and enforces 2-
 
 	await harness.shell.showTab('connect');
 	await waitFor(() => harness.content.textContent.includes('Jordan Ellis'), 'connect links loaded');
-	assert.equal(calls.some((c) => c.route === 'devices'), false);
+	assert.equal(calls.some((c) => c.route === 'devices' && c.method === 'GET'), true);
 
 	// Create link.
 	harness.button('Create a link').click();

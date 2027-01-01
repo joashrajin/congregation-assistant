@@ -663,7 +663,7 @@ describe('Who offered hospitality', () => {
 		const offer = () => [...container.querySelectorAll('button')].find((button) => ['Provide hospitality', 'Confirm offer'].includes(button.textContent));
 		offer().click();
 		offer().click();
-		await vi.waitFor(() => expect(texts(container)).toContain('Public talks unavailable. Refresh to try again.'));
+		await vi.waitFor(() => expect(texts(container)).toContain('Public talks unavailable.'));
 		await vi.waitFor(() => expect(loads).toBe(2));
 		// Give the refusal's handler its turn: it must not replace the load's own error.
 		await new Promise((done) => setTimeout(done, 0));

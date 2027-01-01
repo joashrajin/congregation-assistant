@@ -631,9 +631,15 @@ The ten most recent releases are listed here. The full release history is in `ch
 * Shepherding in the web app and the **Territory Dashboard** in WordPress are easier to follow with a screen reader. "Mark done", "Edit" and "Delete" also say whose call it is.
 * **Emergency** in the web app: the contacts of a family have a button to call, as in the Android app, and "Try again" when they could not be loaded.
 * **Attendance** and **Hall cleaning** in WordPress warn you before you leave with something not saved. While they save, the page waits, so nothing typed in between gets lost. "Download S-88" asks first when there are counts that are not saved.
-* The iPhone and iPad web app stays connected when something between the phone and the site gives a wrong answer, such as the sign-in page of a guest Wi-Fi.
+* The iPhone and iPad web app stays connected and shows its saved copy when a firewall, or the hosting in front of the site, answers instead of WordPress.
+* When something is missing or wrong in a form of the web app, the field to correct is marked, and a screen reader says what is wrong. It also says which question a group of choices belongs to.
+* **Connect phones** in the web app for administrators now lists the connected phones and web apps your account looks after, and you can disconnect one there, as in the Android app.
+* A screen reader says how many results a search or a filter shows, once, when you stop typing.
 * The iPhone and iPad web app follows the text size that is set in the browser.
+* When a page of the web app for administrators cannot be loaded, it says why and offers "Try again", which loads only that page.
+* In the web app, the windows of **Hall cleaning** and **Territories** stay open with what you typed until WordPress has saved it. If that fails, the window says why.
 * In the web app, approving a territory request for the service group works again. Dates in the territory windows are chosen from a calendar, and the circuit overseer's name is only asked for when it is needed.
+* **Reports & Analysis** in WordPress: **Statistics** is a tab of its own for the Coordinator, the Secretary and the Service Overseer. Each page of the congregation records has its own address, so Back, Forward and a bookmark open the right page.
 * The points on a territory map in WordPress can be used with a screen reader.
 * Whoever uses the keyboard in WordPress, or in the window to swap an assignment, always sees the field they are in: the bar at the top no longer covers it.
 * On the public forms a screen reader reads the name of a field, the hint and the error separately, and each message once. The star for "required" stands beside the name. A file that is too large is shown at the field of the file.

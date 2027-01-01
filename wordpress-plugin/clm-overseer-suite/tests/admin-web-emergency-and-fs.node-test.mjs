@@ -267,9 +267,29 @@ test('Emergency dialogs follow the contract fixture: limits, date-only invite ex
 	assert.equal(fieldControl(addDialog, 'Family name').maxLength, fx.limits.familyNameMax);
 	assert.equal(fieldControl(addDialog, 'Notes').maxLength, fx.limits.familyNotesMax);
 	const memberCb = addDialog.querySelector('.clm-ops-check input[type="checkbox"]');
+	const membersFieldset = memberCb.closest('fieldset');
+	assert.ok(membersFieldset, 'family member checkboxes sit inside a fieldset');
+	assert.equal(membersFieldset.className, 'clm-app-fieldset');
+	assert.equal(membersFieldset.firstElementChild?.tagName, 'LEGEND');
+	assert.equal(membersFieldset.firstElementChild?.className, 'clm-ops-dialog-sub');
+	assert.equal(membersFieldset.firstElementChild?.textContent, 'Family members');
+	assert.match(membersFieldset.style.minWidth, /^0(px)?$/);
+	assert.equal([...addDialog.querySelectorAll('h4')].some((h4) => h4.textContent === 'Family members'), false);
+
 	memberCb.checked = true;
 	change(memberCb);
-	assert.equal(fieldControl(addDialog, 'Relationship').maxLength, fx.limits.relationshipMax);
+	const relationshipInput = fieldControl(addDialog, 'Relationship');
+	assert.equal(relationshipInput.maxLength, fx.limits.relationshipMax);
+	const memberDetailFieldset = relationshipInput.closest('fieldset');
+	assert.ok(memberDetailFieldset && memberDetailFieldset !== membersFieldset, 'expanded member controls sit in their own fieldset');
+	assert.equal(memberDetailFieldset.className, 'clm-ops-member-details');
+	assert.equal(memberDetailFieldset.firstElementChild?.tagName, 'LEGEND');
+	assert.equal(memberDetailFieldset.firstElementChild?.className, 'clm-sr-only', 'the name above it is not shown twice');
+	assert.ok(memberDetailFieldset.firstElementChild.textContent.trim().length > 0, 'member detail legend names the member');
+	assert.ok(memberCb.closest('label').textContent.includes(memberDetailFieldset.firstElementChild.textContent.trim()));
+	const detailCheckLabels = [...memberDetailFieldset.querySelectorAll('label.clm-ops-check')].map((l) => l.textContent.trim());
+	assert.deepEqual(detailCheckLabels, ['Primary contact', 'Can send reports']);
+	assert.match(memberDetailFieldset.style.minWidth, /^0(px)?$/);
 	click(button(addDialog, 'Cancel'));
 	await flush();
 

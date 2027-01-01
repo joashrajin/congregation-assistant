@@ -279,9 +279,9 @@ export function clockDisagreesWithSite(dateHeader, moments) {
  * Matches Android (`MobileApiClient.kt`): only WordPress's own `401`
  * `clm_mobile_auth_failed` answer with a matching clock ends the connection.
  * Every other failure keeps the saved credentials and clears the refresh
- * journal for retry — including unanswered requests, 5xx errors, rate limits,
- * proxy or firewall 401/403/408/429 answers, captive-portal or unexpected 2xx
- * answers, answered parse errors, and clock-skew `401 clm_mobile_auth_failed`
+ * journal for retry: no answer, a 5xx, a rate limit, a 401, 403 or other answer
+ * from something in front of WordPress, an unexpected or malformed 2xx, prior
+ * credentials given back, and a refusal while this device's clock is wrong
  * (`clockWrong`, see `clockDisagreesWithSite`). WordPress may have rotated on
  * an uncertain answer, but this copy never stored the new credentials, so they
  * were never used, and WordPress accepts the previous refresh credential once
@@ -1535,6 +1535,7 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 	let busy = false;
 	let generation = 0;
 	let buttons = [];
+	const filterStatus = createFilterStatusRegion(doc);
 
 	const what = (shift) => `${shift.locationName}, ${overviewSiteDate(shift.date)}, ${witnessingTimesText(shift)}`;
 
@@ -1579,7 +1580,7 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 	}
 
 	/** Draws what is known. focusKey: the shift whose button takes the focus, as the pressed one is drawn anew. */
-	function draw(focusKey = null) {
+	function draw(focusKey = null, { announce = false } = {}) {
 		if (bundle === null) return;
 		buttons = [];
 		const bar = overviewNode(doc, "div", "clm-ops-segmented clm-ops-segmented--fit");
@@ -1593,7 +1594,7 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 			choice.addEventListener("click", () => {
 				if (id === filter || busy) return;
 				filter = id;
-				draw(id);
+				draw(id, { announce: true });
 			});
 			buttons.push(choice);
 			bar.append(choice);
@@ -1608,14 +1609,17 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 			}
 			nodes.push(shiftCard(shift));
 		}
+		const emptyText = {
+			all: "There are no shifts in the next four weeks.",
+			free: "There is no shift with a free place you can book.",
+			mine: "You have not booked a shift.",
+		}[filter];
 		if (shown.length === 0) {
-			nodes.push(overviewNode(doc, "p", "clm-empty-state", {
-				all: "There are no shifts in the next four weeks.",
-				free: "There is no shift with a free place you can book.",
-				mine: "You have not booked a shift.",
-			}[filter]));
+			nodes.push(overviewNode(doc, "p", "clm-empty-state", emptyText));
 		}
-		container.replaceChildren(...nodes);
+		filterStatus.replaceContent(container, ...nodes);
+		if (announce) filterStatus.announceCount(shown.length, "shift", "shifts", emptyText);
+		else filterStatus.clear();
 		if (focusKey === null) return;
 		const same = buttons.find((control) => control.dataset.clmPwShift === focusKey || control.dataset.clmPwFilter === focusKey);
 		(same || buttons.find((control) => control.dataset.clmPwFilter === filter))?.focus?.({ preventScroll: true });
@@ -1725,6 +1729,7 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 		bundle = null;
 		filter = "all";
 		buttons = [];
+		filterStatus.clear();
 		container.replaceChildren();
 	}
 
@@ -3484,10 +3489,11 @@ function noticeProposalForm(doc, { values, groups, keepsEnd, textOptional, takes
 		values: now,
 		sent,
 		payload() {
-			if (length(title.value) < 1) throw new Error("Write a title first.");
-			if (length(body.value) < 1 && !textMayBeEmpty) throw new Error(takesFiles ? "Write the text, or add a document or picture." : "Write the text first.");
-			if (length(body.value) > MESSAGE_BODY_LIMIT) throw new Error(`The text can be up to ${limit} characters.`);
-			if (audience.value === "group" && group.value === "") throw new Error("There is no active group to choose.");
+			const invalid = (text, control) => Object.assign(new Error(text), { control });
+			if (length(title.value) < 1) throw invalid("Write a title first.", title);
+			if (length(body.value) < 1 && !textMayBeEmpty) throw invalid(takesFiles ? "Write the text, or add a document or picture." : "Write the text first.", body);
+			if (length(body.value) > MESSAGE_BODY_LIMIT) throw invalid(`The text can be up to ${limit} characters.`, body);
+			if (audience.value === "group" && group.value === "") throw invalid("There is no active group to choose.", group);
 			return sent();
 		},
 	});
@@ -4319,7 +4325,7 @@ export function createNoticeProposalsView({
 		try {
 			payload = draft.form.payload();
 		} catch (error) {
-			dialog.say(error.message, "error");
+			dialog.say(error.message, "error", error.control ?? null);
 			return;
 		}
 		if (!drafts.includes(draft)) drafts.push(draft);
@@ -9847,43 +9853,43 @@ export function filterShepherdingCalls(calls, today, filter = "upcoming") {
 export function buildShepherdingCallSavePayload(draft, original = null, bundle = null) {
 	const isTbd = Boolean(draft.dateTbd) || draft.visitDate === null;
 	const visitDate = isTbd ? null : draft.visitDate;
-	if (!isTbd && !isValidIsoDate(visitDate)) return { error: "Choose the date of the visit or tick Date TBD.", payload: null };
+	if (!isTbd && !isValidIsoDate(visitDate)) return { error: "Choose the date of the visit or tick Date TBD.", field: "visitDate", payload: null };
 	const origDate = original ? (original.visitDate ?? null) : undefined;
 	const dateChanged = !original || visitDate !== origDate;
 	if (!isTbd && dateChanged && bundle && (visitDate < bundle.from || visitDate > bundle.to)) {
-		return { error: "Choose a visit date between a year ago and 180 days ahead.", payload: null };
+		return { error: "Choose a visit date between a year ago and 180 days ahead.", field: "visitDate", payload: null };
 	}
 	const rawHouseholds = Array.isArray(draft.householdIds) && draft.householdIds.length > 0
 		? draft.householdIds
 		: (draft.householdParticipantId ? [draft.householdParticipantId] : []);
 	const householdIds = [...new Set(rawHouseholds.filter(Boolean))];
-	if (householdIds.length === 0) return { error: "Choose at least one publisher or family to visit.", payload: null };
+	if (householdIds.length === 0) return { error: "Choose at least one publisher or family to visit.", field: "householdIds", payload: null };
 	if (householdIds.length > SHEPHERDING_MAX_HOUSEHOLDS) {
-		return { error: `Choose up to ${SHEPHERDING_MAX_HOUSEHOLDS} publishers.`, payload: null };
+		return { error: `Choose up to ${SHEPHERDING_MAX_HOUSEHOLDS} publishers.`, field: "householdIds", payload: null };
 	}
 	const visitorIds = [...new Set((draft.visitorIds || []).filter(Boolean))];
 	const origVisitorSet = new Set((original?.visitors || []).map((v) => v.participantId));
 	const visitorListChanged = !original || visitorIds.length !== origVisitorSet.size || visitorIds.some((id) => !origVisitorSet.has(id));
 	// As WordPress counts them: only when the list itself changes, so a call saved before two
 	// were required (one to six brothers) can still be moved to another date or to Date TBD.
-	if (visitorListChanged && visitorIds.length !== SHEPHERDING_VISITORS) return { error: "Choose two visiting brothers.", payload: null };
+	if (visitorListChanged && visitorIds.length !== SHEPHERDING_VISITORS) return { error: "Choose two visiting brothers.", field: "visitorIds", payload: null };
 	if (householdIds.some((id) => visitorIds.includes(id))) {
-		return { error: "A publisher being visited can’t also be one of the brothers going.", payload: null };
+		return { error: "A publisher being visited can’t also be one of the brothers going.", field: "visitorIds", related: ["householdIds"], payload: null };
 	}
 	const appointments = new Map();
 	for (const v of original?.visitors || []) appointments.set(v.participantId, v.appointment);
 	for (const v of bundle?.visitors || []) appointments.set(v.id, v.appointment);
 	// The elder rule, as WordPress checks it: when the visitors or the date change (to TBD too).
 	if ((visitorListChanged || dateChanged) && !visitorIds.some((id) => appointments.get(id) === "elder")) {
-		return { error: "At least one visiting brother must be an elder.", payload: null };
+		return { error: "At least one visiting brother must be an elder.", field: "visitorIds", payload: null };
 	}
 	const notes = (draft.notes || "").trim();
 	if (charLength(notes) > SHEPHERDING_MAX_NOTES_CHARS) {
-		return { error: `The notes can be up to ${SHEPHERDING_MAX_NOTES_CHARS} characters.`, payload: null };
+		return { error: `The notes can be up to ${SHEPHERDING_MAX_NOTES_CHARS} characters.`, field: "notes", payload: null };
 	}
 	const status = SHEPHERDING_STATUSES.includes(draft.status) ? draft.status : "planned";
 	if (visitDate === null && !shepherdingStatusAllowsTbd(status)) {
-		return { error: SHEPHERDING_DATE_REQUIRED_MESSAGE, payload: null };
+		return { error: SHEPHERDING_DATE_REQUIRED_MESSAGE, field: "visitDate", related: ["status"], payload: null };
 	}
 	if (!original) {
 		return {
@@ -10366,6 +10372,87 @@ export function revokeNameMatches(typed, expected) {
 	return target !== "" && comparableRevokeName(typed) === target;
 }
 
+const APP_CONNECTIONS_CONTRACT_VERSION = 1;
+const MAX_APP_CONNECTIONS = 500;
+const APP_CONNECTION_STATUSES = new Set(["connected", "inactive", "expired", "revoked"]);
+const APP_CONNECTION_DEVICE_NAME_LIMIT = 120;
+const APP_CONNECTION_ACCOUNT_NAME_LIMIT = 250;
+
+function parseAppConnection(raw) {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+	const id = boundedCleanSingleLine(raw.id, "device id", 128);
+	if (!ID_PATTERN.test(id)) return null;
+	if (raw.mode !== "admin" && raw.mode !== "participant") return null;
+	const platform = boundedCleanSingleLine(raw.platform, "device platform", 32);
+	const deviceName = boundedCleanSingleLine(raw.deviceName, "device name", APP_CONNECTION_DEVICE_NAME_LIMIT, true);
+	const participantName = cleanOptionalSingleLine(raw.participantName, "participant name", PERSON_NAME_LIMIT);
+	const ownerName = cleanOptionalSingleLine(raw.ownerName, "owner name", APP_CONNECTION_ACCOUNT_NAME_LIMIT);
+	const pairedByName = cleanOptionalSingleLine(raw.pairedByName, "paired by name", APP_CONNECTION_ACCOUNT_NAME_LIMIT);
+	let lastSeenAt = null;
+	if (raw.lastSeenAt !== null && raw.lastSeenAt !== undefined) {
+		if (typeof raw.lastSeenAt !== "string" || !CREDENTIAL_TIME_PATTERN.test(raw.lastSeenAt)) return null;
+		lastSeenAt = raw.lastSeenAt;
+	}
+	if (typeof raw.connectionStatus !== "string" || !APP_CONNECTION_STATUSES.has(raw.connectionStatus)) return null;
+	if (typeof raw.thisDevice !== "boolean") return null;
+	return Object.freeze({
+		id,
+		mode: raw.mode,
+		platform,
+		deviceName,
+		participantName,
+		ownerName,
+		pairedByName,
+		lastSeenAt,
+		connectionStatus: raw.connectionStatus,
+		thisDevice: raw.thisDevice,
+	});
+}
+
+/**
+ * Parse GET /clm-mobile/v1/devices and POST /clm-mobile/v1/devices/{id}/revoke
+ * responses matching contracts/fixtures/mobile-app-connections-v1.json.
+ */
+export function parseAppConnections(raw) {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+		throw new Error("Invalid connected devices response.");
+	}
+	if (raw.contractVersion !== APP_CONNECTIONS_CONTRACT_VERSION) {
+		throw new Error("Unsupported connected devices contract.");
+	}
+	if (!Array.isArray(raw.devices)) {
+		throw new Error("Missing connected devices list.");
+	}
+	if (raw.devices.length > MAX_APP_CONNECTIONS) {
+		throw new Error("Too many connected devices.");
+	}
+	const devices = [];
+	const seenIds = new Set();
+	let thisDeviceCount = 0;
+	for (const entry of raw.devices) {
+		let parsed = null;
+		try {
+			parsed = parseAppConnection(entry);
+		} catch {
+			parsed = null;
+		}
+		if (!parsed) continue;
+		if (seenIds.has(parsed.id)) {
+			throw new Error("Duplicate connected device.");
+		}
+		seenIds.add(parsed.id);
+		if (parsed.thisDevice) thisDeviceCount += 1;
+		devices.push(parsed);
+	}
+	if (thisDeviceCount > 1) {
+		throw new Error("More than one connected device is marked as this device.");
+	}
+	return Object.freeze({
+		contractVersion: APP_CONNECTIONS_CONTRACT_VERSION,
+		devices: Object.freeze(devices),
+	});
+}
+
 /* ------------------------------------------------------------------ */
 /* PR 3 Parity Helpers (Self Emergency Info, Admin Self Reports,      */
 /* Public Talks Programme & Autofill) — since plugin 0.1.229.         */
@@ -10550,10 +10637,15 @@ export function buildSelfEmergencyInfoPayload(draft, original = null) {
 		["emergencyContactName"], ["emergencyContactRelationship"], ["emergencyContactPhone"], ["emergencyContactEmail"],
 		["emergencyAddress", "Emergency contact address"], ["additionalNotes"],
 	]) {
-		const problem = place
-			? SELF_EMERGENCY_ADDRESS_FIELDS.map((rule) => selfEmergencyFieldProblem(draft[key]?.[rule.key], rule, place)).find(Boolean)
-			: selfEmergencyFieldProblem(draft[key], SELF_EMERGENCY_FIELDS[key]);
-		if (problem) return { error: problem, payload: null };
+		if (place) {
+			for (const rule of SELF_EMERGENCY_ADDRESS_FIELDS) {
+				const problem = selfEmergencyFieldProblem(draft[key]?.[rule.key], rule, place);
+				if (problem) return { error: problem, field: `${key}.${rule.key}`, payload: null };
+			}
+		} else {
+			const problem = selfEmergencyFieldProblem(draft[key], SELF_EMERGENCY_FIELDS[key]);
+			if (problem) return { error: problem, field: key, payload: null };
+		}
 	}
 	const contactName = String(draft.contactName || "").trim();
 	const contactPhone = String(draft.contactPhone || "").trim();
@@ -12057,6 +12149,41 @@ export function shepherdingVisitorText(name, appointment, eligible) {
 }
 
 /**
+ * Builds a native `<fieldset>` with a `<legend>` as its first child, optionally
+ * applying inline reset styles so pre-update cached stylesheets do not draw
+ * browser default borders or overflow narrow mobile viewports.
+ *
+ * @param {Document} doc The page document.
+ * @param {string} legendText Group label text for the `<legend>`.
+ * @param {object} [options]
+ * @param {string} [options.className] Class name for the `<fieldset>` (defaults to `"clm-app-fieldset"`).
+ * @param {string} [options.legendClassName] Optional class name for the `<legend>`.
+ * @param {boolean} [options.inlineReset] Apply inline fieldset/legend style resets for cached stylesheets.
+ * @returns {HTMLFieldSetElement}
+ */
+export function formFieldset(
+	doc,
+	legendText,
+	{
+		className = "clm-app-fieldset",
+		legendClassName = "",
+		inlineReset = false,
+	} = {}
+) {
+	const fieldset = overviewNode(doc, "fieldset", className);
+	const legend = overviewNode(doc, "legend", legendClassName, legendText);
+	if (inlineReset) {
+		// Also set here, not only in the stylesheet: a page that was open before an
+		// update loads the shell new beside the stylesheet it already had, which has
+		// no rule for the group and would draw the browser's own border around it.
+		fieldset.style.cssText = "border:0;margin:0;padding:0;min-width:0";
+		legend.style.cssText = "padding:0;margin:0 0 0.35rem;font:inherit";
+	}
+	fieldset.append(legend);
+	return fieldset;
+}
+
+/**
  * Builds the shepherding household search and tri-state family group tree fieldset.
  *
  * @param {Document} doc The page document.
@@ -12076,21 +12203,13 @@ export function shepherdingHouseholdPicker(
 		inlineReset = false,
 	} = {}
 ) {
-	const householdField = overviewNode(doc, "fieldset", "clm-app-fieldset");
-	const householdLegend = overviewNode(doc, "legend", "", "Publishers / families visited (sorted by surname)");
-	if (inlineReset) {
-		// Also set here, not only in the stylesheet: a page that was open before an
-		// update loads the shell new beside the stylesheet it already had, which has
-		// no rule for the group and would draw the browser's own border around it.
-		householdField.style.cssText = "border:0;margin:0;padding:0;min-width:0";
-		householdLegend.style.cssText = "padding:0;margin:0 0 0.35rem;font:inherit";
-	}
-	householdField.append(householdLegend);
+	const householdField = formFieldset(doc, "Publishers / families visited (sorted by surname)", { inlineReset });
 
 	const householdSearch = doc.createElement("input");
 	householdSearch.type = "search";
 	householdSearch.placeholder = "Type a name or family";
 	householdSearch.autocomplete = "off";
+	const filterStatus = createFilterStatusRegion(doc);
 	const householdList = overviewNode(doc, "div", "clm-household-list");
 	const memberItems = [];
 	const groupItems = [];
@@ -12131,7 +12250,7 @@ export function shepherdingHouseholdPicker(
 		groupItems.push({ groupCb, labelKey: normSearch(section.label), members, wrap });
 	}
 
-	const syncHouseholds = () => {
+	const syncHouseholds = (announce = false) => {
 		const q = normSearch(householdSearch.value);
 		for (const item of memberItems) {
 			item.row.hidden = Boolean(q) && !item.cb.checked && !item.key.includes(q);
@@ -12145,19 +12264,26 @@ export function shepherdingHouseholdPicker(
 			group.groupCb.checked = count === group.members.length;
 			group.groupCb.indeterminate = count > 0 && count < group.members.length;
 		}
+		if (announce) {
+			// One ticked stays in sight without matching, and is not a result.
+			const inFamily = new Set(groupItems.filter((group) => group.labelKey.includes(q)).flatMap((group) => group.members));
+			const found = memberItems.filter((item) => item.key.includes(q) || inFamily.has(item)).length;
+			filterStatus.announceCount(found, "publisher", "publishers", "No publishers or families match.", q !== "");
+		}
 		onChange(memberItems.filter((m) => m.cb.checked).map((m) => m.entry.id));
 	};
 
-	householdSearch.addEventListener("input", syncHouseholds);
-	for (const item of memberItems) item.cb.addEventListener("change", syncHouseholds);
+	householdSearch.addEventListener("input", () => syncHouseholds(true));
+	for (const item of memberItems) item.cb.addEventListener("change", () => syncHouseholds(false));
 	for (const group of groupItems) {
 		group.groupCb.addEventListener("change", () => {
 			for (const m of group.members) m.cb.checked = group.groupCb.checked;
-			syncHouseholds();
+			syncHouseholds(false);
 		});
 	}
-	syncHouseholds();
-	householdField.append(coreLabeledControl(doc, "Filter publishers or families", householdSearch), householdList);
+	syncHouseholds(false);
+	householdField.append(coreLabeledControl(doc, "Filter publishers or families", householdSearch), filterStatus.node, householdList);
+	householdField.clmClearFilterStatus = filterStatus.clear;
 	return householdField;
 }
 
@@ -12171,7 +12297,8 @@ export function shepherdingHouseholdPicker(
  * @param {Array} [options.storedVisitors] Visitors stored on an existing call.
  * @param {string[]} [options.selectedIds] Initially selected visitor participant IDs.
  * @param {(ids: string[]) => void} [options.onChange] Called whenever selection changes.
- * @returns {HTMLDivElement}
+ * @param {boolean} [options.inlineReset] Apply inline fieldset/legend style resets for pre-update cached stylesheets.
+ * @returns {HTMLFieldSetElement}
  */
 export function shepherdingVisitorPicker(
 	doc,
@@ -12180,10 +12307,10 @@ export function shepherdingVisitorPicker(
 		storedVisitors = [],
 		selectedIds = [],
 		onChange = () => {},
+		inlineReset = false,
 	} = {}
 ) {
-	const visitorsField = overviewNode(doc, "div", "clm-app-field");
-	visitorsField.append(overviewNode(doc, "span", "", "Visiting brothers (2, at least one elder)"));
+	const visitorsField = formFieldset(doc, "Visiting brothers (2, at least one elder)", { inlineReset });
 	const visitorList = overviewNode(doc, "div", "clm-visitor-list");
 	// Someone the call has who can no longer be chosen (no longer an elder or ministerial
 	// servant, or gone) is listed first, ticked, under the name the call has, so he can
@@ -13096,6 +13223,7 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 	const root = overviewNode(doc, "div", "clm-dialog-stack clm-last-visits");
 	const count = overviewNode(doc, "p", "");
 	count.setAttribute("role", "status");
+	const filterStatus = createFilterStatusRegion(doc);
 	const list = overviewNode(doc, "div", "clm-dialog-stack");
 	const emptyState = overviewNode(doc, "p", "clm-empty-state");
 	emptyState.hidden = true;
@@ -13109,15 +13237,18 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		return action === "skip" ? entry.skipButton : entry.addButton;
 	};
 
+	/** True when the line says something else now; it is read out then. */
 	const updateDueCount = () => {
 		const inGroup = filters.group === null
 			? overview.publishers
 			: overview.publishers.filter((person) => person.groupName === filters.group);
 		const text = shepherdingDueText(inGroup);
-		if (count.textContent !== text) count.textContent = text;
+		if (count.textContent === text) return false;
+		count.textContent = text;
+		return true;
 	};
 
-	const applyFilters = () => {
+	const applyFilters = ({ announce = false } = {}) => {
 		const query = key(filters.query);
 		const showAll = filters.view === "all";
 		let visibleCount = 0;
@@ -13131,10 +13262,12 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		const hasVisible = visibleCount > 0;
 		list.hidden = !hasVisible;
 		emptyState.hidden = hasVisible;
-		if (!hasVisible) {
-			const emptyText = query === "" ? "No one is due for a visit." : "No publishers match.";
-			if (emptyState.textContent !== emptyText) emptyState.textContent = emptyText;
+		const emptyText = query === "" ? "No one is due for a visit." : "No publishers match.";
+		if (!hasVisible && emptyState.textContent !== emptyText) {
+			emptyState.textContent = emptyText;
 		}
+		if (announce) filterStatus.announceCount(visibleCount, "publisher", "publishers", emptyText, query !== "");
+		else filterStatus.clear();
 	};
 
 	const rebuildCards = () => {
@@ -13200,9 +13333,10 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		const button = overviewNode(doc, "button", "", label);
 		button.type = "button";
 		button.addEventListener("click", () => {
+			if (filters.view === id) return;
 			filters.view = id;
 			markView();
-			applyFilters();
+			applyFilters({ announce: true });
 		});
 		views.append(button);
 		return [id, button];
@@ -13217,8 +13351,8 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 	groupSelect.addEventListener("change", () => {
 		const index = Number(groupSelect.value);
 		filters.group = index > 0 ? groups[index - 1] : null;
-		updateDueCount();
-		applyFilters();
+		// The line above, with how many are due in the group, says it; a name typed narrows the list further.
+		applyFilters({ announce: !updateDueCount() || key(filters.query) !== "" });
 	});
 
 	const search = doc.createElement("input");
@@ -13228,12 +13362,12 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 	search.value = filters.query;
 	search.addEventListener("input", () => {
 		filters.query = search.value;
-		applyFilters();
+		applyFilters({ announce: true });
 	});
 
 	const intro = overviewNode(doc, "p", "clm-help");
 	const searchField = coreLabeledControl(doc, "Find a publisher", search);
-	root.append(intro, count, views, searchField, list, emptyState);
+	root.append(intro, count, views, searchField, filterStatus.node, list, emptyState);
 
 	root.clmShowOverview = (next) => {
 		const focused = list.contains(doc.activeElement) ? doc.activeElement.dataset : {};
@@ -13274,4 +13408,157 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		(target || count).focus({ preventScroll: true });
 	};
 	return root;
+}
+
+export const FILTER_STATUS_DEBOUNCE_MS = 275;
+
+/**
+ * The line a screen reader reads out after a filter changed what a list shows; nobody sees it.
+ *
+ * Put `node` on the page, inside the dialog of a picker in one, before the filter is used: words
+ * are only read out from a line that was there before they came. announceCount waits until typing
+ * stops and then says "1 outline matches." or "3 outlines match.", "12 outlines shown." when
+ * nothing is typed, or `none`, the words the page itself has for an empty list. clear takes back
+ * the words and what is still waiting: for a list drawn again without a filter being used, and for
+ * a page or dialog that is left. replaceContent draws a container anew around the line, which stays.
+ *
+ * @param {Document} doc The page document.
+ * @returns {{ node: HTMLParagraphElement, announceCount: (count: number, one: string, many: string, none: string, typed?: boolean) => void, clear: () => void, replaceContent: (container: HTMLElement, ...nodes: Node[]) => void }}
+ */
+export function createFilterStatusRegion(doc) {
+	const node = overviewNode(doc, "p", "clm-sr-only");
+	node.setAttribute("role", "status");
+	node.setAttribute("aria-live", "polite");
+	node.setAttribute("aria-atomic", "true");
+	let timer = null;
+	const clear = () => {
+		clearTimeout(timer);
+		timer = null;
+		node.textContent = "";
+	};
+	const announceCount = (count, one, many, none, typed = false) => {
+		// A choice made is answered also when it shows as many as the one before it.
+		if (!typed) node.textContent = "";
+		clearTimeout(timer);
+		const verb = typed ? (count === 1 ? "matches" : "match") : "shown";
+		const text = count === 0 ? none : `${count} ${count === 1 ? one : many} ${verb}.`;
+		timer = setTimeout(() => {
+			timer = null;
+			if (node.isConnected && node.textContent !== text) node.textContent = text;
+		}, FILTER_STATUS_DEBOUNCE_MS);
+	};
+	const replaceContent = (container, ...nodes) => {
+		if (node.parentNode !== container) {
+			container.replaceChildren(node, ...nodes);
+			return;
+		}
+		for (const child of [...container.children]) {
+			if (child !== node) child.remove();
+		}
+		container.append(...nodes);
+	};
+	return Object.freeze({ node, announceCount, clear, replaceContent });
+}
+
+let nextValidationAlertSeq = 0;
+
+/**
+ * Ensures an alert element has a unique, stable id so failing controls can link
+ * to it via aria-describedby.
+ *
+ * @param {HTMLElement|null} alertEl Alert element.
+ * @param {string} [prefix="clm-dialog-alert"] Prefix for generated IDs.
+ * @returns {string}
+ */
+export function ensureAlertId(alertEl, prefix = "clm-dialog-alert") {
+	if (!alertEl) return "";
+	if (!alertEl.id) {
+		nextValidationAlertSeq += 1;
+		alertEl.id = `${prefix}-${nextValidationAlertSeq}`;
+	}
+	return alertEl.id;
+}
+
+function addDescribedByToken(control, token) {
+	if (!control || !token || typeof control.getAttribute !== "function") return;
+	const tokens = (control.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+	if (!tokens.includes(token)) {
+		tokens.push(token);
+		control.setAttribute("aria-describedby", tokens.join(" "));
+	}
+}
+
+function removeDescribedByToken(control, token) {
+	if (!control || !token || typeof control.getAttribute !== "function") return;
+	const tokens = (control.getAttribute("aria-describedby") || "").split(/\s+/).filter((t) => t && t !== token);
+	if (tokens.length > 0) control.setAttribute("aria-describedby", tokens.join(" "));
+	else control.removeAttribute("aria-describedby");
+}
+
+/**
+ * Tracks a single active invalid control linked to an alert element via
+ * aria-invalid="true" and aria-describedby. Preserves existing aria-describedby
+ * tokens and clears automatically when replaced, cleared, or edited.
+ *
+ * [related] are other controls that can put the same mistake right ("Date TBD" for a
+ * missing date): a change there takes the mark away too. Typing in a search box inside
+ * a marked group corrects nothing, so the mark stays.
+ *
+ * @param {HTMLElement|null} alertEl Alert element (role="alert").
+ * @param {{ prefix?: string }} [options]
+ */
+export function createValidationState(alertEl, { prefix = "clm-dialog-alert" } = {}) {
+	const alertId = ensureAlertId(alertEl, prefix);
+	let activeControl = null;
+	let cleanupListeners = null;
+
+	const clear = () => {
+		if (cleanupListeners) {
+			cleanupListeners();
+			cleanupListeners = null;
+		}
+		if (activeControl) {
+			activeControl.removeAttribute("aria-invalid");
+			const id = alertEl?.id || alertId;
+			if (id) removeDescribedByToken(activeControl, id);
+			activeControl = null;
+		}
+	};
+
+	const mark = (control, related = []) => {
+		clear();
+		if (!control || typeof control.setAttribute !== "function") return;
+		const id = ensureAlertId(alertEl, prefix);
+		control.setAttribute("aria-invalid", "true");
+		if (id) addDescribedByToken(control, id);
+		activeControl = control;
+		if (typeof control.addEventListener === "function") {
+			const onEdit = (event) => {
+				if (event?.target?.type !== "search") clear();
+			};
+			const watched = [control, ...related.filter(Boolean)];
+			for (const node of watched) {
+				node.addEventListener("input", onEdit);
+				node.addEventListener("change", onEdit);
+			}
+			cleanupListeners = () => {
+				for (const node of watched) {
+					node.removeEventListener("input", onEdit);
+					node.removeEventListener("change", onEdit);
+				}
+			};
+		}
+	};
+
+	const sync = (text, kind = "error", control = null, related = []) => {
+		if (text && kind === "error" && control) mark(control, related);
+		else clear();
+	};
+
+	return Object.freeze({
+		mark,
+		clear,
+		sync,
+		getAlertId: () => alertEl?.id || alertId,
+	});
 }

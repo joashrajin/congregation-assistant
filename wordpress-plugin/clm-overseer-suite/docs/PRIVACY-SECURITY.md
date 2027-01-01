@@ -86,7 +86,7 @@ Before production use:
   * `clm_service_overseer` receives group-roster visibility, field-service,
     territory, and Service Schedule access and requires authoritative scope
     over every active group. It does not receive Meeting Schedule or Support
-    Roster access. Of Congregation Records it reads the Statistics page only,
+    Roster access. In Reports & Analysis it also reads the Statistics page,
     for the whole congregation: `GET /clm/v1/statistics` checks for exactly
     this role and every active group, so a group overseer who looks after every
     group is still refused. The page changes nothing and has no download, and
@@ -374,8 +374,8 @@ emergency family summaries and contacts, full emergency family
 management for an account that holds `clm_manage_emergency` (since plugin
 0.1.237, below), publishers' "can't do" notices for those who
 schedule the parts, meetings for field service and shepherding calls (below),
-and, on an Android administrator phone, the app connections its account may
-manage (below).
+and, on an administrator device, the app connections its account may manage
+(below).
 Participant Android devices, and since plugin 0.1.221 participant web-app
 devices, may view minimized midweek, support, service, and weekend public-talk
 schedules and their own assignments. Linked, newly paired
@@ -487,17 +487,22 @@ deletion request. The list leaves out the notes about a family; opening one
 family gives them and is audited (`emergency.family.reveal`), and so is every
 change and every time the list is loaded.
 
-Since plugin 0.1.188 an Android administrator phone (not a web app, whose
-browser key is not hardware-backed) lists the phones and web apps its account
+Since plugin 0.1.188 an Android administrator phone, and since plugin 0.1.345
+the administrator web app too, lists the phones and web apps its account
 may manage on the Mobile App page, by the same rules (`GET /devices`), and can
 disconnect one (`POST /devices/{id}/revoke`). The list carries each
 connection's device ID (to disconnect it), its publisher's name, its account's
 name and the name of the account that paired it, kind of app, device name,
 last use and status, never its scopes, account IDs or credentials. Disconnecting rechecks
 the account under the access lock, as WordPress's Disconnect does; it never
-disconnects the phone asking, and it is audited (`mobile.device.revoke`, with
-`source` `app` and the phone's `deviceId`). The app asks twice first, the
-second time for the person's name to be typed.
+disconnects the device asking, and it is audited (`mobile.device.revoke`, with
+`source` `app` and the asking device's `deviceId`). The app asks twice first, the
+second time for the person's name to be typed. Before 0.1.345 the web app was
+refused, because its browser key is not hardware-backed. What a stolen web
+session could do here is see that list and disconnect devices, which then need
+new codes; it gives nobody access, and making an administrator's code or link
+is still refused to the web app. The web app keeps the list in memory only, and
+clears it when it is disconnected or its connection ends.
 
 Only domain-separated HMACs of pairing/access/refresh credentials and request
 nonces are stored. Each request is bound to the enrolled P-256 public key,
@@ -514,8 +519,8 @@ while the credentials that rotation issued have never been used, so a lost
 answer does not force re-pairing; every other signed reuse of a refresh token
 retired in the last 30 days revokes the device (see MOBILE-API.md).
 Browser logout does not disconnect paired phones; revoke lost or replaced
-devices explicitly under Mobile App, or from an administrator phone under
-More > Connect phones. Signing out of WordPress or destroying its sessions no longer
+devices explicitly under Mobile App, or from an administrator phone or web app
+under More > Connect phones. Signing out of WordPress or destroying its sessions no longer
 ends a pending one-time code or connect link: each is bound to its maker's
 account and password hash and is rechecked at exchange against the maker's
 current authority, so a changed password, lost authority, a deleted maker,
@@ -866,7 +871,7 @@ administrator code made in WordPress is, and every rule is the server's:
   stands in for one. The request must be signed by a live-checked
   administrator Android phone whose account is an exact Coordinator or
   Secretary; the iPhone/iPad administrator web app, whose browser key is not
-  hardware-backed, cannot make one (as it cannot manage app connections).
+  hardware-backed, cannot make one (it can only disconnect devices).
   The phone, the maker's role and the person's plan are read again under the
   lock every role or duty change takes before the grant is stored.
 - The grant carries exactly that account's plan, computed from that account

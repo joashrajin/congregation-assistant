@@ -444,8 +444,8 @@ final class Congregation_Statistics {
 	}
 
 	/**
-	 * Gate the Service Overseer's own Statistics tab. The Coordinator and the
-	 * Secretary have the same page inside Congregation Records.
+	 * Gate the Statistics hub tab: Coordinator, Secretary, and Service Overseer
+	 * with access to every active group.
 	 *
 	 * @return true|\WP_Error
 	 */
@@ -454,8 +454,14 @@ final class Congregation_Statistics {
 		if ( is_wp_error( $permission ) ) {
 			return $permission;
 		}
-		return self::current_user_is_service_overseer() && Security::can_all_active_groups( Capabilities::MANAGE_FIELD_SERVICE )
+		$allowed = Security::can_all_active_groups( Capabilities::MANAGE_FIELD_SERVICE )
+			&& ( Security::can( Capabilities::MANAGE_GROUP_MEMBERS ) || self::current_user_is_service_overseer() );
+		return $allowed
 			? true
-			: new \WP_Error( 'clm_congregation_scope_required', __( 'This page is the Service Overseer’s, with access to every active group.', 'clm-overseer-suite' ), array( 'status' => 403 ) );
+			: new \WP_Error(
+				'clm_congregation_scope_required',
+				__( 'Only the Coordinator, the Secretary and the Service Overseer can open the congregation statistics, and only with access to every active group.', 'clm-overseer-suite' ),
+				array( 'status' => 403 )
+			);
 	}
 }

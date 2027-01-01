@@ -365,6 +365,12 @@ test('with a core from before plugin 0.1.232 the shell asks for dated calls only
 	assert.doesNotMatch(harness.dialog().textContent, /out of date/);
 	assert.deepEqual(shown('clm-household-list'), ['Dora Publisher — Group 1', 'Eve Publisher — Group 2', 'Sam Publisher — Group 1']);
 	assert.deepEqual(shown('clm-visitor-list'), ['Alan Elder (elder)', 'Ben Servant (ministerial servant)', 'Carl Elder (elder)']);
+	const legacyVisitorGroup = harness.dialog().querySelector('.clm-visitor-list').closest('fieldset');
+	assert.ok(legacyVisitorGroup, 'legacy visiting brothers picker uses a fieldset');
+	assert.equal(legacyVisitorGroup.className, 'clm-app-fieldset');
+	assert.equal(legacyVisitorGroup.firstElementChild?.tagName, 'LEGEND');
+	assert.equal(legacyVisitorGroup.firstElementChild?.textContent, 'Visiting brothers (2, at least one elder)');
+	assert.match(legacyVisitorGroup.style.minWidth, /^0(px)?$/);
 	const search = harness.dialog().querySelector('.clm-app-fieldset input[type="search"]');
 	harness.set(search, 'éve');
 	assert.deepEqual(shown('clm-household-list'), ['Eve Publisher — Group 2'], 'the filter ignores accents');
@@ -598,7 +604,7 @@ test('the admin shepherding dialog names each field once: no nested labels, the 
 	// "Visit date" is on the page once, as the date's own label: no group around it says it again.
 	assert.equal(dateInput.closest('fieldset'), null);
 	assert.equal([...dlg.querySelectorAll('span, legend')].filter((node) => node.textContent === 'Visit date').length, 1);
-	assert.equal(dlg.querySelector('.clm-sr-only'), null);
+	assert.equal(dlg.querySelector('.clm-sr-only:not([role="status"])'), null);
 
 	const tbdCb = harness.tbdBox();
 	assert.equal(tbdCb.labels.length, 1);
