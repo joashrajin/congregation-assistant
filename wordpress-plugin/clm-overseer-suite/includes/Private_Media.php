@@ -40,7 +40,9 @@ final class Private_Media {
 	public const MAX_BYTES                    = 8 * MB_IN_BYTES;
 	public const OWNER_TYPE                   = 'public_talk';
 	public const OWNER_TYPE_ANNOUNCEMENT      = 'announcement';
+	public const OWNER_TYPE_MAINTENANCE_CARD  = 'maintenance_card';
 	public const MAX_ANNOUNCEMENT_ATTACHMENTS = 3;
+	public const MAINTENANCE_MAX_BYTES        = 4 * MB_IN_BYTES;
 	/** A file of a notice that waits for approval, or was not approved; see Domain\Notice_Proposals. */
 	public const OWNER_TYPE_NOTICE_PROPOSAL = 'announcement_proposal';
 	/**
@@ -62,6 +64,8 @@ final class Private_Media {
 	private const MAX_LIVE_SITE_BYTES         = 512 * MB_IN_BYTES;
 	private const MAX_LIVE_ANNOUNCEMENT_ROWS  = 150;
 	private const MAX_LIVE_ANNOUNCEMENT_BYTES = 256 * MB_IN_BYTES;
+	private const MAX_LIVE_MAINTENANCE_ROWS   = 100;
+	private const MAX_LIVE_MAINTENANCE_BYTES  = 128 * MB_IN_BYTES;
 	private const PENDING_TTL                 = DAY_IN_SECONDS;
 	private const CLEANUP_LIMIT               = 100;
 	private const FILESYSTEM_SCAN_LIMIT       = 2000;
@@ -1223,6 +1227,266 @@ final class Private_Media {
 				$table,
 				self::OWNER_TYPE_ANNOUNCEMENT,
 				$announcement_id
+			),
+			ARRAY_A
+		);
+		if ( ! is_array( $rows ) || Db::has_error() ) {
+			throw new RuntimeException( 'media-lock-query-failed' );
+		}
+		$now = current_time( 'mysql', true );
+		foreach ( $rows as $row ) {
+			$updated = $wpdb->query(
+				$wpdb->prepare(
+					'UPDATE %i SET status = %s, deleted_at = %s, updated_at = %s WHERE id = %s AND deleted_at IS NULL',
+					$table,
+					$status,
+					$now,
+					$now,
+					(string) $row['id']
+				)
+			);
+			if ( false === $updated ) {
+				throw new RuntimeException( 'media-tombstone-failed' );
+			}
+			self::queue_committed_delete( $row );
+		}
+	}
+
+	/**
+	 * Configuration and fail-closed status for maintenance task-card PDFs.
+	 *
+	 * @param bool $check_memory False inside the request that carries a PDF: it is in
+	 *                           memory by then, and storing it checks what is left.
+	 * @return array{enabled:bool,message:string,maxBytes:int,acceptedTypes:list<string>}
+	 * @throws RuntimeException When storage or memory preconditions fail (caught internally).
+	 */
+	public static function maintenance_configuration( bool $check_memory = true ): array {
+		try {
+			self::assert_announcement_storage();
+			// Notice files are kept in the database; these PDFs need the private folder.
+			self::storage_root( true );
+			if ( $check_memory && ! self::has_memory_for_announcement_files() ) {
+				throw new RuntimeException( 'memory-limit-too-small' );
+			}
+			return array(
+				'enabled'       => true,
+				'message'       => __( 'Original task card PDFs (up to 4 MB each) are stored encrypted outside the public web folder.', 'clm-overseer-suite' ),
+				'maxBytes'      => self::MAINTENANCE_MAX_BYTES,
+				'acceptedTypes' => array( 'application/pdf' ),
+			);
+		} catch ( Throwable $error ) {
+			return array(
+				'enabled'       => false,
+				'message'       => 'memory-limit-too-small' === $error->getMessage()
+					? __( 'Original PDFs can’t be saved because PHP has too little memory. Ask the web host for a memory limit of 256 MB or more. Imported checklists and filled-in PDFs work without it.', 'clm-overseer-suite' )
+					: __( 'Original PDFs can’t be saved until CLM_PRIVATE_MEDIA_PATH is set to a private folder outside the public web folder (mode 0700) and the site uses HTTPS. Imported checklists and filled-in PDFs work without it.', 'clm-overseer-suite' ),
+				'maxBytes'      => self::MAINTENANCE_MAX_BYTES,
+				'acceptedTypes' => array( 'application/pdf' ),
+			);
+		}
+	}
+
+	/**
+	 * Encrypt and store one maintenance task-card PDF inside the caller's transaction.
+	 *
+	 * @param string $card_id    Owning maintenance card ID.
+	 * @param int    $created_by WordPress user ID, or 0 for a mobile actor.
+	 * @param string $file_name  Client-supplied file name.
+	 * @param string $bytes      Raw PDF bytes.
+	 * @return array{id:string,fileName:string,mimeType:string,byteSize:int}
+	 * @throws RuntimeException When storage is unavailable, validation fails, or quotas are exceeded.
+	 */
+	public static function store_maintenance_pdf_in_transaction(
+		string $card_id,
+		int $created_by,
+		string $file_name,
+		string $bytes
+	): array {
+		global $wpdb;
+
+		self::assert_id( $card_id );
+		if ( ! self::$quota_lock_held ) {
+			throw new RuntimeException( 'media-storage-lock-required' );
+		}
+		self::assert_announcement_storage();
+		if ( self::php_available_memory() < self::MIN_STORE_MEMORY_BYTES ) {
+			throw new RuntimeException( 'media-memory-insufficient' );
+		}
+		$byte_size = strlen( $bytes );
+		if ( $byte_size < 1 || $byte_size > self::MAINTENANCE_MAX_BYTES ) {
+			throw new RuntimeException( 'media-size-invalid' );
+		}
+		$file   = self::validate_announcement_file( $file_name, 'application/pdf', $bytes );
+		$sha256 = self::content_fingerprint( $bytes );
+		$table  = Installer::table( 'private_media' );
+
+		self::tombstone_maintenance_card_in_transaction( $card_id );
+
+		Db::clear_error();
+		$site_usage = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT COUNT(*) AS live_rows, COALESCE(SUM(byte_size), 0) AS live_bytes FROM %i WHERE owner_type = %s AND deleted_at IS NULL AND status IN ('active','pending')",
+				$table,
+				self::OWNER_TYPE_MAINTENANCE_CARD
+			),
+			ARRAY_A
+		);
+		if ( ! is_array( $site_usage ) || Db::has_error() ) {
+			throw new RuntimeException( 'media-quota-unavailable' );
+		}
+		$site_rows  = self::nonnegative_database_integer( $site_usage['live_rows'] ?? null );
+		$site_bytes = self::nonnegative_database_integer( $site_usage['live_bytes'] ?? null );
+		if (
+			null === $site_rows
+			|| null === $site_bytes
+			|| $site_rows + 1 > self::MAX_LIVE_MAINTENANCE_ROWS
+			|| $site_bytes + $byte_size > self::MAX_LIVE_MAINTENANCE_BYTES
+		) {
+			throw new RuntimeException( 'media-quota-exceeded' );
+		}
+
+		$root = self::storage_root( true );
+		$id   = wp_generate_uuid4();
+		self::assert_id( $id );
+		$storage_ref      = bin2hex( random_bytes( 24 ) ) . '.clmenc';
+		$new_path         = self::path_from_ref( $storage_ref, $root );
+		$content_envelope = Crypto::encrypt( $bytes, 'maintenance_media.content', $id, null );
+		self::forget( $bytes );
+		if ( strlen( $content_envelope ) > self::MAX_CIPHERTEXT_FILE_BYTES ) {
+			throw new RuntimeException( 'media-ciphertext-too-large' );
+		}
+		self::atomic_write( $new_path, $content_envelope );
+		self::$delete_after_rollback[] = $new_path;
+
+		$now           = current_time( 'mysql', true );
+		$metadata_json = wp_json_encode(
+			array(
+				'fileName'   => $file['name'],
+				'mimeType'   => $file['mime'],
+				'byteSize'   => $byte_size,
+				'uploadedAt' => gmdate( DATE_ATOM ),
+			),
+			JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+		);
+		if ( ! is_string( $metadata_json ) ) {
+			throw new RuntimeException( 'media-metadata-invalid' );
+		}
+		$inserted = $wpdb->insert(
+			$table,
+			array(
+				'id'                    => $id,
+				'group_id'              => null,
+				'owner_type'            => self::OWNER_TYPE_MAINTENANCE_CARD,
+				'owner_id'              => $card_id,
+				'storage_ref_encrypted' => Crypto::encrypt( $storage_ref, 'maintenance_media.storage_ref', $id, null ),
+				'metadata_encrypted'    => Crypto::encrypt( $metadata_json, 'maintenance_media.metadata', $id, null ),
+				'encryption_key_id'     => Crypto::key_id(),
+				'content_encrypted'     => 1,
+				'content_key_id'        => Crypto::key_id(),
+				'mime_type'             => $file['mime'],
+				'byte_size'             => $byte_size,
+				'sha256'                => $sha256,
+				'status'                => 'active',
+				'created_by'            => $created_by > 0 ? $created_by : null,
+				'created_at'            => $now,
+				'updated_at'            => $now,
+				'deleted_at'            => null,
+			)
+		);
+		if ( false === $inserted ) {
+			throw new RuntimeException( 'media-write-failed' );
+		}
+		self::audit( 'private_media.maintenance_upload', $id, null, 'success' );
+		self::$announcement_file_stored = true;
+		return array(
+			'id'       => $id,
+			'fileName' => $file['name'],
+			'mimeType' => $file['mime'],
+			'byteSize' => $byte_size,
+		);
+	}
+
+	/**
+	 * Read and decrypt the active original PDF belonging to one maintenance card.
+	 *
+	 * @param string $card_id  Owning maintenance card ID.
+	 * @param string $media_id Private-media row ID.
+	 * @return array{id:string,fileName:string,mimeType:string,byteSize:int,bytes:string}
+	 * @throws RuntimeException When unavailable or integrity verification fails.
+	 */
+	public static function read_maintenance_pdf( string $card_id, string $media_id ): array {
+		global $wpdb;
+
+		self::assert_id( $card_id );
+		self::assert_id( $media_id );
+		$table = Installer::table( 'private_media' );
+		Db::clear_error();
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT * FROM %i WHERE id = %s AND owner_type = %s AND owner_id = %s AND status = 'active' AND deleted_at IS NULL LIMIT 1",
+				$table,
+				$media_id,
+				self::OWNER_TYPE_MAINTENANCE_CARD,
+				$card_id
+			),
+			ARRAY_A
+		);
+		if ( ! is_array( $row ) || Db::has_error() ) {
+			throw new RuntimeException( 'media-unavailable' );
+		}
+		$id          = (string) $row['id'];
+		$metadata    = self::decrypt_metadata( $row );
+		$storage_ref = Crypto::decrypt( (string) $row['storage_ref_encrypted'], 'maintenance_media.storage_ref', $id, null );
+		$path        = self::path_from_ref( $storage_ref, self::storage_root( false ) );
+		if ( ! is_file( $path ) || is_link( $path ) ) {
+			throw new RuntimeException( 'media-file-unavailable' );
+		}
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Suppress path-bearing filesystem warnings.
+		$file_size = @filesize( $path );
+		if ( false === $file_size || $file_size < 1 || $file_size > self::MAX_CIPHERTEXT_FILE_BYTES ) {
+			throw new RuntimeException( 'media-file-size-invalid' );
+		}
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Verified local encrypted file.
+		$ciphertext = @file_get_contents( $path );
+		if ( ! is_string( $ciphertext ) || strlen( $ciphertext ) !== $file_size ) {
+			throw new RuntimeException( 'media-file-read-failed' );
+		}
+		$plaintext = Crypto::decrypt( $ciphertext, 'maintenance_media.content', $id, null );
+		self::forget( $ciphertext );
+		if ( strlen( $plaintext ) !== (int) $row['byte_size'] || ! hash_equals( (string) $row['sha256'], self::content_fingerprint( $plaintext ) ) ) {
+			self::forget( $plaintext );
+			throw new RuntimeException( 'media-integrity-failed' );
+		}
+		return array(
+			'id'       => $id,
+			'fileName' => $metadata['fileName'],
+			'mimeType' => (string) $row['mime_type'],
+			'byteSize' => (int) $row['byte_size'],
+			'bytes'    => $plaintext,
+		);
+	}
+
+	/**
+	 * Tombstone any active PDF belonging to a maintenance card inside the caller's transaction.
+	 *
+	 * @param string $card_id Owning maintenance card ID.
+	 * @param string $status  Terminal private-media status.
+	 * @throws RuntimeException When the status is invalid or rows cannot be tombstoned.
+	 */
+	public static function tombstone_maintenance_card_in_transaction( string $card_id, string $status = 'deleted' ): void {
+		global $wpdb;
+		if ( ! in_array( $status, array( 'deleted', 'rejected', 'cancelled', 'orphaned' ), true ) ) {
+			throw new RuntimeException( 'media-status-invalid' );
+		}
+		self::assert_id( $card_id );
+		$table = Installer::table( 'private_media' );
+		Db::clear_error();
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT * FROM %i WHERE owner_type = %s AND owner_id = %s AND deleted_at IS NULL FOR UPDATE',
+				$table,
+				self::OWNER_TYPE_MAINTENANCE_CARD,
+				$card_id
 			),
 			ARRAY_A
 		);
@@ -2613,6 +2877,9 @@ final class Private_Media {
 	 * @param string $owner_type Private-media owner type.
 	 */
 	private static function storage_ref_context( string $owner_type ): string {
+		if ( self::OWNER_TYPE_MAINTENANCE_CARD === $owner_type ) {
+			return 'maintenance_media.storage_ref';
+		}
 		return self::is_notice_file( $owner_type ) ? 'announcement_media.storage_ref' : 'talk_media.storage_ref';
 	}
 
@@ -2622,6 +2889,9 @@ final class Private_Media {
 	 * @param string $owner_type Private-media owner type.
 	 */
 	private static function metadata_context( string $owner_type ): string {
+		if ( self::OWNER_TYPE_MAINTENANCE_CARD === $owner_type ) {
+			return 'maintenance_media.metadata';
+		}
 		return self::is_notice_file( $owner_type ) ? 'announcement_media.metadata' : 'talk_media.metadata';
 	}
 

@@ -36,6 +36,8 @@ final class SqliteWpdb {
 	public string $failWritesTo = '';
 	/** The connection drops once, at the first statement this pattern finds. */
 	public string $dropConnectionAt = '';
+	/** Called with every write before it runs: what somebody else does meanwhile. */
+	public ?Closure $before_query = null;
 	private bool $dropped           = false;
 
 	private SQLite3 $db;
@@ -96,6 +98,9 @@ final class SqliteWpdb {
 
 	public function query( string $sql ): int|bool {
 		$sql = $this->translate( $sql );
+		if ( null !== $this->before_query ) {
+			( $this->before_query )( $sql );
+		}
 		$this->maybe_drop_connection( $sql );
 		if ( $this->dropped && 1 === preg_match( '/^\s*(?:COMMIT|ROLLBACK)\b/i', $sql ) ) {
 			$this->dropped = false;

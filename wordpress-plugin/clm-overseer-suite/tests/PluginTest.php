@@ -23,23 +23,95 @@ final class PluginTest extends TestCase {
 		self::assertSame(1, preg_match("/CLM_OVERSEER_SUITE_VERSION : '([0-9.]+)'/", $publicForm, $publicFallback));
 		self::assertSame(1, preg_match("/CLM_OVERSEER_SUITE_VERSION : '([0-9.]+)'/", $participantWebApp, $participantWebAppFallback));
 		self::assertSame(
-			array_fill(0, 7, '0.1.344'),
+			array_fill(0, 7, '0.1.347'),
 			array($header[1], $constant[1], $stable[1], $changelog[1], $adminFallback[1], $publicFallback[1], $participantWebAppFallback[1])
 		);
 	}
 
 	public function test_every_wordpress_runtime_smoke_script_is_statically_checked(): void {
 		$root = dirname(__DIR__);
-		$scripts = glob($root . '/bin/wp-*.php');
+		$scripts = glob($root . '/bin/*.php');
 		self::assertIsArray($scripts);
 		self::assertNotEmpty($scripts);
 
-		$phpcs = (string) file_get_contents($root . '/phpcs.xml.dist');
-		$phpstan = (string) file_get_contents($root . '/phpstan.neon.dist');
+		$phpcsSource = (string) file_get_contents($root . '/phpcs.xml.dist');
+		$phpcsXml = simplexml_load_string($phpcsSource);
+		self::assertInstanceOf(SimpleXMLElement::class, $phpcsXml);
+
+		$phpcsFiles = array();
+		foreach ($phpcsXml->file as $fileNode) {
+			$phpcsFiles[] = trim((string) $fileNode);
+		}
+		$phpcsDirectoryIncluded = in_array('bin', $phpcsFiles, true);
+		if ($phpcsDirectoryIncluded) {
+			$phpExtensionsRestricted = false;
+			foreach ($phpcsXml->arg as $argNode) {
+				if ((string) $argNode['name'] === 'extensions' && (string) $argNode['value'] === 'php') {
+					$phpExtensionsRestricted = true;
+					break;
+				}
+			}
+			self::assertTrue($phpExtensionsRestricted, 'phpcs.xml.dist must restrict extensions to php when scanning bin/.');
+		}
+
+		$phpcsExcludes = array();
+		foreach ($phpcsXml->{'exclude-pattern'} as $excludeNode) {
+			$phpcsExcludes[] = trim((string) $excludeNode);
+		}
+
+		$phpstanSource = (string) file_get_contents($root . '/phpstan.neon.dist');
+		$phpstanPaths = array();
+		$phpstanExcludes = array();
+		$section = '';
+		foreach (preg_split('/\R/', $phpstanSource) ?: array() as $line) {
+			if (preg_match('/^  paths:\s*$/', $line) === 1) {
+				$section = 'paths';
+				continue;
+			}
+			if (preg_match('/^  excludePaths:\s*$/', $line) === 1) {
+				$section = 'excludePaths';
+				continue;
+			}
+			if (preg_match('/^  [A-Za-z0-9_]+:/', $line) === 1 || preg_match('/^[A-Za-z0-9_]+:/', $line) === 1) {
+				$section = '';
+				continue;
+			}
+			if ($section === 'paths' && preg_match('/^\s+-\s+(.+?)\s*$/', $line, $match) === 1) {
+				$phpstanPaths[] = trim($match[1], " '\"");
+			} elseif ($section === 'excludePaths' && preg_match('/^\s+-\s+(.+?)\s*$/', $line, $match) === 1) {
+				$phpstanExcludes[] = trim($match[1], " '\"");
+			}
+		}
+		$phpstanDirectoryIncluded = in_array('bin', $phpstanPaths, true);
+
 		foreach ($scripts as $script) {
 			$relative = 'bin/' . basename($script);
-			self::assertStringContainsString('<file>' . $relative . '</file>', $phpcs, $relative . ' is missing from PHPCS.');
-			self::assertStringContainsString('- ' . $relative, $phpstan, $relative . ' is missing from PHPStan.');
+			self::assertTrue(
+				$phpcsDirectoryIncluded || in_array($relative, $phpcsFiles, true),
+				$relative . ' is missing from PHPCS.'
+			);
+			self::assertTrue(
+				$phpstanDirectoryIncluded || in_array($relative, $phpstanPaths, true),
+				$relative . ' is missing from PHPStan.'
+			);
+
+			foreach ($phpcsExcludes as $pattern) {
+				$normalized = ltrim($pattern, './');
+				$excluded = $normalized === 'bin'
+					|| $normalized === $relative
+					|| str_starts_with($normalized, 'bin/')
+					|| fnmatch($normalized, $relative);
+				self::assertFalse($excluded, $relative . ' must not be excluded from PHPCS (' . $pattern . ').');
+			}
+
+			foreach ($phpstanExcludes as $pattern) {
+				$normalized = ltrim($pattern, './');
+				$excluded = $normalized === 'bin'
+					|| $normalized === $relative
+					|| str_starts_with($normalized, 'bin/')
+					|| fnmatch($normalized, $relative);
+				self::assertFalse($excluded, $relative . ' must not be excluded from PHPStan (' . $pattern . ').');
+			}
 		}
 	}
 
@@ -96,6 +168,46 @@ final class PluginTest extends TestCase {
 		self::assertStringContainsString("fail 'the archive inspector accepted an archive without changelog.txt.'", $build);
 	}
 
+	public function test_build_zip_runs_release_gate_by_default_and_supports_skip_release_gate_flag(): void {
+		$root = dirname(__DIR__);
+		$buildPath = $root . '/bin/build-zip.sh';
+		$build = (string) file_get_contents($buildPath);
+
+		self::assertStringContainsString('skip_release_gate=0', $build);
+		self::assertStringContainsString('--skip-release-gate)', $build);
+		self::assertStringContainsString('Usage: build-zip.sh [--wporg] [--skip-release-gate]', $build);
+		self::assertStringContainsString("if [[ \"\$skip_release_gate\" -eq 0 ]]; then\n  bash \"\$plugin_dir/bin/release-gate.sh\"\nfi", $build);
+
+		$invalidArgSets = array(
+			array('--unknown'),
+			array('--wporg', '--wporg'),
+			array('--skip-release-gate', '--skip-release-gate'),
+			array('--wporg', '--skip-release-gate', '--extra'),
+		);
+
+		foreach ($invalidArgSets as $args) {
+			$descriptors = array(
+				1 => array('pipe', 'w'),
+				2 => array('pipe', 'w'),
+			);
+			$process = proc_open(array_merge(array('bash', $buildPath), $args), $descriptors, $pipes);
+			self::assertIsResource($process);
+			$stdout = stream_get_contents($pipes[1]);
+			$stderr = stream_get_contents($pipes[2]);
+			fclose($pipes[1]);
+			fclose($pipes[2]);
+			$exitCode = proc_close($process);
+
+			self::assertSame(2, $exitCode, 'Expected exit code 2 for args: ' . implode(' ', $args));
+			self::assertSame('', $stdout, 'Expected empty stdout for args: ' . implode(' ', $args));
+			self::assertSame(
+				"Usage: build-zip.sh [--wporg] [--skip-release-gate]\n",
+				$stderr,
+				'Expected usage message on stderr for args: ' . implode(' ', $args)
+			);
+		}
+	}
+
 	public function test_entrypoint_exposes_current_brand_and_preserves_compatibility_version_constant(): void {
 		$entrypoint = dirname(__DIR__) . '/clm-overseer-suite.php';
 		$source = file_get_contents($entrypoint);
@@ -109,8 +221,8 @@ final class PluginTest extends TestCase {
 		self::assertIsString($readme);
 		self::assertStringContainsString('Tested up to: 7.0', $readme);
 		self::assertStringNotContainsString('Tested up to: 7.0.1', $readme);
-		self::assertStringContainsString('Version: 0.1.344', $source);
-		self::assertStringContainsString("define( 'CLM_OVERSEER_SUITE_VERSION', '0.1.344' );", $source);
+		self::assertStringContainsString('Version: 0.1.347', $source);
+		self::assertStringContainsString("define( 'CLM_OVERSEER_SUITE_VERSION', '0.1.347' );", $source);
 
 		$boot = new ReflectionMethod(Plugin::class, 'boot');
 		$bootSource = file_get_contents($boot->getFileName());

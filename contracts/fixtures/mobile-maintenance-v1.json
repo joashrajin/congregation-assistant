@@ -1,0 +1,413 @@
+{
+  "version": 1,
+  "inbox": {
+    "category": "maintenance",
+    "kinds": [
+      "maintenance_assigned",
+      "maintenance_completed",
+      "maintenance_helper_request",
+      "maintenance_due"
+    ],
+    "targetTab": "assignments",
+    "items": [
+      {
+        "kind": "maintenance_assigned",
+        "title": "Maintenance task assigned",
+        "body": "You are the main assignee for maintenance task card “Example gate check” (due 31 December 2026).",
+        "assignmentId": "asg-1"
+      },
+      {
+        "kind": "maintenance_assigned",
+        "title": "Helper request approved",
+        "body": "Your request for helpers with maintenance task card “Example gate check” was approved. The card shows who helps now.",
+        "assignmentId": "asg-1"
+      },
+      {
+        "kind": "maintenance_assigned",
+        "title": "Helper request not approved",
+        "body": "Your request for helpers with maintenance task card “Example gate check” was not approved.",
+        "assignmentId": "asg-1"
+      },
+      {
+        "kind": "maintenance_assigned",
+        "title": "Maintenance task cancelled",
+        "body": "Your assignment to maintenance task card “Example gate check” (due 31 December 2026) was cancelled. You don’t need to do anything more for it."
+      }
+    ]
+  },
+  "overview": {
+    "currentMonth": "2026-12",
+    "isManager": true,
+    "canPickHelperNames": true,
+    "contacts": {
+      "khcId": "p-khc",
+      "khcName": "Casey Example",
+      "khcActive": true,
+      "assistantId": "p-asst",
+      "assistantName": "Jordan Example",
+      "assistantActive": true,
+      "updatedAt": "2026-12-01 09:00:00"
+    },
+    "categories": [
+      { "key": "building", "label": "Building" },
+      { "key": "civil", "label": "Civil" },
+      { "key": "electrical", "label": "Electrical" },
+      { "key": "equipment", "label": "Equipment" },
+      { "key": "general", "label": "General" },
+      { "key": "mechanical", "label": "Mechanical" },
+      { "key": "security", "label": "Security" },
+      { "key": "technical", "label": "Technical" }
+    ],
+    "congregations": [
+      { "id": 1, "name": "Example East" }
+    ],
+    "myAssignments": [
+      {
+        "id": "asg-1",
+        "cardId": "card-gate",
+        "cardCode": "EX-02",
+        "cardTitle": "Example gate check",
+        "category": "civil",
+        "frequencyMonths": 12,
+        "isHighRisk": true,
+        "reminders": [
+          "Made-up reminder: tell the others before you start."
+        ],
+        "checklist": [
+          {
+            "heading": "EXAMPLE SECTION",
+            "items": [
+              { "id": "s1-i1", "text": "Open and close the example gate." },
+              { "id": "s1-i2", "text": "Write down whether the example gate squeaks." }
+            ],
+            "notes": [
+              "Note: this card is made up for the tests."
+            ]
+          }
+        ],
+        "checklistState": {
+          "s1-i1": {
+            "status": "done",
+            "updatedAt": "2026-12-10 10:15:00",
+            "participantId": "p-main"
+          }
+        },
+        "progressTicked": 1,
+        "progressTotal": 2,
+        "hasSourcePdf": true,
+        "mainAssigneeId": "p-main",
+        "mainAssigneeName": "Alex Example",
+        "congregationId": null,
+        "congregationName": null,
+        "helpers": [
+          { "participantId": "p-helper", "displayName": "Robin Example" }
+        ],
+        "dueDate": "2026-12-31",
+        "scheduledMonth": "2026-12",
+        "instructionsNote": "Please look at the side gate as well.",
+        "status": "in_progress",
+        "completedDate": null,
+        "durationMinutes": null,
+        "volunteerCount": null,
+        "repairNotes": "",
+        "completedAt": null,
+        "recordedAt": null,
+        "canTickChecklist": true,
+        "canComplete": true,
+        "canRequestHelp": true,
+        "canRecord": false,
+        "helperRequests": [
+          {
+            "id": "req-1",
+            "assignmentId": "asg-1",
+            "requestedById": "p-main",
+            "requestedByName": "Alex Example",
+            "requestedPeople": [
+              { "participantId": "p-elder-pick", "displayName": "Dana Example" }
+            ],
+            "note": "Need one more person to hold the gate.",
+            "status": "open",
+            "handledAt": null,
+            "createdAt": "2026-12-09 08:30:00"
+          }
+        ],
+        "rowVersion": 2,
+        "createdAt": "2026-12-01 09:05:00",
+        "updatedAt": "2026-12-10 10:15:00"
+      }
+    ],
+    "dueCards": [
+      {
+        "cardId": "card-garden-tap",
+        "code": "EX-01",
+        "title": "Garden tap check",
+        "category": "building",
+        "categoryLabel": "Building",
+        "frequencyMonths": 6,
+        "isHighRisk": false,
+        "scheduledMonth": "2026-12",
+        "overdue": true,
+        "dueMonth": "2026-10",
+        "lastCompleted": "2026-04",
+        "assignedTo": null,
+        "assignmentId": null
+      },
+      {
+        "cardId": "card-notice-frame",
+        "code": "EX-03",
+        "title": "Example frame dusting",
+        "category": "general",
+        "categoryLabel": "General",
+        "frequencyMonths": 12,
+        "isHighRisk": false,
+        "scheduledMonth": "2026-12",
+        "overdue": false,
+        "dueMonth": "2026-12",
+        "lastCompleted": null,
+        "assignedTo": null,
+        "assignmentId": null
+      }
+    ],
+    "managedAssignments": [
+      {
+        "id": "asg-1",
+        "cardId": "card-gate",
+        "cardCode": "EX-02",
+        "cardTitle": "Example gate check",
+        "category": "civil",
+        "frequencyMonths": 12,
+        "isHighRisk": true,
+        "reminders": [
+          "Made-up reminder: tell the others before you start."
+        ],
+        "checklist": [
+          {
+            "heading": "EXAMPLE SECTION",
+            "items": [
+              { "id": "s1-i1", "text": "Open and close the example gate." },
+              { "id": "s1-i2", "text": "Write down whether the example gate squeaks." }
+            ],
+            "notes": [
+              "Note: this card is made up for the tests."
+            ]
+          }
+        ],
+        "checklistState": {
+          "s1-i1": {
+            "status": "done",
+            "updatedAt": "2026-12-10 10:15:00",
+            "participantId": "p-main"
+          }
+        },
+        "progressTicked": 1,
+        "progressTotal": 2,
+        "hasSourcePdf": true,
+        "mainAssigneeId": "p-main",
+        "mainAssigneeName": "Alex Example",
+        "congregationId": null,
+        "congregationName": null,
+        "helpers": [
+          { "participantId": "p-helper", "displayName": "Robin Example" }
+        ],
+        "dueDate": "2026-12-31",
+        "scheduledMonth": "2026-12",
+        "instructionsNote": "Please look at the side gate as well.",
+        "status": "in_progress",
+        "completedDate": null,
+        "durationMinutes": null,
+        "volunteerCount": null,
+        "repairNotes": "",
+        "completedAt": null,
+        "recordedAt": null,
+        "canTickChecklist": true,
+        "canComplete": true,
+        "canRequestHelp": false,
+        "canRecord": false,
+        "helperRequests": [
+          {
+            "id": "req-1",
+            "assignmentId": "asg-1",
+            "requestedById": "p-main",
+            "requestedByName": "Alex Example",
+            "requestedPeople": [
+              { "participantId": "p-elder-pick", "displayName": "Dana Example" }
+            ],
+            "note": "Need one more person to hold the gate.",
+            "status": "open",
+            "handledAt": null,
+            "createdAt": "2026-12-09 08:30:00"
+          }
+        ],
+        "rowVersion": 2,
+        "createdAt": "2026-12-01 09:05:00",
+        "updatedAt": "2026-12-10 10:15:00"
+      }
+    ],
+    "openRequests": [
+      {
+        "id": "req-1",
+        "assignmentId": "asg-1",
+        "requestedById": "p-main",
+        "requestedByName": "Alex Example",
+        "requestedPeople": [
+          { "participantId": "p-elder-pick", "displayName": "Dana Example" }
+        ],
+        "note": "Need one more person to hold the gate.",
+        "status": "open",
+        "handledAt": null,
+        "createdAt": "2026-12-09 08:30:00"
+      }
+    ],
+    "cards": [
+      {
+        "id": "card-gate",
+        "code": "EX-02",
+        "title": "Example gate check",
+        "category": "civil",
+        "categoryLabel": "Civil",
+        "frequencyMonths": 12,
+        "scheduledMonths": [12],
+        "isHighRisk": true,
+        "congregationId": null,
+        "congregationName": null,
+        "reminders": [
+          "Made-up reminder: tell the others before you start."
+        ],
+        "checklist": [
+          {
+            "heading": "EXAMPLE SECTION",
+            "items": [
+              { "id": "s1-i1", "text": "Open and close the example gate." },
+              { "id": "s1-i2", "text": "Write down whether the example gate squeaks." }
+            ],
+            "notes": [
+              "Note: this card is made up for the tests."
+            ]
+          }
+        ],
+        "hasSourcePdf": true,
+        "active": true,
+        "sortOrder": 1,
+        "rowVersion": 1,
+        "updatedAt": "2026-12-01 09:00:00"
+      },
+      {
+        "id": "card-garden-tap",
+        "code": "EX-01",
+        "title": "Garden tap check",
+        "category": "building",
+        "categoryLabel": "Building",
+        "frequencyMonths": 6,
+        "scheduledMonths": [4, 10],
+        "isHighRisk": false,
+        "congregationId": null,
+        "congregationName": null,
+        "reminders": [],
+        "checklist": [],
+        "hasSourcePdf": false,
+        "active": true,
+        "sortOrder": 2,
+        "rowVersion": 1,
+        "updatedAt": "2026-12-01 09:00:00"
+      },
+      {
+        "id": "card-notice-frame",
+        "code": "EX-03",
+        "title": "Example frame dusting",
+        "category": "general",
+        "categoryLabel": "General",
+        "frequencyMonths": 12,
+        "scheduledMonths": [12],
+        "isHighRisk": false,
+        "congregationId": null,
+        "congregationName": null,
+        "reminders": [],
+        "checklist": [],
+        "hasSourcePdf": false,
+        "active": true,
+        "sortOrder": 3,
+        "rowVersion": 1,
+        "updatedAt": "2026-12-01 09:00:00"
+      }
+    ]
+  },
+  "skipMonth": {
+    "path": "/maintenance/cards/card-garden-tap/skip-month",
+    "body": { "month": "2026-10", "rowVersion": 1 }
+  },
+  "complete": {
+    "path": "/maintenance/assignments/asg-1/complete",
+    "body": {
+      "completedDate": "2026-12-12",
+      "durationMinutes": 45,
+      "volunteerCount": 2,
+      "repairNotes": "Made-up note: the example hinge needs oil.",
+      "rowVersion": 2
+    }
+  },
+  "cancel": {
+    "path": "/maintenance/assignments/asg-1/cancel",
+    "body": { "rowVersion": 2 }
+  },
+  "conflicts": [
+    { "status": 409, "code": "stale_version", "when": "the state did not change, but rowVersion is not the one that is stored" },
+    { "status": 409, "code": "assignment_completed", "when": "the card to cancel is completed, or somebody else completed it, and rowVersion is missing or not the one that is stored" },
+    { "status": 409, "code": "assignment_locked", "when": "the assignment is recorded in the portal" },
+    { "status": 409, "code": "assignment_cancelled", "when": "the assignment was cancelled" }
+  ],
+  "dueCardSomebodyHas": {
+    "cardId": "card-porch-lamp",
+    "code": "EX-04",
+    "title": "Example porch lamp check",
+    "category": "electrical",
+    "categoryLabel": "Electrical",
+    "frequencyMonths": 12,
+    "isHighRisk": false,
+    "scheduledMonth": "2026-12",
+    "overdue": true,
+    "dueMonth": "2026-11",
+    "lastCompleted": null,
+    "assignedTo": "Alex Example",
+    "assignmentId": "asg-2"
+  },
+  "importCards": {
+    "path": "/maintenance/cards/import",
+    "body": {
+      "cards": [
+        {
+          "title": "Example window check",
+          "code": "EX-05",
+          "category": "general",
+          "isHighRisk": false,
+          "reminders": [],
+          "checklist": [
+            { "heading": "EXAMPLE SECTION", "items": [{ "text": "Open and close the example window." }], "notes": [] }
+          ],
+          "fileName": "example-window.pdf",
+          "createNew": true
+        }
+      ]
+    },
+    "answer": {
+      "created": 1,
+      "updated": 0,
+      "pdfsStored": 0,
+      "pdfStorageReady": true,
+      "pdfNotice": "“Example window check” was saved without its PDF: the file is damaged or is not a PDF.",
+      "results": [
+        { "cardId": "card-window", "title": "Example window check", "action": "created", "pdfStored": false }
+      ]
+    },
+    "conflict": {
+      "status": 409,
+      "code": "card_exists",
+      "message": "There is already a task card with the code EX-05: “Example window check”. Choose to replace it, or change the code."
+    }
+  },
+  "candidates": {
+    "candidates": [
+      { "participantId": "p-elder-pick", "displayName": "Dana Example" },
+      { "participantId": "p-helper", "displayName": "Robin Example" }
+    ]
+  }
+}

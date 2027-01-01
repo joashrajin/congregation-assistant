@@ -14,7 +14,7 @@ namespace CLM\OverseerSuite;
 
 defined( 'ABSPATH' ) || exit;
 
-$version = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.344';
+$version = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.347';
 
 try {
 	$nonce              = Participant_Web_App::csp_nonce();
@@ -256,6 +256,7 @@ try {
 			<div id="clm-attendance-content" hidden></div>
 			<div id="clm-territories-content" class="clm-territories" hidden></div>
 			<div id="clm-public-witnessing-content" class="clm-public-witnessing" hidden></div>
+			<div id="clm-maintenance-content" class="clm-maintenance" hidden></div>
 			<div id="clm-more-content" class="clm-more-section" hidden></div>
 			<div id="clm-settings-content" hidden></div>
 			<section id="clm-settings-actions" class="clm-settings-card clm-settings-danger-card" hidden>

@@ -276,24 +276,24 @@ export function clockDisagreesWithSite(dateHeader, moments) {
  * Whether a failed refresh keeps the connection so the same refresh
  * credential can be tried again.
  *
- * It does when WordPress proved it did not rotate, and when the outcome is
- * unknown because no answer arrived (`unanswered`) or WordPress failed with
- * a 5xx. WordPress may have rotated then, but this copy never stored the new
- * credentials, so they were never used, and WordPress accepts the previous
- * refresh credential once more while the login it issued is unused. It also
- * does when WordPress refused while this device's clock was wrong (`clockWrong`,
- * see clockDisagreesWithSite): it looks at the time before it looks at the
- * credential, and refuses again once the clock is right if the device was
- * disconnected. Any other answer (a refusal, or a malformed or misleading
- * success) fails closed.
+ * Matches Android (`MobileApiClient.kt`): only WordPress's own `401`
+ * `clm_mobile_auth_failed` answer with a matching clock ends the connection.
+ * Every other failure keeps the saved credentials and clears the refresh
+ * journal for retry: no answer, a 5xx, a rate limit, a 401, 403 or other answer
+ * from something in front of WordPress, an unexpected or malformed 2xx, prior
+ * credentials given back, and a refusal while this device's clock is wrong
+ * (`clockWrong`, see `clockDisagreesWithSite`). WordPress may have rotated on
+ * an uncertain answer, but this copy never stored the new credentials, so they
+ * were never used, and WordPress accepts the previous refresh credential once
+ * more while the login it issued is unused.
  */
 export function refreshFailureSettlement(record, status, code, unanswered = false, clockWrong = false) {
-	const provablyNotRotated =
-		(status === 429 && code === "clm_rate_limited") ||
-		(status === 503 && code === "clm_mobile_refresh_not_rotated");
-	const serverFailed = Number.isInteger(status) && status >= 500 && status <= 599;
-	const refusedForClock = clockWrong === true && status === 401 && code === "clm_mobile_auth_failed";
-	if (!provablyNotRotated && !serverFailed && !refusedForClock && unanswered !== true) {
+	const endedByWordPress =
+		unanswered !== true &&
+		status === 401 &&
+		code === "clm_mobile_auth_failed" &&
+		clockWrong !== true;
+	if (endedByWordPress) {
 		return Object.freeze({
 			retainConnection: false,
 			replacement: null,
@@ -1535,6 +1535,7 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 	let busy = false;
 	let generation = 0;
 	let buttons = [];
+	const filterStatus = createFilterStatusRegion(doc);
 
 	const what = (shift) => `${shift.locationName}, ${overviewSiteDate(shift.date)}, ${witnessingTimesText(shift)}`;
 
@@ -1579,7 +1580,7 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 	}
 
 	/** Draws what is known. focusKey: the shift whose button takes the focus, as the pressed one is drawn anew. */
-	function draw(focusKey = null) {
+	function draw(focusKey = null, { announce = false } = {}) {
 		if (bundle === null) return;
 		buttons = [];
 		const bar = overviewNode(doc, "div", "clm-ops-segmented clm-ops-segmented--fit");
@@ -1593,7 +1594,7 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 			choice.addEventListener("click", () => {
 				if (id === filter || busy) return;
 				filter = id;
-				draw(id);
+				draw(id, { announce: true });
 			});
 			buttons.push(choice);
 			bar.append(choice);
@@ -1608,14 +1609,17 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 			}
 			nodes.push(shiftCard(shift));
 		}
+		const emptyText = {
+			all: "There are no shifts in the next four weeks.",
+			free: "There is no shift with a free place you can book.",
+			mine: "You have not booked a shift.",
+		}[filter];
 		if (shown.length === 0) {
-			nodes.push(overviewNode(doc, "p", "clm-empty-state", {
-				all: "There are no shifts in the next four weeks.",
-				free: "There is no shift with a free place you can book.",
-				mine: "You have not booked a shift.",
-			}[filter]));
+			nodes.push(overviewNode(doc, "p", "clm-empty-state", emptyText));
 		}
-		container.replaceChildren(...nodes);
+		filterStatus.replaceContent(container, ...nodes);
+		if (announce) filterStatus.announceCount(shown.length, "shift", "shifts", emptyText);
+		else filterStatus.clear();
 		if (focusKey === null) return;
 		const same = buttons.find((control) => control.dataset.clmPwShift === focusKey || control.dataset.clmPwFilter === focusKey);
 		(same || buttons.find((control) => control.dataset.clmPwFilter === filter))?.focus?.({ preventScroll: true });
@@ -1725,6 +1729,7 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 		bundle = null;
 		filter = "all";
 		buttons = [];
+		filterStatus.clear();
 		container.replaceChildren();
 	}
 
@@ -3526,10 +3531,11 @@ function noticeProposalForm(doc, { values, groups, keepsEnd, textOptional, takes
 		values: now,
 		sent,
 		payload() {
-			if (length(title.value) < 1) throw new Error("Write a title first.");
-			if (length(body.value) < 1 && !textMayBeEmpty) throw new Error(takesFiles ? "Write the text, or add a document or picture." : "Write the text first.");
-			if (length(body.value) > MESSAGE_BODY_LIMIT) throw new Error(`The text can be up to ${limit} characters.`);
-			if (audience.value === "group" && group.value === "") throw new Error("There is no active group to choose.");
+			const invalid = (text, control) => Object.assign(new Error(text), { control });
+			if (length(title.value) < 1) throw invalid("Write a title first.", title);
+			if (length(body.value) < 1 && !textMayBeEmpty) throw invalid(takesFiles ? "Write the text, or add a document or picture." : "Write the text first.", body);
+			if (length(body.value) > MESSAGE_BODY_LIMIT) throw invalid(`The text can be up to ${limit} characters.`, body);
+			if (audience.value === "group" && group.value === "") throw invalid("There is no active group to choose.", group);
 			return sent();
 		},
 	});
@@ -4361,7 +4367,7 @@ export function createNoticeProposalsView({
 		try {
 			payload = draft.form.payload();
 		} catch (error) {
-			dialog.say(error.message, "error");
+			dialog.say(error.message, "error", error.control ?? null);
 			return;
 		}
 		if (!drafts.includes(draft)) drafts.push(draft);
@@ -6016,6 +6022,8 @@ export function validateProfile(raw, expectedDeviceId) {
 		publicWitnessing: raw.publicWitnessing === true,
 		// Since plugin 0.1.336: the elders ask this family to look at its emergency information.
 		emergencyInfoRequest: parseEmergencyInfoRequest(raw.emergencyInfoRequest),
+		// Since plugin 0.1.346: task cards to do, or to hand out.
+		maintenance: raw.maintenance === true,
 	});
 }
 
@@ -6499,6 +6507,7 @@ export function validateAdminProfile(raw, expectedDeviceId) {
 		// Since plugin 0.1.336: the elders ask the linked publisher's family to look at its
 		// emergency information, as for any other publisher.
 		emergencyInfoRequest: parseEmergencyInfoRequest(raw.emergencyInfoRequest),
+		maintenance: raw.maintenance === true,
 		canDecideAuxiliaryPioneer: raw.canDecideAuxiliaryPioneer === true,
 	});
 }
@@ -7933,6 +7942,11 @@ const INBOX_KINDS = new Set([
 	"notice_proposal",
 	"notice_approved",
 	"notice_declined",
+	// Maintenance task card assignments, completions, helper requests, and monthly due nudges (since plugin 0.1.333).
+	"maintenance_assigned",
+	"maintenance_completed",
+	"maintenance_helper_request",
+	"maintenance_due",
 	// A month that is not published yet, for who plans that schedule (since plugin 0.1.329).
 	"schedule_draft",
 	// The elders ask families to look at their emergency information (since plugin 0.1.336).
@@ -7950,11 +7964,13 @@ const INBOX_CATEGORIES = new Set([
 	"public_witnessing",
 	"notice_board",
 	"emergency",
+	"maintenance",
 ]);
 const INBOX_TARGET_TABS = new Set(["assignments", "field_service"]);
 // A kind or category WordPress adds later is a plain "Update", never a hidden item
 // the unread badge still counts.
 const INBOX_CODE_PATTERN = /^[a-z_]{1,32}$/;
+const INBOX_ASSIGNMENT_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const INBOX_UNKNOWN = "update";
 
 function inboxTimestamp(value, field, allowNull = false) {
@@ -7998,6 +8014,8 @@ export function inboxCategoryLabel(category) {
 			return "Notice board";
 		case "emergency":
 			return "Emergency";
+		case "maintenance":
+			return "Maintenance";
 		default:
 			return "Update";
 	}
@@ -8103,6 +8121,8 @@ function parseInboxItem(raw, seen) {
 			: (() => {
 				throw new Error("Invalid inbox year.");
 			})();
+	// The task card it is about; one this app cannot read only means that the list opens instead.
+	const assignmentId = typeof raw.assignmentId === "string" && INBOX_ASSIGNMENT_PATTERN.test(raw.assignmentId) ? raw.assignmentId : null;
 	const item = Object.freeze({
 		id: raw.id,
 		kind: INBOX_KINDS.has(raw.kind) ? raw.kind : INBOX_UNKNOWN,
@@ -8114,6 +8134,7 @@ function parseInboxItem(raw, seen) {
 		previousDate,
 		month,
 		year,
+		...(assignmentId === null ? {} : { assignmentId }),
 		createdAt: inboxTimestamp(raw.createdAt, "createdAt", false),
 		readAt: inboxTimestamp(raw.readAt, "readAt", true),
 	});
@@ -9889,43 +9910,43 @@ export function filterShepherdingCalls(calls, today, filter = "upcoming") {
 export function buildShepherdingCallSavePayload(draft, original = null, bundle = null) {
 	const isTbd = Boolean(draft.dateTbd) || draft.visitDate === null;
 	const visitDate = isTbd ? null : draft.visitDate;
-	if (!isTbd && !isValidIsoDate(visitDate)) return { error: "Choose the date of the visit or tick Date TBD.", payload: null };
+	if (!isTbd && !isValidIsoDate(visitDate)) return { error: "Choose the date of the visit or tick Date TBD.", field: "visitDate", payload: null };
 	const origDate = original ? (original.visitDate ?? null) : undefined;
 	const dateChanged = !original || visitDate !== origDate;
 	if (!isTbd && dateChanged && bundle && (visitDate < bundle.from || visitDate > bundle.to)) {
-		return { error: "Choose a visit date between a year ago and 180 days ahead.", payload: null };
+		return { error: "Choose a visit date between a year ago and 180 days ahead.", field: "visitDate", payload: null };
 	}
 	const rawHouseholds = Array.isArray(draft.householdIds) && draft.householdIds.length > 0
 		? draft.householdIds
 		: (draft.householdParticipantId ? [draft.householdParticipantId] : []);
 	const householdIds = [...new Set(rawHouseholds.filter(Boolean))];
-	if (householdIds.length === 0) return { error: "Choose at least one publisher or family to visit.", payload: null };
+	if (householdIds.length === 0) return { error: "Choose at least one publisher or family to visit.", field: "householdIds", payload: null };
 	if (householdIds.length > SHEPHERDING_MAX_HOUSEHOLDS) {
-		return { error: `Choose up to ${SHEPHERDING_MAX_HOUSEHOLDS} publishers.`, payload: null };
+		return { error: `Choose up to ${SHEPHERDING_MAX_HOUSEHOLDS} publishers.`, field: "householdIds", payload: null };
 	}
 	const visitorIds = [...new Set((draft.visitorIds || []).filter(Boolean))];
 	const origVisitorSet = new Set((original?.visitors || []).map((v) => v.participantId));
 	const visitorListChanged = !original || visitorIds.length !== origVisitorSet.size || visitorIds.some((id) => !origVisitorSet.has(id));
 	// As WordPress counts them: only when the list itself changes, so a call saved before two
 	// were required (one to six brothers) can still be moved to another date or to Date TBD.
-	if (visitorListChanged && visitorIds.length !== SHEPHERDING_VISITORS) return { error: "Choose two visiting brothers.", payload: null };
+	if (visitorListChanged && visitorIds.length !== SHEPHERDING_VISITORS) return { error: "Choose two visiting brothers.", field: "visitorIds", payload: null };
 	if (householdIds.some((id) => visitorIds.includes(id))) {
-		return { error: "A publisher being visited can’t also be one of the brothers going.", payload: null };
+		return { error: "A publisher being visited can’t also be one of the brothers going.", field: "visitorIds", related: ["householdIds"], payload: null };
 	}
 	const appointments = new Map();
 	for (const v of original?.visitors || []) appointments.set(v.participantId, v.appointment);
 	for (const v of bundle?.visitors || []) appointments.set(v.id, v.appointment);
 	// The elder rule, as WordPress checks it: when the visitors or the date change (to TBD too).
 	if ((visitorListChanged || dateChanged) && !visitorIds.some((id) => appointments.get(id) === "elder")) {
-		return { error: "At least one visiting brother must be an elder.", payload: null };
+		return { error: "At least one visiting brother must be an elder.", field: "visitorIds", payload: null };
 	}
 	const notes = (draft.notes || "").trim();
 	if (charLength(notes) > SHEPHERDING_MAX_NOTES_CHARS) {
-		return { error: `The notes can be up to ${SHEPHERDING_MAX_NOTES_CHARS} characters.`, payload: null };
+		return { error: `The notes can be up to ${SHEPHERDING_MAX_NOTES_CHARS} characters.`, field: "notes", payload: null };
 	}
 	const status = SHEPHERDING_STATUSES.includes(draft.status) ? draft.status : "planned";
 	if (visitDate === null && !shepherdingStatusAllowsTbd(status)) {
-		return { error: SHEPHERDING_DATE_REQUIRED_MESSAGE, payload: null };
+		return { error: SHEPHERDING_DATE_REQUIRED_MESSAGE, field: "visitDate", related: ["status"], payload: null };
 	}
 	if (!original) {
 		return {
@@ -10408,6 +10429,87 @@ export function revokeNameMatches(typed, expected) {
 	return target !== "" && comparableRevokeName(typed) === target;
 }
 
+const APP_CONNECTIONS_CONTRACT_VERSION = 1;
+const MAX_APP_CONNECTIONS = 500;
+const APP_CONNECTION_STATUSES = new Set(["connected", "inactive", "expired", "revoked"]);
+const APP_CONNECTION_DEVICE_NAME_LIMIT = 120;
+const APP_CONNECTION_ACCOUNT_NAME_LIMIT = 250;
+
+function parseAppConnection(raw) {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+	const id = boundedCleanSingleLine(raw.id, "device id", 128);
+	if (!ID_PATTERN.test(id)) return null;
+	if (raw.mode !== "admin" && raw.mode !== "participant") return null;
+	const platform = boundedCleanSingleLine(raw.platform, "device platform", 32);
+	const deviceName = boundedCleanSingleLine(raw.deviceName, "device name", APP_CONNECTION_DEVICE_NAME_LIMIT, true);
+	const participantName = cleanOptionalSingleLine(raw.participantName, "participant name", PERSON_NAME_LIMIT);
+	const ownerName = cleanOptionalSingleLine(raw.ownerName, "owner name", APP_CONNECTION_ACCOUNT_NAME_LIMIT);
+	const pairedByName = cleanOptionalSingleLine(raw.pairedByName, "paired by name", APP_CONNECTION_ACCOUNT_NAME_LIMIT);
+	let lastSeenAt = null;
+	if (raw.lastSeenAt !== null && raw.lastSeenAt !== undefined) {
+		if (typeof raw.lastSeenAt !== "string" || !CREDENTIAL_TIME_PATTERN.test(raw.lastSeenAt)) return null;
+		lastSeenAt = raw.lastSeenAt;
+	}
+	if (typeof raw.connectionStatus !== "string" || !APP_CONNECTION_STATUSES.has(raw.connectionStatus)) return null;
+	if (typeof raw.thisDevice !== "boolean") return null;
+	return Object.freeze({
+		id,
+		mode: raw.mode,
+		platform,
+		deviceName,
+		participantName,
+		ownerName,
+		pairedByName,
+		lastSeenAt,
+		connectionStatus: raw.connectionStatus,
+		thisDevice: raw.thisDevice,
+	});
+}
+
+/**
+ * Parse GET /clm-mobile/v1/devices and POST /clm-mobile/v1/devices/{id}/revoke
+ * responses matching contracts/fixtures/mobile-app-connections-v1.json.
+ */
+export function parseAppConnections(raw) {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+		throw new Error("Invalid connected devices response.");
+	}
+	if (raw.contractVersion !== APP_CONNECTIONS_CONTRACT_VERSION) {
+		throw new Error("Unsupported connected devices contract.");
+	}
+	if (!Array.isArray(raw.devices)) {
+		throw new Error("Missing connected devices list.");
+	}
+	if (raw.devices.length > MAX_APP_CONNECTIONS) {
+		throw new Error("Too many connected devices.");
+	}
+	const devices = [];
+	const seenIds = new Set();
+	let thisDeviceCount = 0;
+	for (const entry of raw.devices) {
+		let parsed = null;
+		try {
+			parsed = parseAppConnection(entry);
+		} catch {
+			parsed = null;
+		}
+		if (!parsed) continue;
+		if (seenIds.has(parsed.id)) {
+			throw new Error("Duplicate connected device.");
+		}
+		seenIds.add(parsed.id);
+		if (parsed.thisDevice) thisDeviceCount += 1;
+		devices.push(parsed);
+	}
+	if (thisDeviceCount > 1) {
+		throw new Error("More than one connected device is marked as this device.");
+	}
+	return Object.freeze({
+		contractVersion: APP_CONNECTIONS_CONTRACT_VERSION,
+		devices: Object.freeze(devices),
+	});
+}
+
 /* ------------------------------------------------------------------ */
 /* PR 3 Parity Helpers (Self Emergency Info, Admin Self Reports,      */
 /* Public Talks Programme & Autofill) — since plugin 0.1.229.         */
@@ -10592,10 +10694,15 @@ export function buildSelfEmergencyInfoPayload(draft, original = null) {
 		["emergencyContactName"], ["emergencyContactRelationship"], ["emergencyContactPhone"], ["emergencyContactEmail"],
 		["emergencyAddress", "Emergency contact address"], ["additionalNotes"],
 	]) {
-		const problem = place
-			? SELF_EMERGENCY_ADDRESS_FIELDS.map((rule) => selfEmergencyFieldProblem(draft[key]?.[rule.key], rule, place)).find(Boolean)
-			: selfEmergencyFieldProblem(draft[key], SELF_EMERGENCY_FIELDS[key]);
-		if (problem) return { error: problem, payload: null };
+		if (place) {
+			for (const rule of SELF_EMERGENCY_ADDRESS_FIELDS) {
+				const problem = selfEmergencyFieldProblem(draft[key]?.[rule.key], rule, place);
+				if (problem) return { error: problem, field: `${key}.${rule.key}`, payload: null };
+			}
+		} else {
+			const problem = selfEmergencyFieldProblem(draft[key], SELF_EMERGENCY_FIELDS[key]);
+			if (problem) return { error: problem, field: key, payload: null };
+		}
 	}
 	const contactName = String(draft.contactName || "").trim();
 	const contactPhone = String(draft.contactPhone || "").trim();
@@ -12099,6 +12206,41 @@ export function shepherdingVisitorText(name, appointment, eligible) {
 }
 
 /**
+ * Builds a native `<fieldset>` with a `<legend>` as its first child, optionally
+ * applying inline reset styles so pre-update cached stylesheets do not draw
+ * browser default borders or overflow narrow mobile viewports.
+ *
+ * @param {Document} doc The page document.
+ * @param {string} legendText Group label text for the `<legend>`.
+ * @param {object} [options]
+ * @param {string} [options.className] Class name for the `<fieldset>` (defaults to `"clm-app-fieldset"`).
+ * @param {string} [options.legendClassName] Optional class name for the `<legend>`.
+ * @param {boolean} [options.inlineReset] Apply inline fieldset/legend style resets for cached stylesheets.
+ * @returns {HTMLFieldSetElement}
+ */
+export function formFieldset(
+	doc,
+	legendText,
+	{
+		className = "clm-app-fieldset",
+		legendClassName = "",
+		inlineReset = false,
+	} = {}
+) {
+	const fieldset = overviewNode(doc, "fieldset", className);
+	const legend = overviewNode(doc, "legend", legendClassName, legendText);
+	if (inlineReset) {
+		// Also set here, not only in the stylesheet: a page that was open before an
+		// update loads the shell new beside the stylesheet it already had, which has
+		// no rule for the group and would draw the browser's own border around it.
+		fieldset.style.cssText = "border:0;margin:0;padding:0;min-width:0";
+		legend.style.cssText = "padding:0;margin:0 0 0.35rem;font:inherit";
+	}
+	fieldset.append(legend);
+	return fieldset;
+}
+
+/**
  * Builds the shepherding household search and tri-state family group tree fieldset.
  *
  * @param {Document} doc The page document.
@@ -12118,21 +12260,13 @@ export function shepherdingHouseholdPicker(
 		inlineReset = false,
 	} = {}
 ) {
-	const householdField = overviewNode(doc, "fieldset", "clm-app-fieldset");
-	const householdLegend = overviewNode(doc, "legend", "", "Publishers / families visited (sorted by surname)");
-	if (inlineReset) {
-		// Also set here, not only in the stylesheet: a page that was open before an
-		// update loads the shell new beside the stylesheet it already had, which has
-		// no rule for the group and would draw the browser's own border around it.
-		householdField.style.cssText = "border:0;margin:0;padding:0;min-width:0";
-		householdLegend.style.cssText = "padding:0;margin:0 0 0.35rem;font:inherit";
-	}
-	householdField.append(householdLegend);
+	const householdField = formFieldset(doc, "Publishers / families visited (sorted by surname)", { inlineReset });
 
 	const householdSearch = doc.createElement("input");
 	householdSearch.type = "search";
 	householdSearch.placeholder = "Type a name or family";
 	householdSearch.autocomplete = "off";
+	const filterStatus = createFilterStatusRegion(doc);
 	const householdList = overviewNode(doc, "div", "clm-household-list");
 	const memberItems = [];
 	const groupItems = [];
@@ -12173,7 +12307,7 @@ export function shepherdingHouseholdPicker(
 		groupItems.push({ groupCb, labelKey: normSearch(section.label), members, wrap });
 	}
 
-	const syncHouseholds = () => {
+	const syncHouseholds = (announce = false) => {
 		const q = normSearch(householdSearch.value);
 		for (const item of memberItems) {
 			item.row.hidden = Boolean(q) && !item.cb.checked && !item.key.includes(q);
@@ -12187,19 +12321,26 @@ export function shepherdingHouseholdPicker(
 			group.groupCb.checked = count === group.members.length;
 			group.groupCb.indeterminate = count > 0 && count < group.members.length;
 		}
+		if (announce) {
+			// One ticked stays in sight without matching, and is not a result.
+			const inFamily = new Set(groupItems.filter((group) => group.labelKey.includes(q)).flatMap((group) => group.members));
+			const found = memberItems.filter((item) => item.key.includes(q) || inFamily.has(item)).length;
+			filterStatus.announceCount(found, "publisher", "publishers", "No publishers or families match.", q !== "");
+		}
 		onChange(memberItems.filter((m) => m.cb.checked).map((m) => m.entry.id));
 	};
 
-	householdSearch.addEventListener("input", syncHouseholds);
-	for (const item of memberItems) item.cb.addEventListener("change", syncHouseholds);
+	householdSearch.addEventListener("input", () => syncHouseholds(true));
+	for (const item of memberItems) item.cb.addEventListener("change", () => syncHouseholds(false));
 	for (const group of groupItems) {
 		group.groupCb.addEventListener("change", () => {
 			for (const m of group.members) m.cb.checked = group.groupCb.checked;
-			syncHouseholds();
+			syncHouseholds(false);
 		});
 	}
-	syncHouseholds();
-	householdField.append(coreLabeledControl(doc, "Filter publishers or families", householdSearch), householdList);
+	syncHouseholds(false);
+	householdField.append(coreLabeledControl(doc, "Filter publishers or families", householdSearch), filterStatus.node, householdList);
+	householdField.clmClearFilterStatus = filterStatus.clear;
 	return householdField;
 }
 
@@ -12213,7 +12354,8 @@ export function shepherdingHouseholdPicker(
  * @param {Array} [options.storedVisitors] Visitors stored on an existing call.
  * @param {string[]} [options.selectedIds] Initially selected visitor participant IDs.
  * @param {(ids: string[]) => void} [options.onChange] Called whenever selection changes.
- * @returns {HTMLDivElement}
+ * @param {boolean} [options.inlineReset] Apply inline fieldset/legend style resets for pre-update cached stylesheets.
+ * @returns {HTMLFieldSetElement}
  */
 export function shepherdingVisitorPicker(
 	doc,
@@ -12222,10 +12364,10 @@ export function shepherdingVisitorPicker(
 		storedVisitors = [],
 		selectedIds = [],
 		onChange = () => {},
+		inlineReset = false,
 	} = {}
 ) {
-	const visitorsField = overviewNode(doc, "div", "clm-app-field");
-	visitorsField.append(overviewNode(doc, "span", "", "Visiting brothers (2, at least one elder)"));
+	const visitorsField = formFieldset(doc, "Visiting brothers (2, at least one elder)", { inlineReset });
 	const visitorList = overviewNode(doc, "div", "clm-visitor-list");
 	// Someone the call has who can no longer be chosen (no longer an elder or ministerial
 	// servant, or gone) is listed first, ticked, under the name the call has, so he can
@@ -13138,6 +13280,7 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 	const root = overviewNode(doc, "div", "clm-dialog-stack clm-last-visits");
 	const count = overviewNode(doc, "p", "");
 	count.setAttribute("role", "status");
+	const filterStatus = createFilterStatusRegion(doc);
 	const list = overviewNode(doc, "div", "clm-dialog-stack");
 	const emptyState = overviewNode(doc, "p", "clm-empty-state");
 	emptyState.hidden = true;
@@ -13151,15 +13294,18 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		return action === "skip" ? entry.skipButton : entry.addButton;
 	};
 
+	/** True when the line says something else now; it is read out then. */
 	const updateDueCount = () => {
 		const inGroup = filters.group === null
 			? overview.publishers
 			: overview.publishers.filter((person) => person.groupName === filters.group);
 		const text = shepherdingDueText(inGroup);
-		if (count.textContent !== text) count.textContent = text;
+		if (count.textContent === text) return false;
+		count.textContent = text;
+		return true;
 	};
 
-	const applyFilters = () => {
+	const applyFilters = ({ announce = false } = {}) => {
 		const query = key(filters.query);
 		const showAll = filters.view === "all";
 		let visibleCount = 0;
@@ -13173,10 +13319,12 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		const hasVisible = visibleCount > 0;
 		list.hidden = !hasVisible;
 		emptyState.hidden = hasVisible;
-		if (!hasVisible) {
-			const emptyText = query === "" ? "No one is due for a visit." : "No publishers match.";
-			if (emptyState.textContent !== emptyText) emptyState.textContent = emptyText;
+		const emptyText = query === "" ? "No one is due for a visit." : "No publishers match.";
+		if (!hasVisible && emptyState.textContent !== emptyText) {
+			emptyState.textContent = emptyText;
 		}
+		if (announce) filterStatus.announceCount(visibleCount, "publisher", "publishers", emptyText, query !== "");
+		else filterStatus.clear();
 	};
 
 	const rebuildCards = () => {
@@ -13187,7 +13335,7 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 				badges.append(overviewNode(doc, "span", "clm-badge clm-badge--review", "Due"));
 				card.append(badges);
 			}
-			card.append(overviewNode(doc, "h3", "clm-assignment-title", person.displayName));
+			card.append(overviewNode(doc, "h2", "clm-assignment-title", person.displayName));
 			if (person.groupName) card.append(overviewNode(doc, "p", "clm-help", person.groupName));
 			card.append(overviewNode(doc, "p", "", shepherdingLastVisitText(person)));
 			if (person.skippedUntil) card.append(overviewNode(doc, "p", "", `Skipped until ${shortSiteDate(person.skippedUntil)}`));
@@ -13242,9 +13390,10 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		const button = overviewNode(doc, "button", "", label);
 		button.type = "button";
 		button.addEventListener("click", () => {
+			if (filters.view === id) return;
 			filters.view = id;
 			markView();
-			applyFilters();
+			applyFilters({ announce: true });
 		});
 		views.append(button);
 		return [id, button];
@@ -13259,8 +13408,8 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 	groupSelect.addEventListener("change", () => {
 		const index = Number(groupSelect.value);
 		filters.group = index > 0 ? groups[index - 1] : null;
-		updateDueCount();
-		applyFilters();
+		// The line above, with how many are due in the group, says it; a name typed narrows the list further.
+		applyFilters({ announce: !updateDueCount() || key(filters.query) !== "" });
 	});
 
 	const search = doc.createElement("input");
@@ -13270,12 +13419,12 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 	search.value = filters.query;
 	search.addEventListener("input", () => {
 		filters.query = search.value;
-		applyFilters();
+		applyFilters({ announce: true });
 	});
 
 	const intro = overviewNode(doc, "p", "clm-help");
 	const searchField = coreLabeledControl(doc, "Find a publisher", search);
-	root.append(intro, count, views, searchField, list, emptyState);
+	root.append(intro, count, views, searchField, filterStatus.node, list, emptyState);
 
 	root.clmShowOverview = (next) => {
 		const focused = list.contains(doc.activeElement) ? doc.activeElement.dataset : {};
@@ -13316,4 +13465,1174 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		(target || count).focus({ preventScroll: true });
 	};
 	return root;
+}
+
+/* ------------------------------------------------------------------ */
+/* Maintenance task cards (contracts/fixtures/mobile-maintenance-v1)  */
+/* ------------------------------------------------------------------ */
+
+function maintenanceText(value, fallback = "") {
+	return typeof value === "string" ? value.trim() : fallback;
+}
+
+function maintenancePersonList(raw) {
+	if (!Array.isArray(raw)) return [];
+	return raw
+		.filter((item) => item && typeof item === "object" && typeof item.participantId === "string" && item.participantId)
+		.map((item) => ({
+			participantId: item.participantId,
+			displayName: maintenanceText(item.displayName, "Publisher"),
+		}));
+}
+
+export function parseMaintenanceCandidates(raw) {
+	if (!raw || typeof raw !== "object" || !Array.isArray(raw.candidates)) {
+		throw new Error("The publisher list could not be read.");
+	}
+	return maintenancePersonList(raw.candidates);
+}
+
+export function parseMaintenanceAssignment(raw) {
+	if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || !raw.id) {
+		throw new Error("Invalid maintenance task card assignment.");
+	}
+	const checklist = Array.isArray(raw.checklist)
+		? raw.checklist
+			.filter((sec) => sec && typeof sec === "object")
+			.map((sec) => ({
+				heading: maintenanceText(sec.heading, "GENERAL"),
+				items: Array.isArray(sec.items)
+					? sec.items
+						.filter((item) => item && typeof item === "object" && typeof item.id === "string" && item.id)
+						.map((item) => ({ id: item.id, text: maintenanceText(item.text) }))
+					: [],
+				notes: Array.isArray(sec.notes) ? sec.notes.map((n) => maintenanceText(n)).filter(Boolean) : [],
+			}))
+		: [];
+	const checklistState = raw.checklistState && typeof raw.checklistState === "object" && !Array.isArray(raw.checklistState)
+		? { ...raw.checklistState }
+		: {};
+	const helperRequests = Array.isArray(raw.helperRequests)
+		? raw.helperRequests
+			.filter((req) => req && typeof req === "object" && typeof req.id === "string")
+			.map((req) => parseMaintenanceRequest(req, raw.id))
+		: [];
+	return {
+		id: raw.id,
+		cardId: maintenanceText(raw.cardId),
+		cardCode: maintenanceText(raw.cardCode),
+		cardTitle: maintenanceText(raw.cardTitle, "Task card"),
+		category: maintenanceText(raw.category, "general"),
+		frequencyMonths: Number.isFinite(raw.frequencyMonths) ? Number(raw.frequencyMonths) : 12,
+		isHighRisk: raw.isHighRisk === true,
+		reminders: Array.isArray(raw.reminders) ? raw.reminders.map((r) => maintenanceText(r)).filter(Boolean) : [],
+		checklist,
+		checklistState,
+		progressTicked: Number.isFinite(raw.progressTicked) ? Number(raw.progressTicked) : 0,
+		progressTotal: Number.isFinite(raw.progressTotal) ? Number(raw.progressTotal) : 0,
+		hasSourcePdf: raw.hasSourcePdf === true,
+		mainAssigneeId: maintenanceText(raw.mainAssigneeId),
+		mainAssigneeName: maintenanceText(raw.mainAssigneeName, "Publisher"),
+		congregationId: Number.isInteger(raw.congregationId) && raw.congregationId > 0 ? Number(raw.congregationId) : null,
+		congregationName: typeof raw.congregationName === "string" && raw.congregationName ? raw.congregationName : null,
+		helpers: maintenancePersonList(raw.helpers),
+		dueDate: typeof raw.dueDate === "string" && raw.dueDate ? raw.dueDate : null,
+		scheduledMonth: typeof raw.scheduledMonth === "string" && raw.scheduledMonth ? raw.scheduledMonth : null,
+		instructionsNote: maintenanceText(raw.instructionsNote),
+		status: maintenanceText(raw.status, "assigned"),
+		completedDate: typeof raw.completedDate === "string" && raw.completedDate ? raw.completedDate : null,
+		durationMinutes: Number.isFinite(raw.durationMinutes) ? Number(raw.durationMinutes) : null,
+		volunteerCount: Number.isFinite(raw.volunteerCount) ? Number(raw.volunteerCount) : null,
+		repairNotes: maintenanceText(raw.repairNotes),
+		completedAt: typeof raw.completedAt === "string" && raw.completedAt ? raw.completedAt : null,
+		recordedAt: typeof raw.recordedAt === "string" && raw.recordedAt ? raw.recordedAt : null,
+		canTickChecklist: raw.canTickChecklist === true,
+		canComplete: raw.canComplete === true,
+		canRequestHelp: raw.canRequestHelp === true,
+		canRecord: raw.canRecord === true,
+		helperRequests,
+		rowVersion: Number.isFinite(raw.rowVersion) ? Number(raw.rowVersion) : 1,
+		createdAt: maintenanceText(raw.createdAt),
+		updatedAt: maintenanceText(raw.updatedAt),
+	};
+}
+
+/** One helper request, of an assignment or of the managers' list. */
+function parseMaintenanceRequest(raw, assignmentId = "") {
+	return {
+		id: raw.id,
+		assignmentId: maintenanceText(raw.assignmentId, assignmentId),
+		requestedById: maintenanceText(raw.requestedById),
+		requestedByName: maintenanceText(raw.requestedByName, "Publisher"),
+		requestedPeople: maintenancePersonList(raw.requestedPeople),
+		note: maintenanceText(raw.note),
+		status: maintenanceText(raw.status, "open"),
+		handledAt: typeof raw.handledAt === "string" ? raw.handledAt : null,
+		createdAt: maintenanceText(raw.createdAt),
+	};
+}
+
+/** The Due list: each card with the oldest planned month that is not done yet. */
+function parseMaintenanceDueCards(raw, cards, currentMonth) {
+	return (Array.isArray(raw) ? raw : [])
+		.filter((card) => card && typeof card === "object" && typeof card.cardId === "string" && card.cardId)
+		.map((card) => ({
+			cardId: card.cardId,
+			code: maintenanceText(card.code),
+			title: maintenanceText(card.title, "Task card"),
+			categoryLabel: maintenanceText(card.categoryLabel),
+			isHighRisk: card.isHighRisk === true,
+			overdue: card.overdue === true,
+			dueMonth: maintenanceText(card.dueMonth) || maintenanceText(card.scheduledMonth) || currentMonth,
+			// Set when somebody has the card and has not done it yet.
+			assignmentId: maintenanceText(card.assignmentId) || null,
+			assignedTo: maintenanceText(card.assignedTo) || null,
+			// The card's revision, which skipping a month sends back.
+			rowVersion: cards.find((item) => item?.id === card.cardId)?.rowVersion ?? null,
+		}));
+}
+
+export function parseMaintenanceOverview(raw) {
+	if (!raw || typeof raw !== "object" || !Array.isArray(raw.myAssignments)) {
+		throw new Error("The maintenance answer is invalid.");
+	}
+	const c = raw.contacts && typeof raw.contacts === "object" ? raw.contacts : {};
+	const congregations = Array.isArray(raw.congregations)
+		? raw.congregations
+			.filter((entry) => entry && typeof entry === "object" && Number.isInteger(entry.id) && entry.id > 0 && typeof entry.name === "string" && entry.name.trim())
+			.map((entry) => ({ id: Number(entry.id), name: entry.name.trim() }))
+		: [];
+	const cards = Array.isArray(raw.cards) ? raw.cards : [];
+	return {
+		currentMonth: maintenanceText(raw.currentMonth),
+		isManager: raw.isManager === true,
+		canPickHelperNames: raw.canPickHelperNames === true,
+		contacts: {
+			khcId: typeof c.khcId === "string" ? c.khcId : null,
+			khcName: typeof c.khcName === "string" ? c.khcName : null,
+			khcActive: c.khcActive === true,
+			assistantId: typeof c.assistantId === "string" ? c.assistantId : null,
+			assistantName: typeof c.assistantName === "string" ? c.assistantName : null,
+			assistantActive: c.assistantActive === true,
+		},
+		categories: Array.isArray(raw.categories) ? raw.categories : [],
+		congregations,
+		myAssignments: raw.myAssignments.map(parseMaintenanceAssignment).filter((item) => item.status !== "cancelled"),
+		dueCards: parseMaintenanceDueCards(raw.dueCards, cards, maintenanceText(raw.currentMonth)),
+		managedAssignments: Array.isArray(raw.managedAssignments) ? raw.managedAssignments.map(parseMaintenanceAssignment) : [],
+		openRequests: Array.isArray(raw.openRequests)
+			? raw.openRequests.filter((req) => req && typeof req === "object" && typeof req.id === "string").map((req) => parseMaintenanceRequest(req))
+			: [],
+		cards,
+	};
+}
+
+function maintenanceStatusLabel(status) {
+	if (status === "recorded") return "Recorded in portal";
+	if (status === "completed") return "Completed";
+	if (status === "in_progress") return "In progress";
+	if (status === "cancelled") return "Cancelled";
+	return "Assigned";
+}
+
+function maintenanceProgressText(assignment) {
+	return `${assignment.progressTicked}/${assignment.progressTotal} ${assignment.progressTotal === 1 ? "item" : "items"}`;
+}
+
+/** "2026-10" as "October 2026"; anything else as WordPress sent it. */
+function maintenanceMonthLabel(month) {
+	return /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? scheduleMonthLabel(month) : month;
+}
+
+/** The month a card on the Due list was planned for: "Overdue: October 2026" or "Due: December 2026". */
+export function maintenanceDueText(card) {
+	return `${card.overdue ? "Overdue" : "Due"}: ${maintenanceMonthLabel(card.dueMonth)}`;
+}
+
+/**
+ * Maintenance, for the participant web app (also for a Kingdom Hall Contact or Assistant without
+ * a WordPress login) and the administrator web app.
+ *
+ * request(method, route, body, query) signs one request; confirm(question, proceed) asks
+ * { title, body, confirmLabel, opener } and calls proceed after a yes; say(text, kind, focus)
+ * shows a message outside the container; failed(error) is true once a refusal that ended the
+ * view or the connection has been dealt with; requestsAnswered() follows a change that may have
+ * answered a helper request, whose messages WordPress then takes out of the Inbox.
+ */
+export function createMaintenanceView({
+	doc,
+	container,
+	request,
+	fetchPdf,
+	confirm = (_question, proceed) => proceed(),
+	say = () => {},
+	failed = () => false,
+	shown = () => true,
+	requestsAnswered = () => {},
+}) {
+	let overview = null;
+	let section = "mine";
+	let selectedId = null;
+	/** The card being handed out and what is typed for it, until it is saved or cancelled. */
+	let assigning = null;
+	const candidateCache = new Map();
+	/** What was typed on a card and not sent yet, by assignment: ticking an item draws the card again. */
+	const typedByCard = new Map();
+	/** The helpers chosen for each open request. */
+	const chosenByRequest = new Map();
+	/** The ticks on their way: each gives its card a new revision, so completing or cancelling waits for them. */
+	let ticking = Promise.resolve();
+	let generation = 0;
+	let life = 0;
+	let fieldNumber = 0;
+	/** The assignment an Inbox message is about, until the next load has it. */
+	let askedFor = null;
+
+	/** Names a control, so that the focus finds it again after the page is drawn anew. */
+	function keyed(node, key) {
+		node.dataset.clmMaintKey = key;
+		return node;
+	}
+
+	function byKey(key) {
+		return key ? Array.from(container.querySelectorAll("[data-clm-maint-key]")).find((node) => node.dataset.clmMaintKey === key) : undefined;
+	}
+
+	function activeKey() {
+		const active = doc.activeElement;
+		return active && container.contains(active) ? active.dataset?.clmMaintKey || null : null;
+	}
+
+	function button(label, { key, context = "", primary = false, onClick }) {
+		const control = overviewNode(doc, "button", primary ? "clm-button clm-button--primary" : "clm-button", label);
+		control.type = "button";
+		if (context) control.setAttribute("aria-label", accessibleLabel(label, context));
+		control.addEventListener("click", () => onClick(control));
+		return keyed(control, key);
+	}
+
+	function heading(level, text, key) {
+		const node = overviewNode(doc, level, "clm-section-title", text);
+		if (key) {
+			node.tabIndex = -1;
+			keyed(node, key);
+		}
+		return node;
+	}
+
+	function box(...nodes) {
+		const node = overviewNode(doc, "section", "clm-settings-card clm-maint-web-box");
+		node.append(...nodes);
+		return node;
+	}
+
+	function labelled(text, control, key, hint = "") {
+		const label = overviewNode(doc, "label", "clm-app-field");
+		label.append(overviewNode(doc, "span", "", text), keyed(control, key));
+		if (hint) {
+			fieldNumber += 1;
+			const note = overviewNode(doc, "span", "clm-help", hint);
+			note.id = `clm-maint-hint-${fieldNumber}`;
+			control.setAttribute("aria-describedby", note.id);
+			label.append(note);
+		}
+		return label;
+	}
+
+	function input(type, attributes = {}) {
+		const control = doc.createElement("input");
+		control.type = type;
+		for (const [name, value] of Object.entries(attributes)) control.setAttribute(name, value);
+		return control;
+	}
+
+	function textarea(rows) {
+		const control = doc.createElement("textarea");
+		control.rows = rows;
+		return control;
+	}
+
+	function select(options) {
+		const control = doc.createElement("select");
+		for (const [value, label] of options) {
+			const option = overviewNode(doc, "option", "", label);
+			option.value = value;
+			control.append(option);
+		}
+		return control;
+	}
+
+	function rememberTyped(typed, key, control) {
+		if (key in typed) control.value = typed[key];
+		const keep = () => {
+			typed[key] = control.value;
+		};
+		control.addEventListener("input", keep);
+		control.addEventListener("change", keep);
+	}
+
+	/**
+	 * Runs one save. Whatever was typed stays when it fails. After a 409 the card has changed
+	 * meanwhile, so the page is read again: trying again then starts from what is true now.
+	 */
+	async function run(control, fallback, work) {
+		if (control.disabled) return;
+		control.disabled = true;
+		const now = life;
+		try {
+			await work(() => now === life);
+		} catch (error) {
+			if (now !== life || await failed(error) || now !== life) return;
+			say(error?.message || fallback, "error", true);
+			if (error?.status === 409) {
+				requestsAnswered();
+				await load({ quiet: true });
+			}
+		} finally {
+			control.disabled = false;
+		}
+	}
+
+	function replaceAssignment(updated) {
+		if (!overview || !updated?.id) return;
+		// Two ticks can be answered in the other order: the newer one stays.
+		const swap = (list) => list.map((item) => (item.id === updated.id && updated.rowVersion >= item.rowVersion ? updated : item));
+		overview = {
+			...overview,
+			myAssignments: swap(overview.myAssignments).filter((item) => item.status !== "cancelled"),
+			managedAssignments: swap(overview.managedAssignments),
+		};
+	}
+
+	/** The card's revision that is on the page now. */
+	function revision(assignment) {
+		return [...overview?.managedAssignments ?? [], ...overview?.myAssignments ?? []].find((item) => item.id === assignment.id)?.rowVersion ?? assignment.rowVersion;
+	}
+
+	async function changeAssignment(assignment, action, body, current) {
+		const updated = parseMaintenanceAssignment(await request("POST", `maintenance/assignments/${encodeURIComponent(assignment.id)}/${action}`, body));
+		if (!current()) return false;
+		replaceAssignment(updated);
+		return true;
+	}
+
+	function openPdf(control, route, fallbackName) {
+		return run(control, "The PDF could not be loaded.", async (current) => {
+			if (typeof fetchPdf !== "function") throw new Error("PDF downloads are not available in this browser.");
+			const file = await fetchPdf(route, fallbackName);
+			if (!current() || !file?.bytes) return;
+			const blobUrl = URL.createObjectURL(new Blob([file.bytes], { type: "application/pdf" }));
+			const link = doc.createElement("a");
+			link.href = blobUrl;
+			link.download = file.filename || fallbackName;
+			link.rel = "noopener";
+			doc.body.append(link);
+			link.click();
+			link.remove();
+			setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+		});
+	}
+
+	async function loadCandidates(assignmentId = null) {
+		const key = assignmentId ?? "";
+		if (candidateCache.has(key)) return candidateCache.get(key);
+		const now = life;
+		const people = parseMaintenanceCandidates(
+			await request("GET", "maintenance/candidates", null, assignmentId ? { assignmentId } : {})
+		);
+		if (now === life) candidateCache.set(key, people);
+		return people;
+	}
+
+	/** The chosen people who are still offered: somebody can have left the list, without a box to untick. */
+	async function stillOffered(chosen, assignmentId, without) {
+		const people = await loadCandidates(assignmentId).catch(() => null);
+		return Array.from(chosen).filter((id) => !without.includes(id) && (!people || people.some((person) => person.participantId === id)));
+	}
+
+	/** Boxes to tick with names. chosen is a Set that keeps the ticks when the page is drawn again. */
+	function helperPicker(legend, key, chosen, { assignmentId = null, without = [], known = [] }) {
+		const group = overviewNode(doc, "fieldset", "clm-app-fieldset");
+		const list = overviewNode(doc, "div", "clm-maint-web-picker");
+		group.append(overviewNode(doc, "legend", "", legend), list);
+		const fill = (people) => {
+			const focus = activeKey();
+			list.replaceChildren();
+			for (const person of people) {
+				if (without.includes(person.participantId)) continue;
+				const row = overviewNode(doc, "label", "clm-maint-web-pick-row");
+				const tick = keyed(input("checkbox"), `${key}:${person.participantId}`);
+				tick.checked = chosen.has(person.participantId);
+				tick.addEventListener("change", () => {
+					if (tick.checked) chosen.add(person.participantId);
+					else chosen.delete(person.participantId);
+				});
+				row.append(tick, overviewNode(doc, "span", "", person.displayName));
+				list.append(row);
+			}
+			if (!list.firstChild) list.append(overviewNode(doc, "p", "clm-help", "There is nobody to choose."));
+			if (focus && activeKey() !== focus) byKey(focus)?.focus({ preventScroll: true });
+		};
+		const cached = candidateCache.get(assignmentId ?? "");
+		if (cached) {
+			fill(cached);
+			return group;
+		}
+		list.append(overviewNode(doc, "p", "clm-help", "Loading names…"));
+		loadCandidates(assignmentId).then((people) => {
+			if (list.isConnected) fill(people);
+		}).catch((error) => {
+			if (!list.isConnected) return;
+			if (known.length > 0) fill(known);
+			else list.replaceChildren();
+			list.append(overviewNode(doc, "p", "clm-help", error?.message || "The names could not be loaded."));
+		});
+		return group;
+	}
+
+	// Two cards can have the same title, so the code stands with it.
+	const cardName = (item) => `${item.cardTitle}${item.cardCode ? ` (${item.cardCode})` : ""}`;
+	const dueName = (card) => `${card.title}${card.code ? ` (${card.code})` : ""}`;
+
+	function whoText(assignment) {
+		if (assignment.congregationId !== null) {
+			return `Assigned to: ${assignment.congregationName || "Other congregation"} (other congregation)`;
+		}
+		return `Main assignee: ${assignment.mainAssigneeName}`;
+	}
+
+	function drawChecklist(assignment) {
+		const card = box(heading("h3", "Checklist"));
+		// After completion only the managers can still correct a tick, until it is recorded.
+		const canTick = assignment.canTickChecklist
+			&& (["assigned", "in_progress"].includes(assignment.status) || (assignment.status === "completed" && overview.isManager));
+		if (!canTick && assignment.status === "completed") {
+			card.append(overviewNode(doc, "p", "clm-help", "This card is completed. Its ticks can no longer be changed here."));
+		}
+		if (assignment.checklist.length === 0) {
+			card.append(overviewNode(doc, "p", "clm-help", "This card has no checklist."));
+		}
+		for (const part of assignment.checklist) {
+			card.append(overviewNode(doc, "h4", "", part.heading));
+			for (const item of part.items) {
+				const now = assignment.checklistState[item.id]?.status || "";
+				const row = overviewNode(doc, "div", "clm-maint-web-check");
+				row.append(overviewNode(doc, "span", "clm-maint-web-check-text", item.text));
+				if (!canTick) {
+					row.append(overviewNode(doc, "span", "clm-help", now === "done" ? "Done" : (now === "na" ? "N/A" : "Open")));
+				}
+				for (const [status, label] of canTick ? [["done", "Done"], ["na", "N/A"]] : []) {
+					const key = `tick:${item.id}:${status}`;
+					const tick = button(now === status ? `✓ ${label}` : label, {
+						key,
+						primary: now === status,
+						// Not disabled while it is sent: the focus stays on it.
+						onClick: () => {
+							const before = activeKey();
+							return run({ disabled: false }, "The tick could not be saved.", async (current) => {
+								const sent = changeAssignment(assignment, "checklist", { itemId: item.id, status: now === status ? "" : status }, current);
+								ticking = Promise.allSettled([ticking, sent]);
+								if (!await sent) return;
+								// Whoever went on to something else meanwhile stays there.
+								if (shown()) draw(activeKey() === before ? key : null);
+							});
+						},
+					});
+					tick.setAttribute("aria-label", accessibleLabel(label, item.text));
+					tick.setAttribute("aria-pressed", String(now === status));
+					row.append(tick);
+				}
+				card.append(row);
+			}
+			for (const note of part.notes) card.append(overviewNode(doc, "p", "clm-help", note));
+		}
+		return card;
+	}
+
+	function drawHelperRequest(assignment, typed) {
+		const card = box(heading("h3", "Ask for helpers"));
+		const note = textarea(3);
+		rememberTyped(typed, "helperNote", note);
+		const chosen = typed.helperIds ?? (typed.helperIds = new Set());
+		for (const asked of assignment.helperRequests.filter((item) => item.status === "open")) {
+			const what = [asked.requestedPeople.map((person) => person.displayName).join(", "), asked.note].filter(Boolean).join(" · ");
+			card.append(overviewNode(doc, "p", "clm-help", `Waiting for an answer: ${what || "helpers"}`));
+		}
+		card.append(overviewNode(doc, "p", "clm-help", "The Kingdom Hall Contact, the Assistant, the Coordinator or the Secretary answers the request."));
+		const team = [assignment.mainAssigneeId, ...assignment.helpers.map((person) => person.participantId)];
+		if (overview.canPickHelperNames) {
+			card.append(helperPicker("Who do you need?", "helper", chosen, { assignmentId: assignment.id, without: team }));
+		}
+		card.append(
+			labelled(overview.canPickHelperNames ? "Note (optional)" : "Who do you need?", note, "helper-note"),
+			button("Send helper request", {
+				key: "helper-send",
+				primary: true,
+				onClick: (control) => run(control, "The helper request could not be sent.", async (current) => {
+					const requestedParticipantIds = overview.canPickHelperNames ? await stillOffered(chosen, assignment.id, team) : [];
+					if (!current()) return;
+					if (requestedParticipantIds.length === 0 && note.value.trim() === "") {
+						throw new Error(overview?.canPickHelperNames ? "Choose a helper or write a note first." : "Write who you need first.");
+					}
+					if (!await changeAssignment(assignment, "helper-requests", { requestedParticipantIds, note: note.value.trim() }, current)) return;
+					delete typed.helperNote;
+					delete typed.helperIds;
+					say("Helper request sent.", "success");
+					draw("helper-send");
+				}),
+			})
+		);
+		return card;
+	}
+
+	function drawCompletion(assignment, typed) {
+		const now = new Date();
+		const date = input("date");
+		date.value = assignment.completedDate
+			|| [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
+		rememberTyped(typed, "completedDate", date);
+		const minutes = input("number", { min: "1", max: "10080", inputmode: "numeric" });
+		if (assignment.durationMinutes) minutes.value = String(assignment.durationMinutes);
+		rememberTyped(typed, "duration", minutes);
+		const volunteers = input("number", { min: "1", max: "100", inputmode: "numeric" });
+		volunteers.value = String(assignment.volunteerCount || (assignment.congregationId !== null ? 1 : 1 + assignment.helpers.length));
+		rememberTyped(typed, "volunteers", volunteers);
+		const notes = textarea(4);
+		notes.value = assignment.repairNotes;
+		rememberTyped(typed, "repairNotes", notes);
+		return box(
+			heading("h3", assignment.status === "completed" ? "Change the completion" : "Complete this task card"),
+			overviewNode(doc, "p", "clm-help", "The card’s PDF then shows these details and the ticks."),
+			labelled("Date completed", date, "completed-date"),
+			labelled("Time needed in minutes (optional)", minutes, "duration"),
+			labelled("Number of volunteers", volunteers, "volunteers"),
+			labelled("Notes and repairs still needed (optional)", notes, "repair-notes"),
+			button("Save & complete card", {
+				key: "complete",
+				primary: true,
+				onClick: (control) => {
+					// A tick that is answered meanwhile draws this button again, ready to be pressed.
+					if (typed.saving) return;
+					typed.saving = true;
+					run(control, "The task card could not be completed.", async (current) => {
+						if (!date.value) throw new Error("Choose the date completed.");
+						// What is no number reads as empty: say so, and do not save it as "not filled in".
+						if (minutes.validity?.badInput) throw new Error("Enter the time in minutes as a whole number, or leave it empty.");
+						if (volunteers.validity?.badInput) throw new Error("Enter the number of volunteers as a whole number, or leave it empty.");
+						const body = {
+							completedDate: date.value,
+							durationMinutes: minutes.value ? Number(minutes.value) : null,
+							volunteerCount: volunteers.value ? Number(volunteers.value) : null,
+							repairNotes: notes.value.trim(),
+						};
+						await ticking;
+						if (!current() || !await changeAssignment(assignment, "complete", { ...body, rowVersion: revision(assignment) }, current)) return;
+						typedByCard.delete(assignment.id);
+						say("Task card completed. Its PDF is ready.", "success");
+						draw("title");
+						requestsAnswered();
+					}).finally(() => {
+						typed.saving = false;
+					});
+				},
+			})
+		);
+	}
+
+	function askToCancel(assignment, opener) {
+		confirm({
+			title: "Cancel this task card?",
+			body: assignment.congregationId !== null
+				? `${assignment.congregationName || "The other congregation"} no longer has it.`
+				: `${assignment.mainAssigneeName} and the helpers no longer see it.`,
+			confirmLabel: "Cancel assignment",
+			danger: true,
+			opener,
+		}, () => run(opener, "The assignment could not be cancelled.", async (current) => {
+			await ticking;
+			if (!current() || !await changeAssignment(assignment, "cancel", { rowVersion: revision(assignment) }, current)) return;
+			typedByCard.delete(assignment.id);
+			if (selectedId === assignment.id) selectedId = null;
+			draw(`open:${assignment.id}`);
+			say(`Assignment cancelled: ${cardName(assignment)}.`, "success");
+			requestsAnswered();
+			await load({ quiet: true });
+		}));
+	}
+
+	function drawDetail(assignment) {
+		if (!typedByCard.has(assignment.id)) typedByCard.set(assignment.id, {});
+		const typed = typedByCard.get(assignment.id);
+		const team = assignment.congregationId === null ? assignment.helpers.map((person) => person.displayName).join(", ") : "";
+		const wrap = overviewNode(doc, "div", "clm-maint-web-detail");
+		const line = (text, className = "clm-help") => wrap.append(overviewNode(doc, "p", className, text));
+		const bar = overviewNode(doc, "div", "clm-maint-web-actions");
+		bar.append(button("Back to list", {
+			key: "back",
+			onClick: () => {
+				selectedId = null;
+				draw(`open:${assignment.id}`);
+			},
+		}));
+		wrap.append(bar, heading("h2", cardName(assignment), "title"));
+		if (assignment.isHighRisk) line("High risk: read all reminders before you start.", "clm-maint-web-high-risk");
+		line(`Status: ${maintenanceStatusLabel(assignment.status)} · ${maintenanceProgressText(assignment)}`);
+		line(`${whoText(assignment)}${team ? ` · Team: ${team}` : ""}${assignment.dueDate ? ` · Due: ${shortSiteDate(assignment.dueDate)}` : ""}`);
+		if (assignment.instructionsNote) line(`Note: ${assignment.instructionsNote}`, "clm-assignment-notes");
+
+		const files = overviewNode(doc, "div", "clm-maint-web-actions");
+		files.append(button("Download task card PDF", {
+			key: "pdf",
+			onClick: (control) => openPdf(control, `maintenance/assignments/${encodeURIComponent(assignment.id)}/pdf`, "task-card.pdf"),
+		}));
+		if (assignment.hasSourcePdf) {
+			files.append(button("Original PDF", {
+				key: "source-pdf",
+				onClick: (control) => openPdf(control, `maintenance/cards/${encodeURIComponent(assignment.cardId)}/pdf`, "original-task-card.pdf"),
+			}));
+		}
+		wrap.append(files);
+
+		if (assignment.reminders.length > 0) {
+			const list = doc.createElement("ul");
+			for (const reminder of assignment.reminders) list.append(overviewNode(doc, "li", "", reminder));
+			wrap.append(box(heading("h3", "Reminders"), list));
+		}
+		wrap.append(drawChecklist(assignment));
+		if (assignment.canRequestHelp) wrap.append(drawHelperRequest(assignment, typed));
+		if (assignment.canComplete) wrap.append(drawCompletion(assignment, typed));
+		else if (assignment.repairNotes) {
+			wrap.append(box(heading("h3", "Notes and repairs still needed"), overviewNode(doc, "p", "clm-assignment-notes", assignment.repairNotes)));
+		}
+		if (assignment.canRecord) {
+			wrap.append(button("Mark recorded in portal", {
+				key: "record",
+				primary: true,
+				onClick: (control) => run(control, "The task card could not be marked as recorded.", async (current) => {
+					if (!await changeAssignment(assignment, "record", {}, current)) return;
+					say("Marked as recorded in the portal.", "success");
+					draw("title");
+				}),
+			}));
+		}
+		if (overview.isManager && !["recorded", "cancelled"].includes(assignment.status)) {
+			const end = overviewNode(doc, "div", "clm-maint-web-actions");
+			end.append(button("Cancel assignment", { key: "cancel-assignment", onClick: (control) => askToCancel(assignment, control) }));
+			wrap.append(end);
+		}
+		return wrap;
+	}
+
+	function drawAssignment(assignment) {
+		const card = overviewNode(doc, "article", "clm-assignment-card");
+		card.append(
+			overviewNode(doc, "h3", "clm-assignment-title", cardName(assignment)),
+			overviewNode(doc, "p", "clm-assignment-status", `${assignment.isHighRisk ? "High risk · " : ""}${maintenanceStatusLabel(assignment.status)} · ${maintenanceProgressText(assignment)}`),
+			overviewNode(doc, "p", "clm-help", `${whoText(assignment)}${assignment.dueDate ? ` · Due: ${shortSiteDate(assignment.dueDate)}` : ""}`),
+			button("Open task card", {
+				key: `open:${assignment.id}`,
+				context: cardName(assignment),
+				primary: true,
+				onClick: () => {
+					selectedId = assignment.id;
+					draw("title");
+				},
+			})
+		);
+		return card;
+	}
+
+	/** Hands out one card of the Due list. */
+	function drawAssign() {
+		const { card, typed } = assigning;
+		const assignee = select([["", "Choose a publisher…"]]);
+		const assigneeField = labelled("Main assignee", assignee, "assign-main");
+		const names = (people) => {
+			for (const person of people) {
+				const option = overviewNode(doc, "option", "", person.displayName);
+				option.value = person.participantId;
+				assignee.append(option);
+			}
+			rememberTyped(typed, "mainAssigneeId", assignee);
+		};
+		const node = box(heading("h3", `Assign: ${dueName(card)}`, "assign-title"), overviewNode(doc, "p", "clm-help", maintenanceDueText(card)));
+		const cached = candidateCache.get("");
+		if (cached) names(cached);
+		else {
+			const waiting = overviewNode(doc, "p", "clm-help", "Loading names…");
+			node.append(waiting);
+			loadCandidates().then((people) => {
+				if (!node.isConnected) return;
+				waiting.remove();
+				names(people);
+			}).catch((error) => {
+				waiting.textContent = error?.message || "The names could not be loaded.";
+			});
+		}
+		const congregation = select([["", "Our congregation"], ...overview.congregations.map((item) => [String(item.id), item.name])]);
+		rememberTyped(typed, "congregationId", congregation);
+		const showAssignee = () => {
+			assigneeField.hidden = congregation.value !== "";
+		};
+		congregation.addEventListener("change", showAssignee);
+		showAssignee();
+		const due = input("date");
+		rememberTyped(typed, "dueDate", due);
+		const note = textarea(2);
+		rememberTyped(typed, "note", note);
+		const actions = overviewNode(doc, "div", "clm-maint-web-actions");
+		actions.append(
+			button("Assign", {
+				key: "assign-save",
+				context: dueName(card),
+				primary: true,
+				onClick: (control) => run(control, "The task card could not be assigned.", async (current) => {
+					const congregationId = congregation.value ? Number(congregation.value) : null;
+					if (congregationId === null && !assignee.value) throw new Error("Choose the main assignee first.");
+					await request("POST", "maintenance/assignments", {
+						cardId: card.cardId,
+						congregationId,
+						mainAssigneeId: congregationId === null ? assignee.value : "",
+						helperIds: [],
+						dueDate: due.value || null,
+						scheduledMonth: card.dueMonth,
+						instructionsNote: note.value.trim(),
+					});
+					if (!current()) return;
+					assigning = null;
+					dropDueCard(card);
+					draw("due-title");
+					say(`Assigned: ${dueName(card)}.`, "success");
+					await load({ quiet: true });
+				}),
+			}),
+			button("Cancel", {
+				key: "assign-cancel",
+				onClick: () => {
+					assigning = null;
+					draw(`assign:${card.cardId}`);
+				},
+			})
+		);
+		if (overview.congregations.length > 0) node.append(labelled("Assign to", congregation, "assign-congregation"));
+		node.append(assigneeField, labelled("Due date (optional)", due, "assign-due"), labelled("Note (optional)", note, "assign-note"), actions);
+		return node;
+	}
+
+	/** Gone from the list at once: the answer with the new list can take a moment, or fail. */
+	function dropDueCard(card) {
+		if (!overview) return;
+		overview = { ...overview, dueCards: overview.dueCards.filter((item) => item.cardId !== card.cardId) };
+	}
+
+	function askToSkip(card, opener) {
+		const month = maintenanceMonthLabel(card.dueMonth);
+		confirm({
+			title: `Skip ${month}?`,
+			body: `“${dueName(card)}” is then not done for ${month}. It comes back in its next planned month.`,
+			confirmLabel: "Skip this month",
+			opener,
+		}, () => run(opener, "The month could not be skipped.", async (current) => {
+			await request("POST", `maintenance/cards/${encodeURIComponent(card.cardId)}/skip-month`, { month: card.dueMonth, rowVersion: card.rowVersion });
+			if (!current()) return;
+			if (assigning?.card.cardId === card.cardId) assigning = null;
+			dropDueCard(card);
+			draw("due-title");
+			say(`Skipped ${month}: ${dueName(card)}.`, "success");
+			await load({ quiet: true });
+		}));
+	}
+
+	function drawDue() {
+		const node = box(heading("h3", `Due (${overview.dueCards.length})`, "due-title"));
+		if (overview.dueCards.length === 0) {
+			node.append(overviewNode(doc, "p", "clm-help", "Every planned card is assigned or done."));
+		}
+		for (const card of overview.dueCards) {
+			const row = overviewNode(doc, "div", "clm-maint-web-check");
+			const text = overviewNode(doc, "div", "clm-maint-web-check-text");
+			text.append(overviewNode(doc, "span", "", `${card.isHighRisk ? "High risk · " : ""}${dueName(card)}${card.categoryLabel ? ` · ${card.categoryLabel}` : ""}`));
+			const when = overviewNode(doc, "span", "clm-maint-web-overdue");
+			when.append(overviewNode(doc, "span", card.overdue ? "clm-badge clm-badge--review" : "clm-badge", maintenanceDueText(card)));
+			text.append(when);
+			const context = `${dueName(card)}, ${maintenanceMonthLabel(card.dueMonth)}`;
+			row.append(text);
+			if (card.assignmentId === null) {
+				row.append(button("Assign", {
+					key: `assign:${card.cardId}`,
+					context,
+					onClick: () => {
+						if (assigning?.card.cardId !== card.cardId) assigning = { card, typed: {} };
+						draw("assign-title");
+					},
+				}));
+			} else {
+				text.append(overviewNode(doc, "p", "clm-help", `${card.assignedTo || "Somebody"} has this card`));
+				if (overview.managedAssignments.some((item) => item.id === card.assignmentId)) {
+					row.append(button("Open", {
+						key: `due-open:${card.cardId}`,
+						context,
+						onClick: () => {
+							selectedId = card.assignmentId;
+							draw("title");
+						},
+					}));
+				}
+			}
+			row.append(button("Skip this month", { key: `skip:${card.cardId}`, context, onClick: (control) => askToSkip(card, control) }));
+			node.append(row);
+			if (assigning?.card.cardId === card.cardId) node.append(drawAssign());
+		}
+		return node;
+	}
+
+	function drawRequests() {
+		const node = box(heading("h3", `Open helper requests (${overview.openRequests.length})`, "requests-title"));
+		for (const asked of overview.openRequests) {
+			const assignment = overview.managedAssignments.find((item) => item.id === asked.assignmentId);
+			const context = `${asked.requestedByName}${assignment ? `, ${cardName(assignment)}` : ""}`;
+			if (!chosenByRequest.has(asked.id)) chosenByRequest.set(asked.id, new Set(asked.requestedPeople.map((person) => person.participantId)));
+			const chosen = chosenByRequest.get(asked.id);
+			const row = overviewNode(doc, "div", "clm-maint-web-req");
+			row.append(overviewNode(doc, "strong", "", `${asked.requestedByName}${assignment ? ` · ${cardName(assignment)}` : ""}`));
+			if (asked.requestedPeople.length > 0) {
+				row.append(overviewNode(doc, "p", "clm-help", `Asked for: ${asked.requestedPeople.map((person) => person.displayName).join(", ")}`));
+			}
+			if (asked.note) row.append(overviewNode(doc, "p", "clm-assignment-notes", asked.note));
+			const without = assignment ? [assignment.mainAssigneeId] : [];
+			const answer = (control, decision, done) => run(control, "The helper request could not be answered.", async (current) => {
+				const addHelperIds = decision === "approve" ? await stillOffered(chosen, null, without) : [];
+				if (!current()) return;
+				if (decision === "approve" && addHelperIds.length === 0) throw new Error("Choose the helpers to add first.");
+				await request("POST", `maintenance/helper-requests/${encodeURIComponent(asked.id)}/handle`, {
+					decision,
+					...(decision === "approve" ? { addHelperIds } : {}),
+				});
+				if (!current()) return;
+				requestsAnswered();
+				chosenByRequest.delete(asked.id);
+				if (overview) {
+					overview = { ...overview, openRequests: overview.openRequests.filter((item) => item.id !== asked.id) };
+					draw(overview.openRequests.length > 0 ? "requests-title" : "due-title");
+				}
+				say(done, "success");
+				await load({ quiet: true });
+			});
+			const actions = overviewNode(doc, "div", "clm-maint-web-actions");
+			actions.append(
+				button("Approve & add", { key: `approve:${asked.id}`, context, primary: true, onClick: (control) => answer(control, "approve", "Helpers added.") }),
+				button("Decline", { key: `decline:${asked.id}`, context, onClick: (control) => answer(control, "decline", "Helper request declined.") })
+			);
+			row.append(helperPicker("Helpers to add", `request:${asked.id}`, chosen, {
+				known: asked.requestedPeople,
+				without,
+			}), actions);
+			node.append(row);
+		}
+		return node;
+	}
+
+	function drawManage() {
+		const wrap = overviewNode(doc, "div", "clm-maint-web-stack");
+		if (overview.openRequests.length > 0) wrap.append(drawRequests());
+		if (overview.cards.length === 0 && overview.dueCards.length === 0) {
+			wrap.append(box(
+				heading("h3", "The yearly plan is empty", "due-title"),
+				overviewNode(doc, "p", "", "Your congregation has no task cards yet. Add them in WordPress, on the Maintenance page: “Add a card”, or “Import PDF cards” for cards you have as PDF files.")
+			));
+		} else {
+			const bar = overviewNode(doc, "div", "clm-maint-web-actions");
+			bar.append(button("Download yearly plan PDF", {
+				key: "plan-pdf",
+				onClick: (control) => openPdf(control, "maintenance/yearly-schedule/pdf", "maintenance-yearly-plan.pdf"),
+			}));
+			wrap.append(drawDue(), bar);
+		}
+		if (overview.managedAssignments.length > 0) {
+			wrap.append(heading("h3", `All assignments (${overview.managedAssignments.length})`), ...overview.managedAssignments.map(drawAssignment));
+		}
+		return wrap;
+	}
+
+	/** Draws what is known. focusKey: what takes the focus; without one it stays where it was. */
+	function draw(focusKey = null) {
+		if (!overview) return;
+		const wanted = focusKey || activeKey();
+		const active = doc.activeElement;
+		const caret = !focusKey && typeof active?.selectionStart === "number" ? [active.selectionStart, active.selectionEnd] : null;
+		const chosen = selectedId
+			? [...overview.myAssignments, ...overview.managedAssignments].find((item) => item.id === selectedId)
+			: null;
+		if (chosen) {
+			container.replaceChildren(drawDetail(chosen));
+		} else {
+			selectedId = null;
+			const root = overviewNode(doc, "div", "clm-maint-web-stack");
+			if (overview.isManager) {
+				const tabs = overviewNode(doc, "div", "clm-maint-web-actions");
+				tabs.setAttribute("role", "group");
+				tabs.setAttribute("aria-label", "Task cards to show");
+				for (const [id, label] of [["mine", `My tasks (${overview.myAssignments.length})`], ["manage", `Manage (${overview.dueCards.length} due)`]]) {
+					const tab = button(label, {
+						key: `tab:${id}`,
+						primary: section === id,
+						onClick: () => {
+							section = id;
+							draw(`tab:${id}`);
+						},
+					});
+					tab.setAttribute("aria-pressed", String(section === id));
+					tabs.append(tab);
+				}
+				root.append(tabs);
+			}
+			if (section === "manage" && overview.isManager) root.append(drawManage());
+			else if (overview.myAssignments.length > 0) root.append(...overview.myAssignments.map(drawAssignment));
+			else root.append(overviewNode(doc, "p", "clm-empty-state", "You have no task cards right now."));
+			container.replaceChildren(root);
+		}
+		if (!wanted) return;
+		const same = byKey(wanted) || byKey(chosen ? "title" : `tab:${section}`);
+		same?.focus({ preventScroll: wanted !== "title" });
+		if (caret && same && typeof same.selectionStart === "number") same.setSelectionRange(...caret);
+	}
+
+	/** True once the cards are read, unless the card an Inbox message is about is gone: that is then said. */
+	async function load({ quiet = false } = {}) {
+		const asked = ++generation;
+		// Refreshed by hand or opened again: somebody can have been added, or have left.
+		if (!quiet) candidateCache.clear();
+		if (!overview) container.replaceChildren(overviewNode(doc, "p", "clm-empty-state", "Loading task cards…"));
+		try {
+			const next = parseMaintenanceOverview(await request("GET", "maintenance", null));
+			if (asked !== generation) return false;
+			overview = next;
+			if (!overview.isManager) {
+				section = "mine";
+				assigning = null;
+			}
+			if (assigning) {
+				const card = overview.dueCards.find((item) => item.cardId === assigning.card.cardId);
+				// Given to somebody meanwhile: the Due list then says who has it.
+				assigning = card && card.assignmentId === null ? { ...assigning, card } : null;
+			}
+			// With the names there, whoever was chosen stands in the form at once.
+			if (assigning) await loadCandidates().catch(() => null);
+			if (asked !== generation) return false;
+			if (askedFor === null) {
+				if (shown()) draw();
+				return true;
+			}
+			const wanted = askedFor;
+			askedFor = null;
+			const mine = overview.myAssignments.some((item) => item.id === wanted);
+			const found = mine || overview.managedAssignments.some((item) => item.id === wanted);
+			selectedId = found ? wanted : null;
+			if (found) section = mine ? "mine" : "manage";
+			if (!shown()) return true;
+			draw(found ? "title" : null);
+			if (!found) say("That task card is not here any more. These are the task cards there are now.", "info");
+			return found;
+		} catch (error) {
+			if (asked !== generation) return false;
+			if (await failed(error)) {
+				if (asked === generation && !overview) container.replaceChildren();
+				return false;
+			}
+			if (asked !== generation) return false;
+			const text = error?.message || "The task cards could not be loaded. Check your connection and try again.";
+			if (!overview) renderLoadErrorState(container, text, () => load(), { doc, focusAlert: !quiet });
+			else if (!quiet) say(text, "error", true);
+			return false;
+		}
+	}
+
+	/**
+	 * The task cards leave the page while WordPress can't be reached. What was typed stays in
+	 * memory, unseen, for the next load.
+	 */
+	function hold() {
+		generation += 1;
+		overview = null;
+		container.replaceChildren();
+	}
+
+	/**
+	 * The card an Inbox message is about: the next load opens it, or the list when it is gone. Until
+	 * then no other card shows. What was typed on the cards stays.
+	 */
+	function openNext(assignmentId) {
+		hold();
+		selectedId = null;
+		askedFor = assignmentId;
+	}
+
+	/** Everything goes, also what was typed: the access or the connection ended. */
+	function clear() {
+		hold();
+		askedFor = null;
+		life += 1;
+		ticking = Promise.resolve();
+		selectedId = null;
+		assigning = null;
+		section = "mine";
+		candidateCache.clear();
+		typedByCard.clear();
+		chosenByRequest.clear();
+	}
+
+	return { load, hold, clear, openNext };
+}
+
+export const FILTER_STATUS_DEBOUNCE_MS = 275;
+
+/**
+ * The line a screen reader reads out after a filter changed what a list shows; nobody sees it.
+ *
+ * Put `node` on the page, inside the dialog of a picker in one, before the filter is used: words
+ * are only read out from a line that was there before they came. announceCount waits until typing
+ * stops and then says "1 outline matches." or "3 outlines match.", "12 outlines shown." when
+ * nothing is typed, or `none`, the words the page itself has for an empty list. clear takes back
+ * the words and what is still waiting: for a list drawn again without a filter being used, and for
+ * a page or dialog that is left. replaceContent draws a container anew around the line, which stays.
+ *
+ * @param {Document} doc The page document.
+ * @returns {{ node: HTMLParagraphElement, announceCount: (count: number, one: string, many: string, none: string, typed?: boolean) => void, clear: () => void, replaceContent: (container: HTMLElement, ...nodes: Node[]) => void }}
+ */
+export function createFilterStatusRegion(doc) {
+	const node = overviewNode(doc, "p", "clm-sr-only");
+	node.setAttribute("role", "status");
+	node.setAttribute("aria-live", "polite");
+	node.setAttribute("aria-atomic", "true");
+	let timer = null;
+	const clear = () => {
+		clearTimeout(timer);
+		timer = null;
+		node.textContent = "";
+	};
+	const announceCount = (count, one, many, none, typed = false) => {
+		// A choice made is answered also when it shows as many as the one before it.
+		if (!typed) node.textContent = "";
+		clearTimeout(timer);
+		const verb = typed ? (count === 1 ? "matches" : "match") : "shown";
+		const text = count === 0 ? none : `${count} ${count === 1 ? one : many} ${verb}.`;
+		timer = setTimeout(() => {
+			timer = null;
+			if (node.isConnected && node.textContent !== text) node.textContent = text;
+		}, FILTER_STATUS_DEBOUNCE_MS);
+	};
+	const replaceContent = (container, ...nodes) => {
+		if (node.parentNode !== container) {
+			container.replaceChildren(node, ...nodes);
+			return;
+		}
+		for (const child of [...container.children]) {
+			if (child !== node) child.remove();
+		}
+		container.append(...nodes);
+	};
+	return Object.freeze({ node, announceCount, clear, replaceContent });
+}
+
+let nextValidationAlertSeq = 0;
+
+/**
+ * Ensures an alert element has a unique, stable id so failing controls can link
+ * to it via aria-describedby.
+ *
+ * @param {HTMLElement|null} alertEl Alert element.
+ * @param {string} [prefix="clm-dialog-alert"] Prefix for generated IDs.
+ * @returns {string}
+ */
+export function ensureAlertId(alertEl, prefix = "clm-dialog-alert") {
+	if (!alertEl) return "";
+	if (!alertEl.id) {
+		nextValidationAlertSeq += 1;
+		alertEl.id = `${prefix}-${nextValidationAlertSeq}`;
+	}
+	return alertEl.id;
+}
+
+function addDescribedByToken(control, token) {
+	if (!control || !token || typeof control.getAttribute !== "function") return;
+	const tokens = (control.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+	if (!tokens.includes(token)) {
+		tokens.push(token);
+		control.setAttribute("aria-describedby", tokens.join(" "));
+	}
+}
+
+function removeDescribedByToken(control, token) {
+	if (!control || !token || typeof control.getAttribute !== "function") return;
+	const tokens = (control.getAttribute("aria-describedby") || "").split(/\s+/).filter((t) => t && t !== token);
+	if (tokens.length > 0) control.setAttribute("aria-describedby", tokens.join(" "));
+	else control.removeAttribute("aria-describedby");
+}
+
+/**
+ * Tracks a single active invalid control linked to an alert element via
+ * aria-invalid="true" and aria-describedby. Preserves existing aria-describedby
+ * tokens and clears automatically when replaced, cleared, or edited.
+ *
+ * [related] are other controls that can put the same mistake right ("Date TBD" for a
+ * missing date): a change there takes the mark away too. Typing in a search box inside
+ * a marked group corrects nothing, so the mark stays.
+ *
+ * @param {HTMLElement|null} alertEl Alert element (role="alert").
+ * @param {{ prefix?: string }} [options]
+ */
+export function createValidationState(alertEl, { prefix = "clm-dialog-alert" } = {}) {
+	const alertId = ensureAlertId(alertEl, prefix);
+	let activeControl = null;
+	let cleanupListeners = null;
+
+	const clear = () => {
+		if (cleanupListeners) {
+			cleanupListeners();
+			cleanupListeners = null;
+		}
+		if (activeControl) {
+			activeControl.removeAttribute("aria-invalid");
+			const id = alertEl?.id || alertId;
+			if (id) removeDescribedByToken(activeControl, id);
+			activeControl = null;
+		}
+	};
+
+	const mark = (control, related = []) => {
+		clear();
+		if (!control || typeof control.setAttribute !== "function") return;
+		const id = ensureAlertId(alertEl, prefix);
+		control.setAttribute("aria-invalid", "true");
+		if (id) addDescribedByToken(control, id);
+		activeControl = control;
+		if (typeof control.addEventListener === "function") {
+			const onEdit = (event) => {
+				if (event?.target?.type !== "search") clear();
+			};
+			const watched = [control, ...related.filter(Boolean)];
+			for (const node of watched) {
+				node.addEventListener("input", onEdit);
+				node.addEventListener("change", onEdit);
+			}
+			cleanupListeners = () => {
+				for (const node of watched) {
+					node.removeEventListener("input", onEdit);
+					node.removeEventListener("change", onEdit);
+				}
+			};
+		}
+	};
+
+	const sync = (text, kind = "error", control = null, related = []) => {
+		if (text && kind === "error" && control) mark(control, related);
+		else clear();
+	};
+
+	return Object.freeze({
+		mark,
+		clear,
+		sync,
+		getAlertId: () => alertEl?.id || alertId,
+	});
 }

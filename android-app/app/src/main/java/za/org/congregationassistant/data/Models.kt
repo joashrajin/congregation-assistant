@@ -311,6 +311,8 @@ data class DeviceProfile(
     val personalTerritories: Boolean = false,
     /** From plugin 0.1.308: this publisher is approved for public witnessing, so may book shifts. */
     val publicWitnessing: Boolean = false,
+    /** From plugin 0.1.346: this device's publisher is on a maintenance task card or manages maintenance. */
+    val maintenance: Boolean = false,
     /**
      * From plugin 0.1.269: this phone's publisher is not a regular pioneer but has months he is
      * (or was) approved to auxiliary pioneer in, so the Field service page offers Pioneer hours
@@ -1572,6 +1574,9 @@ internal val TERRITORY_RECORD_FILE_NAME = Regex("^clm-s13-service-year-[0-9]{4}\
  */
 internal val STUDENT_SLIP_FILE_NAME = Regex("^S-89_\\d{4}_\\d{2}(_\\d{2})?_part(_\\d{1,3})?(_aux_[12])?\\.pdf$")
 
+/** A task card of Maintenance, filled in or as it was imported, and the yearly plan. */
+private val MAINTENANCE_FILE_NAME = Regex("^clm-(task-card(-[a-z0-9]+)*|maintenance-schedule(-\\d{4})?)\\.pdf$")
+
 private val REPORT_DISPOSITION_FILE_NAME = Regex("filename=\"([^\"]{1,100})\"")
 
 /** Whether [name] is safe to stage and share: it can never reach outside the report folder. */
@@ -1584,7 +1589,8 @@ internal fun isReportFileName(name: String): Boolean =
             HALL_ROTA_FILE_NAME.matches(name) ||
             STUDENT_SLIP_FILE_NAME.matches(name) ||
             GROUP_VISITS_FILE_NAME.matches(name) ||
-            FIELD_SERVICE_MEETINGS_SCHEDULE_FILE_NAME.matches(name)
+            FIELD_SERVICE_MEETINGS_SCHEDULE_FILE_NAME.matches(name) ||
+            MAINTENANCE_FILE_NAME.matches(name)
         )
 
 /**
@@ -1597,12 +1603,17 @@ internal fun reportFileNameFromDisposition(header: String?, fallback: String): S
     return if (name != null && isReportFileName(name)) name else fallback
 }
 
-/** A PDF starts with "%PDF-" and ends with "%%EOF" (trailing whitespace allowed). */
-internal fun isPdfDocument(bytes: ByteArray): Boolean {
+private const val PDF_END_BYTES = 1024
+
+/**
+ * A PDF starts with "%PDF-" and has "%%EOF" in its last [endBytes] bytes. A file that a congregation added itself
+ * can have any number of bytes after it, and WordPress keeps such a file.
+ */
+internal fun isPdfDocument(bytes: ByteArray, endBytes: Int = PDF_END_BYTES): Boolean {
     if (bytes.size < 16) return false
     val head = "%PDF-".toByteArray(Charsets.US_ASCII)
     for (i in head.indices) if (bytes[i] != head[i]) return false
-    val tail = String(bytes, maxOf(0, bytes.size - 64), minOf(64, bytes.size), Charsets.ISO_8859_1)
+    val tail = String(bytes, maxOf(0, bytes.size - endBytes), minOf(endBytes, bytes.size), Charsets.ISO_8859_1)
     return tail.contains("%%EOF")
 }
 
@@ -2725,6 +2736,8 @@ data class InboxNotification(
     val previousDate: String? = null,
     val month: Int? = null,
     val year: Int? = null,
+    /** The task card's assignment that a message of Maintenance is about, where it is about one. */
+    val assignmentId: String? = null,
     val createdAt: String,
     val readAt: String? = null,
 )

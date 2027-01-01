@@ -1523,7 +1523,7 @@ final class ParticipantWebAppTest extends TestCase {
 	public function test_accessibility_css_keeps_older_adult_sizing_and_system_appearance(): void {
 		$styles = self::source(self::APP_STYLES);
 
-		self::assertMatchesRegularExpression('/:root\\s*\\{[^}]*font-size:\\s*18px\\s*;/s', $styles);
+		self::assertMatchesRegularExpression('/:root\\s*\\{[^}]*font-size:\\s*112\\.5%\\s*;/s', $styles);
 		self::assertDoesNotMatchRegularExpression('/html\\s*\\{[^}]*min-width\\s*:/s', $styles);
 		self::assertMatchesRegularExpression('/button[^\\{]*\\{[^}]*min-height:\\s*52px\\s*;/s', $styles);
 		self::assertStringContainsString('font: inherit', $styles);
@@ -1633,8 +1633,13 @@ final class ParticipantWebAppTest extends TestCase {
 	public function test_fields_stay_at_16px_or_more_at_the_small_text_size(): void {
 		$styles = self::source(self::APP_STYLES);
 
-		// "Small" takes the page under 16px, where iOS Safari zooms in on a focused field.
-		self::assertMatchesRegularExpression('/:root\\[data-text-scale="small"\\]\\s*\\{\\s*font-size:\\s*15\\.3px;/', $styles);
+		// "Small" takes the page under 16px on a 16px default, where iOS Safari zooms in on a focused field.
+		self::assertMatchesRegularExpression('/:root\\s*\\{[^}]*font-size:\\s*112\\.5%;/s', $styles);
+		self::assertMatchesRegularExpression('/:root\\[data-text-scale="small"\\]\\s*\\{\\s*font-size:\\s*95\\.625%;/', $styles);
+		self::assertMatchesRegularExpression('/:root\\[data-text-scale="default"\\]\\s*\\{\\s*font-size:\\s*112\\.5%;/', $styles);
+		self::assertMatchesRegularExpression('/:root\\[data-text-scale="large"\\]\\s*\\{\\s*font-size:\\s*129\\.375%;/', $styles);
+		self::assertMatchesRegularExpression('/:root\\[data-text-scale="extra_large"\\]\\s*\\{\\s*font-size:\\s*146\\.25%;/', $styles);
+		self::assertDoesNotMatchRegularExpression('/:root(?:\\[data-text-scale="[^"]+"\\])?\\s*\\{[^}]*font-size:\\s*[0-9.]+px\\s*;/s', $styles);
 		foreach (
 			array(
 				'.clm-app-form select',

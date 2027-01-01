@@ -1095,7 +1095,7 @@ test('K17: a reload after My report that cannot reach WordPress keeps what was t
 	const readsBefore = harness.gets('field-service').length;
 	reads.fail = true;
 	await sendMyReport(harness, 4);
-	await waitFor(() => harness.content.textContent.includes('Reports unavailable. Refresh to try again.'), 'the reload that failed');
+	await waitFor(() => harness.content.textContent.includes('Reports unavailable.'), 'the reload that failed');
 	assert.equal(harness.gets('field-service').length, readsBefore + 1);
 	assert.equal(reportCard(harness.content, 'Sipho Dlamini'), undefined);
 	harness.dialogButton('Close').click();
@@ -1124,7 +1124,7 @@ test('K17: after a reload that could not reach WordPress, moving to another mont
 	const harness = await fieldServiceWithTypedReports(t, { reads });
 	reads.fail = true;
 	await sendMyReport(harness, 4);
-	await waitFor(() => harness.content.textContent.includes('Reports unavailable. Refresh to try again.'), 'the reload that failed');
+	await waitFor(() => harness.content.textContent.includes('Reports unavailable.'), 'the reload that failed');
 	harness.dialogButton('Close').click();
 	reads.fail = false;
 

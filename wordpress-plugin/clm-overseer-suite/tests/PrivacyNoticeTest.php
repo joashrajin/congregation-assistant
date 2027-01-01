@@ -1189,7 +1189,7 @@ final class PrivacyNoticeTest extends TestCase {
 
 	public function test_the_table_is_part_of_the_schema_and_holds_no_free_text(): void {
 		self::assertSame( 'wp_clm_privacy_notice_reads', Installer::table( 'privacy_notice_reads' ) );
-		self::assertSame( '1.0.94', Installer::SCHEMA_VERSION );
+		self::assertSame( '1.0.95', Installer::SCHEMA_VERSION );
 		$installer = (string) file_get_contents( dirname( __DIR__ ) . '/src/Installer.php' );
 		self::assertSame( 1, preg_match( "/CREATE TABLE \\{\\\$tables\\['privacy_notice_reads'\\]\\} \\((.*?)\\) \\\$collate;/s", $installer, $table ) );
 		$columns = array_values( array_filter( array_map( 'trim', explode( "\n", $table[1] ) ) ) );

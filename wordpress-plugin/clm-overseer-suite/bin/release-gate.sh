@@ -69,7 +69,12 @@ printf '%s\n' 'Running PHPUnit...'
 )
 
 printf '%s\n' 'Checking JavaScript syntax...'
-for javascript_file in "$plugin_dir"/assets/*.js "$plugin_dir"/assets/*.mjs "$plugin_dir"/tests/*.node-test.mjs; do
+for javascript_file in \
+  "$plugin_dir"/assets/*.js \
+  "$plugin_dir"/assets/*.mjs \
+  "$plugin_dir"/tests/*.node-test.mjs \
+  "$plugin_dir"/bin/make-web-app-icons.mjs \
+  "$repository_dir"/eslint.config.mjs; do
   node --check "$javascript_file"
 done
 
@@ -91,10 +96,7 @@ if [[ -f "$repository_dir/package.json" && -f "$repository_dir/package-lock.json
   printf '%s\n' 'Running ESLint and TypeScript checks for plugin JavaScript...'
   (
     cd "$repository_dir"
-    node_modules/.bin/eslint \
-      wordpress-plugin/clm-overseer-suite/assets \
-      wordpress-plugin/clm-overseer-suite/tests \
-      vitest.wordpress.config.ts
+    npm run lint
     node_modules/.bin/tsc --noEmit --project tsconfig.wordpress-tests.json
     npm run test:wordpress-js
   )

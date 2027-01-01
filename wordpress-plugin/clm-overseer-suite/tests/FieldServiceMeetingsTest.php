@@ -77,7 +77,7 @@ final class FieldServiceMeetingsTest extends TestCase {
 	}
 
 	public function test_schema_declares_both_tables_without_a_territory_and_as_group_owned(): void {
-		self::assertSame( '1.0.94', Installer::SCHEMA_VERSION );
+		self::assertSame( '1.0.95', Installer::SCHEMA_VERSION );
 		self::assertSame( 'wp_clm_field_service_meeting_arrangements', Installer::table( 'field_service_meeting_arrangements' ) );
 		self::assertSame( 'wp_clm_field_service_meeting_occurrences', Installer::table( 'field_service_meeting_occurrences' ) );
 		self::assertContains( 'field_service_meeting_arrangements', Installer::group_owned_tables() );

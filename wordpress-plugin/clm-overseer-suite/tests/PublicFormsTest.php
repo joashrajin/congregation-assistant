@@ -692,9 +692,9 @@ final class PublicFormsTest extends TestCase {
 		// Autofill must not put the visitor's own address or phone in the emergency block.
 		self::assertDoesNotMatchRegularExpression('/name="emergency_(line|city|country|suburb|province|postalCode)[^>]*autocomplete=/', $template);
 		self::assertDoesNotMatchRegularExpression('/name="emergencyContact(Name|Relationship|Email)"[^>]*autocomplete=/', $template);
-		self::assertStringContainsString('<input name="emergencyContactPhone" autocomplete="off" required maxlength="40" inputmode="tel" aria-describedby="clm-emergency-contact-phone-hint">', $template);
-		self::assertStringContainsString('<input name="consentName" required maxlength="120" autocomplete="name">', $template);
-		self::assertStringContainsString('<input name="requesterName" required maxlength="120" autocomplete="name">', $template);
+		self::assertStringContainsString('<input id="clm-emergency-contact-phone" name="emergencyContactPhone" autocomplete="off" required maxlength="40" inputmode="tel" aria-describedby="clm-emergency-contact-phone-hint">', $template);
+		self::assertStringContainsString('<input id="clm-consent-name" name="consentName" required maxlength="120" autocomplete="name">', $template);
+		self::assertStringContainsString('<input id="clm-requester-name" name="requesterName" required maxlength="120" autocomplete="name">', $template);
 		self::assertDoesNotMatchRegularExpression('/name="requesterContact"[^>]*autocomplete=/', $template);
 		self::assertStringContainsString('name="emergency_country" required maxlength="80"', $template);
 		self::assertStringContainsString('autocomplete="country-name"', $template);
@@ -743,12 +743,42 @@ final class PublicFormsTest extends TestCase {
 				preg_match_all('/<label\b[^>]*>.*?<\/label>/s', $formBody, $labelMatches),
 				'Expected labels inside form #' . $formId . '.'
 			);
-			$requiredControlCount = 0;
+			$labelsByFor = array();
 			foreach ($labelMatches[0] as $labelMarkup) {
-				if (1 !== preg_match('/<(?:input|textarea|select)\b[^>]*\brequired\b[^>]*>/s', $labelMarkup)) {
-					continue;
+				if (1 === preg_match('/<label\b[^>]*\bfor="([^"]+)"/s', $labelMarkup, $forMatch)) {
+					$labelsByFor[$forMatch[1]] = $labelMarkup;
 				}
+			}
+
+			self::assertGreaterThan(
+				0,
+				preg_match_all('/<(?:input|textarea|select)\b[^>]*\brequired\b[^>]*>/s', $formBody, $requiredControls),
+				'Expected at least one required control in form #' . $formId . '.'
+			);
+			$requiredControlCount = 0;
+			foreach ($requiredControls[0] as $controlMarkup) {
 				++$requiredControlCount;
+				if (1 === preg_match('/\bid="([^"]+)"/', $controlMarkup, $idMatch)) {
+					self::assertArrayHasKey(
+						$idMatch[1],
+						$labelsByFor,
+						'Every required control with an id in form #' . $formId . ' must have an explicit <label for>: ' . $controlMarkup
+					);
+					$labelMarkup = $labelsByFor[$idMatch[1]];
+				} else {
+					$matchedLabel = null;
+					foreach ($labelMatches[0] as $candidate) {
+						if (str_contains($candidate, $controlMarkup)) {
+							$matchedLabel = $candidate;
+							break;
+						}
+					}
+					self::assertIsString(
+						$matchedLabel,
+						'Every required control without an explicit id in form #' . $formId . ' must sit inside a wrapping <label>: ' . $controlMarkup
+					);
+					$labelMarkup = $matchedLabel;
+				}
 				self::assertStringContainsString(
 					'<span aria-hidden="true"> *</span>',
 					$labelMarkup,
@@ -769,6 +799,41 @@ final class PublicFormsTest extends TestCase {
 				$template
 			),
 			'Required consentAccepted checkbox must render the hidden asterisk span inside its label text span.'
+		);
+	}
+
+	public function test_public_form_template_separates_labels_from_hints_and_non_checkbox_controls(): void {
+		$template = file_get_contents(dirname(__DIR__) . '/templates/public-form.php');
+		self::assertIsString($template);
+
+		self::assertGreaterThan(
+			0,
+			preg_match_all('/<label\b[^>]*>.*?<\/label>/s', $template, $labelMatches),
+			'Expected <label> elements in public-form.php.'
+		);
+		foreach ($labelMatches[0] as $labelMarkup) {
+			self::assertStringNotContainsString('clm-field-hint', $labelMarkup, 'Field hints must not sit inside <label>: ' . $labelMarkup);
+			self::assertStringNotContainsString('clm-same-address-hint', $labelMarkup, 'Address hint must not sit inside <label>: ' . $labelMarkup);
+			if (1 === preg_match('/<(?:input|textarea|select)\b[^>]*>/s', $labelMarkup, $nestedControl)) {
+				self::assertStringContainsString(
+					'type="checkbox"',
+					$nestedControl[0],
+					'Only simple checkboxes may be wrapped inside <label>: ' . $labelMarkup
+				);
+			}
+		}
+
+		self::assertStringContainsString(
+			'<div class="clm-checkbox-card">',
+			$template
+		);
+		self::assertStringContainsString(
+			'<input id="clm-same-as-current-address" name="sameAsCurrentAddress" type="checkbox" aria-describedby="clm-same-address-hint">',
+			$template
+		);
+		self::assertStringContainsString(
+			'<div id="clm-media-upload-row" class="clm-field" hidden>',
+			$template
 		);
 	}
 

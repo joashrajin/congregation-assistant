@@ -291,7 +291,7 @@ test('the bar has at most five slots, More always last with every section that h
 	assert.deepEqual(labels(withDirectory), ['Overview', 'Schedule', 'Service', 'Directory', 'More']);
 
 	// Whatever sections an account has: one place for each of them, and no empty slot.
-	const servant = { territoryServant: true, publisherRequests: true, fieldServiceMeetings: true, shepherding: true, specialEvents: true, connectLinks: true };
+	const servant = { territoryServant: true, publisherRequests: true, fieldServiceMeetings: true, shepherding: true, specialEvents: true, connectPhones: true };
 	for (const scopes of [['schedule:read'], ['assignments:self'], ['session:self', 'field-service:read'], FULL_SCOPES]) {
 		for (const sections of [[], ['field-service'], ['directory'], ['field-service', 'directory', 'families', 'emergency', 'attendance', 'talk-details']]) {
 			for (const options of [{}, servant]) {
@@ -470,7 +470,7 @@ test('"Add family" stays off after loading while no group is known, and comes on
 	shell.clickNav('People');
 	await loaded('Jordan Overseer');
 	button('Families').click();
-	await loaded('Families unavailable. Refresh to try again.');
+	await loaded('Families unavailable.');
 	assert.equal(button('Add family').disabled, true, 'the families could not be read');
 
 	answer = () => json({ groups: [], families: [] });

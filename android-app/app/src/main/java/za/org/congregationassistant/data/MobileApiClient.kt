@@ -158,7 +158,7 @@ internal data class MobileHttpResponse(
 
     fun toException(): ApiException {
         val (code, serverMessage) = JsonCodec.error(body)
-        return ApiException(status, code, serverMessage ?: "Request failed")
+        return ApiException(status, code, serverMessage ?: NO_SERVER_MESSAGE)
     }
 }
 
@@ -224,7 +224,7 @@ internal data class MobileBinaryHttpResponse(
         } else {
             "local_binary_request_failed" to null
         }
-        return ApiException(status, code, serverMessage ?: "Request failed")
+        return ApiException(status, code, serverMessage ?: NO_SERVER_MESSAGE)
     }
 }
 
@@ -309,6 +309,9 @@ internal fun readErrorBodyPrefix(input: InputStream, limit: Int): ByteArray {
 
 /** WordPress's refusal when the acknowledged privacy notice is no longer the current one. */
 internal const val PRIVACY_NOTICE_CHANGED_CODE = "privacy_notice_changed"
+
+/** The message of a refusal for which the server gave no reason. */
+internal const val NO_SERVER_MESSAGE = "Request failed"
 
 class ApiException(
     val status: Int,
@@ -2105,6 +2108,198 @@ internal class MobileApiClient(
             route = "/clm-mobile/v1/public-witnessing/shifts/$shiftId/$action",
             body = CanonicalJson.encode(body).toByteArray(Charsets.UTF_8),
             decode = JsonCodec::witnessingShiftAnswer,
+        )
+    }
+
+    // ---- Maintenance task cards (plugin 0.1.346) --------------------------------------
+
+    suspend fun maintenanceOverview(): MaintenanceOverview = authenticatedJson(
+        method = "GET",
+        route = "/clm-mobile/v1/maintenance",
+        decode = JsonCodec::maintenanceOverview,
+    )
+
+    suspend fun maintenanceCandidates(assignmentId: String? = null): List<MaintenancePerson> = authenticatedJson(
+        method = "GET",
+        route = "/clm-mobile/v1/maintenance/candidates",
+        query = if (assignmentId.isNullOrBlank()) emptyMap() else linkedMapOf("assignmentId" to JsonCodec.checkedRecordId(assignmentId, "assignment")),
+        decode = JsonCodec::maintenanceCandidates,
+    )
+
+    suspend fun createMaintenanceAssignment(
+        cardId: String,
+        mainAssigneeId: String,
+        helperIds: List<String>,
+        dueDate: String?,
+        scheduledMonth: String?,
+        instructionsNote: String,
+        congregationId: Int? = null,
+    ): MaintenanceAssignment {
+        val payload = linkedMapOf<String, Any?>(
+            "cardId" to JsonCodec.checkedRecordId(cardId, "card"),
+            "congregationId" to congregationId,
+            "mainAssigneeId" to if (congregationId != null && congregationId > 0) "" else JsonCodec.checkedRecordId(mainAssigneeId, "main assignee"),
+            "helperIds" to if (congregationId != null && congregationId > 0) emptyList() else helperIds.map { JsonCodec.checkedRecordId(it, "helper") },
+            "dueDate" to dueDate,
+            "scheduledMonth" to scheduledMonth,
+            "instructionsNote" to instructionsNote,
+        )
+        return authenticatedJson(
+            method = "POST",
+            route = "/clm-mobile/v1/maintenance/assignments",
+            body = CanonicalJson.encode(payload).toByteArray(Charsets.UTF_8),
+            decode = JsonCodec::maintenanceAssignment,
+        )
+    }
+
+    suspend fun updateMaintenanceChecklist(assignmentId: String, itemId: String, status: String): MaintenanceAssignment {
+        val id = JsonCodec.checkedRecordId(assignmentId, "assignment")
+        val body = linkedMapOf<String, Any?>(
+            "itemId" to itemId,
+            "status" to status,
+        )
+        return authenticatedJson(
+            method = "POST",
+            route = "/clm-mobile/v1/maintenance/assignments/$id/checklist",
+            body = CanonicalJson.encode(body).toByteArray(Charsets.UTF_8),
+            decode = JsonCodec::maintenanceAssignment,
+        )
+    }
+
+    /** [rowVersion] is the version that was shown: WordPress refuses (409) when there is a newer one. */
+    suspend fun completeMaintenanceAssignment(
+        assignmentId: String,
+        completedDate: String,
+        durationMinutes: Int?,
+        volunteerCount: Int?,
+        repairNotes: String,
+        rowVersion: Int,
+    ): MaintenanceAssignment {
+        val id = JsonCodec.checkedRecordId(assignmentId, "assignment")
+        val body = linkedMapOf<String, Any?>(
+            "completedDate" to completedDate,
+            "durationMinutes" to durationMinutes,
+            "volunteerCount" to volunteerCount,
+            "repairNotes" to repairNotes,
+            "rowVersion" to rowVersion,
+        )
+        return authenticatedJson(
+            method = "POST",
+            route = "/clm-mobile/v1/maintenance/assignments/$id/complete",
+            body = CanonicalJson.encode(body).toByteArray(Charsets.UTF_8),
+            decode = JsonCodec::maintenanceAssignment,
+        )
+    }
+
+    suspend fun recordMaintenanceAssignment(assignmentId: String): MaintenanceAssignment {
+        val id = JsonCodec.checkedRecordId(assignmentId, "assignment")
+        return authenticatedJson(
+            method = "POST",
+            route = "/clm-mobile/v1/maintenance/assignments/$id/record",
+            body = CanonicalJson.encode(emptyMap<String, Any?>()).toByteArray(Charsets.UTF_8),
+            decode = JsonCodec::maintenanceAssignment,
+        )
+    }
+
+    /** A manager takes a card back from its team. [rowVersion] is as for a completion. */
+    suspend fun cancelMaintenanceAssignment(assignmentId: String, rowVersion: Int): MaintenanceAssignment {
+        val id = JsonCodec.checkedRecordId(assignmentId, "assignment")
+        return authenticatedJson(
+            method = "POST",
+            route = "/clm-mobile/v1/maintenance/assignments/$id/cancel",
+            body = CanonicalJson.encode(mapOf("rowVersion" to rowVersion)).toByteArray(Charsets.UTF_8),
+            decode = JsonCodec::maintenanceAssignment,
+        )
+    }
+
+    /**
+     * A manager skips one planned month of a card, so it leaves the Due list. [rowVersion] is
+     * the card's revision as shown; the lists are read again after it.
+     */
+    suspend fun skipMaintenanceMonth(cardId: String, month: String, rowVersion: Int?) {
+        val id = JsonCodec.checkedRecordId(cardId, "card")
+        val body = linkedMapOf<String, Any?>("month" to JsonCodec.checkedMaintenanceMonth(month))
+        if (rowVersion != null) body["rowVersion"] = rowVersion
+        authenticatedJson(
+            method = "POST",
+            route = "/clm-mobile/v1/maintenance/cards/$id/skip-month",
+            body = CanonicalJson.encode(body).toByteArray(Charsets.UTF_8),
+            decode = { },
+        )
+    }
+
+    suspend fun createMaintenanceHelperRequest(
+        assignmentId: String,
+        requestedParticipantIds: List<String>,
+        note: String,
+    ): MaintenanceAssignment {
+        val id = JsonCodec.checkedRecordId(assignmentId, "assignment")
+        val body = linkedMapOf<String, Any?>(
+            "requestedParticipantIds" to requestedParticipantIds.map { JsonCodec.checkedRecordId(it, "helper") },
+            "note" to note,
+        )
+        return authenticatedJson(
+            method = "POST",
+            route = "/clm-mobile/v1/maintenance/assignments/$id/helper-requests",
+            body = CanonicalJson.encode(body).toByteArray(Charsets.UTF_8),
+            decode = JsonCodec::maintenanceAssignment,
+        )
+    }
+
+    suspend fun handleMaintenanceHelperRequest(
+        requestId: String,
+        decision: String,
+        addHelperIds: List<String>,
+    ): MaintenanceAssignment {
+        val id = JsonCodec.checkedRecordId(requestId, "helper request")
+        val body = linkedMapOf<String, Any?>(
+            "decision" to decision,
+            "addHelperIds" to addHelperIds.map { JsonCodec.checkedRecordId(it, "helper") },
+        )
+        return authenticatedJson(
+            method = "POST",
+            route = "/clm-mobile/v1/maintenance/helper-requests/$id/handle",
+            body = CanonicalJson.encode(body).toByteArray(Charsets.UTF_8),
+            decode = JsonCodec::maintenanceAssignment,
+        )
+    }
+
+    suspend fun maintenanceAssignmentPdf(assignmentId: String): MaintenancePdf {
+        val id = JsonCodec.checkedRecordId(assignmentId, "assignment")
+        val response = authenticatedPdf(
+            route = "/clm-mobile/v1/maintenance/assignments/$id/pdf",
+            query = emptyMap(),
+            invalidMessage = "The server did not send a valid PDF.",
+        )
+        return MaintenancePdf(
+            bytes = response.body,
+            fileName = reportFileNameFromDisposition(response.contentDisposition, "clm-task-card.pdf"),
+        )
+    }
+
+    suspend fun maintenanceCardPdf(cardId: String): MaintenancePdf {
+        val id = JsonCodec.checkedRecordId(cardId, "card")
+        val response = authenticatedPdf(
+            route = "/clm-mobile/v1/maintenance/cards/$id/pdf",
+            query = emptyMap(),
+            invalidMessage = "The server did not send a valid PDF.",
+            asStored = true,
+        )
+        return MaintenancePdf(
+            bytes = response.body,
+            fileName = reportFileNameFromDisposition(response.contentDisposition, "clm-task-card-original.pdf"),
+        )
+    }
+
+    suspend fun maintenanceYearlySchedulePdf(year: Int? = null): MaintenancePdf {
+        val response = authenticatedPdf(
+            route = "/clm-mobile/v1/maintenance/yearly-schedule/pdf",
+            query = if (year == null) emptyMap() else linkedMapOf("year" to year.toString()),
+            invalidMessage = "The server did not send a valid PDF.",
+        )
+        return MaintenancePdf(
+            bytes = response.body,
+            fileName = reportFileNameFromDisposition(response.contentDisposition, "clm-maintenance-schedule.pdf"),
         )
     }
 
@@ -4139,9 +4334,15 @@ internal class MobileApiClient(
     /** [authenticated] for a binary response, which is wiped if the caller has gone. */
     /**
      * A PDF from [route]: refused (and its bytes wiped) unless the server says it is a PDF
-     * and it starts like one. The caller owns the returned bytes.
+     * and it starts like one. [asStored] takes a congregation's own file, with any number of bytes after
+     * its end. The caller owns the returned bytes.
      */
-    private suspend fun authenticatedPdf(route: String, query: Map<String, Any?>, invalidMessage: String): MobileBinaryHttpResponse {
+    private suspend fun authenticatedPdf(
+        route: String,
+        query: Map<String, Any?>,
+        invalidMessage: String,
+        asStored: Boolean = false,
+    ): MobileBinaryHttpResponse {
         val response = authenticatedBinary(
             method = "GET",
             route = route,
@@ -4154,7 +4355,8 @@ internal class MobileApiClient(
             ?.substringBefore(';')
             ?.trim()
             ?.lowercase(Locale.ROOT)
-        if (mediaType != BINARY_ACCEPT_PDF || !isPdfDocument(response.body)) {
+        val isPdf = if (asStored) isPdfDocument(response.body, endBytes = response.body.size) else isPdfDocument(response.body)
+        if (mediaType != BINARY_ACCEPT_PDF || !isPdf) {
             response.body.fill(0)
             throw ApiException(status = 502, code = "local_invalid_report_pdf", message = invalidMessage)
         }

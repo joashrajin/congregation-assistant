@@ -1,5 +1,5 @@
 {
-  "_comment": "App connections on an administrator phone (More > Connect, since plugin 0.1.188): the devices its account may manage on WordPress's Mobile App page, and Disconnect. Shared by the plugin (Mobile::device_connections, Mobile::device_revoke_connection, Mobile::manageable_devices) and the Android app (JsonCodec.appConnections). No new scope: schedule:read, or session:self for a territory-only phone; Mobile refuses participant devices and checks the account as WordPress does.",
+  "_comment": "App connections on an administrator phone (More > Connect, since plugin 0.1.188) and in the administrator web app (since 0.1.345): the devices its account may manage on WordPress's Mobile App page, and Disconnect. Shared by the plugin (Mobile::device_connections, Mobile::device_revoke_connection, Mobile::manageable_devices) the Android app (JsonCodec.appConnections) and the web app (parseAppConnections). No new scope: schedule:read, or session:self for a territory-only device; Mobile refuses participant devices and checks the account as WordPress does.",
   "routes": {
     "list": {
       "method": "GET",
