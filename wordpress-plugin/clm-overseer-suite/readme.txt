@@ -634,6 +634,10 @@ The ten most recent releases are listed here. The full release history is in `ch
 * A phone that was disconnected, and a person who left or lost their access, are refused as before.
 * The database does not change.
 
+= 0.1.348 =
+
+* **Field Service Meetings:** when you change the day of a meeting whose groups take turns, from a page you opened before the last meeting, the group that went is no longer put first again. This happened on servers with some versions of PHP, such as 8.3.6.
+
 = 0.1.347 =
 
 * **Pinned notice:** the picture or PDF of the pinned notice is there as soon as the app opens, also without a connection (the administrator web app needs one to open). The apps keep only the files of the pinned notice, encrypted on the device, and delete them when the notice is no longer pinned or when saved copies are turned off.
@@ -704,8 +708,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * **Reporting for the family:** sending one report no longer empties the other forms you were filling in, in the publishers' app on iPhone and iPad and under **My report** for administrators. The message says whose report was sent.
 * **Typing on while a save is on its way:** in the web app, figures you enter for other publishers under **Field service**, or for another meeting under **Attendance**, are no longer wiped when the save is done. The reports being saved are closed until the answer is there.
 * Goes with Android app 0.99.3 and earlier, which saves reports as before. The database does not change.
-
-= 0.1.339 =
-
-* **Service duties in the web app can be changed again.** On an iPhone, iPad or computer, changing a **cart group** was always refused, and so was giving a field service lead to a brother from another group. The app now sends the group of whoever you choose, as WordPress and the Android app do.
-* Goes with Android app 0.99.3 and earlier. The database does not change.
