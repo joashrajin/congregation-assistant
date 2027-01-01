@@ -629,6 +629,10 @@ The ten most recent releases are listed here. The full release history is in `ch
 * **Families** and **Emergency** in the web app: after you choose another primary contact, the keyboard and a screen reader stay at that choice.
 * Shepherding in the web app and the **Territory Dashboard** in WordPress are easier to follow with a screen reader. "Mark done", "Edit" and "Delete" also say whose call it is.
 * **Emergency** in the web app: the contacts of a family have a button to call, as in the Android app, and "Try again" when they could not be loaded.
+* **Attendance** and **Hall cleaning** in WordPress warn you before you leave with something not saved. While they save, the page waits, so nothing typed in between gets lost. "Download S-88" asks first when there are counts that are not saved.
+* The iPhone and iPad web app stays connected when something between the phone and the site gives a wrong answer, such as the sign-in page of a guest Wi-Fi.
+* The iPhone and iPad web app follows the text size that is set in the browser.
+* The points on a territory map in WordPress can be used with a screen reader.
 * Whoever uses the keyboard in WordPress, or in the window to swap an assignment, always sees the field they are in: the bar at the top no longer covers it.
 * The warnings before a schedule is published and the boxes of the emergency form have borders that are easier to see, and the buttons of the public forms keep their border in high contrast mode.
 
