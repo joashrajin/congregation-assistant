@@ -4,6 +4,11 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* **Emergency contacts in the web app:** overseers on iPhone and iPad can now tap a full-width **Call** button to dial a family or emergency contact directly while keeping the original phone text visible, retry a failed load in place with **Try again**, and see when the contacts were last updated in local date and time format.
+* Goes with Android app 0.100.0 and earlier. The database does not change.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.
