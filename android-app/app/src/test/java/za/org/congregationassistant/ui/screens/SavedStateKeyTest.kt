@@ -43,6 +43,10 @@ class SavedStateKeyTest {
     private val keyedByItsCaller = setOf(
         "AssignmentNoticeDialog",
         "AwayTalkEditorDialog",
+        "MaintenanceApproveDialog",
+        "MaintenanceAssignDialog",
+        "MaintenanceCompleteDialog",
+        "MaintenanceHelperRequestDialog",
         "MemorialAttendanceDialog",
         "OutlineChecklistDialog",
         "OutlineEditorDialog",

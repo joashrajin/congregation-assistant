@@ -163,7 +163,7 @@ final class HallCongregationsMigrationTest extends TestCase {
 
 	public function test_the_upgrade_runs_the_migration_and_the_schema_moves_on(): void {
 		$installer = (string) file_get_contents( dirname( __DIR__ ) . '/src/Installer.php' );
-		self::assertStringContainsString( "public const SCHEMA_VERSION          = '1.0.94';", $installer );
+		self::assertStringContainsString( "public const SCHEMA_VERSION          = '1.0.95';", $installer );
 		self::assertStringContainsString( "if ( ! self::migrate_hall_congregations( \$installed, \$fresh_install ) ) {", $installer );
 	}
 

@@ -898,7 +898,7 @@ final class PublicTalkLivestreamTest extends TestCase {
 	// ----- The database. -----
 
 	public function test_the_table_has_the_kind_and_both_prayers(): void {
-		self::assertSame( '1.0.94', Installer::SCHEMA_VERSION );
+		self::assertSame( '1.0.95', Installer::SCHEMA_VERSION );
 		$statements = ( new ReflectionMethod( Installer::class, 'schema_statements' ) )->invoke( null );
 		$talks      = ( new ReflectionMethod( Installer::class, 'schema_manifest_from_statements' ) )->invoke( null, $statements )['wp_clm_public_talks'];
 		self::assertSame( array( 'talk', false ), array( $talks['columnContracts']['kind']['default'], $talks['columnContracts']['kind']['nullable'] ) );

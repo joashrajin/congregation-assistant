@@ -80,8 +80,9 @@ final class SettingsStorageEncodingTest extends TestCase {
 		// Settings: archived months, rotation orders, general put; Privacy: digest recipient clearing;
 		// Installer: the hall congregations migration; Hall_Rota_Link: the view-only link's key;
 		// Hall_Duties: the highest congregation ID given out; Privacy_Notice: the notice people read in the apps;
-		// Emergency_Info_Request: the congregation-wide emergency contact review request.
-		self::assertCount( 9, $found, 'Raw settings writers: ' . implode( ', ', $found ) );
+		// Emergency_Info_Request: the congregation-wide emergency contact review request;
+		// Maintenance: the Kingdom Hall Contact and Assistant, and the month of the last reminder.
+		self::assertCount( 11, $found, 'Raw settings writers: ' . implode( ', ', $found ) );
 	}
 
 	private function stored_json( mixed $value ): string {

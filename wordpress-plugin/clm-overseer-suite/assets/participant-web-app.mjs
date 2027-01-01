@@ -5,6 +5,7 @@ import {
 	canonicalJson,
 	CIRCUIT_OVERSEER_NAME_LIMIT,
 	clockDisagreesWithSite,
+	createFilterStatusRegion,
 	createPdfShareController,
 	deliverPdf,
 	deviceIsoDate,
@@ -127,6 +128,7 @@ import {
 	witnessingShiftsStatus,
 	createNoticeProposalsView,
 	createPublicWitnessingView,
+	createMaintenanceView,
 	shiftIsoDate,
 	shortSiteDate,
 	siteDateFromUtc,
@@ -206,13 +208,20 @@ function newerCoreFunction(name) {
 	return typeof value === "function" ? value : null;
 }
 
+function createDialogValidationState(alertEl, prefix) {
+	const factory = newerCoreFunction("createValidationState");
+	if (factory) return factory(alertEl, { prefix });
+	return { mark() {}, clear() {}, sync() {}, getAlertId: () => alertEl?.id || "" };
+}
+
 // Inbox notices that a request waits for an answer, and what opening one can say.
-const REQUEST_NOTICE_KINDS = new Set(["publisher_request", "territory_request", "emergency_info_request"]);
+const REQUEST_NOTICE_KINDS = new Set(["publisher_request", "territory_request", "emergency_info_request", "maintenance_helper_request"]);
 // Inbox notices about a notice that waited for approval: they open the Notice board.
 const NOTICE_BOARD_KINDS = new Set(["notice_proposal", "notice_approved", "notice_declined"]);
 const CARD_REQUESTS_HEADING_ID = "clm-territory-requests-title";
 const CARD_HEADING_CONTROL = "card-heading";
 const CARD_REQUESTS_NOT_LOADED = "The card requests could not be loaded. Check your connection and try again.";
+const TASK_CARDS_NOT_LOADED = "The task cards could not be loaded. Check your connection and try again.";
 const PERSONAL_TERRITORIES_NOT_LOADED = "Your territory cards could not be loaded. Tap Refresh assignments to try again.";
 const TERRITORIES_HELD_BACK = "There is a newer list. Cancel or send the open form to see it.";
 const REQUEST_NOT_ANSWERED_HERE = "This request cannot be answered on this connection. Answer it in WordPress, or in the app connected as an administrator.";
@@ -432,6 +441,7 @@ if (root) {
 	const territoriesNav = document.querySelector("#clm-territories-nav");
 	const attendanceContent = document.querySelector("#clm-attendance-content");
 	const publicWitnessingContent = document.querySelector("#clm-public-witnessing-content");
+	const maintenanceContent = document.querySelector("#clm-maintenance-content");
 	const moreContent = document.querySelector("#clm-more-content");
 	const participantBackButton = document.querySelector("#clm-participant-back");
 	const participantTitle = document.querySelector("#clm-participant-title");
@@ -441,7 +451,7 @@ if (root) {
 	const resetConnectionButton = document.querySelector("#clm-reset-unusable-connection");
 	const viewButtons = Array.from(document.querySelectorAll("[data-clm-view]"));
 	// The pages that open from More: it stays the one marked in the bottom bar while they show.
-	const MORE_VIEWS = Object.freeze(["notices", "attendance", "hall-cleaning", "outlines", "shepherding", "public-witnessing", "settings"]);
+	const MORE_VIEWS = Object.freeze(["notices", "attendance", "hall-cleaning", "outlines", "shepherding", "public-witnessing", "maintenance", "settings"]);
 	// The page the one shown was opened from ("more", or "overview" for its "See all notices" and
 	// "See all shifts"), where the way back at the top then goes; null without one. From More it can
 	// also be the Inbox (its bell) or the Report view (a pioneer's hours), and both open from
@@ -2849,7 +2859,9 @@ if (root) {
 		if (unanswered) {
 			return "The secure connection could not be refreshed because the congregation server did not answer. Check your internet connection, then try again.";
 		}
-		return "The congregation server could not refresh the secure connection right now. Wait a moment, then try again.";
+		// WordPress failed, or something in front of it answered. "Did not answer" also makes
+		// shouldFallbackToOffline() show the saved copy, as when nothing answers at all.
+		return "The congregation server did not answer as expected, so this device could not refresh the secure connection right now. Wait a moment, then try again.";
 	}
 
 	async function refreshWithJournal(expectedVersion, expectedDeviceId) {
@@ -2945,7 +2957,6 @@ if (root) {
 				// Unless its clock is wrong, or was when this was signed: a device that starts with a
 				// wrong clock corrects it as it goes online.
 				const clockWrong = refused && clockDisagreesWithSite(answerDate, [signedAt, Date.now()]);
-				const recovery = recoveryRecord(refused ? "ended" : "refresh");
 				const settlement = await settleRefreshFailure({
 					record,
 					status: error?.status,
@@ -2956,7 +2967,7 @@ if (root) {
 					owner,
 					deviceId: session.deviceId,
 					settleClaim: settleRefreshClaim,
-					uncertainReplacement: recovery,
+					uncertainReplacement: recoveryRecord("ended"),
 				});
 				if (settlement.retainConnection) {
 					if (!settlement.settled) {
@@ -2965,13 +2976,9 @@ if (root) {
 					throw new Error(retainedRefreshMessage(error, !answered, clockWrong));
 				}
 				if (!settlement.settled) {
-					throw new Error("The uncertain refresh warning could not be saved. Close this web app without reconnecting; the original refresh journal was kept.");
+					throw new Error("WordPress refused this device, but the warning about it could not be saved. Close this web app and open it again.");
 				}
-				throw connectionEndedError(
-					refused
-						? connectionEndedMessage
-						: "The secure connection could not be refreshed safely. Ask an administrator to revoke the old device in WordPress before requesting a new pairing code."
-				);
+				throw connectionEndedError(connectionEndedMessage);
 			} finally {
 				window.clearTimeout(timeout);
 			}
@@ -3194,6 +3201,8 @@ if (root) {
 		reportLoading = false;
 		reportRetryButton = null;
 		reportSelfPioneerStatus = null;
+		if (keepGroupReports) holdMaintenanceView();
+		else endMaintenanceView();
 		syncParticipantNav();
 		refreshShownSettings = () => {};
 		for (const content of [overviewContent, scheduleContent, scheduleAnnouncer, settingsContent, reportContent, territoriesContent]) {
@@ -3495,10 +3504,16 @@ if (root) {
 					openEmergencyFromAlert();
 					return;
 				}
+				if (item.category === "maintenance" && !maintenanceAvailable()) {
+					openMaintenanceFromAlert(item).catch(() => {});
+					return;
+				}
 				if (territoryAlert && territoriesAvailable()) {
 					showView("territories");
 				} else if (witnessingAlert) {
 					showView(item.kind !== "public_witnessing_late_cancel" && publicWitnessingAvailable() ? "public-witnessing" : "overview");
+				} else if (item.category === "maintenance") {
+					showTaskCard(item);
 				} else {
 					showView(item.targetTab === "field_service" ? "report" : "overview");
 				}
@@ -3615,11 +3630,13 @@ if (root) {
 		problem.setAttribute("role", "alert");
 		problem.setAttribute("tabindex", "-1");
 		problem.hidden = true;
-		const say = (text, kind = "error") => {
+		const validation = createDialogValidationState(problem, "clm-participant-dialog-alert");
+		const say = (text, kind = "error", control = null, related = []) => {
 			problem.textContent = text || "";
 			problem.className = `clm-app-notice clm-app-notice--${kind}`;
 			problem.setAttribute("role", kind === "error" ? "alert" : "status");
 			problem.hidden = !text;
+			validation.sync(text, kind, control, related);
 			if (text) problem.focus?.();
 		};
 		const cancel = element("button", "clm-button", "Close");
@@ -3652,6 +3669,7 @@ if (root) {
 			initialFocus: heading || null,
 			canDismiss: () => !cancel.disabled && !backdrop.clmSaving && participantDialogBackdrop === backdrop,
 			onClose: ({ restoreFocus } = {}) => {
+				validation.clear();
 				if (participantDialogBackdrop === backdrop) {
 					participantDialogController = null;
 					participantDialogBackdrop = null;
@@ -4917,7 +4935,10 @@ if (root) {
 		return outlineBoxes.some(({ box, sent }) => box.checked !== sent);
 	}
 
+	let clearOutlineFilterStatus = () => {};
+
 	function outlineChooser(data) {
+		clearOutlineFilterStatus();
 		const section = element("section", "clm-outlines");
 		section.setAttribute("aria-label", "Your public talk outlines");
 		const outlines = Array.isArray(data?.outlines) ? data.outlines : [];
@@ -4933,15 +4954,21 @@ if (root) {
 			return { box, label, sent: box.checked };
 		});
 		outlineBoxes = boxes;
+		const filterStatus = createFilterStatusRegion(document);
+		clearOutlineFilterStatus = filterStatus.clear;
 		const filter = document.createElement("input");
 		filter.type = "search";
 		// The label above says what the box is for; this says what can be typed.
 		filter.placeholder = "Number or title";
 		filter.addEventListener("input", () => {
 			const query = filter.value.trim().toLowerCase();
+			let visibleCount = 0;
 			for (const item of boxes) {
-				item.label.hidden = query !== "" && !item.label.textContent.toLowerCase().includes(query);
+				const hide = query !== "" && !item.label.textContent.toLowerCase().includes(query);
+				item.label.hidden = hide;
+				if (!hide) visibleCount += 1;
 			}
+			filterStatus.announceCount(visibleCount, "outline", "outlines", "No outlines match.", query !== "");
 		});
 		const save = element("button", "clm-button clm-button--primary", pending ? "Replace pending suggestion" : "Send to the overseer");
 		save.type = "button";
@@ -4960,6 +4987,7 @@ if (root) {
 		section.append(
 			element("p", "", "Choose the outlines you can give. Nothing changes until the public talk overseer accepts the list."),
 			labeledControl("Search outlines", filter),
+			filterStatus.node,
 			...boxes.map((item) => item.label),
 			save
 		);
@@ -5295,6 +5323,7 @@ if (root) {
 	/* The Notice board: every notice for this person, opened or not. */
 
 	const NOTICES_LOADING = "Loading notices…";
+	const TASK_CARDS_LOADING = "Loading task cards…";
 
 	function renderNotices() {
 		if (!(noticesContent instanceof HTMLElement)) return;
@@ -7701,7 +7730,7 @@ if (root) {
 						fs.append(field(rule.label, input));
 						return [rule.key, input];
 					});
-					return { fs, read: () => Object.fromEntries(inputs.map(([key, input]) => [key, input.value])) };
+					return { fs, inputs: Object.fromEntries(inputs), read: () => Object.fromEntries(inputs.map(([key, input]) => [key, input.value])) };
 				};
 
 				const curAddr = makeAddressFields("Current address", payload.currentAddress);
@@ -7803,6 +7832,18 @@ if (root) {
 				form.addEventListener("input", syncConfirm);
 				form.addEventListener("change", syncConfirm);
 
+				const emergencyControls = {
+					contactName,
+					contactPhone,
+					contactEmail,
+					emergencyContactName,
+					emergencyContactRelationship,
+					emergencyContactPhone,
+					emergencyContactEmail,
+					additionalNotes: notesInput,
+					...Object.fromEntries(Object.entries(curAddr.inputs).map(([key, el]) => [`currentAddress.${key}`, el])),
+					...Object.fromEntries(Object.entries(emAddr.inputs).map(([key, el]) => [`emergencyAddress.${key}`, el])),
+				};
 				// Each save this form sent: its answer can be lost, and then WordPress has it all the same.
 				const sent = [];
 				form.addEventListener("submit", async (event) => {
@@ -7810,7 +7851,7 @@ if (root) {
 					setDialogError("");
 					const built = buildSelfEmergencyInfoPayload(readDraft(), info);
 					if (built.error) {
-						setDialogError(built.error);
+						setDialogError(built.error, "error", built.field ? emergencyControls[built.field] || null : null);
 						return;
 					}
 					const send = () => selfServiceRequest("PUT", "self-emergency-info", { ...built.payload, expectedUpdatedAt: info.updatedAt }, fallback);
@@ -7953,6 +7994,8 @@ if (root) {
 			return section;
 		}
 		const form = element("form", "clm-app-form clm-report-form");
+		// What is wrong is said in the form, beside the box it is about, and not by the browser.
+		form.noValidate = true;
 		const id = (name) => `clm-report-${person.participantId}-${entry.year}-${entry.month}-${name}`;
 		const checkboxRow = (control, text) => {
 			const row = element("label", "clm-report-check");
@@ -8018,7 +8061,11 @@ if (root) {
 			label,
 			hours,
 			credit,
-			onFilled: () => sync(),
+			onFilled: () => {
+				sync();
+				// Filled in by the log, and not typed: the boxes tell nobody that they changed.
+				if ([hours, credit].some((box) => box.getAttribute("aria-invalid") === "true")) setReportError("");
+			},
 			request: (method, path, { query = {}, body = null }) => authenticatedJson(method, path, query, body, currentProfile.deviceId),
 			onError: async (error, fallback, block) => {
 				if (await endViewsIfConnectionEnded(error, fallback)) return;
@@ -8043,13 +8090,32 @@ if (root) {
 		};
 		for (const control of [auxiliary, studies, hours]) control.addEventListener("input", sync);
 		auxiliary.addEventListener("change", sync);
+		const reportError = element("p", "clm-app-notice clm-app-notice--error");
+		reportError.id = id("error");
+		reportError.setAttribute("role", "alert");
+		reportError.setAttribute("tabindex", "-1");
+		reportError.hidden = true;
+		const reportValidation = createDialogValidationState(reportError, "clm-report-alert");
+		const setReportError = (text, control = null, related = []) => {
+			reportError.textContent = text || "";
+			reportError.hidden = !text;
+			reportValidation.sync(text, "error", control, related);
+			if (text) reportError.focus?.();
+		};
+		// An empty box is fine, except when the browser emptied it because what was typed is no number.
+		const wrongNumber = (box, most, decimals) => {
+			if (box.validity?.badInput) return true;
+			const value = Number(box.value);
+			const inUnits = value * 10 ** decimals;
+			return !(value >= 0 && value <= most) || Math.abs(inUnits - Math.round(inUnits)) > 1e-6;
+		};
 		const submit = element("button", "", report ? "Update report" : "Send report");
 		submit.type = "submit";
 		form.append(checkboxRow(shared, "Shared in the ministry this month"), labelled(studies, "Bible studies conducted"));
 		if (!ongoingPioneer) form.append(checkboxRow(auxiliary, "Auxiliary pioneer this month"));
 		form.append(hoursField);
 		if (reportsCredit) form.append(creditField);
-		form.append(labelled(remarks, "Comments for the secretary (optional)"), submit);
+		form.append(labelled(remarks, "Comments for the secretary (optional)"), reportError, submit);
 		sync();
 		const typed = () => JSON.stringify([shared.checked, studies.value, auxiliary.checked, hours.value, credit.value, remarks.value]);
 		const drawn = typed();
@@ -8060,6 +8126,23 @@ if (root) {
 		});
 		form.addEventListener("submit", (event) => {
 			event.preventDefault();
+			setReportError("");
+			if (wrongNumber(studies, 999, 0)) {
+				setReportError("Enter a whole number of Bible studies from 0 to 999.", studies);
+				return;
+			}
+			if (!hoursField.hidden && wrongNumber(hours, 744, 2)) {
+				setReportError("Enter hours between 0 and 744 (up to two decimal places).", hours, [auxiliary]);
+				return;
+			}
+			if (reportsCredit && wrongNumber(credit, 744, 2)) {
+				setReportError("Enter credit hours between 0 and 744 (up to two decimal places).", credit);
+				return;
+			}
+			if (Array.from(remarks.value.trim()).length > 1000) {
+				setReportError("Comments can be up to 1,000 characters.", remarks);
+				return;
+			}
 			const body = {
 				participantId: person.participantId,
 				month: entry.month,
@@ -8088,6 +8171,7 @@ if (root) {
 					// A connection that has ended takes every private view away, the group's card too.
 					if (await endViewsIfConnectionEnded(error, "The report could not be sent.")) return;
 					submit.disabled = false;
+					// Said once, in the page's message: no box of the form is to blame for it.
 					setMessage(error instanceof Error ? error.message : "The report could not be sent.", "error", true);
 				})
 				.finally(() => setBusy(false));
@@ -8572,6 +8656,7 @@ if (root) {
 						if (isCurrent()) withdrawConnectedToast(text);
 					},
 					mountAccessibleModal,
+					createValidationState: (alertEl) => createDialogValidationState(alertEl, "clm-ops-dialog-alert"),
 					...extraHelpers,
 				},
 			});
@@ -9651,9 +9736,9 @@ if (root) {
 	}
 
 	/** How a view of ./core that draws itself (public witnessing, notices for approval) sends a request. */
-	function requestForView(method, route, body) {
+	function requestForView(method, route, body, query = {}) {
 		return authenticatedJson(
-			method, route, {}, body, currentProfile?.deviceId ?? null, method === "GET" ? OFFLINE_READ_TIMEOUT_MS : 0
+			method, route, query, body, currentProfile?.deviceId ?? null, method === "GET" ? OFFLINE_READ_TIMEOUT_MS : 0
 		);
 	}
 
@@ -9722,6 +9807,92 @@ if (root) {
 		if (activeView === "public-witnessing") showView("overview");
 	}
 
+	function maintenanceAvailable() {
+		return currentProfile?.maintenance === true;
+	}
+
+	let maintenanceView = null;
+	let maintenanceDeviceId = null;
+
+	function maintenance() {
+		const deviceId = currentProfile?.deviceId ?? null;
+		// What was typed is for the connection it was typed on.
+		if (maintenanceView !== null && maintenanceDeviceId !== deviceId) {
+			maintenanceView.clear();
+			maintenanceView = null;
+		}
+		if (maintenanceView === null) {
+			maintenanceDeviceId = deviceId;
+			maintenanceView = createMaintenanceView({
+				doc: document,
+				container: maintenanceContent,
+				request: requestForView,
+				confirm: confirmForView,
+				fetchPdf: async (route, fallbackName) => {
+					const file = await authenticatedFile(route, {}, "application/pdf", 8 * 1024 * 1024, currentProfile?.deviceId ?? null);
+					const match = String(file.disposition || "").match(/filename="([^"]+)"/i);
+					return { bytes: file.bytes, filename: match ? match[1] : fallbackName };
+				},
+				say: setMessage,
+				shown: () => activeView === "maintenance",
+				requestsAnswered: () => {
+					rereadInboxWithRequests().catch(() => {});
+				},
+				failed: (error) => endViewsIfConnectionEnded(error, "The task cards could not be loaded."),
+			});
+		}
+		return maintenanceView;
+	}
+
+	function endMaintenanceView() {
+		maintenanceView?.clear();
+		maintenanceView = null;
+		if (activeView === "maintenance") showView("overview");
+	}
+
+	/** Only a refresh failed: what was typed on a task card stays in memory, hidden, until one succeeds. */
+	function holdMaintenanceView() {
+		maintenanceView?.hold();
+		if (activeView === "maintenance") showView("overview");
+	}
+
+	/** The task card a message is about, or the list for a message without one (also over an older ./core). */
+	function showTaskCard(item) {
+		if (item.assignmentId) maintenance().openNext?.(item.assignmentId);
+		showView("maintenance");
+	}
+
+	/** A task card's message, for somebody who had none when the page was read: GET me says what is true now. */
+	async function openMaintenanceFromAlert(item) {
+		const deviceId = currentProfile?.deviceId ?? null;
+		const viewAtTap = activeView;
+		setMessage(TASK_CARDS_LOADING);
+		try {
+			// Over the saved copy everything is read again: one page alone would be newer than the rest.
+			if (offlineSnapshotSavedAt !== null) await loadAssignments();
+			else {
+				const { maintenance: open } = validateProfile(await authenticatedJson("GET", "me", {}, null, deviceId, OFFLINE_READ_TIMEOUT_MS), deviceId);
+				if (!currentProfile || currentProfile.deviceId !== deviceId) return;
+				currentProfile = { ...currentProfile, maintenance: open };
+				syncParticipantNav();
+			}
+		} catch (error) {
+			if (await endViewsIfConnectionEnded(error, TASK_CARDS_NOT_LOADED)) return;
+			setMessage(errorText(error, TASK_CARDS_NOT_LOADED), "error", true);
+			return;
+		}
+		if (toastTextNode?.textContent === TASK_CARDS_LOADING) hideConnectedToast();
+		// Disconnected, or gone on to something else meanwhile.
+		if (!currentProfile || currentProfile.deviceId !== deviceId || privacyNoticeStep || adminHandedOver) return;
+		if (activeView !== viewAtTap || dialogOpen()) return;
+		if (maintenanceAvailable()) {
+			showTaskCard(item);
+			focusViewTitle();
+		} else if (offlineSnapshotSavedAt === null) {
+			setMessage("You have no task cards right now.");
+		}
+	}
+
 	/** Whether one of More's pages is this person's to open now. */
 	function moreViewAvailable(view) {
 		if (view === "shepherding") return shepherdingAvailable();
@@ -9729,6 +9900,7 @@ if (root) {
 		if (view === "outlines") return outlinesOffered();
 		if (view === "attendance") return attendanceAvailable();
 		if (view === "public-witnessing") return publicWitnessingAvailable();
+		if (view === "maintenance") return maintenanceAvailable();
 		return true;
 	}
 
@@ -9750,6 +9922,9 @@ if (root) {
 		if (territoriesNav instanceof HTMLElement) territoriesNav.hidden = !territoriesAvailable();
 		if (!shepherdingAvailable()) endShepherdingView();
 		if (!publicWitnessingAvailable()) endPublicWitnessingView();
+		// Neither a failed refresh nor the saved copy says that they ended.
+		if (currentProfile?.maintenance === false) endMaintenanceView();
+		else if (!maintenanceAvailable()) holdMaintenanceView();
 		// WordPress says they may no longer, or may see more or less of it than before. While only
 		// a refresh failed (no live connection), what was typed stays in memory, hidden (see
 		// clearPrivateViews).
@@ -9957,6 +10132,7 @@ if (root) {
 				rows: [
 					row("notices", "Notice board", noticeBoardStatus()),
 					...(hallPlanEditable() ? [row("hall-cleaning", "Hall cleaning", hallCleaningStatus())] : []),
+					...(maintenanceAvailable() ? [row("maintenance", "Maintenance")] : []),
 					...(shepherdingAvailable() ? [row("shepherding", "Shepherding")] : []),
 				],
 			},
@@ -10136,6 +10312,7 @@ if (root) {
 			visitorIds: original ? original.visitors.map((v) => v.participantId) : [],
 			notes: original ? (original.notes || "") : "",
 		};
+		let activeHouseholdField = null;
 		openParticipantDialog((overlay, say, dialog) => {
 			overlay.append(element("h2", "clm-section-title", original ? "Edit shepherding call" : "Add shepherding call"));
 			// Ticked in the list below, which may be too long to show it.
@@ -10182,6 +10359,7 @@ if (root) {
 					draft.householdParticipantId = ids[0] ?? null;
 				},
 			});
+			activeHouseholdField = householdField;
 
 			const statusField = element("label", "clm-app-field");
 			statusField.append(element("span", "", "Status"));
@@ -10217,6 +10395,13 @@ if (root) {
 			notesInput.addEventListener("input", () => { draft.notes = notesInput.value; });
 			notesField.append(notesInput);
 
+			const shepherdingControls = {
+				visitDate: () => (dateInput.disabled ? tbdCb : dateInput),
+				householdIds: () => householdField,
+				visitorIds: () => visitorsField,
+				status: () => statusSelect,
+				notes: () => notesInput,
+			};
 			const saveBtn = element("button", "clm-button clm-button--primary", "Save call");
 			saveBtn.type = "button";
 			saveBtn.addEventListener("click", () => {
@@ -10224,7 +10409,10 @@ if (root) {
 				if (saveBtn.disabled) return;
 				const check = buildShepherdingCallSavePayload(draft, original, bundle);
 				if (check.error) {
-					say(check.error, "error");
+					say(check.error, "error", shepherdingControls[check.field]?.() ?? null, [
+						...(check.field === "visitDate" ? [dateField] : []),
+						...(check.related || []).map((key) => shepherdingControls[key]()),
+					]);
 					return;
 				}
 				if (!check.payload) {
@@ -10265,7 +10453,12 @@ if (root) {
 
 			form.append(dateField, householdField, statusField, visitorsField, notesField, saveBtn);
 			overlay.append(form);
-		}, opener);
+		}, opener, {
+			onClose: () => {
+				activeHouseholdField?.clmClearFilterStatus();
+				activeHouseholdField = null;
+			},
+		});
 	}
 
 	function captureShepherdingControlFocus(active, activeInShepherding) {
@@ -10325,7 +10518,9 @@ if (root) {
 		if (doneAnchor) fallbackFocus();
 	}
 
-	function renderShepherdingCalls() {
+	const shepherdingCallsFilterStatus = createFilterStatusRegion(document);
+
+	function renderShepherdingCalls({ announceFilter = false } = {}) {
 		if (!(shepherdingContent instanceof HTMLElement)) return;
 		if (
 			shepherdingSection === "last-visits"
@@ -10363,7 +10558,8 @@ if (root) {
 				doneAnchor = pendingAnchor;
 			}
 		}
-		shepherdingContent.replaceChildren();
+		shepherdingCallsFilterStatus.replaceContent(shepherdingContent);
+		if (!announceFilter) shepherdingCallsFilterStatus.clear();
 		const bundle = currentShepherdingBundle;
 		if (!bundle) {
 			shepherdingContent.append(element("p", "clm-empty-state", "Loading shepherding calls…"));
@@ -10420,7 +10616,7 @@ if (root) {
 			chip.addEventListener("click", () => {
 				pendingShepherdingDoneFocus = null;
 				shepherdingFilter = option.id;
-				renderShepherdingCalls();
+				renderShepherdingCalls({ announceFilter: true });
 			});
 			if (shepherdingFilter === option.id) activeFilterChip = chip;
 			if (focusedFilterId && option.id === focusedFilterId) focusTarget = chip;
@@ -10437,15 +10633,19 @@ if (root) {
 					? "No calls in the last year."
 					: (shepherdingFilter === "all" ? "No calls are arranged." : "No calls are arranged from today."));
 			shepherdingContent.append(element("p", "clm-empty-state", emptyText));
+			if (announceFilter) shepherdingCallsFilterStatus.announceCount(0, "", "", emptyText);
 			restoreShepherdingFocus({ focusTarget, activeFilterChip, addBtn, doneButtons, focusedControl, doneAnchor });
 			return;
+		}
+		if (announceFilter) {
+			shepherdingCallsFilterStatus.announceCount(shown.length, "shepherding call", "shepherding calls", "");
 		}
 
 		for (const call of shown) {
 			const card = element("article", "clm-app-card");
 			card.append(
 				shepherdingStatusBadges(call.status),
-				element("h3", "clm-assignment-title", call.householdName),
+				element("h2", "clm-assignment-title", call.householdName),
 				element("p", "", shepherdingDateText(call.visitDate)),
 				element("p", "", shepherdingVisitorsLine(call.visitors))
 			);
@@ -10454,6 +10654,7 @@ if (root) {
 			if (call.visitDate && (call.status === "planned" || call.status === "postponed")) {
 				const doneBtn = element("button", "clm-button clm-button--primary", "Mark done");
 				doneBtn.type = "button";
+				doneBtn.setAttribute("aria-label", accessibleLabel("Mark done", call.householdName));
 				doneBtn.dataset.clmShepherdingDone = String(call.id);
 				doneBtn.dataset.clmShepherdingCall = String(call.id);
 				doneBtn.dataset.clmShepherdingAction = "done";
@@ -10508,6 +10709,7 @@ if (root) {
 			}
 			const editBtn = element("button", "clm-button", "Edit");
 			editBtn.type = "button";
+			editBtn.setAttribute("aria-label", accessibleLabel("Edit", call.householdName));
 			editBtn.dataset.clmShepherdingCall = String(call.id);
 			editBtn.dataset.clmShepherdingAction = "edit";
 			editBtn.addEventListener("click", () => openShepherdingCallDialog(call, editBtn));
@@ -10515,6 +10717,7 @@ if (root) {
 			if (bundle.canDelete === true) {
 				const deleteBtn = element("button", "clm-app-button--danger", "Delete");
 				deleteBtn.type = "button";
+				deleteBtn.setAttribute("aria-label", accessibleLabel("Delete", call.householdName));
 				deleteBtn.dataset.clmShepherdingCall = String(call.id);
 				deleteBtn.dataset.clmShepherdingAction = "delete";
 				deleteBtn.addEventListener("click", () => deleteParticipantShepherdingCall(call, deleteBtn));
@@ -10709,6 +10912,7 @@ if (root) {
 		territories: "Maps",
 		more: "More",
 		"public-witnessing": "Public witnessing",
+		maintenance: "Maintenance",
 		settings: "Settings",
 	};
 
@@ -10741,7 +10945,9 @@ if (root) {
 		}
 		if (activeView !== "shepherding") {
 			pendingShepherdingDoneFocus = null;
+			shepherdingCallsFilterStatus.clear();
 		}
+		if (activeView !== "outlines") clearOutlineFilterStatus();
 		const panels = [
 			[overviewContent, activeView !== "overview"],
 			[scheduleContent, activeView !== "schedule"],
@@ -10756,6 +10962,7 @@ if (root) {
 			[attendanceContent, activeView !== "attendance"],
 			[territoriesContent, activeView !== "territories"],
 			[publicWitnessingContent, activeView !== "public-witnessing"],
+			[maintenanceContent, activeView !== "maintenance"],
 			[moreContent, activeView !== "more"],
 		];
 		const activeEl = typeof document !== "undefined" ? document.activeElement : null;
@@ -10841,6 +11048,7 @@ if (root) {
 			showTerritoriesUpdate();
 		} else withdrawTerritoriesHeldBack();
 		if (activeView === "public-witnessing") publicWitnessing().load();
+		if (activeView === "maintenance") maintenance().load();
 		// Loaded when the tab opens, on its own: never with the Overview's reads,
 		// so a refresh keeps few requests in flight at the hosting provider's edge.
 		if (activeView === "schedule") loadSchedule().catch((error) => setMessage(error.message, "error", true));
@@ -11864,6 +12072,15 @@ if (root) {
 			publicWitnessing().load()
 				.then((loaded) => {
 					if (loaded) setMessage("Public witnessing shifts updated.", "success");
+				})
+				.finally(() => setBusy(false));
+			return;
+		}
+		if (activeView === "maintenance" && maintenanceAvailable()) {
+			setBusy(true);
+			maintenance().load()
+				.then((loaded) => {
+					if (loaded) setMessage("Task cards updated.", "success");
 				})
 				.finally(() => setBusy(false));
 			return;

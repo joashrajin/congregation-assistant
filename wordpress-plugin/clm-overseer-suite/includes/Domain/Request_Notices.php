@@ -215,7 +215,7 @@ final class Request_Notices {
 	 * Take an answered or withdrawn request out of every Inbox where it is
 	 * still unread, once the transaction that closed it commits.
 	 *
-	 * @param string $kind       Notifications::PUBLISHER_REQUEST, ::TERRITORY_REQUEST or ::NOTICE_PROPOSAL.
+	 * @param string $kind       Notifications::PUBLISHER_REQUEST, ::TERRITORY_REQUEST, ::NOTICE_PROPOSAL or ::MAINTENANCE_HELPER_REQUEST.
 	 * @param string $request_id Request identifier.
 	 */
 	public static function request_closed( string $kind, string $request_id ): void {
@@ -279,7 +279,7 @@ final class Request_Notices {
 	 * them see them now. A publisher's notice is hidden, though open, while
 	 * someone else has the part. A request that is not in the answer is closed.
 	 *
-	 * @param string   $kind Notifications::PUBLISHER_REQUEST, ::TERRITORY_REQUEST or ::NOTICE_PROPOSAL.
+	 * @param string   $kind Notifications::PUBLISHER_REQUEST, ::TERRITORY_REQUEST, ::NOTICE_PROPOSAL or ::MAINTENANCE_HELPER_REQUEST.
 	 * @param string[] $ids  Request identifiers.
 	 * @return array<array-key,bool> By request id: true when it waits for an answer, false while it is hidden.
 	 * @throws \RuntimeException When the requests cannot be read safely.
@@ -288,6 +288,7 @@ final class Request_Notices {
 		return match ( $kind ) {
 			Notifications::TERRITORY_REQUEST => array_fill_keys( Territories::open_request_ids( $ids ), true ),
 			Notifications::NOTICE_PROPOSAL   => array_fill_keys( Notice_Proposals::open_ids( $ids ), true ),
+			Notifications::MAINTENANCE_HELPER_REQUEST => array_fill_keys( Maintenance::open_request_ids( $ids ), true ),
 			default                          => Assignment_Notices::open_held_by_id( $ids ),
 		};
 	}

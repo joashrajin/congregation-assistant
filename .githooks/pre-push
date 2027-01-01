@@ -1,0 +1,8 @@
+#!/usr/bin/env sh
+# core.hooksPath replaces .git/hooks, so run the pre-push hook somebody has there as well.
+set -eu
+
+own_hook="$(git rev-parse --git-common-dir)/hooks/pre-push"
+if [ -x "$own_hook" ]; then
+  exec "$own_hook" "$@"
+fi

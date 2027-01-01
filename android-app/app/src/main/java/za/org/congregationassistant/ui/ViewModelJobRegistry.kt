@@ -25,6 +25,7 @@ internal enum class ViewModelJobSlot(
     ATTENDANCE_GRAPH,
     GROUP_VISITS_PDF,
     FIELD_SERVICE_MEETINGS_PDF,
+    MAINTENANCE_PDF,
     ADMIN_OVERVIEW,
     ADMIN_CREDENTIAL_ACCESS_REFRESH(cancelOnAdminLock = false),
 }

@@ -194,7 +194,7 @@ async function openShepherding(t, handler, { olderCore = false, scopes = ['sched
 	const idle = () => [...doc.querySelectorAll('#clm-admin-nav button')].every((button) => !button.disabled);
 	await shell.showTab('shepherding');
 	await waitFor(() => idle() && content.querySelector('.clm-app-card') !== null, 'shepherding drawn');
-	const card = (title) => [...content.querySelectorAll('.clm-app-card:not([hidden])')].find((node) => node.querySelector('h3')?.textContent === title);
+	const card = (title) => [...content.querySelectorAll('.clm-app-card:not([hidden])')].find((node) => node.querySelector('.clm-assignment-title')?.textContent === title);
 	return {
 		calls,
 		content,
@@ -365,6 +365,12 @@ test('with a core from before plugin 0.1.232 the shell asks for dated calls only
 	assert.doesNotMatch(harness.dialog().textContent, /out of date/);
 	assert.deepEqual(shown('clm-household-list'), ['Dora Publisher — Group 1', 'Eve Publisher — Group 2', 'Sam Publisher — Group 1']);
 	assert.deepEqual(shown('clm-visitor-list'), ['Alan Elder (elder)', 'Ben Servant (ministerial servant)', 'Carl Elder (elder)']);
+	const legacyVisitorGroup = harness.dialog().querySelector('.clm-visitor-list').closest('fieldset');
+	assert.ok(legacyVisitorGroup, 'legacy visiting brothers picker uses a fieldset');
+	assert.equal(legacyVisitorGroup.className, 'clm-app-fieldset');
+	assert.equal(legacyVisitorGroup.firstElementChild?.tagName, 'LEGEND');
+	assert.equal(legacyVisitorGroup.firstElementChild?.textContent, 'Visiting brothers (2, at least one elder)');
+	assert.match(legacyVisitorGroup.style.minWidth, /^0(px)?$/);
 	const search = harness.dialog().querySelector('.clm-app-fieldset input[type="search"]');
 	harness.set(search, 'éve');
 	assert.deepEqual(shown('clm-household-list'), ['Eve Publisher — Group 2'], 'the filter ignores accents');
@@ -598,7 +604,7 @@ test('the admin shepherding dialog names each field once: no nested labels, the 
 	// "Visit date" is on the page once, as the date's own label: no group around it says it again.
 	assert.equal(dateInput.closest('fieldset'), null);
 	assert.equal([...dlg.querySelectorAll('span, legend')].filter((node) => node.textContent === 'Visit date').length, 1);
-	assert.equal(dlg.querySelector('.clm-sr-only'), null);
+	assert.equal(dlg.querySelector('.clm-sr-only:not([role="status"])'), null);
 
 	const tbdCb = harness.tbdBox();
 	assert.equal(tbdCb.labels.length, 1);
@@ -836,7 +842,7 @@ test('skipping in the administrator shell: asked first, drawn from the answer, u
 	]);
 	assert.equal(reads(), 1, 'the answer is the new list');
 	assert.equal(harness.card('Sam Publisher'), undefined);
-	assert.equal(doc.activeElement?.closest('.clm-app-card')?.querySelector('h3')?.textContent, 'Dora Publisher', 'the focus stays in the list');
+	assert.equal(doc.activeElement?.closest('.clm-app-card')?.querySelector('h2')?.textContent, 'Dora Publisher', 'the focus stays in the list');
 
 	harness.pageButton('Everyone').click();
 	assert.ok(harness.card('Sam Publisher').textContent.includes(skip.skippedText));
@@ -898,7 +904,7 @@ test('last visits search in the administrator shell toggles cards in place and r
 	harness.dialogButton(skip.buttonText).click();
 	await waitFor(() => harness.content.textContent.includes(skip.countText) && harness.idle(), 'the skipped list');
 	assert.equal(harness.card('Sam Publisher'), undefined);
-	assert.equal(doc.activeElement?.closest('.clm-app-card')?.querySelector('h3')?.textContent, 'Dora Publisher', 'focus moves to the next visible card in the filtered list');
+	assert.equal(doc.activeElement?.closest('.clm-app-card')?.querySelector('h2')?.textContent, 'Dora Publisher', 'focus moves to the next visible card in the filtered list');
 
 	// Search with no matches toggles to empty state without replacing list children.
 	const afterSkipReplaceCalls = replaceCalls;

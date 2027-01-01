@@ -2284,7 +2284,7 @@ tr.clm-schedule-highlight > td {
 	min-width: 0;
 }
 
-.clm-territory-summary-title h3 {
+.clm-territory-summary-title h2 {
 	margin: 0;
 	font-size: 17px;
 }
@@ -7009,6 +7009,10 @@ button.clm-assignment-slot:focus-visible {
 }
 
 /* Keep focused controls clear of #wpadminbar and sticky save bars. */
+.clm-overseer-wrap :where(input, select, button, textarea, a, summary, [tabindex]:not([tabindex="-1"])) {
+	scroll-margin-top: 64px;
+}
+
 .clm-settings-form :is(input, select, button, textarea, a, summary) {
 	scroll-margin-top: 64px;
 	scroll-margin-bottom: 90px;
@@ -7569,6 +7573,147 @@ button.clm-assignment-slot:focus-visible {
 		right: auto;
 		min-width: min(280px, calc(100vw - 32px));
 	}
+}
+
+/* Maintenance: task cards and the yearly plan. */
+.clm-maint-months {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.clm-maint-month-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px 8px;
+	border: 1px solid #cbd5e1;
+	border-radius: 4px;
+	font-size: 12px;
+	background: #fff;
+}
+
+.clm-maint-picker {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	gap: 4px 12px;
+	max-height: 180px;
+	overflow-y: auto;
+	padding: 8px;
+	border: 1px solid #cbd5e1;
+	border-radius: 4px;
+	background: #fff;
+}
+
+.clm-maint-picker-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+}
+
+.clm-maint-grid .clm-maint-mcol {
+	text-align: center;
+	width: 40px;
+	font-weight: 600;
+}
+
+.clm-maint-cat-row th {
+	text-align: start;
+	background: #eef2ff;
+	font-weight: 700;
+	font-size: 12px;
+	letter-spacing: 0.04em;
+}
+
+.clm-maint-mcol.is-done {
+	background: #dcfce7;
+	color: #166534;
+}
+
+.clm-maint-mcol.is-active {
+	background: #dbeafe;
+	color: #1d4ed8;
+}
+
+.clm-maint-mcol.is-plan {
+	background: #fef9c3;
+	color: #854d0e;
+}
+
+.clm-maint-mcol.is-skip {
+	background: #f1f5f9;
+	color: #475569;
+}
+
+.clm-maint-refused {
+	padding: 8px 12px;
+	border-left: 4px solid #b91c1c;
+	background: #fef2f2;
+	color: #991b1b;
+	font-weight: 600;
+}
+
+.clm-maint-import-row > legend {
+	font-weight: 700;
+	overflow-wrap: anywhere;
+}
+
+.clm-maint-import-error {
+	color: #b91c1c;
+	font-weight: 600;
+}
+
+.clm-maint-import-target {
+	font-weight: 600;
+}
+
+.clm-maint-editor .clm-checkbox-row,
+.clm-maint-import-row .clm-checkbox-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-block: 10px;
+}
+
+.clm-maint-assignment,
+.clm-maint-request-box,
+.clm-maint-import-row {
+	border: 1px solid #cbd5e1;
+	border-radius: 6px;
+	padding: 12px;
+	margin-top: 10px;
+	background: #fff;
+}
+
+.clm-maint-detail {
+	margin-top: 10px;
+	padding-top: 10px;
+	border-top: 1px solid #e2e8f0;
+}
+
+.clm-maint-check-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 0;
+	border-bottom: 1px solid #f1f5f9;
+}
+
+.clm-maint-check-text {
+	flex: 1 1 auto;
+}
+
+.clm-maint-complete-box {
+	margin-top: 12px;
+	padding: 12px;
+	background: #f8fafc;
+	border: 1px solid #cbd5e1;
+	border-radius: 6px;
+}
+
+.clm-maint-editor {
+	border-left: 4px solid #2563eb;
 }
 
 .clm-audit-results:focus {

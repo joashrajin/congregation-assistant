@@ -668,3 +668,94 @@ test('an administrator who is not approved, or whose page still has the older ./
 	assert.equal(older.requests.some((request) => request.route === 'public-witnessing'), false);
 	assert.doesNotMatch(older.content.textContent, /Public witnessing/);
 });
+
+/* The same shell with Maintenance: what is typed on a task card outlives a Refresh and another section. */
+
+const maintenanceFixture = JSON.parse(readFileSync(new URL('../../../contracts/fixtures/mobile-maintenance-v1.json', import.meta.url), 'utf8'));
+
+function maintenanceSite({ maintenance = true } = {}) {
+	const site = { maintenance, inbox: [], answers: true };
+	site.answer = ({ route, method }) => {
+		if (route === 'me') {
+			return json({
+				deviceId, mode: 'admin', scopes: ['schedule:read', 'assignments:self'], wpRole: 'clm_coordinator', wpRoleLabel: 'Coordinator', isAdministrator: false,
+				participant: { participantId: 'p-pub1', displayName: 'Sam Publisher' }, ...(site.maintenance ? { maintenance: true } : {})
+			});
+		}
+		if (route === 'inbox') return json({ items: site.inbox, unreadCount: 0, version: 'a'.repeat(64) });
+		if (route === 'maintenance/candidates') return json(maintenanceFixture.candidates);
+		if (route === 'maintenance' && method === 'GET') return site.answers ? json(maintenanceFixture.overview) : json({ message: 'The database is busy.' }, 500);
+		return undefined;
+	};
+	return site;
+}
+
+test('notes typed on a task card stay after Refresh and another section, and go when the access ends', async (t) => {
+	const site = maintenanceSite();
+	const page = await mountAdminShell(t, { publicWitnessing: false, answer: site.answer });
+	const notes = () => page.content.querySelector('[data-clm-maint-key="repair-notes"]');
+	const refresh = page.doc.querySelector('#clm-admin-refresh');
+	await page.shell.showTab('maintenance');
+	page.content.querySelector('[data-clm-maint-key="open:asg-1"]').click();
+	notes().value = 'The example gate squeaks.';
+	notes().dispatchEvent(new page.doc.defaultView.Event('input'));
+	const reads = () => page.requests.filter((request) => request.route === 'maintenance').length;
+	const before = reads();
+	refresh.click();
+	await waitFor(() => reads() > before && !refresh.disabled, 'the cards again');
+	assert.equal(notes().value, 'The example gate squeaks.');
+	await page.shell.showTab('overview');
+	assert.equal(notes(), null);
+	site.answers = false;
+	await page.shell.showTab('maintenance');
+	assert.equal(notes().value, 'The example gate squeaks.');
+
+	site.maintenance = false;
+	await waitFor(() => !refresh.disabled, 'the refresh button');
+	refresh.click();
+	await waitFor(() => page.doc.querySelector('#clm-admin-title').textContent === 'Overview', 'the page to close');
+	// The Overview takes its place a moment after the title changes.
+	await waitFor(() => page.content.querySelector('.clm-maintenance') === null, 'the cards to go');
+	await page.ended();
+});
+
+test('the message of somebody\'s first task card opens it in the administrator web app too', async (t) => {
+	const site = maintenanceSite({ maintenance: false });
+	const page = await mountAdminShell(t, { publicWitnessing: false, answer: site.answer });
+	site.inbox = [{
+		id: 'm-1', kind: 'maintenance_assigned', category: 'maintenance', title: 'Maintenance task assigned', body: 'Example gate check', targetTab: 'assignments',
+		occurrenceDate: null, previousDate: null, month: null, year: null, createdAt: '2030-04-08T09:00:00Z', readAt: '2030-04-08T09:00:00Z'
+	}];
+	page.doc.querySelector('#clm-admin-inbox-btn').click();
+	const row = () => page.content.querySelector('[data-clm-inbox-id="m-1"]');
+	await waitFor(() => row() !== null, 'the message');
+	row().click();
+	await waitFor(() => page.messages.some((message) => message.text.startsWith('There are no task cards to open')), 'the answer without a card');
+	site.maintenance = true;
+	row().click();
+	await waitFor(() => page.content.querySelector('[data-clm-maint-key="open:asg-1"]') !== null, 'the task card');
+	assert.equal(page.doc.querySelector('#clm-admin-title').textContent, 'Maintenance');
+	await page.ended();
+});
+
+test('a message about a task card opens exactly that card in the administrator web app; without the card the list, with a message', async (t) => {
+	const site = maintenanceSite();
+	const page = await mountAdminShell(t, { publicWitnessing: false, answer: site.answer });
+	const item = {
+		id: 'm-1', kind: 'maintenance_assigned', category: 'maintenance', title: 'Maintenance task assigned', body: 'Example gate check', targetTab: 'assignments', assignmentId: 'asg-1',
+		occurrenceDate: null, previousDate: null, month: null, year: null, createdAt: '2030-04-08T09:00:00Z', readAt: '2030-04-08T09:00:00Z'
+	};
+	site.inbox = [item, { ...item, id: 'm-2', assignmentId: 'asg-gone' }];
+	const press = async (id) => {
+		page.doc.querySelector('#clm-admin-inbox-btn').click();
+		const row = () => page.content.querySelector(`[data-clm-inbox-id="${id}"]`);
+		await waitFor(() => row() !== null, 'the message');
+		row().click();
+	};
+	await press('m-1');
+	await waitFor(() => page.doc.activeElement.textContent === 'Example gate check (EX-02)', 'the focus on the card');
+	await press('m-2');
+	await waitFor(() => page.content.querySelector('[data-clm-maint-key="open:asg-1"]') !== null, 'the list');
+	assert.ok(page.messages.some((message) => message.text.startsWith('That task card is not here any more.')));
+	await page.ended();
+});

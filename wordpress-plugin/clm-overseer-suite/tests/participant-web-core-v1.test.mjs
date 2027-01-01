@@ -35,6 +35,7 @@ import {
 	fieldServiceOverseerDates,
 	focusElement,
 	focusSectionHeading,
+	formFieldset,
 	groupReportsTitle,
 	hallDutyChoice,
 	hallDutyOptions,
@@ -677,27 +678,57 @@ describe("participant web protocol helpers", () => {
 	});
 
 	it.each([
-		[429, "another_rate_limit"],
-		[401, "clm_mobile_auth_failed"],
+		[401, ""],
+		[401, "rest_not_logged_in"],
 		[403, "clm_forbidden"],
+		[408, ""],
+		[429, "another_rate_limit"],
+		[200, ""],
 		[201, "local_unexpected_success_status"],
 		[600, ""],
 		[undefined, undefined],
-	])("fails closed for a refusal or an answered but unusable refresh (%s, %s)", (status, code) => {
-		expect(refreshFailureSettlement(
-			{ refreshStartedAt: "2030-01-10T08:30:00.000Z" },
-			status,
-			code
-		)).toEqual({
+	])("keeps the connection for proxy, firewall, captive-portal, and unexpected refresh answers (%s, %s)", (status, code) => {
+		const record = {
+			state: "connected",
+			deviceId: "device-web-1",
+			sessionVersion: 7,
+			refreshStartedAt: "2030-01-10T08:30:00.000Z",
+			refreshOwner: "owner-one",
+			refreshLeaseUntil: 123456,
+		};
+		const cleared = {
+			...record,
+			refreshStartedAt: null,
+			refreshOwner: null,
+			refreshLeaseUntil: 0,
+		};
+
+		expect(refreshFailureSettlement(record, status, code)).toEqual({
+			retainConnection: true,
+			replacement: cleared,
+		});
+		expect(refreshFailureSettlement(record, status, code, false)).toEqual({
+			retainConnection: true,
+			replacement: cleared,
+		});
+	});
+
+	it("ends the connection only on answered 401 clm_mobile_auth_failed with a matching clock", () => {
+		const record = {
+			state: "connected",
+			refreshStartedAt: "2030-01-10T08:30:00.000Z",
+			refreshOwner: "owner-one",
+			refreshLeaseUntil: 123456,
+		};
+
+		expect(refreshFailureSettlement(record, 401, "clm_mobile_auth_failed")).toEqual({
 			retainConnection: false,
 			replacement: null,
 		});
-		expect(refreshFailureSettlement(
-			{ refreshStartedAt: "2030-01-10T08:30:00.000Z" },
-			status,
-			code,
-			false
-		).retainConnection).toBe(false);
+		expect(refreshFailureSettlement(record, 401, "clm_mobile_auth_failed", false, false)).toEqual({
+			retainConnection: false,
+			replacement: null,
+		});
 	});
 
 	it("tells a wrong clock from the answer's Date header, a minute inside what WordPress allows", () => {
@@ -714,15 +745,15 @@ describe("participant web protocol helpers", () => {
 		}
 	});
 
-	it("keeps the connection for a wrong clock only when WordPress itself refused the refresh", async () => {
+	it("keeps the connection for a wrong clock on 401 clm_mobile_auth_failed only when clockWrong is literal true", async () => {
 		const record = { state: "connected", refreshStartedAt: "2030-01-10T08:30:00.000Z", refreshOwner: "owner-one", refreshLeaseUntil: 123456 };
 		const cleared = { state: "connected", refreshStartedAt: null, refreshOwner: null, refreshLeaseUntil: 0 };
 		expect(refreshFailureSettlement(record, 401, "clm_mobile_auth_failed", false, true)).toEqual({ retainConnection: true, replacement: cleared });
-		for (const [status, code, clockWrong] of [
-			[401, "clm_mobile_auth_failed", false], [401, "clm_mobile_auth_failed", 1], [401, "", true],
-			[403, "clm_forbidden", true], [200, "", true], [undefined, undefined, true],
-		]) {
-			expect(refreshFailureSettlement(record, status, code, false, clockWrong).retainConnection).toBe(false);
+		for (const clockWrong of [false, 1, "true", {}, null]) {
+			expect(refreshFailureSettlement(record, 401, "clm_mobile_auth_failed", false, clockWrong)).toEqual({
+				retainConnection: false,
+				replacement: null,
+			});
 		}
 
 		const calls = [];
@@ -734,14 +765,32 @@ describe("participant web protocol helpers", () => {
 		expect(calls).toEqual([[7, "owner-one", "device-web-1", cleared]]);
 	});
 
-	it("treats only a literal true as an unanswered refresh", () => {
-		for (const unanswered of [1, "true", {}, null]) {
+	it("treats only a literal true as an unanswered refresh on 401 clm_mobile_auth_failed", () => {
+		const record = {
+			state: "connected",
+			refreshStartedAt: "2030-01-10T08:30:00.000Z",
+			refreshOwner: "owner-one",
+			refreshLeaseUntil: 123456,
+		};
+		expect(refreshFailureSettlement(record, 401, "clm_mobile_auth_failed", true)).toEqual({
+			retainConnection: true,
+			replacement: {
+				...record,
+				refreshStartedAt: null,
+				refreshOwner: null,
+				refreshLeaseUntil: 0,
+			},
+		});
+		for (const unanswered of [false, 1, "true", {}, null]) {
 			expect(refreshFailureSettlement(
-				{ refreshStartedAt: "2030-01-10T08:30:00.000Z" },
-				undefined,
-				undefined,
+				record,
+				401,
+				"clm_mobile_auth_failed",
 				unanswered
-			).retainConnection).toBe(false);
+			)).toEqual({
+				retainConnection: false,
+				replacement: null,
+			});
 		}
 	});
 
@@ -5770,7 +5819,24 @@ describe("shared UI builders", () => {
 		});
 	});
 
-	describe("shepherdingHouseholdPicker and shepherdingVisitorPicker", () => {
+	describe("formFieldset, shepherdingHouseholdPicker, and shepherdingVisitorPicker", () => {
+		it("builds a native fieldset with legend as first child and optional inlineReset", () => {
+			const plain = formFieldset(document, "Group label");
+			expect(plain.tagName).toBe("FIELDSET");
+			expect(plain.className).toBe("clm-app-fieldset");
+			expect(plain.firstElementChild.tagName).toBe("LEGEND");
+			expect(plain.firstElementChild.textContent).toBe("Group label");
+			expect(plain.style.border).toBe("");
+
+			const reset = formFieldset(document, "Reset group", {
+				legendClassName: "clm-ops-dialog-sub",
+				inlineReset: true,
+			});
+			expect(reset.firstElementChild.className).toBe("clm-ops-dialog-sub");
+			expect(reset.style.minWidth).toMatch(/^0(px)?$/);
+			expect(reset.firstElementChild.style.padding).toMatch(/^0(px)?$/);
+		});
+
 		it("supports NFD diacritic search, tri-state family checkboxes, and inlineReset", () => {
 			const changes = [];
 			const sections = [
@@ -5832,8 +5898,15 @@ describe("shared UI builders", () => {
 					{ participantId: "v-old", name: "Old Brother", appointment: "elder" },
 				],
 				selectedIds: ["v-old", "v-1"],
+				inlineReset: true,
 				onChange: (ids) => changes.push(ids),
 			});
+
+			expect(picker.tagName).toBe("FIELDSET");
+			expect(picker.className).toBe("clm-app-fieldset");
+			expect(picker.firstElementChild.tagName).toBe("LEGEND");
+			expect(picker.firstElementChild.textContent).toBe("Visiting brothers (2, at least one elder)");
+			expect(picker.style.minWidth).toMatch(/^0(px)?$/);
 
 			const checkboxes = [...picker.querySelectorAll("input[type='checkbox']")];
 			expect(checkboxes.map((cb) => cb.value)).toEqual(["v-old", "v-1", "v-2"]);

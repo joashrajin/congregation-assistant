@@ -1242,7 +1242,7 @@ final class SelfReportsTest extends TestCase {
 	}
 
 	public function test_schema_and_clients_carry_self_reporting(): void {
-		self::assertSame( '1.0.94', Installer::SCHEMA_VERSION );
+		self::assertSame( '1.0.95', Installer::SCHEMA_VERSION );
 		self::assertSame( 'wp_clm_report_delegates', Installer::table( 'report_delegates' ) );
 		$installer = (string) file_get_contents( dirname( __DIR__ ) . '/src/Installer.php' );
 		self::assertStringContainsString( 'submitted_by_participant_id varchar(64) NULL,', $installer );

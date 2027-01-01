@@ -998,7 +998,8 @@ test('without a connection More says why most of it is missing, and a section th
 		shell.content.querySelector(`[data-clm-more-target="${target}"]`).click();
 		await waitFor(() => shell.title() === title && shell.content.textContent !== '', title);
 		await shell.settled();
-		assert.equal(shell.content.textContent, 'This needs a connection.');
+		assert.equal(shell.content.querySelector('.clm-load-error-alert[role="alert"]')?.textContent, 'This needs a connection.');
+		assert.equal(shell.content.querySelector('button[data-clm-retry="1"]')?.textContent, 'Try again');
 	}
 
 	net.offline = false;
@@ -3297,7 +3298,7 @@ test('Hide until next month hides the due report across reloads, restores focus,
 
 test('More -> For you lists all 7 eligible personal utilities in order with zero duplicates and restores focus on dialog close', async (t) => {
 	const shell = await mountShell(t, {
-		me: { pioneerHoursAuxiliary: true, personalTerritories: true },
+		me: { pioneerHoursAuxiliary: true, personalTerritories: true, maintenance: true },
 		answers: {
 			reports: () => json(selfReports.overview),
 			'my-territories': () => json({ contractVersion: 1, today: '2030-01-10', groupId: 1, cards: [], requests: [] }),
@@ -3653,4 +3654,54 @@ test('after an offline start the header button says that it is trying until the 
 		assert.equal(shell.control('retry:hero'), null);
 		shell.close();
 	}
+});
+
+test('task cards: the Inbox is read again after an answer, the PDF keeps its name, and a cancel asks first', async (t) => {
+	const { overview, candidates } = fixture('mobile-maintenance-v1.json');
+	const item = { ...fixture('mobile-inbox-v1.json').inbox.items[1], id: 'item-help', kind: 'maintenance_helper_request', category: 'maintenance', targetTab: 'assignments', occurrenceDate: null, readAt: null };
+	let waiting = [item];
+	const pdf = (headers) => new Response('%PDF-1.4\n% made up\n%%EOF\n', { headers: { 'Content-Type': 'application/pdf', ...headers } });
+	const shell = await mountShell(t, {
+		me: { maintenance: true },
+		answers: {
+			maintenance: () => json(overview),
+			'maintenance/candidates': () => json(candidates),
+			inbox: () => json({ items: waiting, unreadCount: waiting.length, version: 'e'.repeat(64) }),
+			'maintenance/helper-requests/req-1/handle': () => { waiting = []; return json({}); },
+			'maintenance/cards/card-gate/pdf': () => pdf({ 'Content-Disposition': 'attachment; filename="Example gate check.pdf"' }),
+			'maintenance/assignments/asg-1/pdf': () => pdf({}),
+			'maintenance/assignments/asg-1/cancel': () => json({ ...overview.managedAssignments[0], status: 'cancelled', rowVersion: 3 }),
+		},
+	});
+	await shell.settled();
+	shell.openTab('More');
+	shell.content.querySelector('[data-clm-more-target="maintenance"]').click();
+	await shell.settled();
+	const press = (key) => shell.content.querySelector(`[data-clm-maint-key="${key}"]`).click();
+	press('tab:manage');
+	await shell.settled();
+	const inboxReads = () => shell.routes().filter((route) => route === 'inbox').length;
+	const before = inboxReads();
+	press('approve:req-1');
+	await waitFor(() => inboxReads() === before + 1, 'the Inbox to be read again');
+	await shell.settled();
+
+	const names = [];
+	shell.document.addEventListener('click', (event) => {
+		if (!event.target.download) return;
+		event.preventDefault();
+		names.push(event.target.download);
+	});
+	press('open:asg-1');
+	press('source-pdf');
+	await waitFor(() => names.length === 1, 'the original PDF');
+	press('pdf');
+	await waitFor(() => names.length === 2, 'the filled-in PDF');
+	assert.deepEqual(names, ['Example gate check.pdf', 'task-card.pdf']);
+
+	press('cancel-assignment');
+	assert.match(shell.dialog().textContent, /Cancel this task card\?.*Alex Example and the helpers no longer see it\./);
+	shell.dialogButton('Cancel assignment').click();
+	await shell.settled();
+	assert.deepEqual(shell.calls.find(({ route }) => route.endsWith('/cancel')).body, { rowVersion: 2 });
 });

@@ -19,6 +19,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -84,6 +85,7 @@ import za.org.congregationassistant.data.HallDutyWeekChange
 import za.org.congregationassistant.data.HeldNoticeProposals
 import za.org.congregationassistant.data.NewParticipantInput
 import za.org.congregationassistant.data.ParticipantInput
+import za.org.congregationassistant.data.MaintenanceAssignment
 import za.org.congregationassistant.data.PublicWitnessingBundle
 import za.org.congregationassistant.data.PublicWitnessingShift
 import za.org.congregationassistant.data.WitnessingShiftKey
@@ -283,6 +285,8 @@ enum class AppTab {
     SPECIAL_EVENTS,
     /** More > Public witnessing: the shifts a publisher approved for them books for themselves. */
     PUBLIC_WITNESSING,
+    /** More > Maintenance: the Kingdom Hall's maintenance task cards. */
+    MAINTENANCE,
     SETTINGS,
 }
 
@@ -575,6 +579,8 @@ internal fun availableTabs(
     canUsePublicWitnessing: Boolean = false,
     /** From WordPress with the emergency families: this account may add, edit and delete them, not only see them. */
     canManageFamilies: Boolean = false,
+    /** From WordPress (GET /me): this device has maintenance task cards or manages maintenance. */
+    canUseMaintenance: Boolean = false,
 ): List<AppTab> = buildList {
     // The Overview is the home screen, so it leads, as it does in the bottom bar (NavSlot.HOME).
     if (canViewOwnAssignments(scopes) || (administrator && canViewSchedule(scopes))) add(AppTab.ASSIGNMENTS)
@@ -582,6 +588,7 @@ internal fun availableTabs(
     if (canViewTerritoryCards(scopes) || isTerritoryServant || hasPersonalTerritories) add(AppTab.TERRITORIES)
     if (canViewFieldService(scopes) || canSendOwnReports(scopes)) add(AppTab.FIELD_SERVICE)
     if (canUsePublicWitnessing) add(AppTab.PUBLIC_WITNESSING)
+    if (canUseMaintenance) add(AppTab.MAINTENANCE)
     if (canViewAttendance(scopes) || canViewAttendance) add(AppTab.ATTENDANCE)
     if (canViewDirectory(scopes)) add(AppTab.DIRECTORY)
     if (canViewEmergency(scopes) && canManageFamilies) add(AppTab.FAMILIES)
@@ -1229,6 +1236,10 @@ data class AppUiState(
     val specialEvents: SpecialEventsUiState? = null,
     /** More > Public witnessing; null until first opened or without the approval. */
     val publicWitnessing: PublicWitnessingUiState? = null,
+    /** More > Maintenance; null until first opened or without access. */
+    val maintenance: MaintenanceUiState? = null,
+    /** A maintenance PDF is being prepared for viewing or sharing. */
+    val maintenancePdfBusy: Boolean = false,
     /** The Away dates screen; null while it is closed. */
     val awayDates: AwayDatesUiState? = null,
     /** The Pioneer hours screen of a regular or an auxiliary pioneer; null while it is closed. */
@@ -1632,6 +1643,7 @@ internal fun AppUiState.tabsFor(scopes: Collection<String>): List<AppTab> =
         canReadNotices(scopes),
         profile?.publicWitnessing == true,
         emergency?.canManageEmergency == true,
+        profile?.maintenance == true,
     )
 
 /** The assignments with this publisher's notices replaced. */
@@ -3292,15 +3304,21 @@ internal const val EMERGENCY_INFO_REQUEST_INBOX_KIND = "emergency_info_request"
 /** That one, and the answer its author gets. All of them are read on the Notice board. */
 private val NOTICE_BOARD_INBOX_KINDS = setOf(NOTICE_PROPOSAL_INBOX_KIND, "notice_approved", "notice_declined")
 
+/** The Inbox item that tells the managers of Maintenance that somebody asks for helpers. */
+internal const val MAINTENANCE_HELPER_REQUEST_INBOX_KIND = "maintenance_helper_request"
+
+/** Those about a request that is answered on a page of its own, so without an [inboxRequestRoute]. */
+private val OTHER_REQUEST_INBOX_KINDS =
+    setOf(NOTICE_PROPOSAL_INBOX_KIND, EMERGENCY_INFO_REQUEST_INBOX_KIND, MAINTENANCE_HELPER_REQUEST_INBOX_KIND)
+
 /**
  * Whether this Inbox has an unread item about a waiting request, which WordPress takes away or
- * marks read once it is answered. A notice for approval and the request for the family's emergency
- * info are such items too, but need no [inboxRequestRoute]: the Notice board and that info are
- * there before anything has loaded, and say themselves what waits.
+ * marks read once it is answered. A notice for approval, the request for the family's emergency
+ * info and one for helpers on a task card are such items too, but need no [inboxRequestRoute]:
+ * their pages say themselves what waits.
  */
 internal fun InboxFeed?.tellsOfRequests(): Boolean = this?.items.orEmpty().any {
-    it.readAt == null &&
-        (isRequestInboxKind(it.kind) || it.kind == NOTICE_PROPOSAL_INBOX_KIND || it.kind == EMERGENCY_INFO_REQUEST_INBOX_KIND)
+    it.readAt == null && (isRequestInboxKind(it.kind) || it.kind in OTHER_REQUEST_INBOX_KINDS)
 }
 
 /**
@@ -3319,12 +3337,28 @@ internal fun inboxDestinationTab(targetTab: String, tabs: List<AppTab>, current:
     (kind == "territory_due_soon" || kind == "territory_overdue" || kind == "territory_holder_left") &&
         AppTab.TERRITORIES in tabs -> AppTab.TERRITORIES
     kind in OWN_WITNESSING_INBOX_KINDS && AppTab.PUBLIC_WITNESSING in tabs -> AppTab.PUBLIC_WITNESSING
+    kind in MAINTENANCE_INBOX_KINDS && AppTab.MAINTENANCE in tabs -> AppTab.MAINTENANCE
     kind in NOTICE_BOARD_INBOX_KINDS && AppTab.MESSAGES in tabs -> AppTab.MESSAGES
     kind == SCHEDULE_DRAFT_INBOX_KIND && AppTab.SCHEDULE in tabs -> AppTab.SCHEDULE
     targetTab == "field_service" && kind?.startsWith("public_witnessing_") != true && AppTab.FIELD_SERVICE in tabs -> AppTab.FIELD_SERVICE
     AppTab.ASSIGNMENTS in tabs -> AppTab.ASSIGNMENTS
     else -> current
 }
+
+/** Maintenance task card updates and nudges. */
+private val MAINTENANCE_INBOX_KINDS =
+    setOf("maintenance_assigned", "maintenance_completed", MAINTENANCE_HELPER_REQUEST_INBOX_KIND, MAINTENANCE_DUE_INBOX_KIND)
+
+/**
+ * A task card's message on a phone that has no Maintenance yet: the card may be this publisher's
+ * first, given since the phone last read its profile.
+ */
+internal fun asksWhetherMaintenanceOpens(kind: String?, tabs: List<AppTab>): Boolean =
+    kind in MAINTENANCE_INBOX_KINDS && AppTab.MAINTENANCE !in tabs
+
+internal const val TASK_CARDS_LOADING_NOTICE = "Loading task cards…"
+
+internal const val NO_TASK_CARDS_NOTICE = "You have no task cards right now."
 
 /** Someone else booked this publisher on a public witnessing shift, moved it or ended it. */
 private val OWN_WITNESSING_INBOX_KINDS =
@@ -4825,6 +4859,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (tab == AppTab.REQUESTS) refreshRequests()
         if (tab == AppTab.FIELD_SERVICE_MEETINGS) refreshFieldServiceMeetings()
         if (tab == AppTab.PUBLIC_WITNESSING) refreshPublicWitnessing()
+        if (tab == AppTab.MAINTENANCE) refreshMaintenance()
         if (tab == AppTab.SHEPHERDING) {
             // An elder's publisher phone reads its screen lock again first (see refreshShepherding).
             if (state.shepherdingAccess() != ShepherdingAccess.NONE) refreshShepherding()
@@ -5252,6 +5287,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         kind: String? = null,
         /** The day it is about, "yyyy-MM-dd". */
         date: String? = null,
+        /** The assignment of a task card it is about. */
+        assignmentId: String? = null,
     ) {
         val deviceId = state.session?.deviceId ?: return
         if (kind != null && isRequestInboxKind(kind)) {
@@ -5259,6 +5296,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val scopes = state.profile?.scopes ?: state.session?.scopes.orEmpty()
+        if (asksWhetherMaintenanceOpens(kind, state.tabsFor(scopes))) {
+            openMaintenanceFromInbox(notificationId, alreadyRead, kind, assignmentId)
+            return
+        }
         val destinationTab = inboxDestinationTab(targetTab, state.tabsFor(scopes), state.tab, kind)
         // An alert about an auxiliary pioneer application also names a month, but not a report's.
         val reportAlert = targetTab == "field_service" && destinationTab == AppTab.FIELD_SERVICE &&
@@ -5268,6 +5309,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         // month, unless reports typed and not saved yet keep theirs.
         if (reportAlert) state = state.withReportAlertMonth(month, year, YearMonth.now())
         val readingBefore = state.fieldServiceLoading
+        if (destinationTab == AppTab.MAINTENANCE) {
+            state = state.copy(maintenance = state.maintenance.openedFromInbox(kind, assignmentId))
+        }
         // As from the bottom bar, so the tab loads what it opens on (the phone's own
         // report on Field service) and the one left drops what it holds. It closes the Inbox itself,
         // and goes by it: the Notice board under the Inbox opens again, and reads what waits.
@@ -5291,6 +5335,34 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             refreshGroupFieldService()
         }
         if (!alreadyRead) markInboxItemRead(deviceId, notificationId)
+    }
+
+    /** Asks WordPress whether this publisher has a task card by now, and opens Maintenance if so. */
+    private fun openMaintenanceFromInbox(notificationId: String, alreadyRead: Boolean, kind: String?, assignmentId: String?) {
+        val session = api.currentSession() ?: return
+        if (blockInsecureAdminAccess(session.mode)) return
+        state = state.copy(notice = TASK_CARDS_LOADING_NOTICE, error = null)
+        viewModelScope.launch {
+            val result = captureRequest { api.profile() }
+            result.exceptionOrNull()?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
+            if (answerArrivedTooLate(session)) return@launch
+            val fresh = result.getOrNull()
+            state = state.copy(
+                profile = if (fresh == null) state.profile else state.profile?.copy(maintenance = fresh.maintenance) ?: fresh,
+                notice = state.notice.takeUnless { it == TASK_CARDS_LOADING_NOTICE },
+            )
+            if (fresh != null && !alreadyRead) markInboxItemRead(session.deviceId, notificationId)
+            // The Inbox was closed, or something else opened from it, meanwhile.
+            if (!state.inboxOpen) return@launch
+            when {
+                fresh == null -> state = state.copy(error = result.exceptionOrNull()?.let(::readable))
+                fresh.maintenance -> {
+                    state = state.copy(maintenance = state.maintenance.openedFromInbox(kind, assignmentId))
+                    selectTab(AppTab.MAINTENANCE)
+                }
+                else -> state = state.copy(notice = NO_TASK_CARDS_NOTICE)
+            }
+        }
     }
 
     /** The notification of such an item was tapped: the same as opening the item in the Inbox. */
@@ -8527,6 +8599,281 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         ))
     }
 
+    // ---- Maintenance task cards (plugin 0.1.346) --------------------------------------
+
+    fun refreshMaintenance() {
+        if (state.maintenance?.loading != true) loadMaintenance()
+    }
+
+    /** Counts the reads of the Maintenance page: only the newest one's answer is shown. */
+    private var maintenanceReads = 0
+
+    /** Reads the page again, also while an older read, from before a change, is still running. */
+    private fun loadMaintenance() {
+        val session = api.currentSession() ?: return
+        if (state.profile?.maintenance != true) return
+        if (blockInsecureAdminAccess(session.mode)) return
+        val read = ++maintenanceReads
+        state = state.copy(maintenance = (state.maintenance ?: MaintenanceUiState()).copy(loading = true, error = null))
+        viewModelScope.launch {
+            val result = captureRequest { api.maintenanceOverview() }
+            result.exceptionOrNull()?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
+            if (answerArrivedTooLate(session) || read != maintenanceReads) return@launch
+            result.fold(
+                onSuccess = { overview ->
+                    val before = state.maintenance ?: MaintenanceUiState()
+                    val gone = before.askedForId != null && overview.assignment(before.askedForId) == null
+                    state = state.copy(
+                        maintenance = before.withOverview(overview),
+                        notice = if (gone) TASK_CARD_GONE_NOTICE else state.notice,
+                    )
+                },
+                onFailure = { failure ->
+                    state = state.copy(
+                        maintenance = (state.maintenance ?: MaintenanceUiState()).copy(
+                            loading = false,
+                            error = maintenanceRefusal(failure) ?: readable(failure),
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun selectMaintenanceAssignment(assignmentId: String?) {
+        state = state.withMaintenanceCard(assignmentId)
+    }
+
+    fun showMaintenanceManage(manage: Boolean) {
+        state = state.copy(maintenance = state.maintenance?.copy(manageShown = manage))
+    }
+
+    /** The ticks on their way: each gives its card a new version, so completing or cancelling waits for them. */
+    private val maintenanceTicks = mutableListOf<Job>()
+
+    private suspend fun maintenanceVersionAfterTicks(assignmentId: String, shown: Int): Int {
+        val running = maintenanceTicks.filter { it.isActive }
+        if (running.isEmpty()) return shown
+        running.joinAll()
+        val overview = state.maintenance?.overview ?: return shown
+        return (overview.myAssignments + overview.managedAssignments).firstOrNull { it.id == assignmentId }?.rowVersion ?: shown
+    }
+
+    /** A tick has no dialog and blocks nothing: what is being saved meanwhile is not touched. */
+    fun toggleMaintenanceChecklist(assignmentId: String, itemId: String, status: String) {
+        val session = api.currentSession() ?: return
+        if (blockInsecureAdminAccess(session.mode)) return
+        state = state.copy(error = null)
+        maintenanceTicks.removeAll { !it.isActive }
+        maintenanceTicks += viewModelScope.launch {
+            val result = captureRequest { api.updateMaintenanceChecklist(assignmentId, itemId, status) }
+            result.exceptionOrNull()?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
+            if (answerArrivedTooLate(session)) return@launch
+            result.fold(
+                onSuccess = { updated -> state = state.copy(maintenance = state.maintenance?.withAssignment(updated)) },
+                onFailure = { failure ->
+                    state = state.copy(error = maintenanceRefusal(failure) ?: readable(failure))
+                    if (maintenanceChangedMeanwhile(failure)) loadMaintenance()
+                },
+            )
+        }
+    }
+
+    fun loadMaintenanceCandidates(assignmentId: String?) {
+        val session = api.currentSession() ?: return
+        if (blockInsecureAdminAccess(session.mode)) return
+        val current = state.maintenance ?: return
+        state = state.copy(maintenance = current.copy(candidatesLoading = true, candidatesError = null))
+        viewModelScope.launch {
+            val result = captureRequest { api.maintenanceCandidates(assignmentId) }
+            result.exceptionOrNull()?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
+            if (answerArrivedTooLate(session)) return@launch
+            result.fold(
+                onSuccess = { people ->
+                    state = state.copy(
+                        maintenance = state.maintenance?.copy(
+                            candidatesLoading = false,
+                            candidates = people,
+                            candidatesError = null,
+                        ),
+                    )
+                },
+                onFailure = { failure ->
+                    state = state.copy(
+                        maintenance = state.maintenance?.copy(
+                            candidatesLoading = false,
+                            candidates = emptyList(),
+                            candidatesError = maintenanceRefusal(failure) ?: readable(failure),
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    /**
+     * Sends one change of the Maintenance page. A failure is said above the page, or, with
+     * [inForm], in the dialog it was sent from, which stays open until the change is saved.
+     * When somebody else changed the same thing first, the page is read again as well. Either may
+     * have settled a request for helpers, which the Inbox then no longer tells of.
+     */
+    private fun saveMaintenance(
+        inForm: Boolean,
+        notice: String,
+        reload: Boolean = false,
+        send: suspend () -> MaintenanceAssignment?,
+    ) {
+        val session = api.currentSession() ?: return
+        if (blockInsecureAdminAccess(session.mode)) return
+        state = state.copy(maintenance = state.maintenance?.copy(saving = true, saveError = null), error = null)
+        viewModelScope.launch {
+            val result = captureRequest { send() }
+            result.exceptionOrNull()?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
+            if (answerArrivedTooLate(session)) return@launch
+            result.fold(
+                onSuccess = { updated ->
+                    state = state.copy(maintenance = state.maintenance?.saved(updated, inForm), notice = notice)
+                    if (reload) loadMaintenance()
+                    rereadInboxWithRequests()
+                },
+                onFailure = { failure ->
+                    val message = maintenanceRefusal(failure) ?: readable(failure)
+                    val changed = maintenanceChangedMeanwhile(failure)
+                    state = state.copy(
+                        maintenance = state.maintenance?.copy(saving = false, saveError = message.takeIf { inForm }),
+                        // The dialog closes by itself when what it was about is gone after the reload.
+                        error = if (!inForm || changed) message else state.error,
+                    )
+                    if (changed) {
+                        loadMaintenance()
+                        rereadInboxWithRequests()
+                    }
+                },
+            )
+        }
+    }
+
+    fun submitMaintenanceHelperRequest(assignmentId: String, requestedIds: List<String>, note: String) =
+        saveMaintenance(inForm = true, notice = "Helper request sent.") {
+            api.createMaintenanceHelperRequest(assignmentId, requestedIds, note)
+        }
+
+    fun completeMaintenanceAssignment(
+        assignmentId: String,
+        completedDate: String,
+        durationMinutes: Int?,
+        volunteerCount: Int?,
+        repairNotes: String,
+        rowVersion: Int,
+    ) = saveMaintenance(inForm = true, notice = "Task card completed. Its PDF is ready.", reload = true) {
+        val version = maintenanceVersionAfterTicks(assignmentId, rowVersion)
+        api.completeMaintenanceAssignment(assignmentId, completedDate, durationMinutes, volunteerCount, repairNotes, version)
+    }
+
+    /** A manager takes a card back, for example after giving it to the wrong publisher. */
+    fun cancelMaintenanceAssignment(assignmentId: String, rowVersion: Int) =
+        saveMaintenance(inForm = false, notice = "Assignment cancelled.", reload = true) {
+            api.cancelMaintenanceAssignment(assignmentId, maintenanceVersionAfterTicks(assignmentId, rowVersion))
+        }
+
+    fun recordMaintenanceAssignment(assignmentId: String) =
+        saveMaintenance(inForm = false, notice = "Marked as recorded in the portal.") {
+            api.recordMaintenanceAssignment(assignmentId)
+        }
+
+    fun createMaintenanceAssignment(
+        cardId: String,
+        mainAssigneeId: String,
+        dueDate: String?,
+        scheduledMonth: String?,
+        note: String,
+        congregationId: Int? = null,
+    ) = saveMaintenance(inForm = true, notice = "Task card assigned.", reload = true) {
+        api.createMaintenanceAssignment(cardId, mainAssigneeId, emptyList(), dueDate, scheduledMonth, note, congregationId)
+    }
+
+    /** A manager takes one planned month of a card off the Due list without doing it. */
+    fun skipMaintenanceMonth(cardId: String, month: String, rowVersion: Int?) =
+        saveMaintenance(inForm = true, notice = "Skipped ${maintenanceMonthLabel(month)}.", reload = true) {
+            api.skipMaintenanceMonth(cardId, month, rowVersion)
+            null
+        }
+
+    fun handleMaintenanceHelperRequest(requestId: String, decision: String, addHelperIds: List<String>) {
+        val approve = decision == "approve"
+        saveMaintenance(
+            inForm = approve,
+            notice = if (approve) "Helpers added." else "Helper request declined.",
+            reload = true,
+        ) { api.handleMaintenanceHelperRequest(requestId, decision, addHelperIds) }
+    }
+
+    fun openMaintenanceAssignmentPdf(assignmentId: String, share: Boolean) {
+        launchMaintenancePdf(
+            subject = "Maintenance task card",
+            openAs = if (share) null else "application/pdf",
+            download = { api.maintenanceAssignmentPdf(assignmentId) },
+        )
+    }
+
+    fun openMaintenanceCardPdf(cardId: String) {
+        launchMaintenancePdf(
+            subject = "Original task card",
+            openAs = "application/pdf",
+            download = { api.maintenanceCardPdf(cardId) },
+        )
+    }
+
+    fun openMaintenanceYearlySchedulePdf() {
+        launchMaintenancePdf(
+            subject = "Yearly maintenance plan",
+            openAs = "application/pdf",
+            download = { api.maintenanceYearlySchedulePdf() },
+        )
+    }
+
+    private fun launchMaintenancePdf(
+        subject: String,
+        openAs: String?,
+        download: suspend () -> SharedPdfFile,
+    ) {
+        if (state.maintenancePdfBusy) return
+        val session = api.currentSession() ?: return
+        if (blockInsecureAdminAccess(session.mode)) return
+        if (isAnyPdfExportBusy()) {
+            state = state.copy(error = PDF_ALREADY_PREPARING_MESSAGE)
+            return
+        }
+        state = state.copy(maintenancePdfBusy = true, error = null, notice = null, pdfShare = null)
+        jobs.replace(
+            ViewModelJobSlot.MAINTENANCE_PDF,
+            launchPdfShare(
+                download = download,
+                stillWanted = { pdfShareStillLive(session) && state.maintenancePdfBusy },
+                onDownloadFailure = { failure ->
+                    state = state.copy(maintenancePdfBusy = false, error = maintenanceRefusal(failure) ?: readable(failure))
+                },
+                onStaged = { pdf, uri ->
+                    if (uri != null) {
+                        state.copy(
+                            maintenancePdfBusy = false,
+                            pdfShare = PdfShare(
+                                uri = uri,
+                                fileName = pdf.fileName,
+                                periodLabel = "",
+                                subject = subject,
+                                chooserTitle = subject,
+                                openAs = openAs,
+                            ),
+                        )
+                    } else {
+                        state.copy(maintenancePdfBusy = false, error = "The PDF could not be opened on this phone.")
+                    }
+                },
+            ),
+        )
+    }
+
     /** Whether a PDF export or a notice's file is being prepared in the shared cache folder. */
     private fun isAnyPdfExportBusy(): Boolean =
         state.fieldServiceReportBusy ||
@@ -8535,6 +8882,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             state.territoryRecord?.busy == true ||
             state.hallRotaPdfBusy ||
             state.studentSlipPdfBusy ||
+            state.maintenancePdfBusy ||
             state.openingNoticeFile != null ||
             state.groupVisits?.pdfBusy == true ||
             state.fieldServiceMeetings?.pdfBusy == true
@@ -12589,6 +12937,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         isTerritoryServant = territoryServant != null,
                         hasPersonalTerritories = personalTerritories != null,
                         canUsePublicWitnessing = (loadedProfile ?: state.profile)?.publicWitnessing == true,
+                        canUseMaintenance = (loadedProfile ?: state.profile)?.maintenance == true,
                         // Requests stays while WordPress still sends this phone notices with the
                         // schedule (or should have), or still says its account answers auxiliary
                         // pioneer applications.
@@ -12728,6 +13077,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         groupVisits = state.groupVisits.takeIf { current.mode == DeviceMode.ADMIN && scheduleAfterLoad?.canManageGroupVisits == true },
                         specialEvents = state.specialEvents.takeIf { AppTab.SPECIAL_EVENTS in available },
                         publicWitnessing = state.publicWitnessing.takeIf { AppTab.PUBLIC_WITNESSING in available },
+                        maintenance = state.maintenance.takeIf { AppTab.MAINTENANCE in available },
                         tab = state.tab.takeIf { it in available }
                             ?: defaultTab(effectiveScopes, administrator = current.mode == DeviceMode.ADMIN),
                         loading = false,
@@ -12803,6 +13153,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         if (state.tab == AppTab.SPECIAL_EVENTS) refreshSpecialEvents()
                         if (state.tab == AppTab.FAMILIES) refreshFamilies()
                         if (state.tab == AppTab.PUBLIC_WITNESSING) refreshPublicWitnessing()
+                        if (state.tab == AppTab.MAINTENANCE) refreshMaintenance()
                         // The notices came with the schedule; the applications have their own list.
                         if (state.tab == AppTab.REQUESTS) refreshAuxiliaryApplications()
                     }
@@ -13233,6 +13584,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             isTerritoryServant = territoryServant != null,
             hasPersonalTerritories = personalTerritories != null,
             canUsePublicWitnessing = nextProfile?.publicWitnessing == true,
+            canUseMaintenance = nextProfile?.maintenance == true,
             canManageShepherding = shepherdingAfterLoad != ShepherdingAccess.NONE,
             canViewAttendance = nextProfile.opensAttendance(),
             canReadNotices = messagesResult.isSuccess ||
@@ -13269,6 +13621,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             // The calls and their notes leave memory with the elder's access or the screen lock.
             shepherding = state.shepherding.takeIf { shepherdingAfterLoad == ShepherdingAccess.SHOWN },
             publicWitnessing = state.publicWitnessing.takeIf { AppTab.PUBLIC_WITNESSING in available },
+            maintenance = state.maintenance.takeIf { AppTab.MAINTENANCE in available },
             tab = state.tab.takeIf { it in available } ?: defaultTab(participantScopes, administrator = current.mode == DeviceMode.ADMIN),
             profile = nextProfile,
             noticesMissing = noticesMissing,
@@ -13353,6 +13706,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         // A full reload (back to the app, say) brings an open Shepherding page up to date too.
         if (!scheduleOnly && state.tab == AppTab.SHEPHERDING && state.canManageShepherding()) refreshShepherding()
         if (!scheduleOnly && state.tab == AppTab.PUBLIC_WITNESSING) refreshPublicWitnessing()
+        if (!scheduleOnly && state.tab == AppTab.MAINTENANCE) refreshMaintenance()
         if (state.attendanceStillToLoad(attendanceWeek(), LocalDate.now())) loadAttendanceMonths(force = false)
         if (state.pioneerSummaryReadAfterLoad(scheduleOnly, pioneerSummaryAnswers.awaiting)) loadPioneerHoursSummary()
         // The Field service page is open on a leader's phone: its month is read once this load

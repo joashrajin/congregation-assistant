@@ -25,6 +25,7 @@ use CLM\OverseerSuite\Domain\Field_Service_Meetings;
 use CLM\OverseerSuite\Domain\Group_Visits;
 use CLM\OverseerSuite\Domain\Groups;
 use CLM\OverseerSuite\Domain\Hall_Duties;
+use CLM\OverseerSuite\Domain\Maintenance;
 use CLM\OverseerSuite\Domain\Meeting_Attendance;
 use CLM\OverseerSuite\Domain\Memorial_Attendance;
 use CLM\OverseerSuite\Domain\Notice_Proposals;
@@ -416,7 +417,7 @@ final class Mobile {
 			&& $result instanceof \WP_REST_Response
 			&& $result === $owner
 			&& 200 === $result->get_status()
-			&& 1 === preg_match( '#^/clm-mobile/v1/(?:territory-cards/[A-Za-z0-9_-]{1,64}/preview|my-territories/[A-Za-z0-9_-]{1,64}/preview|territory-servant/cards/[A-Za-z0-9_-]{1,64}/preview|territory-servant/record|field-service/report|schedule/slip-pdf|public-talks/schedule-pdf|public-talk-away/schedule-pdf|hall-duties/rota-pdf|group-visits/schedule-pdf|field-service-meetings/schedule-pdf|messages/(?:proposals/)?[A-Za-z0-9_-]{1,64}/attachments/[A-Za-z0-9_-]{1,64})$#D', $request->get_route() )
+			&& 1 === preg_match( '#^/clm-mobile/v1/(?:territory-cards/[A-Za-z0-9_-]{1,64}/preview|my-territories/[A-Za-z0-9_-]{1,64}/preview|territory-servant/cards/[A-Za-z0-9_-]{1,64}/preview|territory-servant/record|field-service/report|schedule/slip-pdf|public-talks/schedule-pdf|public-talk-away/schedule-pdf|hall-duties/rota-pdf|group-visits/schedule-pdf|field-service-meetings/schedule-pdf|messages/(?:proposals/)?[A-Za-z0-9_-]{1,64}/attachments/[A-Za-z0-9_-]{1,64}|maintenance/assignments/[A-Za-z0-9_-]{1,64}/pdf|maintenance/cards/[A-Za-z0-9_-]{1,64}/pdf|maintenance/yearly-schedule/pdf)$#D', $request->get_route() )
 		) {
 			echo $bytes; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- authenticated, validated JPEG, PNG, WebP or PDF bytes.
 			return true;
@@ -1832,7 +1833,8 @@ final class Mobile {
 	 * Why this maker may not make an administrator's code or link, or null when
 	 * he may: for himself, or as the exact Coordinator for anyone. From a device
 	 * only an Android administrator phone may; the iPhone/iPad administrator
-	 * web app's key is not hardware-backed (as for app connections).
+	 * web app's key is not hardware-backed. (It may list and disconnect app
+	 * connections: that only ever ends access, and never gives any.)
 	 *
 	 * @param int                      $account_id                 The administrator's account.
 	 * @param \WP_User                 $maker                      The signed-in maker.
@@ -2652,12 +2654,13 @@ final class Mobile {
 				$web = 'web' === (string) ( $row['client_type'] ?? '' );
 				if ( ! empty( $row['consumed_at'] ) ) {
 					// WordPress's Mobile App page lists devices under Connected
-					// devices; the phone's More > Connect under App connections.
+					// devices, as the web app does; the phone's More > Connect under
+					// App connections.
 					if ( 'app' === $source ) {
 						throw new Domain_Error(
 							$web
-								? 'This code was already used. To remove that iPhone or iPad, disconnect it under App connections on your phone, or under Connected devices in WordPress.'
-								: 'This link was already used. To remove that phone, disconnect it under App connections on your phone, or under Connected devices in WordPress.',
+								? 'This code was already used. To remove that iPhone or iPad, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.'
+								: 'This link was already used. To remove that phone, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.',
 							409,
 							'connect_link_used'
 						);
@@ -3313,9 +3316,9 @@ final class Mobile {
 	}
 
 	/**
-	 * GET /devices from an administrator phone: every app connection its
+	 * GET /devices from an administrator phone or web app: every app connection its
 	 * account may manage, as WordPress's Mobile App page lists them for that
-	 * account (since plugin 0.1.188). The phone sees less of each device than
+	 * account (since plugin 0.1.188; the web app since 0.1.345). It sees less of each device than
 	 * WordPress: no scopes, account ids or credential times.
 	 *
 	 * @return array{contractVersion:int,devices:list<array<string,mixed>>}
@@ -3326,9 +3329,9 @@ final class Mobile {
 	}
 
 	/**
-	 * POST /devices/{id}/revoke from an administrator phone: disconnect one app
-	 * connection, exactly as WordPress's Disconnect does, with the same fresh
-	 * recheck of the account under the access lock. The phone making the
+	 * POST /devices/{id}/revoke from an administrator phone or web app: disconnect
+	 * one app connection, exactly as WordPress's Disconnect does, with the same fresh
+	 * recheck of the account under the access lock. The device making the
 	 * request is refused: Settings > Disconnect is the way to disconnect it.
 	 *
 	 * @param string $id Device identifier.
@@ -3351,18 +3354,18 @@ final class Mobile {
 	}
 
 	/**
-	 * The signed administrator phone, when its account may manage connected
-	 * devices as on WordPress's Mobile App page.
+	 * The signed administrator device (an Android phone, or since plugin 0.1.345
+	 * the web app), when its account may manage connected devices as on
+	 * WordPress's Mobile App page. The web app's browser key is not
+	 * hardware-backed, but a connection can only be ended here, never made.
 	 *
 	 * @return array<string,mixed> The authenticated device.
 	 * @throws Domain_Error For participant devices and accounts WordPress refuses.
 	 */
 	private static function device_connection_manager(): array {
 		$device = self::require_device();
-		// The Android app's administrator phones only: the iPhone/iPad web app
-		// has no such screen, and its browser key is not hardware-backed.
-		if ( 'admin' !== (string) ( $device['mode'] ?? '' ) || 'android' !== (string) ( $device['platform'] ?? '' ) ) {
-			throw new Domain_Error( 'Only an administrator phone can manage app connections.', 403, 'forbidden' );
+		if ( 'admin' !== (string) ( $device['mode'] ?? '' ) ) {
+			throw new Domain_Error( 'Only an administrator device can manage app connections.', 403, 'forbidden' );
 		}
 		self::require_mobile_admin();
 		return $device;
@@ -4395,6 +4398,15 @@ final class Mobile {
 			} catch ( \Throwable ) {
 				do_action( 'clm_overseer_internal_error', 'mobile_me', 'public_witnessing_unreadable' );
 			}
+		}
+		// Only when the device's publisher is on a maintenance task card or manages
+		// maintenance (KHC, Assistant, Coordinator, Secretary). Omitted otherwise.
+		try {
+			if ( Maintenance::has_mobile_access( $device ) ) {
+				$answer['maintenance'] = true;
+			}
+		} catch ( \Throwable ) {
+			do_action( 'clm_overseer_internal_error', 'mobile_me', 'maintenance_unreadable' );
 		}
 		// Only on an administrator device whose account answers auxiliary
 		// pioneer applications (since plugin 0.1.240): the apps then show
@@ -6740,13 +6752,16 @@ final class Mobile {
 	 *
 	 * Weeks are read by stored year, one year either side of the range: the
 	 * stored month is not authoritative (the real dates come from the week
-	 * label), so a narrower month window could miss a week.
+	 * label) and an older row can be stored under the year before or after its
+	 * own (Schedule_Period::storage_year_window()), so a narrower window could
+	 * miss a week. Only the weeks that overlap the range go through the event
+	 * calendar; a circuit visit moves a meeting inside its own week.
 	 *
 	 * @param string $from      First date (Y-m-d).
 	 * @param string $to        Last date (Y-m-d).
 	 * @param bool   $full_rows Whether to read every week column (GET /schedule)
 	 *                          or only those the dates need.
-	 * @return array{0:list<array<string,mixed>>,1:array<string,array<string,mixed>>} The weeks, and every read week's calendar state by week ID.
+	 * @return array{0:list<array<string,mixed>>,1:array<string,array<string,mixed>>} The weeks, and the calendar state by week ID of every week that overlaps the range.
 	 * @throws \RuntimeException When the weeks cannot be read safely or an in-range week has duplicate circuit-visit events.
 	 */
 	private static function schedule_weeks_in_range( string $from, string $to, bool $full_rows ): array {
@@ -6770,7 +6785,7 @@ final class Mobile {
 		$nominal_dates = array();
 		foreach ( $sorted_weeks as $week ) {
 			$dates = Support_Digests::resolved_dates( $week );
-			if ( null !== $dates ) {
+			if ( null !== $dates && $dates['end'] >= $from && $dates['start'] <= $to ) {
 				$nominal_dates[ (string) $week['id'] ] = $dates;
 			}
 		}
@@ -9897,6 +9912,195 @@ final class Mobile {
 	public static function cancel_public_witnessing( string $shift_id, array $input ): array {
 		$participant_id = self::device_participant_id();
 		return self::as_connected_device( static fn (): array => Public_Witnessing::cancel( $participant_id, $shift_id, $input ) );
+	}
+
+	/**
+	 * Maintenance task cards overview for the signed-in device (manager or assigned publisher).
+	 *
+	 * @return array<string,mixed>
+	 */
+	public static function maintenance_overview(): array {
+		return self::as_connected_device( static fn (): array => Maintenance::mobile_overview( self::require_device() ) );
+	}
+
+	/**
+	 * Name-only active publishers for maintenance pickers (managers or Elder/MS main assignee only).
+	 *
+	 * @param mixed $assignment_id Optional assignment ID scoping Elder/MS check.
+	 * @return array<string,mixed>
+	 */
+	public static function maintenance_candidates( mixed $assignment_id = null ): array {
+		$aid = is_string( $assignment_id ) && '' !== trim( $assignment_id ) ? trim( $assignment_id ) : null;
+		return self::as_connected_device(
+			static fn (): array => Maintenance::candidates( Maintenance::mobile_actor( self::require_device() ), $aid )
+		);
+	}
+
+	/**
+	 * Create a maintenance task assignment (KHC, Assistant, Coordinator, or Secretary).
+	 *
+	 * @param array<string,mixed> $input Assignment payload.
+	 * @return array<string,mixed>
+	 */
+	public static function create_maintenance_assignment( array $input ): array {
+		return self::as_connected_device(
+			static fn (): array => Maintenance::create_assignment( $input, Maintenance::mobile_actor( self::require_device() ) )
+		);
+	}
+
+	/**
+	 * Update a maintenance task assignment (manager only).
+	 *
+	 * @param string              $assignment_id Assignment ID.
+	 * @param array<string,mixed> $input         Updated fields.
+	 * @return array<string,mixed>
+	 */
+	public static function update_maintenance_assignment( string $assignment_id, array $input ): array {
+		return self::as_connected_device(
+			static fn (): array => Maintenance::update_assignment( $assignment_id, $input, Maintenance::mobile_actor( self::require_device() ) )
+		);
+	}
+
+	/**
+	 * Tick, mark N/A, or clear one checklist item (main assignee, helper, or manager).
+	 *
+	 * @param string              $assignment_id Assignment ID.
+	 * @param array<string,mixed> $input         {itemId, status}.
+	 * @return array<string,mixed>
+	 */
+	public static function update_maintenance_checklist( string $assignment_id, array $input ): array {
+		return self::as_connected_device(
+			static fn (): array => Maintenance::update_checklist_item( $assignment_id, $input, Maintenance::mobile_actor( self::require_device() ) )
+		);
+	}
+
+	/**
+	 * Submit final task completion (main assignee or manager only).
+	 *
+	 * @param string              $assignment_id Assignment ID.
+	 * @param array<string,mixed> $input         Completion fields.
+	 * @return array<string,mixed>
+	 */
+	public static function complete_maintenance_assignment( string $assignment_id, array $input ): array {
+		return self::as_connected_device(
+			static fn (): array => Maintenance::submit_completion( $assignment_id, $input, Maintenance::mobile_actor( self::require_device() ) )
+		);
+	}
+
+	/**
+	 * Mark a completed task card as recorded in the portal (manager only).
+	 *
+	 * @param string $assignment_id Assignment ID.
+	 * @return array<string,mixed>
+	 */
+	public static function record_maintenance_assignment( string $assignment_id ): array {
+		return self::as_connected_device(
+			static fn (): array => Maintenance::mark_recorded( $assignment_id, Maintenance::mobile_actor( self::require_device() ) )
+		);
+	}
+
+	/**
+	 * Cancel a maintenance task assignment (manager only).
+	 *
+	 * @param string              $assignment_id Assignment ID.
+	 * @param array<string,mixed> $input         {rowVersion?}.
+	 * @return array<string,mixed>
+	 */
+	public static function cancel_maintenance_assignment( string $assignment_id, array $input = array() ): array {
+		return self::as_connected_device(
+			static fn (): array => Maintenance::cancel_assignment( $assignment_id, Maintenance::mobile_actor( self::require_device() ), $input )
+		);
+	}
+
+	/**
+	 * Request helpers for an active task card (main assignee only; Elder/MS picker gated).
+	 *
+	 * @param string              $assignment_id Assignment ID.
+	 * @param array<string,mixed> $input         {requestedParticipantIds?, note?}.
+	 * @return array<string,mixed>
+	 */
+	public static function create_maintenance_helper_request( string $assignment_id, array $input ): array {
+		return self::as_connected_device(
+			static fn (): array => Maintenance::create_helper_request( $assignment_id, $input, Maintenance::mobile_actor( self::require_device() ) )
+		);
+	}
+
+	/**
+	 * Skip the month a maintenance task card is waiting for (manager only).
+	 *
+	 * @param string              $card_id Card ID.
+	 * @param array<string,mixed> $input   {month, rowVersion?}.
+	 * @return array<string,mixed>
+	 */
+	public static function skip_maintenance_month( string $card_id, array $input ): array {
+		return self::as_connected_device(
+			static fn (): array => Maintenance::skip_month( $card_id, $input, Maintenance::mobile_actor( self::require_device() ) )
+		);
+	}
+
+	/**
+	 * Approve or decline a helper request (manager only).
+	 *
+	 * @param string              $request_id Helper request ID.
+	 * @param array<string,mixed> $input      {decision, addHelperIds?}.
+	 * @return array<string,mixed>
+	 */
+	public static function handle_maintenance_helper_request( string $request_id, array $input ): array {
+		return self::as_connected_device(
+			static fn (): array => Maintenance::handle_helper_request( $request_id, $input, Maintenance::mobile_actor( self::require_device() ) )
+		);
+	}
+
+	/**
+	 * Filled-in task card PDF for one assignment (manager, main assignee, or helper).
+	 *
+	 * @param string $assignment_id Assignment ID.
+	 */
+	public static function maintenance_assignment_pdf( string $assignment_id ): \WP_REST_Response {
+		self::$binary_response       = null;
+		self::$binary_response_owner = null;
+		$device                      = self::require_device();
+		if ( ! is_string( self::reserve_rolling_budget( self::report_pdf_request_key( (string) $device['id'] ), self::REPORT_PDF_LIMIT ) ) ) {
+			throw new Domain_Error( 'This phone has prepared several PDFs already. Wait a few minutes before preparing another.', 429, 'rate_limited' );
+		}
+		$export = Maintenance::read_assignment_pdf( $assignment_id, Maintenance::mobile_actor( $device ) );
+		Security::require_audit( 'mobile.maintenance.assignment_pdf', 'maintenance', $assignment_id, null, 'success', array( 'byte_size' => strlen( $export['bytes'] ) ) );
+		return self::pdf_attachment( $export );
+	}
+
+	/**
+	 * Original encrypted task card PDF (manager or assigned member).
+	 *
+	 * @param string $card_id Card ID.
+	 */
+	public static function maintenance_card_pdf( string $card_id ): \WP_REST_Response {
+		self::$binary_response       = null;
+		self::$binary_response_owner = null;
+		$device                      = self::require_device();
+		if ( ! is_string( self::reserve_rolling_budget( self::report_pdf_request_key( (string) $device['id'] ), self::REPORT_PDF_LIMIT ) ) ) {
+			throw new Domain_Error( 'This phone has prepared several PDFs already. Wait a few minutes before preparing another.', 429, 'rate_limited' );
+		}
+		$export = Maintenance::read_card_pdf( $card_id, Maintenance::mobile_actor( $device ) );
+		Security::require_audit( 'mobile.maintenance.card_pdf', 'maintenance', $card_id, null, 'success', array( 'byte_size' => strlen( $export['bytes'] ) ) );
+		return self::pdf_attachment( $export );
+	}
+
+	/**
+	 * Yearly maintenance plan PDF (manager only).
+	 *
+	 * @param mixed $year Optional year.
+	 */
+	public static function maintenance_yearly_schedule_pdf( mixed $year = null ): \WP_REST_Response {
+		self::$binary_response       = null;
+		self::$binary_response_owner = null;
+		$device                      = self::require_device();
+		if ( ! is_string( self::reserve_rolling_budget( self::report_pdf_request_key( (string) $device['id'] ), self::REPORT_PDF_LIMIT ) ) ) {
+			throw new Domain_Error( 'This phone has prepared several PDFs already. Wait a few minutes before preparing another.', 429, 'rate_limited' );
+		}
+		$target_year = is_numeric( $year ) ? (int) $year : (int) current_datetime()->format( 'Y' );
+		$export      = Maintenance::yearly_schedule_pdf( $target_year, Maintenance::mobile_actor( $device ) );
+		Security::require_audit( 'mobile.maintenance.yearly_schedule_pdf', 'maintenance', (string) $target_year, null, 'success', array( 'byte_size' => strlen( $export['bytes'] ) ) );
+		return self::pdf_attachment( $export );
 	}
 
 	/**

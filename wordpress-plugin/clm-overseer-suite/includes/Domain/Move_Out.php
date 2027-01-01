@@ -82,6 +82,7 @@ final class Move_Out {
 			self::check( 'field_service_meetings', 'Field service meetings', static fn(): array => self::field_service_meetings( $id, $from ) ),
 			self::check( 'responsibilities', 'Congregation responsibilities', static fn(): array => self::responsibilities( $row ) ),
 			self::check( 'public_witnessing', 'Public witnessing bookings', static fn(): array => self::public_witnessing( $id, $from ) ),
+			self::check( 'maintenance', 'Kingdom Hall maintenance', static fn(): array => self::maintenance( $id ) ),
 		);
 
 		if ( self::may( Capabilities::MANAGE_TERRITORIES ) ) {
@@ -210,6 +211,21 @@ final class Move_Out {
 			'note'      => 'Choose another conductor. Until then those weekends say “Conductor needed”.',
 			'routeKey'  => $duties['regular'] ? 'settings' : 'talks',
 			'linkLabel' => $duties['regular'] ? 'Open Settings' : 'Open public talks',
+		);
+	}
+
+	/**
+	 * Being the Kingdom Hall Contact or Assistant, and maintenance task cards not finished yet.
+	 *
+	 * @param string $id Participant identifier.
+	 * @return array{lines:list<string>,note:string,routeKey:string,linkLabel:string}
+	 */
+	private static function maintenance( string $id ): array {
+		return array(
+			'lines'     => Maintenance::open_duties( $id ),
+			'note'      => 'Give these to somebody else in Maintenance.',
+			'routeKey'  => Maintenance::current_user_can_manage_wp() ? 'maintenance' : '',
+			'linkLabel' => 'Open Maintenance',
 		);
 	}
 

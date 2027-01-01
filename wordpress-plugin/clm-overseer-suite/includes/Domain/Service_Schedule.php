@@ -511,15 +511,16 @@ final class Service_Schedule {
 	 * only the non-private assignment fields produced by shape(). Authorization
 	 * remains with the isolated mobile trust boundary.
 	 *
-	 * @param array<string,mixed> $row             Database projection.
-	 * @param bool                $can_manage      Whether the authenticated mobile binding may mutate service assignments.
-	 * @param string[]            $archived_months Preloaded archived owner months.
-	 * @param string|null         $state_token     Preloaded owner-month state token for an authorized manager.
+	 * @param array<string,mixed>            $row                Database projection.
+	 * @param bool                           $can_manage         Whether the authenticated mobile binding may mutate service assignments.
+	 * @param string[]                       $archived_months    Preloaded archived owner months.
+	 * @param string|null                    $state_token        Preloaded owner-month state token for an authorized manager.
+	 * @param array<string,list<mixed>>|null $away_periods_cache Optional request-local cache of decoded participant away periods.
 	 * @return array<string,mixed> Privacy-minimized service assignment.
 	 * @throws \RuntimeException When stored state or configuration cannot be projected safely.
 	 */
-	private static function mobile_projection( array $row, bool $can_manage, array $archived_months, ?string $state_token ): array {
-		$assignment  = self::shape( $row );
+	private static function mobile_projection( array $row, bool $can_manage, array $archived_months, ?string $state_token, ?array &$away_periods_cache = null ): array {
+		$assignment  = self::shape( $row, $away_periods_cache );
 		$definitions = Congregation_Profile::service_schedule_kinds();
 		$definition  = $definitions[ (string) $assignment['kind'] ] ?? null;
 		if ( ! is_array( $definition ) || ! isset( $definition['label'], $definition['enabled'] ) ) {
@@ -618,18 +619,18 @@ final class Service_Schedule {
 				}
 			}
 		}
-		return array_map(
-			static function ( array $row ) use ( $can_manage, $archived_months, $state_tokens ): array {
-				$date  = new \DateTimeImmutable( (string) $row['assignment_date'], new \DateTimeZone( 'UTC' ) );
-				$owner = self::assignment_period( (string) $row['kind'], $date );
-				if ( $can_manage && ! isset( $state_tokens[ $owner['key'] ] ) ) {
-					throw new \RuntimeException( 'The service schedule state token is unavailable.' );
-				}
-				$state_token = $can_manage ? $state_tokens[ $owner['key'] ] : null;
-				return self::mobile_projection( $row, $can_manage, $archived_months, $state_token );
-			},
-			$rows
-		);
+		$away_periods_cache = array();
+		$projected          = array();
+		foreach ( $rows as $row ) {
+			$date  = new \DateTimeImmutable( (string) $row['assignment_date'], new \DateTimeZone( 'UTC' ) );
+			$owner = self::assignment_period( (string) $row['kind'], $date );
+			if ( $can_manage && ! isset( $state_tokens[ $owner['key'] ] ) ) {
+				throw new \RuntimeException( 'The service schedule state token is unavailable.' );
+			}
+			$state_token = $can_manage ? $state_tokens[ $owner['key'] ] : null;
+			$projected[] = self::mobile_projection( $row, $can_manage, $archived_months, $state_token, $away_periods_cache );
+		}
+		return $projected;
 	}
 
 	/**
@@ -1457,20 +1458,23 @@ final class Service_Schedule {
 	 * @return list<string>
 	 */
 	public static function away_dates_among( array $row, array $dates ): array {
-		$rules_row = $row;
-		if ( ! empty( $row['participant_id'] ) ) {
-			// Joined assignment rows use id for the assignment; participant
-			// encryption is authenticated against the participant identifier and
-			// its current group, independently of the assignment's historical owner.
-			$rules_row['id'] = (string) $row['participant_id'];
-			if ( (int) ( $row['participant_group_id'] ?? 0 ) > 0 ) {
-				$rules_row['group_id'] = (int) $row['participant_group_id'];
-			}
-		}
-		$periods = json_decode( (string) ( Participants::rules_row( $rules_row )['away_periods'] ?? '[]' ), true );
+		$away_periods_cache = null;
+		return self::away_dates_among_cached( $row, $dates, $away_periods_cache );
+	}
+
+	/**
+	 * The dates of a list a participant is away on, optionally reusing a request-local away-period cache.
+	 *
+	 * @param array<string,mixed>            $row                Participant row including encrypted and legacy availability storage.
+	 * @param string[]                       $dates              Validated dates.
+	 * @param array<string,list<mixed>>|null $away_periods_cache Optional request-local cache keyed by participant ID and group ID.
+	 * @return list<string>
+	 */
+	private static function away_dates_among_cached( array $row, array $dates, ?array &$away_periods_cache = null ): array {
+		$periods = self::decoded_away_periods( $row, $away_periods_cache );
 		$away    = array();
 		foreach ( $dates as $date ) {
-			foreach ( is_array( $periods ) ? $periods : array() as $period ) {
+			foreach ( $periods as $period ) {
 				if ( is_array( $period )
 					&& 'both' === ( $period['days'] ?? 'both' )
 					&& $date >= (string) ( $period['start'] ?? '' )
@@ -1481,6 +1485,42 @@ final class Service_Schedule {
 			}
 		}
 		return $away;
+	}
+
+	/**
+	 * Decrypt and decode a participant's away periods, reusing a request-local cache when provided.
+	 *
+	 * @param array<string,mixed>            $row                Participant row including encrypted and legacy availability storage.
+	 * @param array<string,list<mixed>>|null $away_periods_cache Optional request-local cache keyed by participant ID and group ID.
+	 * @return list<mixed>
+	 */
+	private static function decoded_away_periods( array $row, ?array &$away_periods_cache = null ): array {
+		$rules_row = $row;
+		$cache_key = null;
+		if ( ! empty( $row['participant_id'] ) ) {
+			// Joined assignment rows use id for the assignment; participant
+			// encryption is authenticated against the participant identifier and
+			// its current group, independently of the assignment's historical owner.
+			$participant_id       = (string) $row['participant_id'];
+			$participant_group_id = (int) ( $row['participant_group_id'] ?? 0 );
+			$rules_row['id']      = $participant_id;
+			if ( $participant_group_id > 0 ) {
+				$rules_row['group_id'] = $participant_group_id;
+			}
+			if ( null !== $away_periods_cache ) {
+				$effective_group_id = $participant_group_id > 0 ? $participant_group_id : (int) ( $row['group_id'] ?? 0 );
+				$cache_key          = $participant_id . "\0" . (string) $effective_group_id;
+				if ( array_key_exists( $cache_key, $away_periods_cache ) ) {
+					return $away_periods_cache[ $cache_key ];
+				}
+			}
+		}
+		$decoded = json_decode( (string) ( Participants::rules_row( $rules_row )['away_periods'] ?? '[]' ), true );
+		$periods = is_array( $decoded ) ? array_values( $decoded ) : array();
+		if ( null !== $cache_key && null !== $away_periods_cache ) {
+			$away_periods_cache[ $cache_key ] = $periods;
+		}
+		return $periods;
 	}
 
 	/**
@@ -2486,11 +2526,12 @@ final class Service_Schedule {
 	/**
 	 * Shape and validate one schedule row without exposing account metadata.
 	 *
-	 * @param array<string,mixed> $row Database projection.
+	 * @param array<string,mixed>            $row                Database projection.
+	 * @param array<string,list<mixed>>|null $away_periods_cache Optional request-local cache of decoded participant away periods.
 	 * @return array<string,mixed> REST projection.
 	 * @throws \RuntimeException When stored schedule relationships are inconsistent.
 	 */
-	private static function shape( array $row ): array {
+	private static function shape( array $row, ?array &$away_periods_cache = null ): array {
 		$kind = (string) ( $row['kind'] ?? '' );
 		if ( ! in_array( $kind, array( self::CART_GROUP, self::WEEKDAY_GROUP_LEAD, self::FIRST_WEEK_AFTERNOON_LEAD ), true ) ) {
 			throw new \RuntimeException( 'A service schedule assignment kind is invalid.' );
@@ -2547,7 +2588,7 @@ final class Service_Schedule {
 			&& 1 === (int) ( $row['participant_active'] ?? 0 )
 			&& $participant_group_id === $group_id
 			&& self::membership_covers_date( $row, $date )
-			&& ! self::is_away_on_date( $row, $date );
+			&& array() === self::away_dates_among_cached( $row, array( $date ), $away_periods_cache );
 		if ( self::WEEKDAY_GROUP_LEAD === $kind ) {
 			$participant_is_current = $participant_is_current
 				&& ( 1 === (int) ( $row['is_elder'] ?? 0 ) || 1 === (int) ( $row['is_ministerial_servant'] ?? 0 ) );
