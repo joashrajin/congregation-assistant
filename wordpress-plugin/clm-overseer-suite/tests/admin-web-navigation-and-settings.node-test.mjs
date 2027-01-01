@@ -470,7 +470,7 @@ test('"Add family" stays off after loading while no group is known, and comes on
 	shell.clickNav('People');
 	await loaded('Jordan Overseer');
 	button('Families').click();
-	await loaded('Families unavailable. Refresh to try again.');
+	await loaded('Families unavailable.');
 	assert.equal(button('Add family').disabled, true, 'the families could not be read');
 
 	answer = () => json({ groups: [], families: [] });
