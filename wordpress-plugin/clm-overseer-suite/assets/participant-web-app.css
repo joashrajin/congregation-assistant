@@ -2651,6 +2651,36 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.clm-ops-contact-body {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.clm-ops-contact-block {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.clm-ops-dialog a.clm-ops-call-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 52px;
+  padding: 0.65rem min(1rem, 5vw);
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.65rem;
+  font: inherit;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
 .clm-ops-section button.clm-ops-primary,
 .clm-ops-dialog button.clm-ops-primary,
 .clm-admin-dialog button.clm-ops-primary,

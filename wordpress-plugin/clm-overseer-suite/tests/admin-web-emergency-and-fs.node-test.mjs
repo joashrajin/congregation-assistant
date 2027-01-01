@@ -3,12 +3,14 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import {
+	dialableNumber,
 	emergencyDeletionRequestTitle,
 	emergencyInviteBody,
 	emergencyRecordPayload,
 	renderOpsSection,
 	summarizeFieldServiceReports,
 } from '../assets/admin-web-ops.mjs';
+import { formatWordPressUtcTime } from '../assets/participant-web-core-v1.mjs';
 
 // The emergency management contract shared with the plugin's PHPUnit tests and the Android app.
 const emergencyFixture = JSON.parse(
@@ -685,4 +687,223 @@ test('Emergency section supports full CRUD (families, records, invites, deletion
 	click(delResolveBtn);
 	await flush();
 	assert.deepEqual(sent.find((s) => s.op === 'resolve-deletion').body, { deleteRecord: true });
+});
+
+test('dialableNumber matches Android EmergencyScreen extraction rules', () => {
+	assert.equal(dialableNumber('082 555 0100'), '0825550100');
+	assert.equal(dialableNumber('+27 (82) 555-0100'), '+27825550100');
+	assert.equal(dialableNumber('+27\u00A082\u00A0555\u00A00100 ext. 42'), '+27825550100');
+	assert.equal(dialableNumber('Ext 1: 082-555-0199 (home)'), '0825550199');
+	assert.equal(dialableNumber('911'), '911');
+	assert.equal(dialableNumber('12345678901234567890'), '12345678901234567890');
+	assert.equal(dialableNumber('12'), null);
+	assert.equal(dialableNumber('123456789012345678901'), null);
+	assert.equal(dialableNumber('Call congregation office'), null);
+	assert.equal(dialableNumber(''), null);
+	assert.equal(dialableNumber(null), null);
+});
+
+test('Emergency contacts dialog renders raw phone text, tel: buttons, and formatted updated timestamp', async (t) => {
+	const doc = setupDom(t);
+	const root = doc.getElementById('root');
+	const updatedAt = '2026-11-01 10:00:00';
+	const { ctx } = makeCtx(['emergency:read'], {
+		'GET /emergency-families': () => ({
+			canManageEmergency: false,
+			groups: [{ id: 1, label: 'Group 1' }],
+			families: [
+				{ id: 'fam-1', groupId: 1, name: 'Example family', memberCount: 2, hasRecord: true, hasActiveInvite: false },
+				{ id: 'fam-2', groupId: 1, name: 'Nameless phone family', memberCount: 1, hasRecord: true, hasActiveInvite: false },
+			],
+		}),
+		'GET /emergency-families/fam-1/contacts': () => ({
+			familyId: 'fam-1',
+			familyName: 'Example family',
+			household: { name: 'Thabo Mokoena', phone: '+27 (82) 555-0100 ext. 12' },
+			emergency: { name: 'Nomsa Mokoena', relationship: 'Sister', phone: 'No phone on file (12)' },
+			updatedAt,
+		}),
+		'GET /emergency-families/fam-2/contacts': () => ({
+			familyId: 'fam-2',
+			familyName: 'Nameless phone family',
+			household: { name: '', phone: '083-555-0199' },
+			emergency: null,
+			updatedAt,
+		}),
+	});
+	ctx.helpers.formatWordPressUtcTime = formatWordPressUtcTime;
+
+	await renderOpsSection('emergency', root, ctx);
+
+	const contactButtons = [...root.querySelectorAll('button')].filter((b) => b.textContent === 'Contacts');
+	click(contactButtons[0]);
+	await flush();
+
+	const dialog = doc.querySelector('.clm-ops-dialog');
+	const blocks = [...dialog.querySelectorAll('.clm-ops-contact-block')];
+	assert.equal(blocks.length, 2);
+
+	// Household block keeps original phone text (including extension) above the tel: call button.
+	assert.match(blocks[0].textContent, /Thabo Mokoena/);
+	assert.match(blocks[0].textContent, /\+27 \(82\) 555-0100 ext\. 12/);
+	const hhLink = blocks[0].querySelector('a.clm-ops-call-button');
+	assert.ok(hhLink);
+	assert.equal(hhLink.getAttribute('href'), 'tel:+27825550100');
+	assert.equal(hhLink.textContent, 'Call Thabo Mokoena');
+	const hhMessages = [...blocks[0].querySelectorAll('p.clm-ops-message')];
+	assert.equal(hhMessages[hhMessages.length - 1].nextElementSibling, hhLink);
+
+	// Emergency block with non-dialable phone (< 3 digits) renders plain text and no tel: button.
+	assert.match(blocks[1].textContent, /Nomsa Mokoena \(Sister\)/);
+	assert.match(blocks[1].textContent, /No phone on file \(12\)/);
+	assert.equal(blocks[1].querySelector('a[href^="tel:"]'), null);
+
+	// Updated timestamp is formatted with formatWordPressUtcTime.
+	const note = dialog.querySelector('.clm-ops-note');
+	assert.equal(note.textContent, 'Updated ' + formatWordPressUtcTime(updatedAt));
+
+	// Close first dialog and open second dialog where contact name is empty -> Call <phone>.
+	click([...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Close'));
+	await flush();
+
+	click(contactButtons[1]);
+	await flush();
+	const dialog2 = doc.querySelector('.clm-ops-dialog');
+	const fallbackCallLink = dialog2.querySelector('a.clm-ops-call-button');
+	assert.ok(fallbackCallLink);
+	assert.equal(fallbackCallLink.getAttribute('href'), 'tel:0835550199');
+	assert.equal(fallbackCallLink.textContent, 'Call 083-555-0199');
+});
+
+test('Emergency contacts dialog falls back to raw updatedAt when formatWordPressUtcTime helper is unavailable', async (t) => {
+	const doc = setupDom(t);
+	const root = doc.getElementById('root');
+	const { ctx } = makeCtx(['emergency:read'], {
+		'GET /emergency-families': () => ({
+			canManageEmergency: false,
+			groups: [{ id: 1, label: 'Group 1' }],
+			families: [
+				{ id: 'fam-1', groupId: 1, name: 'Example family', memberCount: 1, hasRecord: true, hasActiveInvite: false },
+			],
+		}),
+		'GET /emergency-families/fam-1/contacts': () => ({
+			familyId: 'fam-1',
+			familyName: 'Example family',
+			household: { name: 'Sipho Dlamini', phone: '082 555 0144' },
+			emergency: null,
+			updatedAt: '2026-11-01 10:00:00',
+		}),
+	});
+
+	await renderOpsSection('emergency', root, ctx);
+	click([...root.querySelectorAll('button')].find((b) => b.textContent === 'Contacts'));
+	await flush();
+
+	const note = doc.querySelector('.clm-ops-dialog .clm-ops-note');
+	assert.equal(note.textContent, 'Updated 2026-11-01 10:00:00');
+});
+
+test('Emergency contacts dialog shows Try again on failure, guards in-flight retries, and recovers on success', async (t) => {
+	const doc = setupDom(t);
+	const root = doc.getElementById('root');
+	let attempt = 0;
+	let resolveRetry = null;
+
+	const { ctx, calls } = makeCtx(['emergency:read'], {
+		'GET /emergency-families': () => ({
+			canManageEmergency: false,
+			groups: [{ id: 1, label: 'Group 1' }],
+			families: [
+				{ id: 'fam-1', groupId: 1, name: 'Example family', memberCount: 1, hasRecord: true, hasActiveInvite: false },
+			],
+		}),
+		'GET /emergency-families/fam-1/contacts': () => {
+			attempt += 1;
+			if (attempt === 1) {
+				return Promise.reject(new Error('Network timeout'));
+			}
+			return new Promise((resolve) => {
+				resolveRetry = resolve;
+			});
+		},
+	});
+
+	await renderOpsSection('emergency', root, ctx);
+	click([...root.querySelectorAll('button')].find((b) => b.textContent === 'Contacts'));
+	await flush();
+
+	const dialog = doc.querySelector('.clm-ops-dialog');
+	const alertEl = dialog.querySelector('[role="alert"]');
+	assert.ok(alertEl);
+	assert.match(alertEl.textContent, /Network timeout/);
+
+	const retryBtn = [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Try again');
+	assert.ok(retryBtn);
+
+	// Rapid double-tap on Try again fires only one retry request.
+	click(retryBtn);
+	click(retryBtn);
+	await flush();
+
+	const contactCalls = calls.filter((c) => c.method === 'GET' && c.path === '/emergency-families/fam-1/contacts');
+	assert.equal(contactCalls.length, 2);
+	assert.match(dialog.textContent, /Loading emergency contacts/);
+
+	resolveRetry({
+		familyId: 'fam-1',
+		familyName: 'Example family',
+		household: { name: 'Lindiwe Khumalo', phone: '082 555 0177' },
+		emergency: null,
+		updatedAt: '2026-11-02 08:30:00',
+	});
+	await flush();
+
+	assert.equal(dialog.querySelector('[role="alert"]'), null);
+	const callLink = dialog.querySelector('a.clm-ops-call-button');
+	assert.ok(callLink);
+	assert.equal(callLink.getAttribute('href'), 'tel:0825550177');
+	assert.equal(callLink.textContent, 'Call Lindiwe Khumalo');
+});
+
+test('Emergency contacts dialog ignores late responses after the dialog is closed', async (t) => {
+	const doc = setupDom(t);
+	const root = doc.getElementById('root');
+	let resolveContacts = null;
+
+	const { ctx } = makeCtx(['emergency:read'], {
+		'GET /emergency-families': () => ({
+			canManageEmergency: false,
+			groups: [{ id: 1, label: 'Group 1' }],
+			families: [
+				{ id: 'fam-1', groupId: 1, name: 'Example family', memberCount: 1, hasRecord: true, hasActiveInvite: false },
+			],
+		}),
+		'GET /emergency-families/fam-1/contacts': () => new Promise((resolve) => {
+			resolveContacts = resolve;
+		}),
+	});
+
+	await renderOpsSection('emergency', root, ctx);
+	click([...root.querySelectorAll('button')].find((b) => b.textContent === 'Contacts'));
+	await flush();
+
+	const dialog = doc.querySelector('.clm-ops-dialog');
+	const bodyBeforeClose = dialog.querySelector('.clm-ops-contact-body');
+	click([...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Close'));
+	await flush();
+
+	assert.equal(doc.querySelector('.clm-ops-dialog'), null);
+
+	// Late response arrives after close: must not throw or populate detached body.
+	resolveContacts({
+		familyId: 'fam-1',
+		familyName: 'Example family',
+		household: { name: 'Late Contact', phone: '082 555 0188' },
+		emergency: null,
+		updatedAt: '2026-11-03 12:00:00',
+	});
+	await flush();
+
+	assert.equal(bodyBeforeClose.querySelector('a[href^="tel:"]'), null);
+	assert.doesNotMatch(bodyBeforeClose.textContent, /Late Contact/);
 });

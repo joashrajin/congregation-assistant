@@ -390,6 +390,12 @@ function makeHelpers(ctx) {
   function withdrawMessage(text) {
     if (typeof external.withdrawMessage === 'function') external.withdrawMessage(text);
   }
+  function formatWordPressUtcTime(raw) {
+    if (typeof external.formatWordPressUtcTime === 'function') {
+      return external.formatWordPressUtcTime(raw);
+    }
+    return raw !== undefined && raw !== null ? String(raw) : '';
+  }
   return {
     text: function (tag, className, text) {
       return element(tag, className, text);
@@ -397,6 +403,7 @@ function makeHelpers(ctx) {
     status: status,
     showMessage: showMessage,
     withdrawMessage: withdrawMessage,
+    formatWordPressUtcTime: formatWordPressUtcTime,
   };
 }
 
@@ -4137,55 +4144,146 @@ function emergencyFieldInput(h, labelText, initialValue, options) {
   return { wrap: wrap, control: control };
 }
 
+const EMERGENCY_PHONE_NUMBER_RUN = /\+?[0-9][0-9 \u00A0().-]*/g;
+const EMERGENCY_MIN_PHONE_DIGITS = 3;
+const EMERGENCY_MAX_PHONE_DIGITS = 20;
+
+/**
+ * Extracts the first dialable phone number from free-form text using the same
+ * digit and leading-+ rules as Android's EmergencyScreen.dialableNumber.
+ */
+export function dialableNumber(typed) {
+  if (typeof typed !== 'string' || !typed) return null;
+  const matches = typed.match(EMERGENCY_PHONE_NUMBER_RUN);
+  if (!matches) return null;
+  for (let i = 0; i < matches.length; i += 1) {
+    const cleaned = matches[i].replace(/[^+0-9]/g, '');
+    const digitCount = cleaned.replace(/[^0-9]/g, '').length;
+    if (digitCount >= EMERGENCY_MIN_PHONE_DIGITS && digitCount <= EMERGENCY_MAX_PHONE_DIGITS) {
+      return cleaned;
+    }
+  }
+  return null;
+}
+
+function renderEmergencyContactBlock(h, heading, contact) {
+  const block = document.createElement('div');
+  block.className = 'clm-ops-contact-block';
+  block.appendChild(h.text('h4', 'clm-ops-dialog-sub', heading));
+
+  const nameText = contact && contact.name ? String(contact.name).trim() : '';
+  const relText = contact && contact.relationship ? String(contact.relationship).trim() : '';
+  const phoneText = contact && contact.phone ? String(contact.phone).trim() : '';
+
+  if (nameText) {
+    block.appendChild(h.text('p', 'clm-ops-message', relText ? (nameText + ' (' + relText + ')') : nameText));
+  } else if (relText) {
+    block.appendChild(h.text('p', 'clm-ops-message', relText));
+  }
+
+  if (phoneText) {
+    block.appendChild(h.text('p', 'clm-ops-message', phoneText));
+    const dialable = dialableNumber(phoneText);
+    if (dialable) {
+      const callLink = document.createElement('a');
+      callLink.className = 'clm-button clm-ops-call-button';
+      callLink.setAttribute('href', 'tel:' + dialable);
+      callLink.textContent = 'Call ' + (nameText || phoneText);
+      block.appendChild(callLink);
+    }
+  }
+  return block;
+}
+
 function openEmergencyContactsDialog(h, ctx, family) {
   const title = family && family.name ? String(family.name) : 'Family';
   const box = openOpsModalShell(h, title + ' \u2014 Contacts');
   const body = document.createElement('div');
-  body.appendChild(loadingRow(h, 'Loading emergency contacts\u2026'));
+  body.className = 'clm-ops-contact-body';
   box.dialog.appendChild(body);
 
   const closeButton = document.createElement('button');
   closeButton.type = 'button';
   closeButton.textContent = 'Close';
   let closeModal = null;
+  let closed = false;
+  let loading = false;
+  let requestGeneration = 0;
+
   function close() {
+    closed = true;
     if (closeModal) closeModal();
   }
   closeButton.addEventListener('click', close);
   box.dialog.appendChild(closeButton);
 
-  closeModal = mountOverlayModal(box.overlay, closeButton, function () { return true; });
+  closeModal = mountOverlayModal(
+    box.overlay,
+    closeButton,
+    function () { return true; },
+    function () { closed = true; }
+  );
 
-  ctx.request('GET', '/emergency-families/' + encodeURIComponent(family.id) + '/contacts', {})
-    .then(function (data) {
-      body.replaceChildren();
-      const hh = data && data.household;
-      const ec = data && data.emergency;
-      if (!hh && !ec) {
-        body.appendChild(h.text('p', 'clm-ops-message', 'No emergency contacts are on file for this family.'));
-        return;
-      }
-      if (hh) {
-        body.appendChild(h.text('h4', 'clm-ops-dialog-sub', 'Family contact'));
-        body.appendChild(h.text('p', 'clm-ops-message', String(hh.name || '') + (hh.phone ? ' \u2014 ' + String(hh.phone) : '')));
-      }
-      if (ec) {
-        body.appendChild(h.text('h4', 'clm-ops-dialog-sub', 'Emergency contact'));
-        let ecText = String(ec.name || '');
-        if (ec.relationship) ecText += ' (' + String(ec.relationship) + ')';
-        if (ec.phone) ecText += ' \u2014 ' + String(ec.phone);
-        body.appendChild(h.text('p', 'clm-ops-message', ecText));
-      }
-      if (data && data.updatedAt) {
-        body.appendChild(h.text('p', 'clm-ops-note', 'Updated ' + String(data.updatedAt)));
-      }
-    })
-    .catch(function (err) {
-      body.replaceChildren();
-      const errEl = h.text('p', 'clm-ops-error', errorText(err));
-      errEl.setAttribute('role', 'alert');
-      body.appendChild(errEl);
-    });
+  function renderContacts(data) {
+    body.replaceChildren();
+    const hh = data && data.household;
+    const ec = data && data.emergency;
+    if (!hh && !ec) {
+      body.appendChild(h.text('p', 'clm-ops-message', 'No emergency contacts are on file for this family.'));
+      return;
+    }
+    if (hh) {
+      body.appendChild(renderEmergencyContactBlock(h, 'Family contact', hh));
+    }
+    if (ec) {
+      body.appendChild(renderEmergencyContactBlock(h, 'Emergency contact', ec));
+    }
+    if (data && data.updatedAt) {
+      const rawUpdated = String(data.updatedAt);
+      const formattedUpdated = h.formatWordPressUtcTime(rawUpdated) || rawUpdated;
+      body.appendChild(h.text('p', 'clm-ops-note', 'Updated ' + formattedUpdated));
+    }
+  }
+
+  function loadContacts() {
+    if (closed || loading) return;
+    loading = true;
+    requestGeneration += 1;
+    const gen = requestGeneration;
+    body.replaceChildren();
+    body.appendChild(loadingRow(h, 'Loading emergency contacts\u2026'));
+
+    ctx.request('GET', '/emergency-families/' + encodeURIComponent(family.id) + '/contacts', {})
+      .then(function (data) {
+        if (closed || !box.overlay.isConnected || gen !== requestGeneration) return;
+        loading = false;
+        renderContacts(data);
+      })
+      .catch(function (err) {
+        if (closed || !box.overlay.isConnected || gen !== requestGeneration) return;
+        loading = false;
+        body.replaceChildren();
+        const errEl = h.text('p', 'clm-ops-error', errorText(err));
+        errEl.setAttribute('role', 'alert');
+        body.appendChild(errEl);
+
+        const retryButton = document.createElement('button');
+        retryButton.type = 'button';
+        retryButton.className = 'clm-load-error-retry';
+        retryButton.textContent = 'Try again';
+        retryButton.addEventListener('click', function () {
+          if (closed || loading || retryButton.disabled) return;
+          retryButton.disabled = true;
+          if (document.activeElement === retryButton && typeof closeButton.focus === 'function') {
+            closeButton.focus();
+          }
+          loadContacts();
+        });
+        body.appendChild(retryButton);
+      });
+  }
+
+  loadContacts();
 }
 
 /**

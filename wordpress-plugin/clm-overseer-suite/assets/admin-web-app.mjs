@@ -19143,6 +19143,7 @@ export async function mountAdminShell(handover) {
 					mountAccessibleModal: mountAdminAccessibleModal,
 					deliverPdf,
 					createPdfShareController: createAdminPdfShareController,
+					formatWordPressUtcTime: newerCoreFunction("formatWordPressUtcTime"),
 					// From one section to another (Families and Emergency), as the People switcher does.
 					openSection: (name) => {
 						if (state.tabs.some((item) => item.id === `ops:${name}`)) showTab(`ops:${name}`, { focusTitle: true }).catch(() => {});
