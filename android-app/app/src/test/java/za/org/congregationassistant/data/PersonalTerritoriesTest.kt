@@ -10,9 +10,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import za.org.congregationassistant.ui.AppSession
 import za.org.congregationassistant.ui.AppTab
+import za.org.congregationassistant.ui.AppUiState
 import za.org.congregationassistant.ui.availableTabs
 import za.org.congregationassistant.ui.inboxDestinationTab
+import za.org.congregationassistant.ui.mayOpenTerritoryCard
 import za.org.congregationassistant.ui.personalTerritoriesAfterLoad
 import za.org.congregationassistant.ui.PERSONAL_TERRITORY_GONE_NOTICE
 import za.org.congregationassistant.ui.personalTerritoryDetailLeft
@@ -150,6 +153,41 @@ class PersonalTerritoriesTest {
         assertFalse(personalTerritoryDetailLeft(shown, without, "another-card"))
         assertFalse(personalTerritoryDetailLeft(null, without, openId))
         assertFalse(personalTerritoryDetailLeft(shown, without, null))
+    }
+
+    @Test
+    fun `a publisher's phone opens its own card, without the card scope it never has`() {
+        val own = JsonCodec.personalTerritories(part("list"))
+        val ownId = own.cards.first().territoryId
+        val scopes = listOf("schedule:read", "session:self")
+        val phone = AppUiState(
+            session = AppSession("device-1", DeviceMode.PARTICIPANT, scopes),
+            personalTerritories = own,
+        )
+        assertTrue(phone.mayOpenTerritoryCard(ownId, scopes))
+        // Nobody else's card, and not its own once it is back or own cards are switched off.
+        assertFalse(phone.mayOpenTerritoryCard("another-card", scopes))
+        assertFalse(phone.copy(personalTerritories = own.copy(cards = emptyList())).mayOpenTerritoryCard(ownId, scopes))
+        assertFalse(phone.copy(personalTerritories = null).mayOpenTerritoryCard(ownId, scopes))
+    }
+
+    @Test
+    fun `an administrator's phone opens its own card without the card scope, and any card with it`() {
+        val own = JsonCodec.personalTerritories(part("list"))
+        val ownId = own.cards.first().territoryId
+        val secretary = listOf("schedule:read", "session:self", "participants:read")
+        val secretaryPhone = AppUiState(
+            session = AppSession("device-1", DeviceMode.ADMIN, secretary),
+            personalTerritories = own,
+        )
+        assertTrue(secretaryPhone.mayOpenTerritoryCard(ownId, secretary))
+        assertFalse(secretaryPhone.mayOpenTerritoryCard("another-card", secretary))
+
+        val withCards = secretary + "territories:cards:read"
+        val coordinatorPhone = AppUiState(session = AppSession("device-1", DeviceMode.ADMIN, withCards))
+        assertTrue(coordinatorPhone.mayOpenTerritoryCard("another-card", withCards))
+        // The scope must still be in the connection as well as in what WordPress last said.
+        assertFalse(coordinatorPhone.mayOpenTerritoryCard("another-card", secretary))
     }
 
     @Test

@@ -1455,6 +1455,17 @@ internal fun AppUiState.isTerritoryServant(): Boolean = territoryServant != null
 internal fun AppUiState.hasPersonalTerritories(): Boolean = personalTerritories != null
 
 /**
+ * Whether this phone may open the territory card [territoryId] and show what WordPress answers:
+ * a territory servant's phone any card, a publisher's phone each card in their own name, and any
+ * other phone only with the card scope, in the connection ([sessionScopes]) and the profile alike.
+ * Publishers' phones never have that scope.
+ */
+internal fun AppUiState.mayOpenTerritoryCard(territoryId: String, sessionScopes: Collection<String>): Boolean =
+    isTerritoryServant() ||
+        personalTerritories?.cards?.any { it.territoryId == territoryId } == true ||
+        (canViewTerritoryCards(sessionScopes) && canViewTerritoryCards(effectiveScopes()))
+
+/**
  * Whether this is the Coordinator's or Secretary's phone, which can send
  * connect links. WordPress checks the exact role again on every request.
  */
@@ -5391,17 +5402,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun openTerritoryCard(territoryId: String) {
         val session = api.currentSession() ?: return
         // A territory servant's phone opens the card through the servant's own routes; WordPress
-        // checks the tick there. Any other phone needs the card scope, as before.
+        // checks the tick there. A publisher's own card comes from the personal routes. Any other
+        // card needs the card scope.
         val servant = state.isTerritoryServant()
         val personal = state.personalTerritories?.cards?.any { it.territoryId == territoryId } == true
         val usePersonalRoute = personal && !servant
-        if (
-            !servant &&
-            !usePersonalRoute &&
-            (!canViewTerritoryCards(session.scopes) || !hasCurrentScope(TERRITORY_CARDS_READ_SCOPE))
-        ) {
-            return
-        }
+        if (!state.mayOpenTerritoryCard(territoryId, session.scopes)) return
         if (blockInsecureAdminAccess(session.mode)) return
 
         closeTerritoryCard()
@@ -13588,10 +13594,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return current.deviceId == deviceId &&
             state.session?.deviceId == deviceId &&
             state.territoryDetail?.territoryId == territoryId &&
-            (
-                state.isTerritoryServant() ||
-                    (canViewTerritoryCards(current.scopes) && hasCurrentScope(TERRITORY_CARDS_READ_SCOPE))
-                )
+            state.mayOpenTerritoryCard(territoryId, current.scopes)
     }
 
     private fun disposeTerritoryDetail(cancelRequest: Boolean) {
