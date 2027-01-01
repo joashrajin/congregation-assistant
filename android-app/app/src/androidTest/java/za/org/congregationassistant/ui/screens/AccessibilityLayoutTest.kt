@@ -7234,6 +7234,11 @@ class AccessibilityLayoutTest {
         takeBack.assertHeightIsAtLeast(48.dp)
         composeRule.onAllNodesWithText("Withdraw").assertCountEquals(0)
         takeBack.performClick()
+        composeRule.runOnIdle { assertTrue("Withdrawal must wait for confirmation", withdrawn.isEmpty()) }
+        composeRule.onNodeWithTag(WITHDRAW_NOTICE_DIALOG_TAG).assertIsDisplayed()
+        composeRule.onNodeWithText(WITHDRAW_NOTICE_DIALOG_TITLE).assertIsDisplayed()
+        composeRule.onNodeWithTag(WITHDRAW_NOTICE_CONFIRM_TAG).performClick()
+        composeRule.onNodeWithTag(WITHDRAW_NOTICE_DIALOG_TAG).assertDoesNotExist()
         composeRule.runOnIdle { assertEquals(listOf("n-1"), withdrawn) }
 
         // Less than a week before the part it can't be taken back here: the row says whom to tell instead.

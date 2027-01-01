@@ -160,6 +160,7 @@
         "createdAt": null,
         "updatedAt": null,
         "canEdit": true,
+        "remindStatus": "ready",
         "canRemind": true
       }
     ]
@@ -168,7 +169,7 @@
     "creditHours is on every row since schema 1.0.86 (null for none), beside the hours and never part of them. A client shows the credit box only on rows that carry the key, and only then sends creditHours with an item. An item without the key keeps the credit hours the saved report holds. On the leader path credit hours from a publisher who is not a regular pioneer, special pioneer or field missionary are refused (400 credit_not_reported).",
     "groupLeaderAccess is true only on the leader path; absent on the administrator path and from older plugins.",
     "canEdit is on every row since plugin 0.1.226. On the leader path it is true only for a row with no saved report (id null) in an open month: last month or this month in the site's time zone, the months a publisher's own app may send. Every row of any other month has canEdit false, so a leader can read older months but not fill them in. On the administrator path it is always true (the existing rules still apply when saving). Clients read a missing canEdit as true.",
-    "canRemind (since plugin 0.1.333) is true on the rows POST /field-service/remind can remind: an active publisher who has not left, with no saved report in the month whose reports are due (last month in the site's time zone), never the device's own publisher. It is on both paths, and absent (never false) everywhere else and from older plugins: clients offer Remind only where it is true.",
+    "canRemind (since plugin 0.1.333) is true only on the rows POST /field-service/remind can currently remind: an active publisher who has not left, with no saved report in the month whose reports are due (last month in the site's time zone), never the caller's own publisher, with a connected app and outside the 24-hour reminder cooldown. It is absent (never false) everywhere else and from older plugins. remindStatus (since plugin 0.1.344) is set on eligible unreported due-period rows to 'ready', 'reminded' (within the 24-hour cooldown), or 'no_app' (no connected app), and absent on all other rows.",
     "On the leader path groups lists only the groups he leads, groupId must be one of them, and canManageFieldServiceMeetings is false.",
     "On the leader path, the remarks on his own row and on the rows of people he may report for from his own app follow GET /reports' rule: only remarks sent from an app are included; notes the secretary recorded on those reports are not sent (remarks null)."
   ],

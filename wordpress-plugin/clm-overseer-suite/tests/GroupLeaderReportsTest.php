@@ -282,6 +282,19 @@ final class GroupLeaderWpdb {
 			usort( $rows, static fn( array $a, array $b ): int => strcmp( (string) $a['participant_id'], (string) $b['participant_id'] ) );
 			return $rows;
 		}
+		if ( str_contains( $query, 'SELECT option_name, option_value FROM %i WHERE option_name IN' ) ) {
+			$out = array();
+			foreach ( array_slice( $args, 1 ) as $name ) {
+				$key = (string) $name;
+				if ( array_key_exists( $key, $this->optionRows ) ) {
+					$out[] = array(
+						'option_name'  => $key,
+						'option_value' => $this->optionRows[ $key ],
+					);
+				}
+			}
+			return $out;
+		}
 		if ( str_contains( $query, 'SELECT id FROM %i WHERE active = 1 AND id IN' ) ) {
 			$out = array();
 			foreach ( array_slice( $args, 1 ) as $id ) {
@@ -810,7 +823,8 @@ final class GroupLeaderReportsTest extends TestCase {
 
 	public function test_a_leader_reads_only_his_group_s_month_in_the_fixture_s_shape(): void {
 		$this->usePublisherDevice( 'p-philip', 'dev-philip' );
-		$answer = Mobile::field_service( '11', '2026', null, '1' );
+		$this->db->connected = array( 'p-sipho' );
+		$answer              = Mobile::field_service( '11', '2026', null, '1' );
 
 		$expected = $this->fixture['leaderList'];
 		$keys = static function ( array $value ): array {
@@ -1291,10 +1305,22 @@ final class GroupLeaderReportsTest extends TestCase {
 	public function test_remind_is_offered_only_for_missing_reports_of_the_month_that_is_due(): void {
 		$this->usePublisherDevice( 'p-philip' );
 		$this->db->participants['p-sipho']['active'] = 1;
+		$this->db->connected                         = array( 'p-assist', 'p-sipho' );
 		self::assertSame( array( 'p-assist', 'p-sipho' ), $this->remindable( '11' ), 'Not who has reported, and not himself.' );
 		self::assertSame( array(), $this->remindable( '12' ), 'The month is not over yet.' );
 		self::assertSame( array(), $this->remindable( '10' ), 'The secretary\'s.' );
 
+		// Offline publisher gets remindStatus: no_app and no canRemind.
+		$this->db->connected = array( 'p-assist' );
+		self::assertSame( array( 'p-assist' ), $this->remindable( '11' ), 'Offline publisher never gets canRemind.' );
+		$rows_by_id = array_column( Mobile::field_service( '11', '2026', null, '1' )['reports'], null, 'participantId' );
+		self::assertSame( 'no_app', $rows_by_id['p-sipho']['remindStatus'] ?? null );
+		self::assertArrayNotHasKey( 'canRemind', $rows_by_id['p-sipho'] );
+		self::assertSame( 'ready', $rows_by_id['p-assist']['remindStatus'] ?? null );
+		self::assertArrayNotHasKey( 'remindStatus', $rows_by_id['p-philip'], 'Own row omits remindStatus.' );
+		self::assertArrayNotHasKey( 'remindStatus', $rows_by_id['p-thandi'], 'Reported row omits remindStatus.' );
+
+		$this->db->connected                         = array( 'p-assist', 'p-sipho' );
 		$this->db->participants['p-sipho']['active'] = 0;
 		self::assertSame( array( 'p-assist' ), $this->remindable( '11' ), 'Not an inactive publisher.' );
 		$this->db->participants['p-sipho']['active'] = 1;
@@ -1334,8 +1360,12 @@ final class GroupLeaderReportsTest extends TestCase {
 			json_decode( (string) $audit['metadata'], true )
 		);
 
-		// Nobody reminds him of it again that day, the assistant neither.
+		// Nobody reminds him of it again that day, the assistant neither, and reloading
+		// as the assistant immediately reports remindStatus: reminded without canRemind.
 		$this->usePublisherDevice( 'p-assist' );
+		$reloaded = array_column( Mobile::field_service( '11', '2026', null, '1' )['reports'], null, 'participantId' );
+		self::assertSame( 'reminded', $reloaded['p-sipho']['remindStatus'] ?? null );
+		self::assertArrayNotHasKey( 'canRemind', $reloaded['p-sipho'] );
 		$answer = Mobile::remind_field_service( $body );
 		self::assertSame( array( 0, 1, 'rate_limited' ), array( $answer['sent'], $answer['rateLimited'], $answer['results'][0]['status'] ) );
 		self::assertCount( 1, $this->db->notifications );

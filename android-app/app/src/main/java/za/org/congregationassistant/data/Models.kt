@@ -1371,9 +1371,15 @@ data class FieldServiceReport(
     val reportsCredit: Boolean = false,
     /**
      * From plugin 0.1.333, only when true: WordPress can remind this publisher of the report
-     * (the month that is due, none saved yet, an active publisher other than this phone's own).
+     * (the month that is due, none saved yet, an active publisher other than this phone's own,
+     * with a connected app and outside the 24-hour reminder cooldown).
      */
     val canRemind: Boolean = false,
+    /**
+     * From plugin 0.1.344: server-authoritative reminder status on eligible unreported due-period
+     * rows ("ready", "reminded", or "no_app"); null on all other rows and from older plugins.
+     */
+    val remindStatus: String? = null,
 )
 
 data class FieldServiceMonth(

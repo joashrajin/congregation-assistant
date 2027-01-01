@@ -410,6 +410,7 @@ API31_EXECUTED_TESTS = {
     ),
     "za.org.congregationassistant.ui.screens.FieldServiceRemindCardTest": frozenset(
         {
+            "noAppStatusShowsPassiveLabelWithoutRemindButton",
             "remindButtonIsHiddenWhenNotEligible",
             "remindButtonTriggersCallbackAndTransitionsToRemindedPill",
         }
@@ -502,6 +503,12 @@ API31_EXECUTED_TESTS = {
             "plainFormDialog_neverSlidesForTheKeyboardAtEitherWidth",
         }
     ),
+    "za.org.congregationassistant.ui.screens.SelfServiceGuardsTest": frozenset(
+        {
+            "myTerritories_openRequestShowsPendingCardAndRestoresButtonWhenResolved",
+            "overviewHeaderAndComingUp_withdrawNoticeConfirmsPreservesStateAndDisablesWhileSaving",
+        }
+    ),
     "za.org.congregationassistant.ui.screens.SupportTeamScheduleTest": frozenset(
         {
             "aCancelledWeekAndAWeekWithoutItsMidweekCardStillShowTheirTeam",
@@ -542,6 +549,7 @@ API31_EXECUTED_TESTS = {
     "za.org.congregationassistant.ui.screens.TerritoryDialogPersistenceTest": frozenset(
         {
             "completeAndPersonalReturnDialogs_showInlineErrorAndPreserveNoteForRetry",
+            "emergencyInviteExpiryPicker_selectsAndClearsOptionalExpiryDate",
             "personalTerritoryRequestDialog_survivesBackgroundRefreshAndRotation",
             "requestTerritoryDialog_blocksDismissalAndDisablesControlsWhileSaving",
             "requestTerritoryDialog_preservesNoteAndShowsTryAgainOnFailureThenRetries",
@@ -564,8 +572,8 @@ API31_EXECUTED_TESTS = {
         }
     ),
 }
-EXPECTED_TOTAL_TESTS = 364
-EXPECTED_API31_PASSED_TESTS = 358
+EXPECTED_TOTAL_TESTS = 368
+EXPECTED_API31_PASSED_TESTS = 362
 RESULT_PUBLICATION_TIMEOUT_SECONDS = 15.0
 RESULT_PUBLICATION_POLL_SECONDS = 0.1
 RESULT_PUBLICATION_SETTLE_SECONDS = 0.5

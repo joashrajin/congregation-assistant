@@ -262,4 +262,17 @@ class WeekendMeetingsTest {
         assertEquals("PUT" to "https://example.org/wp-json/clm-mobile/v1/public-talks/conductor", requests[1].method to requests[1].url)
         assertEquals("""{"date":"2030-01-20","expectedVersion":"v1","participantId":"p-ben"}""", String(requests[1].body, Charsets.UTF_8))
     }
+
+    @Test
+    fun `inline conductor picker is offered only for current or future weekends needing a conductor with a version`() {
+        val currentWeekend = WeekendMeeting(sunday, null, needed)
+        assertTrue(canChooseConductorInline(currentWeekend, today))
+        assertTrue(canChooseConductorInline(currentWeekend, LocalDate.parse(sunday)))
+        assertFalse(canChooseConductorInline(currentWeekend, LocalDate.parse(sunday).plusDays(1)))
+        assertFalse(canChooseConductorInline(WeekendMeeting(sunday, null, needed.copy(version = null)), today))
+        assertFalse(canChooseConductorInline(WeekendMeeting(sunday, null, needed.copy(version = "  ")), today))
+        assertFalse(canChooseConductorInline(WeekendMeeting(sunday, null, ben), today))
+        assertFalse(canChooseConductorInline(WeekendMeeting(sunday, null, null), today))
+        assertFalse(canChooseConductorInline(null, today))
+    }
 }

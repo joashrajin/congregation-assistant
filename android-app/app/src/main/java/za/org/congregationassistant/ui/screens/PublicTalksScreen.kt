@@ -343,6 +343,8 @@ internal fun PublicTalkCard(
     onEdit: (() -> Unit)? = null,
     /** Who conducts the Watchtower study that weekend, beside the other meeting roles. */
     conductor: WatchtowerConductor? = null,
+    /** Opens the conductor picker inline when a Watchtower conductor is needed and this phone may manage talks. */
+    onChooseConductor: (() -> Unit)? = null,
     /** On the weekend of a visit: whether the circuit overseer's own talk is planned beside this one. */
     ownTalkPlanned: Boolean = false,
 ) {
@@ -419,14 +421,14 @@ internal fun PublicTalkCard(
             ) {
                 Column(
                     modifier = Modifier.padding(Dimens.spaceSm),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs / 2),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
                 ) {
                     DraftableText(
                         "Chairman: ${talk.placeText(DraftTalkRole.CHAIRMAN, talk.chairmanName)}",
                         draft = DraftTalkRole.CHAIRMAN in talk.draftRoles,
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    conductor?.let { ConductorLine(it) }
+                    conductor?.let { ConductorLine(it, onChooseConductor = onChooseConductor) }
                     DraftableText(
                         "Watchtower reader: ${talk.placeText(DraftTalkRole.WATCHTOWER_READER, talk.watchtowerReaderName)}",
                         draft = DraftTalkRole.WATCHTOWER_READER in talk.draftRoles,
@@ -531,6 +533,8 @@ internal fun PublicTalksScreen(
     onAdd: (() -> Unit)? = null,
     /** Opens Add public talk for the circuit overseer's own talk, to choose its chairman and reader. */
     onChooseVisitPeople: ((WeekendMeeting) -> Unit)? = null,
+    /** Opens the Watchtower conductor picker for a weekend needing a conductor; null when read-only. */
+    onChooseConductor: ((WeekendMeeting) -> Unit)? = null,
     onExport: (() -> Unit)? = null,
     onExportAway: (() -> Unit)? = null,
     canManageProgramme: Boolean = false,
@@ -749,6 +753,12 @@ internal fun PublicTalksScreen(
                                     weekend = weekend,
                                     visit = visit,
                                     showConductor = !planned,
+                                    onOpen = onOpenSchedule?.let { open ->
+                                        { parseScheduleDateOrNull(weekend.date)?.let { date -> open(date, watchtowerConductorAnchor(weekend.date)) } }
+                                    },
+                                    onChooseConductor = onChooseConductor
+                                        ?.takeIf { !planned && canChooseConductorInline(weekend, today) }
+                                        ?.let { choose -> { choose(weekend) } },
                                     onChoosePeople = onChooseVisitPeople?.takeIf { !planned }?.let { choose -> { choose(weekend) } },
                                 )
                             }
@@ -768,6 +778,9 @@ internal fun PublicTalksScreen(
                                             talk = talk.asVisitTalk(itsWeekend?.circuitVisit),
                                             ownTalkPlanned = talk.date in scheduleIndex.heldTalkDates,
                                             conductor = itsWeekend?.shownConductor()?.takeUnless { talk.weekendCancelled },
+                                            onChooseConductor = onChooseConductor
+                                                ?.takeIf { !talk.weekendCancelled && canChooseConductorInline(itsWeekend, today) }
+                                                ?.let { choose -> itsWeekend?.let { weekend -> { choose(weekend) } } },
                                             onOpen = onOpenSchedule?.let { open ->
                                                 { parseScheduleDateOrNull(talk.date)?.let { date -> open(date, publicTalkFocus(talk)) } }
                                             },

@@ -4990,6 +4990,10 @@ object JsonCodec {
             auxiliaryApproved = report.opt("auxiliaryApproved") == true,
             // Extra from plugin 0.1.333, present only when true.
             canRemind = report.opt("canRemind") == true,
+            // Extra from plugin 0.1.344, present on eligible unreported due-period rows.
+            remindStatus = (report.opt("remindStatus") as? String)?.takeIf {
+                it == "ready" || it == "reminded" || it == "no_app"
+            },
         )
     }
 

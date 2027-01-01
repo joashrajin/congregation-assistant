@@ -135,6 +135,56 @@ class SecureDatePickerFieldTest {
         val field = source("SecureDialogWindow.kt").substringAfter("internal fun SecureDatePickerField(")
             .substringBefore(") {")
         assertTrue(field.contains("outOfWindow: OutOfWindowDate = OutOfWindowDate.Unselected,"))
+        assertTrue(field.contains("onClear: (() -> Unit)? = null,"))
         assertNull(Regex("""defaultSelected: LocalDate\? = (?!null)""").find(field))
+    }
+
+    @Test
+    fun `emergency invite expiry bounds start at today and allow clearing optional expiry`() {
+        val today = day("2030-01-15")
+        val bounds = emergencyInviteExpiryBounds(today)
+        assertEquals(today, bounds.start)
+        assertEquals(day("2035-01-15"), bounds.endInclusive)
+
+        val allowed = window(bounds.start, bounds.endInclusive)
+        assertFalse(allowed(today.minusDays(1)))
+        assertTrue(allowed(today))
+        assertTrue(allowed(bounds.endInclusive))
+        assertFalse(allowed(bounds.endInclusive.plusDays(1)))
+
+        val opening = datePickerOpening(
+            date = null,
+            earliest = bounds.start,
+            latest = bounds.endInclusive,
+            initial = bounds.start,
+            defaultSelected = null,
+            outOfWindow = OutOfWindowDate.Unselected,
+            allowed = allowed,
+        )
+        assertEquals(DatePickerOpening(selected = null, shownMonth = today), opening)
+    }
+
+    @Test
+    fun `territory and emergency dialogs use SecureDatePickerField without manual YYYY-MM-DD inputs`() {
+        val shell = source("TerritoryDialogShell.kt")
+        assertFalse(shell.contains("TerritoryIsoDateField"))
+        assertFalse(shell.contains("filterIsoDateInput"))
+
+        val servant = source("TerritoryServantDialogs.kt")
+        assertEquals(3, Regex("""SecureDatePickerField\(""").findAll(servant).count())
+        assertFalse(servant.contains("TerritoryIsoDateField"))
+        assertFalse(servant.contains("(YYYY-MM-DD)"))
+
+        val territories = source("TerritoriesScreen.kt")
+        assertEquals(2, Regex("""SecureDatePickerField\(""").findAll(territories).count())
+        assertFalse(territories.contains("TerritoryIsoDateField"))
+        assertFalse(territories.contains("(YYYY-MM-DD)"))
+        assertFalse(territories.contains("as YYYY-MM-DD"))
+
+        val emergency = source("EmergencyManagementDialogs.kt")
+        assertEquals(1, Regex("""SecureDatePickerField\(""").findAll(emergency).count())
+        assertFalse(emergency.contains("(YYYY-MM-DD)"))
+        assertTrue(emergency.contains("""placeholder = "No expiry date""""))
+        assertTrue(emergency.contains("onClear = { inviteExpires = \"\" }"))
     }
 }

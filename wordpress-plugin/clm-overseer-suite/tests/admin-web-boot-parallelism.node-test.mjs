@@ -17,6 +17,10 @@ const privacyFixture = JSON.parse(readFileSync(
 	new URL('../../../contracts/fixtures/mobile-privacy-notice-v1.json', import.meta.url),
 	'utf8'
 ));
+const territoryServantFixture = JSON.parse(readFileSync(
+	new URL('../../../contracts/fixtures/mobile-territory-servant-v1.json', import.meta.url),
+	'utf8'
+));
 
 const origin = 'https://example.test';
 const deviceId = 'admin-boot-parallel-device';
@@ -509,5 +513,278 @@ test('a start with own territory cards, opened from a report reminder, keeps thr
 	assert.equal(firstAfterStart, 3, 'nothing else is sent before the three reads');
 	await waitFor(() => shell.flight.now === 0, 'every request answered');
 	assert.ok(shell.flight.most <= 3, `${shell.flight.most} requests were in flight at once`);
+	mounted.unmount();
+});
+
+function createRecoveryOfflineStub({
+	mePayload = sampleMePayload(),
+	overviewPayload = sampleOverviewPayload('Cached Offline Reading'),
+	maps = [],
+	onPrune = null,
+} = {}) {
+	const snapshots = new Map();
+	if (mePayload) snapshots.set('participant', { raw: structuredClone(mePayload), savedAt: Date.now() - 10_000 });
+	if (overviewPayload) snapshots.set('assignments', { raw: structuredClone(overviewPayload), savedAt: Date.now() - 10_000 });
+	const pruned = [];
+	return {
+		pruned,
+		snapshots,
+		api: {
+			isEnabled: () => true,
+			saveSnapshot: async (kind, raw) => {
+				snapshots.set(kind, { raw: structuredClone(raw), savedAt: Date.now() });
+				return true;
+			},
+			loadSnapshot: async (kind) => snapshots.get(kind) ?? null,
+			listMaps: async () => maps.map((entry) => ({ detail: structuredClone(entry), savedAt: Date.now() - 10_000 })),
+			pruneForScopes: async (scopes, isServant) => {
+				pruned.push({ scopes: [...scopes], isServant });
+				if (typeof onPrune === 'function') await onPrune(scopes, isServant);
+			},
+			clearAll: async () => { snapshots.clear(); },
+			formatSavedCopyTime: () => '10:00',
+			shouldFallbackToOffline: (error) => {
+				const status = error && typeof error === 'object' ? Number(error.status) : 0;
+				return !(status === 401 || status === 403 || status === 400);
+			},
+		},
+	};
+}
+
+test('offline recovery on Overview pipelines me, territory-servant and assignments, and sends 1 servant and 1 inbox GET', async (t) => {
+	const offlineStub = createRecoveryOfflineStub();
+	let isOffline = true;
+	const gate = deferred();
+	const shell = await mount(t, async (route) => {
+		if (isOffline) throw new TypeError('Failed to fetch');
+		if (['me', 'territory-servant', 'assignments'].includes(route)) await gate.promise;
+		if (route === 'me') return json(sampleMePayload());
+		if (route === 'territory-servant') return json(territoryServantFixture.servant);
+		if (route === 'assignments') return json(sampleOverviewPayload('Live Recovered Reading'));
+		if (route === 'inbox') return json({ items: [], unreadCount: 0 });
+		if (route === 'schedule') return json({ contractVersion: 2, weeks: [] });
+		if (route === 'overview/admin') return json({ contractVersion: 1, pendingRequests: 0 });
+		if (route === 'messages') return json({ items: [] });
+		if (route === 'hall-duties') return json({ weeks: [] });
+		if (route === 'reports') return json({ months: [] });
+		return json({}, 404);
+	}, {
+		handover: {
+			helpers: { showMessage: () => {}, offline: offlineStub.api },
+		},
+	});
+	const mounted = await shell.mounted;
+	await shell.ended();
+	assert.ok(shell.content().includes('Cached Offline Reading'));
+
+	// Reconnect and tap Refresh.
+	isOffline = false;
+	shell.requests.length = 0;
+	shell.flight.most = 0;
+	shell.doc.querySelector('#clm-admin-refresh').click();
+
+	await waitFor(() => shell.requests.length === 3, 'the three pipelined recovery reads');
+	assert.deepEqual(shell.routes().sort(), ['assignments', 'me', 'territory-servant']);
+	gate.resolve();
+
+	await waitFor(() => shell.content().includes('Live Recovered Reading'), 'recovered live overview');
+	await shell.ended();
+	assert.equal(shell.count('me'), 1);
+	assert.equal(shell.count('territory-servant'), 1, 'territory-servant is not repeated on Overview recovery');
+	assert.equal(shell.count('assignments'), 1);
+	assert.equal(shell.count('inbox'), 1, 'inbox is dispatched once per recovery turn');
+	assert.ok(shell.flight.most <= 3, `expected <= 3 in-flight requests, saw ${shell.flight.most}`);
+
+	// Subsequent manual Refresh after recovery still refreshes territory-servant for servants.
+	shell.doc.querySelector('#clm-admin-refresh').click();
+	await waitFor(() => shell.count('territory-servant') === 2, 'manual refresh retries territory-servant');
+	await shell.ended();
+	mounted.unmount();
+});
+
+test('a pending privacy notice during offline recovery discards pre-notice speculative reads and re-reads after acknowledgment', async (t) => {
+	const offlineStub = createRecoveryOfflineStub();
+	let isOffline = true;
+	let acknowledged = false;
+	const shell = await mount(t, async (route, { method }) => {
+		if (isOffline) throw new TypeError('Failed to fetch');
+		if (route === 'me') {
+			return json(sampleMePayload(acknowledged ? {} : { privacyNotice: privacyFixture.mePending.privacyNotice }));
+		}
+		if (route === PRIVACY_NOTICE_ACKNOWLEDGEMENT_ROUTE && method === 'POST') {
+			acknowledged = true;
+			return json(privacyFixture.acknowledged);
+		}
+		if (route === 'territory-servant') return json(territoryServantFixture.servant);
+		if (route === 'assignments') return json(sampleOverviewPayload(acknowledged ? 'Recovered After Notice' : 'Recovered Before Notice'));
+		if (route === 'inbox') return json({ items: [], unreadCount: 0 });
+		return json({}, 404);
+	}, {
+		handover: {
+			helpers: { showMessage: () => {}, offline: offlineStub.api },
+		},
+	});
+	const mounted = await shell.mounted;
+	await shell.ended();
+
+	isOffline = false;
+	shell.requests.length = 0;
+	shell.doc.querySelector('#clm-admin-refresh').click();
+
+	await waitFor(() => shell.doc.querySelector('[data-clm-privacy-notice]') !== null, 'privacy notice during recovery');
+	assert.equal(shell.doc.querySelector('#clm-admin-panel').hidden, true);
+	shell.doc.querySelector('[data-clm-privacy-notice] .clm-button--primary').click();
+
+	await waitFor(() => shell.content().includes('Recovered After Notice'), 'post-notice overview');
+	await shell.ended();
+	assert.equal(shell.content().includes('Recovered Before Notice'), false);
+	assert.equal(shell.count('territory-servant'), 2, 'territory-servant re-read after privacy notice');
+	assert.equal(shell.count('assignments'), 2, 'assignments re-read after privacy notice');
+	assert.equal(shell.count('inbox'), 1);
+	mounted.unmount();
+});
+
+test('a transient GET territory-servant failure during offline recovery keeps cached maps and retries on the next refresh', async (t) => {
+	const scopes = ['schedule:read', 'assignments:self'];
+	const offlineStub = createRecoveryOfflineStub({
+		mePayload: sampleMePayload({ scopes }),
+		maps: [{ territoryId: 'terr-1', number: 1, locality: 'Hillcrest' }],
+	});
+	let isOffline = true;
+	let servantFails = true;
+	const shell = await mount(t, async (route) => {
+		if (isOffline) throw new TypeError('Failed to fetch');
+		if (route === 'me') return json(sampleMePayload({ scopes }));
+		if (route === 'territory-servant') {
+			return servantFails
+				? json({ code: 'internal_error', message: 'Temporary outage.' }, 500)
+				: json(territoryServantFixture.notServant);
+		}
+		if (route === 'assignments') return json(sampleOverviewPayload('Live Overview'));
+		if (route === 'inbox') return json({ items: [], unreadCount: 0 });
+		return json({}, 404);
+	}, {
+		scopes,
+		handover: {
+			helpers: { showMessage: () => {}, offline: offlineStub.api },
+		},
+	});
+	const mounted = await shell.mounted;
+	await shell.ended();
+	assert.ok(
+		[...shell.doc.querySelectorAll('#clm-admin-nav button')].some((b) => b.textContent === 'Maps'),
+		'cached maps keep Territory visible while offline'
+	);
+
+	// Reconnect while GET territory-servant fails transiently.
+	isOffline = false;
+	shell.requests.length = 0;
+	shell.doc.querySelector('#clm-admin-refresh').click();
+	await waitFor(() => shell.content().includes('Live Overview'), 'recovered overview');
+	await shell.ended();
+
+	assert.equal(shell.count('territory-servant'), 1, 'no immediate duplicate territory-servant retry in the same recovery turn');
+	assert.equal(offlineStub.pruned.at(-1).isServant, true, 'cached maps are kept while servant status is unknown');
+	assert.ok(
+		[...shell.doc.querySelectorAll('#clm-admin-nav button')].some((b) => b.textContent === 'Maps'),
+		'Territory tab stays visible while servant status is unknown'
+	);
+
+	// Next manual Refresh retries GET territory-servant and clears maps once WordPress answers.
+	servantFails = false;
+	shell.doc.querySelector('#clm-admin-refresh').click();
+	await waitFor(() => shell.count('territory-servant') === 2, 'territory-servant retried on next refresh');
+	await waitFor(() => offlineStub.pruned.at(-1)?.isServant === false, 'maps pruned once WordPress confirms not a servant');
+	await shell.ended();
+	mounted.unmount();
+});
+
+test('offline recovery while viewing More skips speculative GET assignments and avoids duplicate servant and inbox calls', async (t) => {
+	const offlineStub = createRecoveryOfflineStub();
+	let isOffline = true;
+	const gate = deferred();
+	const shell = await mount(t, async (route) => {
+		if (isOffline) throw new TypeError('Failed to fetch');
+		if (['me', 'territory-servant'].includes(route)) await gate.promise;
+		if (route === 'me') return json(sampleMePayload());
+		if (route === 'territory-servant') return json(territoryServantFixture.servant);
+		if (route === 'assignments') return json(sampleOverviewPayload('Live Own Week'));
+		if (route === 'inbox') return json({ items: [], unreadCount: 0 });
+		if (route === 'schedule') return json({ contractVersion: 2, weeks: [] });
+		if (route === 'overview/admin') return json({ contractVersion: 1, pendingRequests: 0 });
+		if (route === 'hall-duties') return json({ weeks: [] });
+		return json({}, 404);
+	}, {
+		handover: {
+			helpers: { showMessage: () => {}, offline: offlineStub.api },
+		},
+	});
+	const mounted = await shell.mounted;
+	await shell.ended();
+
+	// Open More while still offline.
+	[...shell.doc.querySelectorAll('#clm-admin-nav button')].find((b) => b.textContent === 'More').click();
+	await waitFor(() => shell.doc.querySelector('[data-clm-more-target]') !== null, 'More screen rendered');
+
+	isOffline = false;
+	shell.requests.length = 0;
+	shell.flight.most = 0;
+	shell.doc.querySelector('#clm-admin-refresh').click();
+
+	// Only me and territory-servant are pipelined; speculative Overview GET assignments is skipped.
+	await waitFor(() => shell.requests.length === 2, 'pipelined me and territory-servant on More');
+	assert.deepEqual(shell.routes().sort(), ['me', 'territory-servant']);
+	gate.resolve();
+
+	await waitFor(() => shell.count('overview/admin') >= 1 && shell.count('inbox') >= 1, 'More feeds and inbox settled');
+	await shell.ended();
+	assert.equal(shell.count('territory-servant'), 1, 'territory-servant is not repeated on More recovery');
+	assert.equal(shell.count('inbox'), 1, 'inbox is not repeated on More recovery');
+	assert.ok(shell.flight.most <= 4, `expected <= 4 in-flight requests, saw ${shell.flight.most}`);
+	mounted.unmount();
+});
+
+test('offline.pruneForScopes() overlaps with permitted Overview reads without blocking Overview startup', async (t) => {
+	const initialScopes = ['schedule:read', 'assignments:self', 'territories:cards:read', 'participants:read'];
+	const revokedScopes = ['schedule:read', 'assignments:self', 'participants:read'];
+	const pruneGate = deferred();
+	const offlineStub = createRecoveryOfflineStub({
+		mePayload: sampleMePayload({ scopes: initialScopes }),
+		onPrune: () => pruneGate.promise,
+	});
+	let isOffline = true;
+	const shell = await mount(t, async (route) => {
+		if (isOffline) throw new TypeError('Failed to fetch');
+		if (route === 'me') return json(sampleMePayload({ scopes: revokedScopes }));
+		if (route === 'territory-servant') return json(territoryServantFixture.notServant);
+		if (route === 'assignments') return json(sampleOverviewPayload('Permitted Live Overview'));
+		if (route === 'schedule') return json({ contractVersion: 2, weeks: [] });
+		if (route === 'overview/admin') return json({ contractVersion: 1, pendingRequests: 0 });
+		if (route === 'inbox') return json({ items: [], unreadCount: 0 });
+		return json({}, 404);
+	}, {
+		scopes: initialScopes,
+		handover: {
+			helpers: { showMessage: () => {}, offline: offlineStub.api },
+		},
+	});
+	const mounted = await shell.mounted;
+	await shell.ended();
+
+	isOffline = false;
+	shell.requests.length = 0;
+	shell.doc.querySelector('#clm-admin-refresh').click();
+
+	// Permitted Overview reads complete even while pruneForScopes() is still pending.
+	await waitFor(() => shell.content().includes('Permitted Live Overview'), 'Overview rendered before prune finished');
+	await waitFor(() => shell.count('overview/admin') === 1 && shell.count('inbox') === 1, 'permitted reads completed while prune pending');
+	assert.equal(offlineStub.pruned.length, 1);
+	assert.deepEqual(offlineStub.pruned[0], { scopes: revokedScopes, isServant: false });
+	const navLabels = [...shell.doc.querySelectorAll('#clm-admin-nav button')].map((b) => b.textContent);
+	assert.equal(navLabels.includes('Maps'), false, 'revoked Maps tab hidden');
+	assert.ok(navLabels.includes('Directory'), 'permitted Directory tab visible');
+
+	pruneGate.resolve();
+	await shell.ended();
 	mounted.unmount();
 });

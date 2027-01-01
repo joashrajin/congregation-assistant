@@ -110,6 +110,14 @@ class OwnMeetingNoticesTest {
         list.performScrollToNode(hasTestTag(withdrawNoticeTag(target)))
         composeRule.onNodeWithTag(cantDoPartTag(target)).assertDoesNotExist()
         composeRule.onNodeWithTag(withdrawNoticeTag(target)).performClick()
+        composeRule.runOnIdle { assertEquals(emptyList<String>(), withdrawn) }
+        composeRule.onNodeWithTag(WITHDRAW_NOTICE_DIALOG_TAG).assertIsDisplayed()
+        composeRule.onNodeWithText(WITHDRAW_NOTICE_DIALOG_TITLE).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Tell the scheduler you can do Field service meeting — Group 2, 08:30 on Saturday 19 January after all?",
+        ).assertExists()
+        composeRule.onNodeWithTag(WITHDRAW_NOTICE_CONFIRM_TAG).performClick()
+        composeRule.onNodeWithTag(WITHDRAW_NOTICE_DIALOG_TAG).assertDoesNotExist()
         composeRule.runOnIdle { assertEquals(listOf("n-1"), withdrawn) }
     }
 }

@@ -311,8 +311,92 @@
 	]);
 	const minPeriod = { year: 2000, month: 1 };
 	const maxPeriod = { year: 2200, month: 12 };
-	// The Overview links to a schedule on the month that is not published yet. Each page shows one schedule.
-	schedulePeriod = supportPeriod = serviceSchedulePeriod = periodFromKey(new URLSearchParams(window.location.search).get('month'));
+	// The Overview links to a schedule on the month that is not published yet, or to a specific
+	// declined assignment from Notices from publishers. Each page shows one schedule.
+	const initialSearchParams = new URLSearchParams(window.location.search);
+	schedulePeriod = supportPeriod = serviceSchedulePeriod = periodFromKey(initialSearchParams.get('month'));
+	let pendingNoticeTarget = String(initialSearchParams.get('target') || '').trim();
+	const rawInitialNoticeDate = String(initialSearchParams.get('date') || '').trim();
+	let pendingNoticeDate = /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(rawInitialNoticeDate) ? rawInitialNoticeDate : '';
+	const scheduleHighlightDurationMs = 4000;
+	let activeScheduleHighlight = null;
+
+	function consumePendingNoticeTarget() {
+		if (!pendingNoticeTarget) return null;
+		const target = pendingNoticeTarget;
+		const date = pendingNoticeDate;
+		pendingNoticeTarget = '';
+		pendingNoticeDate = '';
+		return { target, date };
+	}
+
+	function prefersReducedMotion() {
+		return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches === true;
+	}
+
+	function clearScheduleNoticeHighlight() {
+		if (!activeScheduleHighlight) return;
+		window.clearTimeout(activeScheduleHighlight.timer);
+		activeScheduleHighlight.element?.classList?.remove('clm-schedule-highlight');
+		activeScheduleHighlight = null;
+	}
+
+	function highlightScheduleTarget(element) {
+		if (!element) return;
+		clearScheduleNoticeHighlight();
+		const behavior = prefersReducedMotion() ? 'auto' : 'smooth';
+		element.scrollIntoView?.({ block: 'center', behavior });
+		if (!element.hasAttribute('tabindex')) element.setAttribute('tabindex', '-1');
+		try {
+			element.focus({ preventScroll: true });
+		} catch {
+			tryFocusElement(element);
+		}
+		element.classList.add('clm-schedule-highlight');
+		activeScheduleHighlight = {
+			element,
+			timer: window.setTimeout(() => clearScheduleNoticeHighlight(), scheduleHighlightDurationMs)
+		};
+	}
+
+	function showMissingScheduleTargetNotice(
+		container,
+		message = 'That assignment is no longer on the schedule. It may have changed since the Overview loaded.'
+	) {
+		if (!container) return;
+		clearScheduleNoticeHighlight();
+		container.querySelector('.clm-schedule-missing')?.remove();
+		const banner = div({
+			class: 'notice notice-info inline clm-inline-note clm-schedule-missing',
+			role: 'status',
+			tabindex: '-1'
+		}, [p(message)]);
+		container.prepend(banner);
+		const behavior = prefersReducedMotion() ? 'auto' : 'smooth';
+		if (typeof window.scrollTo === 'function') {
+			try {
+				window.scrollTo({ top: 0, behavior });
+			} catch {
+				// Non-browser test environments may not implement scrollTo options.
+			}
+		}
+		try {
+			banner.focus({ preventScroll: true });
+		} catch {
+			tryFocusElement(banner);
+		}
+	}
+
+	function isoDateMondayPeriod(isoDate) {
+		if (!/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(String(isoDate || ''))) return null;
+		const [year, month, day] = isoDate.split('-').map(Number);
+		const parsed = new Date(Date.UTC(year, month - 1, day));
+		if (Number.isNaN(parsed.getTime())) return null;
+		const weekday = parsed.getUTCDay();
+		const delta = weekday === 0 ? -6 : 1 - weekday;
+		parsed.setUTCDate(parsed.getUTCDate() + delta);
+		return clampPeriod({ year: parsed.getUTCFullYear(), month: parsed.getUTCMonth() + 1 });
+	}
 
 	function clampPeriod(period) {
 		if (period.year < minPeriod.year) return { ...minPeriod };
@@ -1572,6 +1656,57 @@
 		return result;
 	}
 
+	function runWithBusyButtonFocus(buttonEl, actionFn, options = {}) {
+		if (typeof actionFn !== 'function') return undefined;
+		const active = document.activeElement;
+		const hadFocus = Boolean(
+			buttonEl instanceof HTMLElement
+			&& (
+				active === buttonEl
+				|| buttonEl.contains(active)
+				|| (options?.restoreIfBlurred && (!active || active === document.body || active === document.documentElement))
+			)
+		);
+		const container = isDomContainer(options?.container)
+			? options.container
+			: (isDomContainer(mount) ? mount : null);
+		const focusAnchor = hadFocus && container ? captureFocusAnchor(container, buttonEl) : null;
+
+		const restore = () => {
+			if (!hadFocus) return;
+			const stuckOnDisabledButton = !document.querySelector?.('.clm-dialog-backdrop')
+				&& buttonEl instanceof HTMLElement
+				&& document.activeElement === buttonEl
+				&& !elementIsFocusable(buttonEl);
+			if (!shouldRestoreFocus() && !stuckOnDisabledButton) return;
+			if (buttonEl instanceof HTMLElement && buttonEl.isConnected && !buttonEl.disabled && tryFocusElement(buttonEl)) {
+				return;
+			}
+			if (resolveFallbackFocusTarget(options?.fallback, container, focusAnchor)) {
+				return;
+			}
+			if (container && focusAnchor) {
+				restoreFocusAnchor(container, focusAnchor, {
+					fallback: options?.fallback ?? null,
+					preferFallback: Boolean(options?.preferFallback)
+				});
+			}
+		};
+
+		let result;
+		try {
+			result = actionFn();
+		} catch (error) {
+			restore();
+			throw error;
+		}
+		if (result && typeof result.then === 'function') {
+			return Promise.resolve(result).finally(restore);
+		}
+		restore();
+		return result;
+	}
+
 	// A success or info message belongs to the action that produced it. Many
 	// actions show their result and then draw the screen again, which replaces
 	// everything in the mount, banner included. So the banner of such a message
@@ -1775,7 +1910,9 @@
 		const head = node('thead', {}, node('tr', {}, headers.map(tableHeaderCell)));
 		const body = node('tbody');
 		for (const row of rows) {
-			body.append(node('tr', {}, row.map((cell) => node('td', {}, cell instanceof Node ? cell : String(cell ?? '')))));
+			const cells = Array.isArray(row) ? row : (Array.isArray(row?.cells) ? row.cells : []);
+			const attrs = !Array.isArray(row) && row?.attrs && typeof row.attrs === 'object' ? row.attrs : {};
+			body.append(node('tr', attrs, cells.map((cell) => node('td', {}, cell instanceof Node ? cell : String(cell ?? '')))));
 		}
 		return div({ class: 'clm-table-wrap' }, node('table', { class: 'clm-table' }, [head, body]));
 	}
@@ -2268,16 +2405,83 @@
 			cancelAction
 		]);
 		form.append(pendingStatus, actionRow);
+		const guardedFallbackTargets = new WeakMap();
+		const focusFallback = (fallbackTarget = null) => {
+			if (
+				fallbackTarget instanceof HTMLElement
+				&& dialog.contains(fallbackTarget)
+				&& dialogElementIsAvailable(fallbackTarget)
+			) {
+				fallbackTarget.focus();
+				if (document.activeElement === fallbackTarget) return fallbackTarget;
+			}
+			dialog.focus();
+			return dialog;
+		};
+		const restoreFocusTo = (preferred, fallbackTarget = dialog) => {
+			if (closed || !dialog.isConnected) return;
+			const active = document.activeElement;
+			const userMovedElsewhere = Boolean(
+				active instanceof HTMLElement
+				&& dialog.contains(active)
+				&& active !== dialog
+				&& active !== fallbackTarget
+				&& active !== preferred
+			);
+			if (!userMovedElsewhere) focusDialog(dialog, preferred);
+		};
+		const setControlDisabled = (control, disabled, fallbackTarget = null) => {
+			if (!(control instanceof HTMLElement)) return;
+			const nextDisabled = Boolean(disabled);
+			if (nextDisabled) {
+				const active = document.activeElement;
+				const hadFocus = Boolean(active instanceof HTMLElement && (active === control || control.contains(active)));
+				if (hadFocus) {
+					guardedFallbackTargets.set(control, focusFallback(fallbackTarget));
+				} else {
+					guardedFallbackTargets.delete(control);
+				}
+				control.disabled = true;
+				return;
+			}
+			control.disabled = false;
+			const movedTo = guardedFallbackTargets.get(control) || null;
+			guardedFallbackTargets.delete(control);
+			if (movedTo) restoreFocusTo(control, movedTo);
+		};
+		const runControlAction = async (control, task, fallbackTarget = null) => {
+			setControlDisabled(control, true, fallbackTarget);
+			try {
+				return await task();
+			} finally {
+				setControlDisabled(control, false, fallbackTarget);
+			}
+		};
 		const setSubmitDisabled = (disabled) => {
 			submitDisabled = Boolean(disabled);
-			submitAction.disabled = submitting || submitDisabled;
+			const nextDisabled = submitting || submitDisabled;
+			if (nextDisabled) {
+				setControlDisabled(submitAction, true);
+			} else {
+				submitAction.disabled = false;
+				guardedFallbackTargets.delete(submitAction);
+			}
 		};
 		const setSubmitting = (pending) => {
 			submitting = pending;
-			submitAction.disabled = pending || submitDisabled;
+			if (pending) {
+				setControlDisabled(submitAction, true);
+				if (cancelAction) setControlDisabled(cancelAction, true);
+			} else {
+				submitAction.disabled = submitDisabled;
+				guardedFallbackTargets.delete(submitAction);
+				if (cancelAction) {
+					cancelAction.disabled = false;
+					guardedFallbackTargets.delete(cancelAction);
+				}
+			}
 			submitAction.textContent = pending ? pendingLabel : currentSubmitLabel;
 			if (cancelAction) {
-				cancelAction.disabled = pending;
 				cancelAction.title = pending ? 'Wait for the current request to finish.' : '';
 			}
 			pendingStatus.hidden = !pending;
@@ -2302,20 +2506,20 @@
 				const submitted = await onSubmit(form, setAsking);
 				if (submitted === false) {
 					setSubmitting(false);
-					if (!dialog.contains?.(document.activeElement) || document.activeElement === dialog) submitAction.focus?.();
+					restoreFocusTo(submitAction);
 					return;
 				}
 				formDirty = false;
 				if (options.closeOnSubmit === false) {
 					setSubmitting(false);
+					restoreFocusTo(submitAction);
 				} else {
 					close(false);
 				}
 			} catch (error) {
 				actionRow.before(div({ class: 'notice notice-error inline clm-dialog-error', role: 'alert' }, p(error?.message || 'The request could not be completed.')));
 				setSubmitting(false);
-				// The button was disabled while saving, which drops the focus out of the dialog.
-				if (!dialog.contains?.(document.activeElement) || document.activeElement === dialog) submitAction.focus?.();
+				restoreFocusTo(submitAction);
 			}
 		});
 		const dialog = div({
@@ -2384,7 +2588,7 @@
 		document.body.append(backdrop);
 		const preferredFocus = options.initialFocus === 'cancel' ? cancelAction : options.initialFocus;
 		focusDialog(dialog, preferredFocus);
-		return { form, close, isSubmitting: () => submitting, setSubmitAppearance, setSubmitDisabled };
+		return { form, close, isSubmitting: () => submitting, setSubmitAppearance, setSubmitDisabled, setControlDisabled, runControlAction };
 	}
 
 	let confirmDialogCounter = 0;
@@ -3129,6 +3333,38 @@
 		return 'Part';
 	}
 
+	function publisherNoticeRoute(kind) {
+		if (kind === 'midweek') return { module: 'schedule', label: 'Show in schedule' };
+		if (kind === 'support') return { module: 'support', label: 'Show in schedule' };
+		if (kind === 'service') return { module: 'service-schedule', label: 'Show in schedule' };
+		if (kind === 'public_talk') return { module: 'talks', label: 'Show in schedule' };
+		if (kind === 'field_service') return { module: 'field-service-meetings', label: 'Change overseer' };
+		return null;
+	}
+
+	function publisherNoticeActionLink(item, partLabel, assignmentDate) {
+		const route = publisherNoticeRoute(item?.kind);
+		if (!route || !hubRouteEntry(route.module)) return null;
+		const baseUrl = hubRouteUrl(route.module);
+		if (!baseUrl) return null;
+		const params = new URLSearchParams();
+		const isoDate = String(item?.date || '').trim();
+		if (/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(isoDate)) {
+			params.set('month', isoDate.slice(0, 7));
+			params.set('date', isoDate);
+		}
+		const target = String(item?.target || '').trim();
+		if (target) params.set('target', target);
+		const query = params.toString();
+		const href = query ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}${query}` : baseUrl;
+		return node('a', {
+			class: 'button button-primary',
+			href,
+			'aria-label': `${route.label}: ${item.participantName || 'publisher'}, ${partLabel}, ${assignmentDate}`,
+			text: route.label
+		});
+	}
+
 	async function loadPublisherNotices(panel, request = null) {
 		const { ok, data } = await (request || publisherNoticesRequest());
 		if (!panel.isConnected) return;
@@ -3173,6 +3409,7 @@
 			const partLabel = [item.part, item.role].filter(Boolean).join(' · ') || publisherNoticeKindLabel(item.kind);
 			const assignmentDate = assignmentNoticeDateLabel(item.date);
 			const sent = noticeSentLabel(item.sentAt);
+			const actionLink = publisherNoticeActionLink(item, partLabel, assignmentDate);
 			handled.setAttribute('aria-label', `Mark handled: ${item.participantName || 'publisher'}, ${partLabel}, ${assignmentDate}`);
 			return [
 				div({ class: 'clm-participant-date-stack' }, [
@@ -3185,7 +3422,7 @@
 				]),
 				String(item.participantName || ''),
 				item.reason ? String(item.reason) : node('span', { class: 'clm-muted', text: 'No reason given' }),
-				handled
+				div({ class: 'clm-actions clm-actions-compact clm-notice-row-actions' }, [actionLink, handled])
 			];
 		});
 		panel.replaceChildren(
@@ -3587,6 +3824,8 @@
 			mobilePairingPeopleModel,
 			mobilePairingCodeSummary,
 			unavailablePeopleNote,
+			mobilePairingDialog,
+			launchConnectLink,
 			connectLinkListModel,
 			connectLinkTypeLabel,
 			connectLinkNoun,
@@ -3902,19 +4141,28 @@
 	// People WordPress lists but this account may not connect stay in the
 	// list, so it is clear they were not forgotten. They cannot be chosen, and
 	// a disabled option is skipped by the keyboard and by screen readers, so
-	// each one's reason is listed under the list (title: the option's words).
-	// Several people with one reason (every elder, for the Service Overseer) share a line.
+	// they are grouped by reason inside a collapsed disclosure under the list.
+	// The person <select> points aria-describedby only at the concise <summary>
+	// count line, not the full list of excluded names.
 	function unavailablePeopleNote(people, id, fallbackReason) {
 		const byReason = new Map();
+		let unavailableCount = 0;
 		for (const person of people) {
 			if (person.available !== false) continue;
+			unavailableCount += 1;
 			const reason = person.reason || fallbackReason;
 			byReason.set(reason, [...(byReason.get(reason) || []), person.title]);
 		}
-		if (!byReason.size) return null;
-		return div({ class: 'clm-unavailable-people', id }, [
-			p('Listed but not available here:', 'clm-muted'),
-			node('ul', {}, [...byReason].map(([reason, titles]) => node('li', { text: titles.length === 1 ? `${titles[0]}: ${reason}` : `${reason} ${titles.join('; ')}` })))
+		if (!unavailableCount) return null;
+		const summaryText = unavailableCount === 1
+			? '1 person is not available here'
+			: `${unavailableCount} people are not available here`;
+		return node('details', { class: 'clm-unavailable-people' }, [
+			node('summary', { class: 'clm-unavailable-people-summary', id, text: summaryText }),
+			node('ul', { class: 'clm-unavailable-people-list' }, [...byReason].map(([reason, titles]) => node('li', { class: 'clm-unavailable-people-group' }, [
+				p(reason, 'clm-unavailable-people-reason'),
+				p(titles.join(', '), 'clm-unavailable-people-names')
+			])))
 		]);
 	}
 
@@ -8235,6 +8483,84 @@
 			reloadReportsFor = (application) => (!reportDirty && form.getAttribute('aria-busy') !== 'true'
 				&& Number(application?.month) === query.month && Number(application?.year) === query.year ? draw() : null);
 
+			const refreshNoticeText = p('', 'clm-field-service-refresh-notice-text');
+			const refreshNoticeButton = node('button', {
+				type: 'button',
+				class: 'button-link clm-field-service-refresh-notice-action',
+				text: 'Refresh list'
+			});
+			const refreshNoticeBanner = div({
+				class: 'clm-field-service-refresh-notice',
+				hidden: true,
+				role: 'status',
+				'aria-live': 'polite'
+			}, [
+				div({ class: 'clm-field-service-refresh-notice-lead' }, [
+					svgNode('svg', {
+						class: 'clm-field-service-refresh-notice-icon',
+						viewBox: '0 0 16 16',
+						fill: 'none',
+						'aria-hidden': 'true',
+						focusable: 'false'
+					}, [
+						svgNode('circle', { cx: '8', cy: '8', r: '6.5', stroke: 'currentColor', 'stroke-width': '1.25' }),
+						svgNode('path', { d: 'M8 7.25v3.5M8 5.25h.01', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round' })
+					]),
+					refreshNoticeText
+				]),
+				refreshNoticeButton
+			]);
+			const showRefreshNotice = (message) => {
+				refreshNoticeText.textContent = message;
+				refreshNoticeBanner.hidden = false;
+			};
+			refreshNoticeButton.addEventListener('click', async () => {
+				if (!(await confirmContextChange())) return;
+				draw().catch(fail);
+			});
+
+			const createRemindedPill = (participantId, name) => node('span', {
+				class: 'clm-field-service-remind-pill is-reminded',
+				'data-clm-reminded': participantId,
+				'data-clm-remind-status': 'reminded',
+				'aria-label': `Reminded: ${name}`
+			}, [
+				svgNode('svg', {
+					class: 'clm-field-service-remind-check',
+					viewBox: '0 0 16 16',
+					fill: 'none',
+					'aria-hidden': 'true',
+					focusable: 'false'
+				}, [
+					svgNode('path', { d: 'M3.5 8.5 6.5 11.5 12.5 5', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
+				]),
+				node('span', { text: 'Reminded' })
+			]);
+			const createNoAppLabel = (participantId) => node('span', {
+				class: 'clm-field-service-remind-no-app',
+				'data-clm-remind-status': 'no_app',
+				'data-clm-remind-participant': participantId,
+				text: 'No app'
+			});
+			const createReportReceivedPill = (participantId) => node('span', {
+				class: 'clm-field-service-remind-pill is-received',
+				'data-clm-remind-status': 'already_reported',
+				'data-clm-remind-participant': participantId,
+				text: 'Report received'
+			});
+			const replaceRemindButton = (btn, replacement) => {
+				const focused = document.activeElement === btn || document.activeElement === document.body;
+				if (replacement) {
+					btn.replaceWith(replacement);
+					if (focused) {
+						replacement.tabIndex = -1;
+						replacement.focus({ preventScroll: true });
+					}
+				} else {
+					btn.remove();
+				}
+			};
+
 			const rowNames = [];
 			const rows = reports.map((row, index) => {
 				const prefix = `r${index}`;
@@ -8248,57 +8574,87 @@
 				const auxiliaryDefault = fieldServiceAuxiliaryDefault(row);
 				if (auxiliaryDefault && !row.pioneerAux) badges.push(badge('Approved auxiliary pioneer', 'active'));
 				const participantId = String(row.participantId || row.participant?.id || '');
-				// Only where WordPress can send one: the month that is due, no report yet, an active publisher.
-				if (row.canRemind === true && participantId) {
+				const ministryInput = node('input', { type: 'checkbox', name: `${prefix}_ministry`, checked: Boolean(row.ministry), 'aria-label': `Participated in the ministry: ${name}` });
+				// Server-authoritative reminder status for eligible unreported due-period rows.
+				const serverRemindStatus = row.remindStatus === 'ready' || row.remindStatus === 'reminded' || row.remindStatus === 'no_app'
+					? row.remindStatus
+					: (row.canRemind === true ? 'ready' : '');
+				if (serverRemindStatus && participantId) {
 					const remindKey = `${query.year}-${query.month}:${participantId}`;
-					const alreadyReminded = Date.now() - (remindedAt.get(remindKey) ?? -Infinity) < 24 * 60 * 60 * 1000;
-					const remindBtn = node('button', {
-						type: 'button',
-						class: alreadyReminded ? 'button button-small clm-field-service-remind-btn is-reminded' : 'button button-small clm-field-service-remind-btn',
-						'data-clm-remind': participantId,
-						'aria-label': alreadyReminded ? `Reminded: ${name}` : `Remind ${name}`,
-						disabled: alreadyReminded,
-						text: alreadyReminded ? 'Reminded' : 'Remind'
-					});
-					remindBtn.addEventListener('click', async () => {
-						if (remindBtn.disabled) return;
-						remindBtn.disabled = true;
-						remindBtn.textContent = 'Sending…';
-						try {
-							const result = await api('field-service/remind', {
-								method: 'POST',
-								body: JSON.stringify({
-									month: query.month,
-									year: query.year,
-									participantIds: [participantId]
-								})
-							});
-							const sent = Number(result?.sent) || 0;
-							const rateLimited = Number(result?.rateLimited) || 0;
-							if (sent > 0 || rateLimited > 0) {
-								remindedAt.set(remindKey, Date.now());
-								remindBtn.classList.add('is-reminded');
-								remindBtn.textContent = 'Reminded';
-								remindBtn.setAttribute('aria-label', `Reminded: ${name}`);
-								if (sent > 0) showSaveFeedback(`Reminder sent to ${name}.`, 'success');
-								else showSaveFeedback(`${name} was already reminded in the last 24 hours.`, 'info');
-							} else {
+					const alreadyReminded = serverRemindStatus === 'reminded'
+						|| (serverRemindStatus === 'ready' && Date.now() - (remindedAt.get(remindKey) ?? -Infinity) < 24 * 60 * 60 * 1000);
+					if (serverRemindStatus === 'no_app') {
+						badges.push(createNoAppLabel(participantId));
+					} else if (alreadyReminded) {
+						badges.push(createRemindedPill(participantId, name));
+					} else {
+						const remindBtn = node('button', {
+							type: 'button',
+							class: 'button button-small clm-field-service-remind-btn',
+							'data-clm-remind': participantId,
+							'aria-label': `Remind ${name}`,
+							text: 'Remind'
+						});
+						const sendReminder = async () => {
+							remindBtn.disabled = true;
+							remindBtn.textContent = 'Sending…';
+							try {
+								const result = await api('field-service/remind', {
+									method: 'POST',
+									body: JSON.stringify({
+										month: query.month,
+										year: query.year,
+										participantIds: [participantId]
+									})
+								});
+								const sent = Number(result?.sent) || 0;
+								const rateLimited = Number(result?.rateLimited) || 0;
+								if (sent > 0 || rateLimited > 0) {
+									remindedAt.set(remindKey, Date.now());
+									replaceRemindButton(remindBtn, createRemindedPill(participantId, name));
+									if (sent > 0) showSaveFeedback(`Reminder sent to ${name}.`, 'success');
+									else showSaveFeedback(`${name} was already reminded in the last 24 hours.`, 'info');
+								} else {
+									const status = result?.results?.[0]?.status;
+									if (status === 'already_reported') {
+										replaceRemindButton(remindBtn, createReportReceivedPill(participantId));
+										if (!reportDirty && form.getAttribute('aria-busy') !== 'true') {
+											showSaveFeedback(`${name}'s report is already in.`, 'info');
+											draw().catch(fail);
+										} else {
+											showRefreshNotice(`${name}'s report is already in. Your unsaved edits on other rows are kept.`);
+											showSaveFeedback(`${name}'s report is already in.`, 'info');
+										}
+									} else if (status === 'no_app') {
+										replaceRemindButton(remindBtn, createNoAppLabel(participantId));
+										showSaveFeedback(`${name} does not use the app, so no reminder was sent.`, 'info');
+									} else if (status === 'self') {
+										replaceRemindButton(remindBtn, null);
+										showSaveFeedback(`No reminder was sent to ${name}.`, 'info');
+									} else {
+										remindBtn.disabled = false;
+										remindBtn.textContent = 'Remind';
+										showSaveFeedback(`No reminder was sent to ${name}.`, 'info');
+									}
+								}
+							} catch (err) {
 								remindBtn.disabled = false;
 								remindBtn.textContent = 'Remind';
-								const status = result?.results?.[0]?.status;
-								showSaveFeedback(status === 'already_reported'
-									? `${name}'s report is already in.`
-									: status === 'no_app'
-										? `${name} does not use the app, so no reminder was sent.`
-										: `No reminder was sent to ${name}.`, 'info');
+								showSaveFeedback(err?.message || 'Could not send reminder.', 'error', true);
 							}
-						} catch (err) {
-							remindBtn.disabled = false;
-							remindBtn.textContent = 'Remind';
-							showSaveFeedback(err?.message || 'Could not send reminder.', 'error', true);
-						}
-					});
-					badges.push(remindBtn);
+						};
+						remindBtn.addEventListener('click', () => {
+							if (remindBtn.disabled) return;
+							return runWithBusyButtonFocus(remindBtn, sendReminder, {
+								fallback: () => {
+									if (elementIsFocusable(ministryInput)) return ministryInput;
+									const rowEl = ministryInput.closest('tr');
+									return (rowEl ? tabbableElementsIn(rowEl)[0] : null) || saveFeedback;
+								}
+							});
+						});
+						badges.push(remindBtn);
+					}
 				}
 				const hoursInput = input(`${prefix}_hours`, row.hours ?? '', 'number', { min: 0, max: 1000, step: '0.01', 'aria-label': `Hours for ${name}` });
 				const auxiliaryInput = node('input', { type: 'checkbox', name: `${prefix}_pioneerAux`, checked: auxiliaryDefault, 'aria-label': `Pioneer or auxiliary pioneer: ${name}` });
@@ -8313,7 +8669,7 @@
 					node('input', { type: 'hidden', name: `${prefix}_participantId`, value: row.participantId || row.participant?.id })
 				);
 				return [badges.length ? div({ class: 'clm-badge-stack' }, [name, ...badges]) : name,
-					node('input', { type: 'checkbox', name: `${prefix}_ministry`, checked: Boolean(row.ministry), 'aria-label': `Participated in the ministry: ${name}` }),
+					ministryInput,
 					input(`${prefix}_bibleStudies`, row.bibleStudies ?? 0, 'number', { min: 0, max: 999, 'aria-label': `Bible studies for ${name}` }),
 					hoursInput,
 					creditInput,
@@ -8615,7 +8971,7 @@
 			tableWrap.addEventListener('input', () => refreshFieldServiceState(true));
 			tableWrap.addEventListener('change', () => refreshFieldServiceState(true));
 
-			form.append(summaryStrip, tableWrap, pioneerAuxHintPopover, emptyFilterNotice, stickySaveBar);
+			form.append(summaryStrip, refreshNoticeBanner, tableWrap, pioneerAuxHintPopover, emptyFilterNotice, stickySaveBar);
 			const monthOptions = Array.from({ length: 12 }, (_, i) => [i + 1, new Date(2000, i, 1).toLocaleString(browserLocale, { month: 'long' })]);
 			const monthSelect = select('month', monthOptions, query.month, { onchange: async (event) => {
 				const nextMonth = Number(event.target.value);
@@ -9883,6 +10239,55 @@
 				}
 			})()
 		]);
+		const pendingTarget = !scheduleArchiveView ? consumePendingNoticeTarget() : null;
+		let missingTargetMessage = '';
+		if (pendingTarget && /^meeting:[^:]+$/.test(pendingTarget.target)) {
+			const matchWeekByDate = (list, isoDate) => {
+				if (!isoDate) return null;
+				return list.find((week) => week.meetingDate === isoDate
+					|| week.nominalMeetingDate === isoDate
+					|| (week.weekStart && week.weekEnd && isoDate >= week.weekStart && isoDate <= week.weekEnd)) || null;
+			};
+			let matchedWeek = matchWeekByDate(weeks, pendingTarget.date);
+			if (!matchedWeek && pendingTarget.date) {
+				const mondayPeriod = isoDateMondayPeriod(pendingTarget.date);
+				if (mondayPeriod && periodKey(mondayPeriod) !== periodKey(schedulePeriod) && !archivedMonths.has(periodKey(mondayPeriod))) {
+					const fallbackData = await api(`weeks?month=${mondayPeriod.month}&year=${mondayPeriod.year}`);
+					const fallbackWeeks = listOf(fallbackData, 'weeks');
+					const fallbackMatch = matchWeekByDate(fallbackWeeks, pendingTarget.date);
+					if (fallbackMatch) {
+						schedulePeriod = mondayPeriod;
+						matchedWeek = fallbackMatch;
+					}
+				}
+			}
+			if (matchedWeek && !midweekMeetingCancelled(matchedWeek)) {
+				await renderWeek(matchedWeek.id, { highlightTarget: pendingTarget.target });
+				return;
+			}
+			if (matchedWeek && midweekMeetingCancelled(matchedWeek)) {
+				missingTargetMessage = 'That meeting week has been cancelled, so that assignment is no longer on the schedule.';
+			} else if (!pendingTarget.date && weeks.length) {
+				// Without a date hint, check non-cancelled weeks in this month for the target assignment.
+				const activeWeeks = weeks.filter((week) => !midweekMeetingCancelled(week));
+				const targetAssignmentId = pendingTarget.target.slice('meeting:'.length);
+				for (const week of activeWeeks) {
+					const detail = await api(`weeks/${encodeURIComponent(week.id)}`);
+					const hasAssignment = listOf(detail, 'parts').some((part) =>
+						listOf(part, 'assignments').some((assignment) => String(assignment?.id || '') === targetAssignmentId)
+					);
+					if (hasAssignment) {
+						await renderWeek(week.id, { highlightTarget: pendingTarget.target });
+						return;
+					}
+				}
+				missingTargetMessage = 'That assignment is no longer on the schedule. It may have changed since the Overview loaded.';
+			} else {
+				missingTargetMessage = 'That assignment is no longer on the schedule. It may have changed since the Overview loaded.';
+			}
+		} else if (pendingTarget) {
+			missingTargetMessage = 'That assignment is no longer on the schedule. It may have changed since the Overview loaded.';
+		}
 		const groups = listOf(groupData, 'groups');
 		const events = listOf(eventData, 'events');
 		const weekCards = weeks.map((week) => {
@@ -10193,6 +10598,8 @@
 			window.requestAnimationFrame(() => {
 				if (compareFocusElement.isConnected) compareFocusElement.focus();
 			});
+		} else if (missingTargetMessage) {
+			showMissingScheduleTargetNotice(mount, missingTargetMessage);
 		}
 	}
 
@@ -11152,7 +11559,10 @@
 					const priorMonth = assignment ? previousMonthHint(assignment.participantId) : '';
 					if (isChairmanCascadeSlot(part, role)) {
 						const inheritedStatus = assignment ? 'Inherited from the meeting chairman' : 'Set the meeting chairman first';
-						roleList.append(div({ class: 'clm-schedule-role is-derived' }, [
+						roleList.append(div({
+							class: 'clm-schedule-role is-derived',
+							'data-clm-schedule-anchor': assignment?.id ? `meeting:${assignment.id}` : null
+						}, [
 							div({
 								class: 'clm-assignment-slot is-derived',
 								role: 'note',
@@ -11179,7 +11589,10 @@
 							node('span', { class: 'clm-assignment-derived-note', text: retainedStatus }),
 							priorMonth ? node('span', { class: 'clm-schedule-previous-month', text: priorMonth }) : null
 						]);
-						const container = div({ class: 'clm-schedule-role is-read-only' }, slot);
+						const container = div({
+							class: 'clm-schedule-role is-read-only',
+							'data-clm-schedule-anchor': assignment?.id ? `meeting:${assignment.id}` : null
+						}, slot);
 						if (assignment) {
 							const record = { part, role, classroom, showClassroom: showSlotClassroom, assignment, button: null, container, clear: null };
 							record.clear = button('Clear', () => clearAssignment(record), true);
@@ -11201,7 +11614,10 @@
 					]);
 					// The name starts with the words on the button and ends with its part, so two slots never share a name.
 					slotButton.setAttribute('aria-label', accessibleLabel(visibleControlText(slotButton), `for ${part.title}`));
-					const container = div({ class: 'clm-schedule-role' }, slotButton);
+					const container = div({
+						class: 'clm-schedule-role',
+						'data-clm-schedule-anchor': assignment?.id ? `meeting:${assignment.id}` : null
+					}, slotButton);
 					const record = { part, role, classroom, showClassroom: showSlotClassroom, assignment, button: slotButton, container, clear: null };
 					slotButton.addEventListener('click', () => selectSlot(record));
 					if (assignment) {
@@ -11231,7 +11647,10 @@
 						shownName(name, assignment),
 						node('span', { class: 'clm-assignment-derived-note', text: status })
 					]);
-					const container = div({ class: 'clm-schedule-role is-read-only' }, slot);
+					const container = div({
+						class: 'clm-schedule-role is-read-only',
+						'data-clm-schedule-anchor': assignment?.id ? `meeting:${assignment.id}` : null
+					}, slot);
 					const record = { part, role, classroom, showClassroom, assignment, button: null, container, clear: null };
 					record.clear = button('Clear', () => clearAssignment(record), true);
 					record.clear.classList.add('clm-schedule-clear');
@@ -11293,7 +11712,7 @@
 		return board;
 	}
 
-	async function renderWeek(id) {
+	async function renderWeek(id, { highlightTarget = '' } = {}) {
 		loading('Loading week…');
 		const weekRequest = api(`weeks/${encodeURIComponent(id)}`);
 		// The month of a week is its Monday's: a week can start in one month and meet in the next.
@@ -11638,6 +12057,13 @@
 				: div({ class: 'clm-card clm-empty', text: 'No meeting parts have been added.' }),
 			...(studentSlipsSection ? [studentSlipsSection] : [])
 		);
+		if (highlightTarget) {
+			const matched = [...mount.querySelectorAll('[data-clm-schedule-anchor]')].find(
+				(item) => item.getAttribute('data-clm-schedule-anchor') === highlightTarget
+			) || null;
+			if (matched) highlightScheduleTarget(matched);
+			else showMissingScheduleTargetNotice(mount);
+		}
 	}
 
 	function serviceScheduleWeekKey(value) {
@@ -12122,7 +12548,10 @@
 				}
 			}, true);
 			clear.classList.add('clm-button-danger');
-			return div({ class: `clm-service-entry${assignment.needsReview ? ' clm-service-entry-needs-review' : ''}` }, [
+			return div({
+				class: `clm-service-entry${assignment.needsReview ? ' clm-service-entry-needs-review' : ''}`,
+				'data-clm-schedule-anchor': assignment.id ? `service:${assignment.id}` : null
+			}, [
 				div({}, [
 					node('strong', { text: serviceScheduleDateLabel(assignment.date) }),
 					node('p', { class: 'clm-muted' }, [
@@ -12554,6 +12983,31 @@
 			scheduleGrid,
 			...(copyCard ? [copyCard] : [])
 		);
+		const pendingTarget = consumePendingNoticeTarget();
+		if (pendingTarget) {
+			const matched = /^service:[^:]+$/.test(pendingTarget.target)
+				? ([...mount.querySelectorAll('[data-clm-schedule-anchor]')].find(
+					(item) => item.getAttribute('data-clm-schedule-anchor') === pendingTarget.target
+				) || null)
+				: null;
+			if (matched) {
+				highlightScheduleTarget(matched);
+				return;
+			}
+			// A day of the week that began last month stands in that month, as the midweek and support schedules' do.
+			const mondayPeriod = isoDateMondayPeriod(pendingTarget.date);
+			if (
+				!serviceScheduleArchiveView && mondayPeriod
+				&& periodKey(mondayPeriod) !== periodKey(serviceSchedulePeriod)
+				&& !archivedMonths.has(periodKey(mondayPeriod))
+			) {
+				serviceSchedulePeriod = mondayPeriod;
+				pendingNoticeTarget = pendingTarget.target;
+				await renderServiceSchedule();
+				return;
+			}
+			showMissingScheduleTargetNotice(mount);
+		}
 	}
 
 
@@ -13010,7 +13464,24 @@
 				: Promise.resolve({ data: null, error: null }),
 			displayPeriod ? loadDraft() : null
 		]);
+		const pendingTarget = !supportArchiveView ? consumePendingNoticeTarget() : null;
+		const supportTargetMatch = pendingTarget ? /^support:([^:]+):(midweek|weekend)$/.exec(pendingTarget.target) : null;
 		const weeks = listOf(data, 'weeks');
+		if (supportTargetMatch && pendingTarget.date) {
+			const hasTargetInWeeks = (list) => list.some((week) => Object.values(week.assignments || {}).some(
+				(assignment) => String(assignment?.id || '') === supportTargetMatch[1]
+			));
+			if (!hasTargetInWeeks(weeks)) {
+				const mondayPeriod = isoDateMondayPeriod(pendingTarget.date);
+				if (mondayPeriod && periodKey(mondayPeriod) !== periodKey(supportPeriod) && !archivedMonths.has(periodKey(mondayPeriod))) {
+					supportPeriod = mondayPeriod;
+					pendingNoticeTarget = pendingTarget.target;
+					pendingNoticeDate = '';
+					await renderSupport();
+					return;
+				}
+			}
+		}
 		const people = listOf(peopleData, 'participants');
 		const groups = listOf(groupData, 'groups');
 		const revisionState = revisionResult.data
@@ -13256,7 +13727,18 @@
 				});
 				return slot;
 			});
-			return [weekCell, ...assignments];
+			const assignmentIds = Object.values(week.assignments || {})
+				.map((assignment) => String(assignment?.id || ''))
+				.filter(Boolean);
+			return {
+				cells: [weekCell, ...assignments],
+				attrs: {
+					'data-clm-support-week-id': String(week.id || ''),
+					'data-clm-support-assignment-ids': assignmentIds.join(' '),
+					'data-clm-support-midweek-cancelled': midweekMeetingCancelled(week) ? 'true' : 'false',
+					'data-clm-support-weekend-cancelled': weekendMeetingCancelled(week) ? 'true' : 'false'
+				}
+			};
 		});
 		const standardWeeks = weeks.filter((week) => Boolean(supportWeekDate(week)) && !week.cancelled && supportWeekDate(week) >= today);
 		const historicalWeeks = weeks.filter((week) => Boolean(supportWeekDate(week)) && !week.cancelled && supportWeekDate(week) < today);
@@ -13530,6 +14012,28 @@
 			...(revisionWarning ? [revisionWarning] : []),
 			rosterTable
 		);
+		if (pendingTarget) {
+			let matchedRow = null;
+			let cancelled = false;
+			if (supportTargetMatch) {
+				const [, assignmentId, occurrence] = supportTargetMatch;
+				matchedRow = [...mount.querySelectorAll('tr[data-clm-support-assignment-ids]')].find((row) =>
+					String(row.getAttribute('data-clm-support-assignment-ids') || '').split(' ').includes(assignmentId)
+				) || null;
+				if (matchedRow) {
+					cancelled = occurrence === 'midweek'
+						? matchedRow.getAttribute('data-clm-support-midweek-cancelled') === 'true'
+						: matchedRow.getAttribute('data-clm-support-weekend-cancelled') === 'true';
+				}
+			}
+			if (matchedRow && !cancelled) {
+				highlightScheduleTarget(matchedRow);
+			} else if (matchedRow && cancelled) {
+				showMissingScheduleTargetNotice(mount, 'That meeting has been cancelled, so that assignment is no longer on the schedule.');
+			} else {
+				showMissingScheduleTargetNotice(mount);
+			}
+		}
 	}
 
 	function talkAssigneeBaseLabel(label) {
@@ -14731,15 +15235,22 @@
 			const visit = byDate.get(talk.date)?.circuitVisit;
 			return visit && visit.talkId === talk.id ? { ...talk, title: visit.publicTalkTitle || talk.title, speakerName: visit.overseerName || talk.speakerName } : talk;
 		};
-		const rows = talks.map((talk) => [talk.date, talk.talkNumber ?? '', asShown(talk).title, talkSpeakerCell(asShown(talk)), roleCell(talk, 'chairman', talk.chairmanName), ...(watchtowerConductorsEnabled ? [conductorCell(talk)] : []), roleCell(talk, 'watchtowerReader', talk.watchtowerReaderName), div({}, [
-			badge(talk.status || 'planned', talk.status === 'confirmed' ? 'active' : ''),
-			talk.weekendCancelled === true && talk.status !== 'cancelled' ? badge('Weekend meeting cancelled', 'sensitive') : null,
-			talk.displacedByVisit === true ? badge('Circuit Overseer visit: move this talk', 'sensitive') : null
-		]),
+		const rows = talks.map((talk) => ({
+			cells: [talk.date, talk.talkNumber ?? '', asShown(talk).title, talkSpeakerCell(asShown(talk)), roleCell(talk, 'chairman', talk.chairmanName), ...(watchtowerConductorsEnabled ? [conductorCell(talk)] : []), roleCell(talk, 'watchtowerReader', talk.watchtowerReaderName), div({}, [
+				badge(talk.status || 'planned', talk.status === 'confirmed' ? 'active' : ''),
+				talk.weekendCancelled === true && talk.status !== 'cancelled' ? badge('Weekend meeting cancelled', 'sensitive') : null,
+				talk.displacedByVisit === true ? badge('Circuit Overseer visit: move this talk', 'sensitive') : null
+			]),
 			div({ class: 'clm-actions clm-actions-compact' }, [button('Edit', () => editTalk(talk).catch((error) => notice(error.message, 'error')), true),
 				// Confirmations received before speaker invitations were switched off stay viewable.
 				talk.confirmationStatus ? button(talk.confirmationPending ? 'Review confirmation' : 'View confirmation / media', () => reviewTalkConfirmation(talk.id).catch((error) => notice(error.message, 'error')), true) : null,
-				button('Delete', () => deleteTalk(talk).catch((error) => notice(error.message, 'error')), true)])]);
+				button('Delete', () => deleteTalk(talk).catch((error) => notice(error.message, 'error')), true)])],
+			attrs: {
+				'data-clm-talk-id': String(talk.id || ''),
+				'data-clm-talk-date': String(talk.date || ''),
+				'data-clm-talk-cancelled': talk.status === 'cancelled' || talk.weekendCancelled === true ? 'true' : 'false'
+			}
+		}));
 		// replaceChildren writes a null as the word "null", so what isn't shown is left out.
 		mount.replaceChildren(...[div({ class: 'clm-toolbar' }, [
 			button('Add talk', () => addTalk().catch((error) => notice(error.message, 'error'))),
@@ -14754,7 +15265,7 @@
 			button('Try again', () => renderTalks().catch((error) => notice(error.message, 'error')), true)
 		]), needed.length ? node('section', { class: 'notice notice-warning inline clm-inline-note clm-conductor-needed', 'aria-label': 'Conductor needed' }, [
 			node('strong', { text: 'Conductor needed' }),
-			node('ul', {}, needed.map((weekend) => node('li', {}, [
+			node('ul', {}, needed.map((weekend) => node('li', { 'data-clm-conductor-date': String(weekend.date || '') }, [
 				`${scheduleMeetingDateLabel(weekend.date)}: ${weekend.conductor.reason || 'Nobody is chosen.'} `,
 				button('Choose a conductor', () => chooseConductor(weekend.date), true)
 			])))
@@ -14763,6 +15274,40 @@
 			talks,
 			() => chooseConductor(weekend.date)
 		)), p('Manual and imported talks stay locked. Auto-fill only fills empty weekends, and replaces an earlier auto-fill only when you ask it to.', 'clm-muted'), table(['Date', '#', 'Title', 'Speaker', `${meetingDayLabel('weekend')} chairman`, ...(watchtowerConductorsEnabled ? ['Watchtower conductor'] : []), 'Watchtower reader', 'Status', { label: 'Actions', srOnly: true }], rows)].filter(Boolean));
+		const pendingTarget = consumePendingNoticeTarget();
+		if (pendingTarget) {
+			const talkMatch = /^talk:([^:]+):([a-z_]+)$/.exec(pendingTarget.target);
+			let matchedRow = null;
+			let cancelled = false;
+			if (talkMatch) {
+				const [, targetId, role] = talkMatch;
+				if (role === 'watchtower_conductor') {
+					const weekend = byDate.get(targetId) || null;
+					matchedRow = [...mount.querySelectorAll('tr[data-clm-talk-date]')].find(
+						(row) => row.getAttribute('data-clm-talk-date') === targetId
+					) || [...mount.querySelectorAll('[data-clm-conductor-date]')].find(
+						(item) => item.getAttribute('data-clm-conductor-date') === targetId
+					) || null;
+					if (matchedRow?.getAttribute('data-clm-talk-cancelled') === 'true' || weekend?.cancelled === true) {
+						cancelled = true;
+					}
+				} else {
+					matchedRow = [...mount.querySelectorAll('tr[data-clm-talk-id]')].find(
+						(row) => row.getAttribute('data-clm-talk-id') === targetId
+					) || null;
+					if (matchedRow?.getAttribute('data-clm-talk-cancelled') === 'true') {
+						cancelled = true;
+					}
+				}
+			}
+			if (matchedRow && !cancelled) {
+				highlightScheduleTarget(matchedRow);
+			} else if (matchedRow && cancelled) {
+				showMissingScheduleTargetNotice(mount, 'That weekend meeting has been cancelled, so that assignment is no longer on the schedule.');
+			} else {
+				showMissingScheduleTargetNotice(mount);
+			}
+		}
 	}
 
 	function talksBackBar() {
@@ -20819,6 +21364,21 @@
 			};
 		}
 
+		let attachedDialog = null;
+		const setRetryTilesDisabled = (disabled) => {
+			if (!retryTilesButton) return;
+			if (attachedDialog?.setControlDisabled) {
+				attachedDialog.setControlDisabled(retryTilesButton, disabled, canvas);
+				return;
+			}
+			const nextDisabled = Boolean(disabled);
+			if (nextDisabled && document.activeElement === retryTilesButton) {
+				if (elementIsFocusable(canvas)) canvas.focus();
+				else element.closest('.clm-dialog')?.focus();
+			}
+			retryTilesButton.disabled = nextDisabled;
+		};
+
 		function scheduleRender(message = '', messageIsError = false, announceReady = true) {
 			if (message) announce(message, messageIsError);
 			if (renderFrame) window.cancelAnimationFrame(renderFrame);
@@ -20838,11 +21398,11 @@
 						const currentErrorState = status.classList.contains('is-error');
 						if (status.textContent !== message || currentErrorState !== messageIsError) announce(message, messageIsError);
 					} else if (announceReady) announce('Map ready.');
-					if (retryTilesButton) retryTilesButton.disabled = !result.failed;
+					setRetryTilesDisabled(!result.failed);
 				} catch (error) {
 					if (generation === renderGeneration) {
 						announce(error?.message || 'The map could not be drawn.', true);
-						if (retryTilesButton) retryTilesButton.disabled = false;
+						setRetryTilesDisabled(false);
 					}
 				}
 			});
@@ -21910,7 +22470,7 @@
 			scheduleRender(savedCenter ? 'Saved card framing restored.' : 'Initial card framing restored.');
 		}, true);
 		retryTilesButton = button('Retry map tiles', () => {
-			retryTilesButton.disabled = true;
+			setRetryTilesDisabled(true);
 			scheduleRender('Retrying map tiles without discarding your boundary or road work…');
 		}, true);
 		retryTilesButton.disabled = true;
@@ -22211,6 +22771,9 @@
 
 		return {
 			element,
+			attachDialog: (handle) => {
+				attachedDialog = handle || null;
+			},
 			isDirty: () => currentRoad.length > 0 || JSON.stringify(serializedMetadata()) !== initialMetadataSnapshot,
 			read: async () => territoryMapPrepareCardPayload(
 				editorRenderState(),
@@ -22244,16 +22807,27 @@
 				confirmLabel: 'Delete card',
 				danger: true
 			}))) return;
-			deleteButton.disabled = true;
-			deleteButton.setAttribute('aria-busy', 'true');
-			try {
-				await api(`territories/${encodeURIComponent(territory.id)}/map-card`, { method: 'DELETE' });
-				dialogHandle?.close(false);
-				await refreshAfterTerritoryWrite(refresh, `Territory ${territory.number} S-12 card deleted.`);
-			} catch (error) {
-				deleteButton.disabled = false;
-				deleteButton.removeAttribute('aria-busy');
-				deleteError.textContent = error?.message || 'The saved S-12 card could not be deleted.';
+			const runDelete = async () => {
+				deleteButton.setAttribute('aria-busy', 'true');
+				try {
+					await api(`territories/${encodeURIComponent(territory.id)}/map-card`, { method: 'DELETE' });
+					dialogHandle?.close(false);
+					await refreshAfterTerritoryWrite(refresh, `Territory ${territory.number} S-12 card deleted.`);
+				} catch (error) {
+					deleteError.textContent = error?.message || 'The saved S-12 card could not be deleted.';
+				} finally {
+					deleteButton.removeAttribute('aria-busy');
+				}
+			};
+			if (dialogHandle?.runControlAction) {
+				await dialogHandle.runControlAction(deleteButton, runDelete);
+			} else {
+				deleteButton.disabled = true;
+				try {
+					await runDelete();
+				} finally {
+					deleteButton.disabled = false;
+				}
 			}
 		}, true) : null;
 		deleteButton?.classList.add('clm-button-danger');
@@ -22283,6 +22857,7 @@
 			// Road search and point pickers are not edits, so ask the editor itself.
 			{ dismissible: true, trackChanges: false, isDirty: () => editor.isDirty() }
 		);
+		editor.attachDialog(dialogHandle);
 		dialogHandle.form.closest('.clm-dialog')?.classList.add('clm-territory-map-dialog');
 		return true;
 	}
@@ -32343,6 +32918,49 @@
 			range ? p(range, 'clm-muted') : null,
 			table(['Date', 'Time', fieldServiceWording.fieldLabels.type, 'Group', 'Location', 'Conductor', 'Status', { label: 'Actions', srOnly: true }], meetingRows, 'No meetings in the next six weeks.')
 		].filter(Boolean));
+		const pendingTarget = consumePendingNoticeTarget();
+		if (pendingTarget) {
+			const fsmMatch = /^fsm:([^:]+):(\d{4}-\d{2}-\d{2})$/.exec(pendingTarget.target);
+			const meeting = fsmMatch
+				? (model.meetings.find((entry) => entry.date === fsmMatch[2]
+					&& (bundleId(entry.arrangementId) === fsmMatch[1] || bundleId(entry.overrideId) === fsmMatch[1])) || null)
+				: null;
+			if (!meeting) {
+				showMissingScheduleTargetNotice(
+					mount,
+					'That meeting is outside the next six weeks or no longer takes place, so its overseer can’t be changed here.'
+				);
+			} else if (meeting.status === 'cancelled') {
+				showMissingScheduleTargetNotice(
+					mount,
+					'That meeting has been cancelled, so its overseer can’t be changed.'
+				);
+			} else if (meeting.started === true) {
+				showMissingScheduleTargetNotice(
+					mount,
+					'That meeting has already started, so its overseer can’t be changed.'
+				);
+			} else if (meeting.type === fieldServiceCartType || meeting.groupTurn) {
+				showMissingScheduleTargetNotice(
+					mount,
+					'That meeting has no overseer to change.'
+				);
+			} else if (!meeting.manageable) {
+				showMissingScheduleTargetNotice(
+					mount,
+					'You can’t change the overseer for that group’s meeting.'
+				);
+			} else {
+				const oneOff = !bundleId(meeting.arrangementId);
+				const takesTurns = !oneOff && model.arrangements.some((row) => row.id === meeting.arrangementId && row.rotation.length > 0);
+				fieldServiceOverseerDialog(
+					model,
+					oneOff ? [meeting] : fieldServiceOverseerDates(model, meeting.arrangementId, meeting),
+					meeting,
+					takesTurns
+				);
+			}
+		}
 		return model;
 	}
 
@@ -32937,12 +33555,18 @@
 		const skipEventsBox = node('input', { type: 'checkbox', checked: true });
 		const previewHint = () => p('Click “Preview schedule” to check the proposed dates before saving.', 'clm-muted');
 		const previewBox = div({ class: 'clm-stack', role: 'region', 'aria-label': 'Generated schedule preview' }, [previewHint()]);
+		const liveRegions = createDialogLiveRegions({
+			politeClass: 'clm-dialog-live-status clm-sr-only',
+			assertiveClass: 'clm-dialog-live-alert clm-sr-only'
+		});
+		let dialogHandle = null;
 		// The choices the shown preview was made for: Save keeps to them.
 		let previewedFor = '';
 		const forgetPreview = () => {
 			if (!previewedFor) return;
 			previewedFor = '';
 			previewBox.replaceChildren(previewHint());
+			liveRegions.clear();
 		};
 		for (const control of [startDate, intervalSelect, orderSelect, countInput, skipEventsBox]) {
 			control.addEventListener('input', forgetPreview);
@@ -32966,40 +33590,68 @@
 			};
 		};
 		const previewBtn = button('Preview schedule', async () => {
-			previewBtn.disabled = true;
-			forgetPreview();
-			try {
-				const payload = buildPayload(false);
-				const preview = await api('group-visits/generate', {
-					method: 'POST',
-					body: JSON.stringify(payload)
-				});
-				const items = bundleRows(preview.visits);
-				const skipped = bundleRows(preview.skippedEvents);
-				const kept = bundleRows(preview.alreadyPlanned);
-				// Choices changed while it ran: this preview is not for them.
-				if (JSON.stringify(buildPayload(false)) !== JSON.stringify(payload)) return;
-				previewedFor = JSON.stringify(payload);
-				previewBox.replaceChildren(
-					table(
-						['Group', 'Dates'],
-						items.map((item) => [
-							String(item.groupName || `Group ${item.groupId}`),
-							groupVisitDateRangeLabel(item.startDate, item.endDate)
-						]),
-						'No visits proposed.'
-					),
-					skipped.length
-						? p(`Skipped congregation events: ${skipped.map((e) => `${e.label || e.type} (${scheduleMeetingDateLabel(e.date)})`).join(', ')}.`, 'clm-muted')
-						: p('No assembly, convention, or circuit-visit weekends clashed with these dates.', 'clm-muted'),
-					...(kept.length
-						? [p(`Left out, already planned: ${kept.map((item) => `${String(item.groupName || `Group ${item.groupId}`)} (${groupVisitDateRangeLabel(item.startDate, item.endDate)})`).join(', ')}.`, 'clm-muted')]
-						: [])
-				);
-			} catch (error) {
-				previewBox.replaceChildren(p(error instanceof Error ? error.message : 'Could not preview the schedule.', 'clm-error'));
-			} finally {
-				previewBtn.disabled = false;
+			const runPreview = async () => {
+				forgetPreview();
+				liveRegions.clear();
+				try {
+					const payload = buildPayload(false);
+					liveRegions.announceStatus('Generating schedule preview…');
+					const preview = await api('group-visits/generate', {
+						method: 'POST',
+						body: JSON.stringify(payload)
+					});
+					const items = bundleRows(preview.visits);
+					const skipped = bundleRows(preview.skippedEvents);
+					const kept = bundleRows(preview.alreadyPlanned);
+					// Choices changed while it ran: this preview is not for them.
+					if (JSON.stringify(buildPayload(false)) !== JSON.stringify(payload)) {
+						liveRegions.clear();
+						return;
+					}
+					previewedFor = JSON.stringify(payload);
+					previewBox.replaceChildren(
+						table(
+							['Group', 'Dates'],
+							items.map((item) => [
+								String(item.groupName || `Group ${item.groupId}`),
+								groupVisitDateRangeLabel(item.startDate, item.endDate)
+							]),
+							'No visits proposed.'
+						),
+						skipped.length
+							? p(`Skipped congregation events: ${skipped.map((e) => `${e.label || e.type} (${scheduleMeetingDateLabel(e.date)})`).join(', ')}.`, 'clm-muted')
+							: p('No assembly, convention, or circuit-visit weekends clashed with these dates.', 'clm-muted'),
+						...(kept.length
+							? [p(`Left out, already planned: ${kept.map((item) => `${String(item.groupName || `Group ${item.groupId}`)} (${groupVisitDateRangeLabel(item.startDate, item.endDate)})`).join(', ')}.`, 'clm-muted')]
+							: [])
+					);
+					const summaryParts = [
+						items.length
+							? `Preview ready: ${items.length} ${items.length === 1 ? 'group visit' : 'group visits'} proposed.`
+							: 'Preview ready: no visits proposed.'
+					];
+					if (skipped.length) {
+						summaryParts.push(`${skipped.length} congregation ${skipped.length === 1 ? 'event' : 'events'} skipped.`);
+					}
+					if (kept.length) {
+						summaryParts.push(`${kept.length} already planned.`);
+					}
+					liveRegions.announceStatus(summaryParts.join(' '));
+				} catch (error) {
+					const message = error instanceof Error ? error.message : 'Could not preview the schedule.';
+					previewBox.replaceChildren(p(message, 'clm-error'));
+					liveRegions.announceAlert(message);
+				}
+			};
+			if (dialogHandle?.runControlAction) {
+				await dialogHandle.runControlAction(previewBtn, runPreview);
+			} else {
+				previewBtn.disabled = true;
+				try {
+					await runPreview();
+				} finally {
+					previewBtn.disabled = false;
+				}
 			}
 		}, true);
 		const content = div({}, [
@@ -33008,9 +33660,10 @@
 			div({ class: 'clm-form-grid' }, [field('Rotation order', orderSelect), field('Number of visits', countInput)]),
 			node('label', { class: 'clm-talk-check' }, [skipEventsBox, ' Skip assembly, convention, and circuit visit weekends']),
 			div({ class: 'clm-toolbar' }, [previewBtn]),
-			previewBox
+			previewBox,
+			liveRegions.container
 		]);
-		openDialog('Generate future group visits', content, async () => {
+		dialogHandle = openDialog('Generate future group visits', content, async () => {
 			const payload = buildPayload(true);
 			if (!previewedFor || previewedFor !== JSON.stringify({ ...payload, save: false })) {
 				throw new Error('Preview the schedule for these choices before saving.');
@@ -35183,16 +35836,18 @@
 
 		/** One file of a notice, to download. `remove` is the button that takes it off the notice, or out of the form. */
 		function fileRow(att, remove = null) {
-			const downloadBtn = att.download ? button('Download', async () => {
+			const downloadBtn = att.download ? button('Download', () => {
 				if (downloadBtn.disabled) return;
-				downloadBtn.disabled = true;
-				try {
-					await submitAnnouncementAttachmentDownload(att.download, att.fileName);
-				} catch (error) {
-					notice(error.message || 'This notice attachment could not be downloaded.', 'error', true);
-				} finally {
-					downloadBtn.disabled = false;
-				}
+				return runWithBusyButtonFocus(downloadBtn, async () => {
+					downloadBtn.disabled = true;
+					try {
+						await submitAnnouncementAttachmentDownload(att.download, att.fileName);
+					} catch (error) {
+						notice(error.message || 'This notice attachment could not be downloaded.', 'error', true);
+					} finally {
+						downloadBtn.disabled = false;
+					}
+				});
 			}, true, att.fileName) : null;
 			return div({ class: 'clm-actions clm-notice-file' }, [
 				node('span', { text: `${att.fileName || 'Attachment'} (${formatAttachmentSize(att.byteSize)})` }),
@@ -35391,36 +36046,38 @@
 						if (active) addAttachButton.setAttribute('aria-busy', 'true');
 						else addAttachButton.removeAttribute('aria-busy');
 					};
-					addAttachInput.addEventListener('change', async () => {
+					addAttachInput.addEventListener('change', () => {
 						const file = addAttachInput.files && addAttachInput.files[0];
 						addAttachInput.value = '';
 						if (!file || busy) return;
-						const problem = fileProblem(file, attachments.map((att) => att.byteSize));
-						if (problem) {
-							notice(problem, 'error', true);
-							return;
-						}
-						busy = true;
-						setAddAttachBusy(true);
-						try {
-							const contentBase64 = await readFileAsBase64(file);
-							state = await api(`announcements/${encodeURIComponent(item.id)}/attachments`, {
-								method: 'POST',
-								body: JSON.stringify({
-									fileName: file.name,
-									mimeType: file.type,
-									contentBase64,
-									revision: item.revision
-								})
-							});
-							notice('File added.', 'success', true);
-							drawList();
-						} catch (error) {
-							await changeRefused(error, item.id);
-						} finally {
-							busy = false;
-							setAddAttachBusy(false);
-						}
+						return runWithBusyButtonFocus(addAttachButton, async () => {
+							const problem = fileProblem(file, attachments.map((att) => att.byteSize));
+							if (problem) {
+								notice(problem, 'error', true);
+								return;
+							}
+							busy = true;
+							setAddAttachBusy(true);
+							try {
+								const contentBase64 = await readFileAsBase64(file);
+								state = await api(`announcements/${encodeURIComponent(item.id)}/attachments`, {
+									method: 'POST',
+									body: JSON.stringify({
+										fileName: file.name,
+										mimeType: file.type,
+										contentBase64,
+										revision: item.revision
+									})
+								});
+								notice('File added.', 'success', true);
+								drawList();
+							} catch (error) {
+								await changeRefused(error, item.id);
+							} finally {
+								busy = false;
+								setAddAttachBusy(false);
+							}
+						}, { container: listHost, restoreIfBlurred: true });
 					});
 
 					const metaParts = [

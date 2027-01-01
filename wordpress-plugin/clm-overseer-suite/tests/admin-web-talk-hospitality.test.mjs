@@ -15,6 +15,7 @@ import {
 	hospitalitySummaryLine,
 	normalizeTalk,
 	renderOpsSection,
+	upcomingWeekends,
 } from '../assets/admin-web-ops.mjs';
 
 const fixture = JSON.parse(
@@ -148,6 +149,75 @@ describe('Who offered hospitality', () => {
 			scopes: ['schedule:read', 'public-talks:candidates', 'assignments:self'], profile: {}, request: vi.fn(async () => answer), helpers: {},
 		});
 		expect(texts(container)).toContain('You offered to provide hospitality.');
+	});
+
+	it('preserves conductorVersion and renders an inline Choose Watchtower conductor button on talk and visit cards when permitted', async () => {
+		const visit = { overseerName: 'Tomas Berg', publicTalkTitle: 'Is God Real?', concludingTalkTitle: null, closingSongNumber: null, watchtowerMinutes: 30, talkId: null };
+		const answer = scheduleFor('manager');
+		const [first] = answer.publicTalks;
+		const visitDate = '2030-05-12';
+		answer.weekends = [
+			{ date: visitDate, circuitVisit: visit, conductor: { participantId: null, name: null, regular: true, needed: true, reason: 'Ben Regular is away that day.', version: 'v-visit' } },
+			{ date: first.date, circuitVisit: null, conductor: { participantId: null, name: null, regular: true, needed: true, reason: 'Ben Regular is away.', version: 'v-talk' } },
+			{ date: '2030-05-19', circuitVisit: null, conductor: { participantId: 'p-ben', name: 'Ben Regular', regular: true, needed: false, reason: null, version: 'v-assigned' } },
+		];
+		const normalized = upcomingWeekends(answer, answer.today);
+		expect(normalized.map((weekend) => weekend.conductorVersion)).toEqual(['v-visit', 'v-talk', 'v-assigned']);
+
+		const chosen = [];
+		const container = document.createElement('div');
+		document.body.appendChild(container);
+		await renderOpsSection('talk-details', container, {
+			scopes: ['schedule:read', 'public-talks:candidates', 'public-talks:swap'],
+			profile: {},
+			request: vi.fn(async () => answer),
+			chooseConductor: (weekend) => chosen.push(weekend),
+			helpers: {},
+		});
+		const shown = texts(container);
+		expect(shown).toContain('Conductor needed');
+		expect(shown).toContain('Ben Regular is away that day.');
+		expect(shown).toContain('Ben Regular is away.');
+		expect(shown.some((text) => text.includes('Choose a conductor on the Schedule.'))).toBe(false);
+		const conductorButtons = [...container.querySelectorAll('button')].filter((button) => button.textContent === 'Choose Watchtower conductor');
+		expect(conductorButtons).toHaveLength(2);
+		expect(conductorButtons.every((button) => button.className === 'clm-ops-primary')).toBe(true);
+		conductorButtons[0].click();
+		conductorButtons[1].click();
+		expect(chosen.map((weekend) => [weekend.date, weekend.conductorVersion])).toEqual([
+			[visitDate, 'v-visit'],
+			[first.date, 'v-talk'],
+		]);
+
+		// Read-only devices and weekends missing conductor version never see the inline picker button.
+		const readOnlyContainer = document.createElement('div');
+		document.body.appendChild(readOnlyContainer);
+		await renderOpsSection('talk-details', readOnlyContainer, {
+			scopes: ['schedule:read', 'public-talks:candidates'],
+			profile: {},
+			request: vi.fn(async () => answer),
+			chooseConductor: (weekend) => chosen.push(weekend),
+			helpers: {},
+		});
+		expect([...readOnlyContainer.querySelectorAll('button')].filter((button) => button.textContent === 'Choose Watchtower conductor')).toHaveLength(0);
+		expect(texts(readOnlyContainer)).toContain('Conductor needed');
+		expect(texts(readOnlyContainer)).toContain('Ben Regular is away that day.');
+		expect(texts(readOnlyContainer).some((text) => text.includes('Choose a conductor on the Schedule.'))).toBe(false);
+
+		const noVersionAnswer = {
+			...answer,
+			weekends: [{ date: first.date, circuitVisit: null, conductor: { participantId: null, name: null, regular: true, needed: true, reason: 'No version.' } }],
+		};
+		const noVersionContainer = document.createElement('div');
+		document.body.appendChild(noVersionContainer);
+		await renderOpsSection('talk-details', noVersionContainer, {
+			scopes: ['schedule:read', 'public-talks:candidates', 'public-talks:swap'],
+			profile: {},
+			request: vi.fn(async () => noVersionAnswer),
+			chooseConductor: (weekend) => chosen.push(weekend),
+			helpers: {},
+		});
+		expect([...noVersionContainer.querySelectorAll('button')].filter((button) => button.textContent === 'Choose Watchtower conductor')).toHaveLength(0);
 	});
 
 	it('a visit weekend without a talk: only a device that adds talks gets the button, and nobody reads that nothing is planned', async () => {

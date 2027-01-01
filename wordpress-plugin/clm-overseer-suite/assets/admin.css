@@ -1099,6 +1099,38 @@
 	color: var(--clm-primary);
 }
 
+.clm-notice-row-actions {
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.clm-notice-row-actions .button {
+	white-space: nowrap;
+}
+
+[data-clm-schedule-anchor],
+tr[data-clm-support-week-id],
+tr[data-clm-talk-id],
+[data-clm-conductor-date] {
+	transition: background-color 0.7s ease, box-shadow 0.7s ease, border-color 0.7s ease;
+}
+
+.clm-schedule-highlight {
+	background-color: #fcf4d9;
+	box-shadow: 0 0 0 2px #dba617;
+	border-radius: 4px;
+}
+
+tr.clm-schedule-highlight > td {
+	background-color: #fcf4d9;
+}
+
+.clm-schedule-missing:focus {
+	outline: var(--clm-focus-outline-width, 2px) solid var(--clm-primary);
+	outline-offset: var(--clm-focus-outline-offset, 2px);
+}
+
 .clm-auxiliary-applications {
 	margin-bottom: 16px;
 }
@@ -5293,7 +5325,11 @@ button.clm-assignment-slot:focus-visible {
 	.clm-schedule-candidate-button,
 	.clm-group-drag-handle,
 	.clm-rotation-drag-handle,
-	.clm-territory-map-export-chevron {
+	.clm-territory-map-export-chevron,
+	[data-clm-schedule-anchor],
+	tr[data-clm-support-week-id],
+	tr[data-clm-talk-id],
+	[data-clm-conductor-date] {
 		scroll-behavior: auto;
 		transition: none;
 	}
@@ -6068,10 +6104,98 @@ button.clm-assignment-slot:focus-visible {
 	min-height: 24px;
 }
 
-.clm-field-service-remind-btn.is-reminded {
-	background: #dde1ff;
-	border-color: #b8c4ff;
-	color: #001453;
+.clm-field-service-remind-btn.is-reminded,
+.clm-field-service-remind-pill.is-reminded {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	border-radius: 999px;
+	padding: 0 10px;
+	line-height: 22px;
+	min-height: 24px;
+	font-size: 12px;
+	font-weight: 500;
+	background: #e7eefe;
+	border: 1px solid #c9d8f8;
+	color: #1b365d;
+}
+
+.clm-field-service-remind-check {
+	width: 13px;
+	height: 13px;
+	flex: none;
+}
+
+.clm-field-service-remind-no-app {
+	display: inline-flex;
+	align-items: center;
+	font-size: 12px;
+	font-weight: 500;
+	color: #50575e;
+	padding: 0 4px;
+}
+
+.clm-field-service-remind-pill.is-received {
+	display: inline-flex;
+	align-items: center;
+	border-radius: 999px;
+	padding: 0 10px;
+	line-height: 22px;
+	min-height: 24px;
+	font-size: 12px;
+	font-weight: 500;
+	background: #e4f7ea;
+	border: 1px solid #b5e4c4;
+	color: #1a6c3a;
+}
+
+.clm-field-service-refresh-notice {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin: 0 0 12px;
+	padding: 8px 14px;
+	border-radius: 8px;
+	background: #f0f3ff;
+	border: 1px solid #c4c6cf;
+	color: #151c27;
+	font-size: 13px;
+}
+
+.clm-field-service-refresh-notice[hidden] {
+	display: none;
+}
+
+.clm-field-service-refresh-notice-lead {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.clm-field-service-refresh-notice-icon {
+	width: 16px;
+	height: 16px;
+	flex: none;
+	color: #1b365d;
+}
+
+.clm-field-service-refresh-notice-text {
+	margin: 0;
+}
+
+.clm-field-service-refresh-notice-action {
+	flex: none;
+	font-weight: 600;
+	color: #1b365d;
+	text-decoration: none;
+}
+
+.clm-field-service-refresh-notice-action:hover,
+.clm-field-service-refresh-notice-action:focus {
+	color: #002046;
+	text-decoration: underline;
 }
 
 /* Public talk dialog: Talk, Speaker and weekend meeting sections. */
@@ -7158,6 +7282,11 @@ button.clm-assignment-slot:focus-visible {
 	.clm-geometry-marker:focus-visible .clm-geometry-marker-visual {
 		stroke: Highlight;
 	}
+
+	.clm-schedule-highlight {
+		outline: 2px solid Highlight;
+		outline-offset: 2px;
+	}
 }
 
 @media (max-width: 782px) {
@@ -7461,3 +7590,84 @@ button.clm-assignment-slot:focus-visible {
 	background: none;
 	overflow-wrap: anywhere;
 }
+
+.clm-unavailable-people {
+	margin: 10px 0 14px;
+	border: 1px solid var(--clm-border);
+	border-radius: 6px;
+	background: var(--clm-bg);
+	overflow: hidden;
+}
+
+.clm-unavailable-people-summary {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 9px 12px;
+	cursor: pointer;
+	list-style: none;
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--clm-text);
+}
+
+.clm-unavailable-people-summary::-webkit-details-marker {
+	display: none;
+}
+
+.clm-unavailable-people-summary::after {
+	content: "";
+	flex: 0 0 auto;
+	width: 7px;
+	height: 7px;
+	border-right: 1.75px solid var(--clm-muted);
+	border-bottom: 1.75px solid var(--clm-muted);
+	transform: translateY(-2px) rotate(45deg);
+	transition: transform 0.15s ease;
+}
+
+.clm-unavailable-people[open] > .clm-unavailable-people-summary::after {
+	transform: translateY(2px) rotate(225deg);
+}
+
+.clm-unavailable-people-summary:hover {
+	background: #eef2f5;
+}
+
+.clm-unavailable-people-summary:focus-visible {
+	outline: var(--clm-focus-outline-width) solid var(--clm-primary);
+	outline-offset: -2px;
+}
+
+.clm-unavailable-people-list {
+	margin: 0;
+	padding: 10px 12px 12px;
+	list-style: none;
+	border-top: 1px solid var(--clm-border);
+	display: grid;
+	gap: 10px;
+	max-height: 220px;
+	overflow-y: auto;
+}
+
+.clm-unavailable-people-group {
+	margin: 0;
+	display: grid;
+	gap: 3px;
+}
+
+.clm-unavailable-people-reason {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--clm-text);
+}
+
+.clm-unavailable-people-names {
+	margin: 0;
+	font-size: 12px;
+	line-height: 1.45;
+	color: var(--clm-muted);
+}
+

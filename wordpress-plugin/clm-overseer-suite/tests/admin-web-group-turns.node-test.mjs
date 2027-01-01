@@ -1034,3 +1034,93 @@ test('a page that still holds an older core does not ask for these meetings and 
 	page.press(page.content, 'Change this date');
 	assert.ok(page.field('Group'));
 });
+
+/* ---------------- Dialog focus on redraw and conductor picker label ---------------- */
+
+test('the repeating meeting form keeps focus across Type, Repeats, Conductor, and rotation controls, and labels Add a brother', async (t) => {
+	const page = await open(t, turnsBundle());
+	const control = (name) => [...page.dialog().querySelectorAll('[data-clm-fsm-control]')]
+		.find((entry) => entry.dataset.clmFsmControl === name) ?? null;
+
+	page.press(page.content, 'Add a repeating meeting');
+
+	page.set(page.field('Type'), 'cart_witnessing');
+	assert.equal(page.focused(), page.field('Type'), 'focus stays on Type after switching to Cart Witnessing');
+	page.set(page.field('Type'), 'midweek');
+	assert.equal(page.focused(), page.field('Type'), 'focus stays on Type after switching back to Midweek');
+
+	page.set(page.field('Repeats'), 'monthly');
+	assert.equal(page.focused(), page.field('Repeats'), 'focus stays on Repeats after switching to Monthly');
+	page.set(page.field('Repeats'), 'weekly');
+	assert.equal(page.focused(), page.field('Repeats'), 'focus stays on Repeats after switching to Weekly');
+
+	page.set(page.field('Conductor'), 'turns');
+	assert.equal(page.focused(), page.field('Conductor'), 'focus stays on Conductor after switching to Brothers take turns');
+
+	const addSelect = page.field('Add a brother');
+	assert.ok(addSelect, 'Add a brother select is wrapped in a labeledControl');
+	assert.equal(addSelect.labels.length, 1, 'Add a brother select has a programmatic <label> association');
+	assert.equal(addSelect.labels[0].querySelector('span')?.textContent, 'Add a brother');
+	assert.equal(addSelect.options[0]?.textContent, 'Add a brother\u2026');
+
+	page.set(addSelect, 'participant-elder-1');
+	assert.equal(page.focused(), page.field('Add a brother'), 'focus stays on Add a brother while candidates remain');
+	page.set(page.field('Add a brother'), 'participant-servant-2');
+	assert.equal(page.focused(), page.field('Add a brother'));
+	page.set(page.field('Add a brother'), 'participant-elder-3');
+	assert.equal(page.field('Add a brother'), null, 'Add a brother disappears when no candidates remain');
+	assert.equal(page.focused(), control('conductor-remove-participant-elder-3'), 'focus falls back to newly added row Remove button');
+
+	control('conductor-up-participant-elder-3').click();
+	assert.equal(page.focused(), control('conductor-up-participant-elder-3'), 'focus stays on Up while not at top boundary');
+	control('conductor-up-participant-elder-3').click();
+	assert.equal(control('conductor-up-participant-elder-3').disabled, true);
+	assert.equal(page.focused(), control('conductor-down-participant-elder-3'), 'focus falls back to Down at top boundary');
+
+	control('conductor-down-participant-elder-3').click();
+	assert.equal(page.focused(), control('conductor-down-participant-elder-3'), 'focus stays on Down while not at bottom boundary');
+	control('conductor-down-participant-elder-3').click();
+	assert.equal(control('conductor-down-participant-elder-3').disabled, true);
+	assert.equal(page.focused(), control('conductor-up-participant-elder-3'), 'focus falls back to Up at bottom boundary');
+
+	control('conductor-remove-participant-elder-1').click();
+	assert.equal(page.focused(), control('conductor-remove-participant-servant-2'), 'focus moves to next remaining row Remove button');
+	control('conductor-remove-participant-elder-3').click();
+	assert.equal(page.focused(), control('conductor-remove-participant-servant-2'), 'removing the last row focuses the previous remaining row Remove button');
+	control('conductor-remove-participant-servant-2').click();
+	assert.equal(page.focused(), page.field('Add a brother'), 'removing the final row falls back to Add a brother');
+});
+
+test('removing the last conductor with no candidates falls back to Conductor, colon IDs are safe, and the one-off date dialog keeps focus on Type', async (t) => {
+	const specialA = 'cand:a_1';
+	const specialB = 'cand:b_2';
+	const bundle = turnsBundle();
+	const arrangement = bundle.arrangements.find((entry) => entry.id !== ID);
+	arrangement.conductorRotation = [
+		{ participantId: specialA, name: 'Special A' },
+		{ participantId: specialB, name: 'Special B' },
+	];
+	arrangement.conductorParticipantId = null;
+	bundle.candidates = [];
+
+	const page = await open(t, bundle);
+	const control = (name) => [...page.dialog().querySelectorAll('[data-clm-fsm-control]')]
+		.find((entry) => entry.dataset.clmFsmControl === name) ?? null;
+
+	page.press(page.meeting('Every Saturday at 08:30'), 'Edit');
+	control(`conductor-down-${specialA}`).click();
+	assert.equal(page.focused(), control(`conductor-up-${specialA}`), 'special-character participant ID restores focus without selector errors');
+	control(`conductor-remove-${specialA}`).click();
+	assert.equal(page.focused(), control(`conductor-remove-${specialB}`));
+	control(`conductor-remove-${specialB}`).click();
+	assert.equal(page.field('Add a brother'), null, 'no candidates remain so Add a brother is absent');
+	assert.equal(page.focused(), page.field('Conductor'), 'focus falls back to Conductor when no rows or candidates remain');
+	page.button('Close').click();
+
+	page.press(page.content, 'Add a one-off meeting');
+	page.set(page.field('Type'), 'cart_witnessing');
+	assert.equal(page.focused(), page.field('Type'), 'one-off dialog keeps focus on Type when switching to Cart Witnessing');
+	page.set(page.field('Type'), 'afternoon_witnessing');
+	assert.equal(page.focused(), page.field('Type'), 'one-off dialog keeps focus on Type when switching to Afternoon Witnessing');
+});
+

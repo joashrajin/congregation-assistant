@@ -203,8 +203,8 @@ android {
         // obscured-touch rejection compensates.
         minSdk = 29
         targetSdk = 37
-        versionCode = 187
-        versionName = "0.99.5"
+        versionCode = 188
+        versionName = "0.100.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

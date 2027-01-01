@@ -238,12 +238,14 @@ import {
 	scheduleDraftWords,
 	scheduleMonthLabel,
 	scheduleNotPublished,
+	scheduleNotPublishedMonthText,
 	scheduleNotPublishedText,
 	scheduleOwnerMonth,
 	schedulePublishWentThrough,
 	schedulePublishWords,
 	schedulePublishedText,
 	unpublishedScheduleKinds,
+	unpublishedScheduleMonths,
 } from "../assets/participant-web-core-v1.mjs";
 
 const revision = "a".repeat(64);
@@ -2702,6 +2704,184 @@ describe("territory servant tools", () => {
 			expect(button.getAttribute("aria-label")).toBeNull();
 		}
 	});
+
+	it("createPdfShareController restores keyboard focus across outcomes, guards re-entrancy, supports button-less calls, and avoids focus theft", async () => {
+		const samplePdf = () => new TextEncoder().encode("%PDF-1.7\ncontent\n%%EOF\n");
+		document.body.innerHTML = "";
+		const dialog = document.createElement("div");
+		dialog.setAttribute("role", "dialog");
+		const button = document.createElement("button");
+		button.type = "button";
+		button.textContent = "Share PDF";
+		const otherButton = document.createElement("button");
+		otherButton.type = "button";
+		otherButton.textContent = "Close";
+		const status = document.createElement("p");
+		dialog.append(button, otherButton, status);
+		document.body.appendChild(dialog);
+
+		// 1. Focus restores after downloaded, shared, cancelled, needs-tap (and retry), and error outcomes.
+		for (const nextOutcome of ["downloaded", "shared", "cancelled"]) {
+			const controller = createPdfShareController({
+				button,
+				status,
+				deliver: async () => nextOutcome,
+			});
+			button.focus();
+			expect(document.activeElement).toBe(button);
+			const outcome = await controller.share({
+				fetchPdf: async () => {
+					expect(button.disabled).toBe(true);
+					button.blur();
+					expect(document.activeElement).toBe(document.body);
+					return { bytes: samplePdf(), filename: `${nextOutcome}.pdf` };
+				},
+			});
+			expect(outcome).toBe(nextOutcome);
+			expect(button.disabled).toBe(false);
+			expect(document.activeElement).toBe(button);
+		}
+
+		// 2. needs-tap updates label/aria-label and restores focus so a second trigger delivers immediately.
+		{
+			button.setAttribute("aria-label", "Share PDF: S-13");
+			let deliverStep = 0;
+			const controller = createPdfShareController({
+				button,
+				status,
+				deliver: async () => {
+					deliverStep += 1;
+					if (deliverStep === 1) {
+						button.blur();
+						return "needs-tap";
+					}
+					button.blur();
+					return "shared";
+				},
+			});
+			button.focus();
+			const first = await controller.share({
+				fetchPdf: async () => {
+					button.blur();
+					return { bytes: samplePdf(), filename: "s13-2030.pdf" };
+				},
+			});
+			expect(first).toBe("needs-tap");
+			expect(button.textContent).toBe("Tap to share s13-2030.pdf");
+			expect(button.getAttribute("aria-label")).toBe("Tap to share s13-2030.pdf");
+			expect(button.disabled).toBe(false);
+			expect(document.activeElement).toBe(button);
+
+			const second = await controller.share();
+			expect(second).toBe("shared");
+			expect(button.textContent).toBe("Share PDF");
+			expect(button.getAttribute("aria-label")).toBe("Share PDF: S-13");
+			expect(button.disabled).toBe(false);
+			expect(document.activeElement).toBe(button);
+		}
+
+		// 3. error outcome restores focus to the button.
+		{
+			const controller = createPdfShareController({ button, status });
+			button.focus();
+			const outcome = await controller.share({
+				fetchPdf: async () => {
+					button.blur();
+					throw new Error("PDF unavailable");
+				},
+			});
+			expect(outcome).toBe("error");
+			expect(button.disabled).toBe(false);
+			expect(document.activeElement).toBe(button);
+		}
+
+		// 4. Re-entrant share() while btn.disabled is true returns null without starting a duplicate fetch.
+		{
+			let resolveFetch;
+			let fetchCalls = 0;
+			const controller = createPdfShareController({
+				button,
+				status,
+				deliver: async () => "downloaded",
+			});
+			const firstPromise = controller.share({
+				fetchPdf: () => {
+					fetchCalls += 1;
+					return new Promise((resolve) => { resolveFetch = resolve; });
+				},
+			});
+			expect(button.disabled).toBe(true);
+			const duplicate = await controller.share({
+				fetchPdf: async () => {
+					fetchCalls += 1;
+					return { bytes: samplePdf(), filename: "dup.pdf" };
+				},
+			});
+			expect(duplicate).toBeNull();
+			expect(fetchCalls).toBe(1);
+			resolveFetch({ bytes: samplePdf(), filename: "first.pdf" });
+			expect(await firstPromise).toBe("downloaded");
+			expect(button.disabled).toBe(false);
+		}
+
+		// 5. Button-less share() still works.
+		{
+			const controller = createPdfShareController({
+				status,
+				deliver: async () => "downloaded",
+			});
+			const outcome = await controller.share({
+				fetchPdf: async () => ({ bytes: samplePdf(), filename: "headless.pdf" }),
+			});
+			expect(outcome).toBe("downloaded");
+		}
+
+		// 6. Does not steal focus if user moved focus to another connected element while in flight.
+		{
+			const controller = createPdfShareController({
+				button,
+				status,
+				deliver: async () => "downloaded",
+			});
+			button.focus();
+			await controller.share({
+				fetchPdf: async () => {
+					otherButton.focus();
+					return { bytes: samplePdf(), filename: "moved.pdf" };
+				},
+			});
+			expect(document.activeElement).toBe(otherButton);
+		}
+
+		// 7. Does not restore focus when the modal closes (hidden) or button disconnects while in flight.
+		{
+			const controller = createPdfShareController({
+				button,
+				status,
+				deliver: async () => "downloaded",
+			});
+			button.focus();
+			await controller.share({
+				fetchPdf: async () => {
+					button.blur();
+					dialog.hidden = true;
+					return { bytes: samplePdf(), filename: "closed.pdf" };
+				},
+			});
+			expect(document.activeElement).toBe(document.body);
+			dialog.hidden = false;
+
+			button.focus();
+			await controller.share({
+				fetchPdf: async () => {
+					button.blur();
+					button.remove();
+					return { bytes: samplePdf(), filename: "removed.pdf" };
+				},
+			});
+			expect(document.activeElement).toBe(document.body);
+		}
+	});
 });
 
 describe("field service meetings and shepherding visits on the Overview", () => {
@@ -3922,6 +4102,64 @@ describe("schedule drafts", () => {
 		const [week] = participant().weeks;
 		expect(kinds({ weeks: [{ ...week, weekendCancelled: true }] })).toEqual(["midweek", "support", "service"]);
 		expect(kinds({ weeks: [{ ...week, cancelled: true, midweekCancelled: true, weekendCancelled: true }] })).toEqual(["midweek", "service"]);
+	});
+
+	it("computes unpublished months per active schedule kind across all dates or one week, skipping months with visible rows", () => {
+		const [week] = participant().weeks;
+		const [talk] = participant().publicTalks;
+		const [service] = participant().serviceAssignments;
+		const schedule = parseParticipantSchedule({
+			...participant({
+				unpublishedMonths: {
+					midweek: ["2030-01", "2030-02", "2030-03"],
+					support: ["2030-01", "2030-03", "2030-02"],
+					service: ["2030-01", "2030-02"],
+					publicTalks: ["2030-01", "2030-02", "2030-03"],
+				},
+			}),
+			weeks: [
+				// January has both midweek programme and support team.
+				{ ...week, scheduleMonth: "2030-01" },
+				// February has a midweek programme card (no support team), and its weekend meeting is cancelled.
+				{ ...week, id: "week-2", meetingDate: "2030-02-07", nominalMeetingDate: "2030-02-07", weekendDate: "2030-02-10", scheduleMonth: "2030-02", supportAssignments: [], weekendCancelled: true },
+			],
+			publicTalks: [{ ...talk, date: "2030-01-13" }],
+			serviceAssignments: [
+				{ ...service, date: "2030-01-10", participantName: "Jordan Example" },
+				{ ...service, id: "svc-2", date: "2030-02-08", participantId: null, participantName: null },
+			],
+		});
+		expect(unpublishedScheduleMonths(schedule, null)).toEqual({
+			// January and February already render midweek programme cards; March has none.
+			midweek: ["2030-03"],
+			// January has support rows; February and March do not (sorted chronologically).
+			support: ["2030-02", "2030-03"],
+			// January has a named service row; February only has an unnamed row.
+			service: ["2030-02"],
+			// January has a talk, February has a cancelled weekend card; March has none.
+			publicTalks: ["2030-03"],
+		});
+		// Single-week mode only evaluates that week's owner month.
+		expect(unpublishedScheduleMonths(schedule, "2030-02-04")).toEqual({
+			midweek: [],
+			support: ["2030-02"],
+			service: ["2030-02"],
+			publicTalks: [],
+		});
+		// Unused kinds (zero items across loaded dates) produce no unpublished months.
+		const unused = parseParticipantSchedule({
+			...participant({ unpublishedMonths: { midweek: ["2030-02"], support: ["2030-02"], service: ["2030-02"], publicTalks: ["2030-02"] } }),
+			publicTalks: [],
+			serviceAssignments: [],
+		});
+		expect(unpublishedScheduleMonths(unused, null)).toEqual({
+			midweek: ["2030-02"],
+			support: ["2030-02"],
+			service: [],
+			publicTalks: [],
+		});
+		expect(scheduleNotPublishedMonthText("support", "2026-11")).toBe("The names for November 2026 will show here once they are published.");
+		expect(scheduleNotPublishedMonthText("publicTalks", "2026-11")).toBe("The public talks for November 2026 will show here once they are published.");
 	});
 
 	it("reads the summaries of whoever plans, and null for everybody else", () => {

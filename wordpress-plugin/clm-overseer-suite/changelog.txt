@@ -4,6 +4,18 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.344 =
+
+* **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.
+* **Monthly Reports and Field service** say for each missing report whether a reminder can be sent, was sent in the last 24 hours, or can't be because the publisher has no app. It is the same in WordPress, in the web app and on Android, and stays after a reload.
+* **Field service:** a search box finds a publisher by name, in the web app and on Android.
+* **Public talks:** where a Watchtower conductor is missing, the card has a button to choose one, in the web app and on Android.
+* **All dates** in the schedule says which months are not published yet.
+* When somebody is assigned to a part in WordPress, the people who are not available are folded away under one line.
+* The administrator web app shows the Overview sooner after it starts.
+* With a keyboard or a screen reader, the focus stays where you were when a page or dialog is drawn again, and what was saved is said inside the dialog.
+* Goes with Android app 0.100.0 and earlier. The database does not change.
+
 = 0.1.343 =
 
 * Retiring or deactivating a service group no longer blocks the midweek and support months that its people have a part in. Their parts go to the group each of them is in now, as when groups are combined, so names stay visible and the month can still be assigned, cleared, auto-filled and printed. For a month that is already blocked: activate the old group and deactivate it once more.

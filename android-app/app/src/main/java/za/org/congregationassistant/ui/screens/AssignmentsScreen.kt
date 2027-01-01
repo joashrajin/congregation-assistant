@@ -141,6 +141,7 @@ internal fun AssignmentsScreen(
         ?: selfService?.today?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         ?: overview?.referenceDate
     var noticeTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var withdrawNoticeTarget by rememberSaveable { mutableStateOf<String?>(null) }
     val notices = OverviewNotices(
         selfService = selfService,
         today = noticeToday,
@@ -149,7 +150,7 @@ internal fun AssignmentsScreen(
             onClearNoticeError()
             noticeTarget = target
         },
-        onWithdraw = { notice -> onWithdrawNotice?.invoke(notice.id) },
+        onWithdraw = { notice -> withdrawNoticeTarget = notice.target },
     )
     val comingUpActions = ComingUpActions(
         notices = notices,
@@ -445,6 +446,33 @@ internal fun AssignmentsScreen(
         (occurrence == null || until == null || notices.noticeFor(target) != null)
     LaunchedEffect(partGone, noticeSaving) {
         if (partGone && !noticeSaving) noticeTarget = null
+    }
+
+    val pendingWithdrawTarget = withdrawNoticeTarget
+    val pendingWithdrawNotice = pendingWithdrawTarget?.let(notices::noticeFor)
+    val pendingWithdrawOccurrence = pendingWithdrawTarget?.let { id ->
+        overview?.all?.firstOrNull { it.stableId == id } ?: ownMeetingNoticePart(comingUp, id)
+    }
+    if (
+        pendingWithdrawTarget != null &&
+        pendingWithdrawNotice != null &&
+        pendingWithdrawOccurrence != null &&
+        noticeCanBeTakenBack(pendingWithdrawNotice, noticeToday)
+    ) {
+        WithdrawNoticeConfirmationDialog(
+            occurrence = pendingWithdrawOccurrence,
+            saving = noticeSaving,
+            onConfirm = {
+                withdrawNoticeTarget = null
+                onWithdrawNotice?.invoke(pendingWithdrawNotice.id)
+            },
+            onDismiss = { if (!noticeSaving) withdrawNoticeTarget = null },
+        )
+    }
+    val withdrawGone = pendingWithdrawTarget != null && (overview != null || connectedDataWiped) &&
+        (pendingWithdrawOccurrence == null || pendingWithdrawNotice == null || !noticeCanBeTakenBack(pendingWithdrawNotice, noticeToday))
+    LaunchedEffect(withdrawGone, noticeSaving) {
+        if (withdrawGone && !noticeSaving) withdrawNoticeTarget = null
     }
 }
 

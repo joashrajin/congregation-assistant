@@ -268,6 +268,7 @@ const browser = {
 	Intl,
 	Node: FakeNode,
 	HTMLElement: FakeNode,
+	HTMLButtonElement: class extends FakeNode {},
 	HTMLInputElement: class extends FakeNode {},
 	HTMLSelectElement: class extends FakeNode {},
 	HTMLTextAreaElement: class extends FakeNode {},
@@ -1633,35 +1634,117 @@ test('revoking an administrator\'s link or code asks about it by its kind', asyn
 });
 
 // A disabled option cannot be chosen, and keyboards and screen readers skip
-// it, so the dialogs list each unavailable person's reason under the list.
-test('unavailable people are listed with their reasons, and nothing is listed when everyone is available', () => {
+// it, so the dialogs group unavailable people inside a collapsed disclosure
+// under the list and point aria-describedby only at the concise <summary>.
+test('unavailable people are collapsed into a disclosure grouped by reason, and omitted when everyone is available', () => {
 	const links = hooks.connectLinkListModel(connectFixture.combined.overviewAsSecretary);
 	const note = hooks.unavailablePeopleNote(links.people, 'clm-connect-link-unavailable-people', 'WordPress offers no link for this person.');
-	assert.equal(note.getAttribute('id'), 'clm-connect-link-unavailable-people');
-	assert.equal(
-		note.textContent,
-		"Listed but not available here:Chris Coordinator — Group 2 · Administrator (Coordinator): Only the Coordinator can connect another administrator's app."
-	);
+	assert.equal(note.tagName, 'DETAILS');
+	assert.equal(note.className, 'clm-unavailable-people');
+	assert.equal(note.hasAttribute('open'), false);
+	assert.equal(note.getAttribute('id'), null);
+	const summary = note.children[0];
+	assert.equal(summary.tagName, 'SUMMARY');
+	assert.equal(summary.getAttribute('id'), 'clm-connect-link-unavailable-people');
+	assert.equal(summary.textContent, '1 person is not available here');
+	const groups = note.children[1].children;
+	assert.equal(groups.length, 1);
+	assert.equal(groups[0].children[0].textContent, "Only the Coordinator can connect another administrator's app.");
+	assert.equal(groups[0].children[1].textContent, 'Chris Coordinator — Group 2 · Administrator (Coordinator)');
 	assert.equal(hooks.unavailablePeopleNote(links.people.filter((person) => person.available), 'unused', 'unused'), null);
 
-	// An elder is a publisher the Service Overseer may not connect. Several people with one reason share a line.
+	// An elder is a publisher the Service Overseer may not connect. People sharing a reason are grouped under it.
 	const elder = connectFixture.combined.elderAsServiceOverseer;
 	const withElders = hooks.connectLinkListModel({ people: [elder, { ...elder, id: 'participant-9', displayName: 'Ben Elder', groupLabel: 'Group 2' }, ...connectFixture.combined.overviewAsSecretary.people.slice(1)] });
 	assert.deepEqual([withElders.people[0].kind, withElders.people[0].available, withElders.people[0].label], ['publisher', false, 'Jordan Ellis — Group 1 (unavailable)']);
+	const groupedNote = hooks.unavailablePeopleNote(withElders.people, 'id', 'unused');
+	assert.equal(groupedNote.tagName, 'DETAILS');
+	assert.equal(groupedNote.hasAttribute('open'), false);
+	assert.equal(groupedNote.children[0].textContent, '3 people are not available here');
 	assert.deepEqual(
-		hooks.unavailablePeopleNote(withElders.people, 'id', 'unused').children[1].children.map((line) => line.textContent),
+		groupedNote.children[1].children.map((group) => [group.children[0].textContent, group.children[1].textContent]),
 		[
-			`${connectFixture.combined.refusals.publisherOpensMore.reasons.elder} Jordan Ellis — Group 1; Ben Elder — Group 2`,
-			"Chris Coordinator — Group 2 · Administrator (Coordinator): Only the Coordinator can connect another administrator's app."
+			[connectFixture.combined.refusals.publisherOpensMore.reasons.elder, 'Jordan Ellis — Group 1, Ben Elder — Group 2'],
+			["Only the Coordinator can connect another administrator's app.", 'Chris Coordinator — Group 2 · Administrator (Coordinator)']
 		]
 	);
 
+	// 20+ unavailable people stay collapsed behind a single count summary and list every excluded name inside.
+	const twentyElders = Array.from({ length: 20 }, (_, index) => ({
+		...elder,
+		id: `elder-${index + 1}`,
+		displayName: `Elder ${index + 1}`,
+		groupLabel: `Group ${(index % 3) + 1}`
+	}));
+	const manyModel = hooks.connectLinkListModel({ people: [connectFixture.combined.overviewAsSecretary.people[0], ...twentyElders] });
+	const manyNote = hooks.unavailablePeopleNote(manyModel.people, 'many-id', 'unused');
+	assert.equal(manyNote.hasAttribute('open'), false);
+	assert.equal(manyNote.children[0].textContent, '20 people are not available here');
+	assert.equal(manyNote.children[1].children[0].children[1].textContent.split(', ').length, 20);
+
 	const codes = hooks.mobilePairingPeopleModel(createFixture.people);
-	assert.match(
-		hooks.unavailablePeopleNote(codes, 'clm-pairing-unavailable-people', 'WordPress offers no code for this person.').textContent,
-		/Pat Former · Administrator \(Secretary\): Unlink or repair the unavailable participant before pairing this administrator phone\.$/
+	const codeNote = hooks.unavailablePeopleNote(codes, 'clm-pairing-unavailable-people', 'WordPress offers no code for this person.');
+	assert.equal(codeNote.children[0].getAttribute('id'), 'clm-pairing-unavailable-people');
+	assert.equal(codeNote.children[0].textContent, '1 person is not available here');
+	assert.equal(
+		codeNote.children[1].children[0].children[0].textContent,
+		'Unlink or repair the unavailable participant before pairing this administrator phone.'
 	);
+	assert.equal(codeNote.children[1].children[0].children[1].textContent, 'Pat Former · Administrator (Secretary)');
 	// A person WordPress gave no reason for still gets one.
 	const [unexplained] = hooks.mobilePairingPeopleModel({ people: [], accounts: [{ userId: 9, displayName: 'Kim', kind: 'administrator', available: false }] });
-	assert.match(hooks.unavailablePeopleNote([unexplained], 'id', 'WordPress offers no code for this person.').textContent, /Kim · Administrator: WordPress offers no code for this person\.$/);
+	const fallbackNote = hooks.unavailablePeopleNote([unexplained], 'id', 'WordPress offers no code for this person.');
+	assert.equal(fallbackNote.children[1].children[0].children[0].textContent, 'WordPress offers no code for this person.');
+	assert.equal(fallbackNote.children[1].children[0].children[1].textContent, 'Kim · Administrator');
+});
+
+test('both pairing dialogs bind aria-describedby only to the disclosure summary and omit it when everyone is available', () => {
+	const inspectDialog = (openFn) => {
+		const before = fakeBody.children.length;
+		openFn();
+		const backdrop = fakeBody.children[before];
+		assert.ok(backdrop?.classList?.contains('clm-dialog-backdrop'), 'dialog backdrop should be appended');
+		const all = descendants(backdrop);
+		const personSelect = all.find((item) => item.tagName === 'SELECT' && (item.getAttribute('name') === 'person' || item.getAttribute('name') === 'participantId'));
+		const details = all.find((item) => item.tagName === 'DETAILS' && item.classList.contains('clm-unavailable-people'));
+		const summary = all.find((item) => item.tagName === 'SUMMARY' && item.classList.contains('clm-unavailable-people-summary'));
+		const list = all.find((item) => item.tagName === 'UL' && item.classList.contains('clm-unavailable-people-list'));
+		backdrop.remove();
+		return { personSelect, details, summary, list };
+	};
+
+	// One-time code dialog with unavailable people
+	const pairingWithUnavailable = inspectDialog(() => hooks.mobilePairingDialog(createFixture.people, () => {}));
+	assert.ok(pairingWithUnavailable.details);
+	assert.equal(pairingWithUnavailable.details.hasAttribute('open'), false);
+	assert.equal(pairingWithUnavailable.details.getAttribute('id'), null);
+	assert.equal(pairingWithUnavailable.personSelect.getAttribute('aria-describedby'), 'clm-pairing-unavailable-people');
+	assert.equal(pairingWithUnavailable.summary.getAttribute('id'), 'clm-pairing-unavailable-people');
+	assert.equal(pairingWithUnavailable.summary.textContent, '1 person is not available here');
+	assert.notEqual(pairingWithUnavailable.list.getAttribute('id'), 'clm-pairing-unavailable-people');
+
+	// One-time code dialog when everyone is available
+	const availableOnlyPayload = {
+		people: createFixture.people.people.filter((person) => person.available !== false),
+		accounts: createFixture.people.accounts.filter((account) => account.available !== false)
+	};
+	const pairingAllAvailable = inspectDialog(() => hooks.mobilePairingDialog(availableOnlyPayload, () => {}));
+	assert.equal(pairingAllAvailable.details, undefined);
+	assert.equal(pairingAllAvailable.personSelect.getAttribute('aria-describedby'), null);
+
+	// Connect link dialog with unavailable people
+	const connectModel = hooks.connectLinkListModel(connectFixture.combined.overviewAsSecretary);
+	const linkWithUnavailable = inspectDialog(() => hooks.launchConnectLink(connectModel.people));
+	assert.ok(linkWithUnavailable.details);
+	assert.equal(linkWithUnavailable.details.hasAttribute('open'), false);
+	assert.equal(linkWithUnavailable.details.getAttribute('id'), null);
+	assert.equal(linkWithUnavailable.personSelect.getAttribute('aria-describedby'), 'clm-connect-link-unavailable-people');
+	assert.equal(linkWithUnavailable.summary.getAttribute('id'), 'clm-connect-link-unavailable-people');
+	assert.equal(linkWithUnavailable.summary.textContent, '1 person is not available here');
+	assert.notEqual(linkWithUnavailable.list.getAttribute('id'), 'clm-connect-link-unavailable-people');
+
+	// Connect link dialog when everyone is available
+	const linkAllAvailable = inspectDialog(() => hooks.launchConnectLink(connectModel.people.filter((person) => person.available !== false)));
+	assert.equal(linkAllAvailable.details, undefined);
+	assert.equal(linkAllAvailable.personSelect.getAttribute('aria-describedby'), null);
 });

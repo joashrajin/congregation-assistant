@@ -24,6 +24,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -101,12 +102,19 @@ internal const val FIELD_SERVICE_OTHER_GROUPS_TAG = "field-service-other-groups"
 internal const val FIELD_SERVICE_SHARE_PDF_TAG = "field-service-share-pdf"
 internal const val FIELD_SERVICE_SHARE_PDF_CONFIRM_TAG = "field-service-share-pdf-confirm"
 internal const val FIELD_SERVICE_SCREEN_LOCK_TAG = "field-service-screen-lock"
+internal const val FIELD_SERVICE_SEARCH_TAG = "field-service-search"
+internal const val FIELD_SERVICE_MATCH_COUNT_TAG = "field-service-match-count"
+internal const val FIELD_SERVICE_CLEAR_SEARCH_TAG = "field-service-clear-search"
+internal const val FIELD_SERVICE_RESET_FILTERS_TAG = "field-service-reset-filters"
 
 /** One publisher's card among the group reports. */
 internal fun fieldServiceReportCardTag(participantId: String): String = "field-service-report-$participantId"
 internal fun fieldServiceRemindButtonTag(participantId: String): String = "field-service-remind-$participantId"
 internal fun fieldServiceRemindedTag(participantId: String): String = "field-service-reminded-$participantId"
+internal fun fieldServiceNoAppTag(participantId: String): String = "field-service-no-app-$participantId"
 internal fun fieldServiceRemindKey(year: Int, month: Int, participantId: String): String = "$year-$month:$participantId"
+
+internal enum class FieldServiceRemindStatus { READY, REMINDED, NO_APP }
 
 /**
  * Whether a publisher's card offers Remind: where WordPress says so ([FieldServiceReport.canRemind]),
@@ -124,6 +132,31 @@ internal fun fieldServiceRowCanRemind(
         report.participantActive &&
         report.canEdit &&
         report.participantId != month.ownParticipantId
+
+/**
+ * Server-authoritative reminder display state for a publisher's card: READY (Remind button),
+ * REMINDED (passive pill), NO_APP (passive label), or null (no control).
+ */
+internal fun fieldServiceRowRemindStatus(
+    month: FieldServiceMonth,
+    report: FieldServiceReport,
+    canWrite: Boolean,
+    remindedInSession: Boolean = false,
+): FieldServiceRemindStatus? {
+    if (!canWrite || report.id != null || !report.participantActive || !report.canEdit || report.participantId == month.ownParticipantId) {
+        return null
+    }
+    return when (report.remindStatus) {
+        "no_app" -> FieldServiceRemindStatus.NO_APP
+        "reminded" -> FieldServiceRemindStatus.REMINDED
+        "ready" -> if (remindedInSession) FieldServiceRemindStatus.REMINDED else FieldServiceRemindStatus.READY
+        else -> when {
+            report.canRemind && remindedInSession -> FieldServiceRemindStatus.REMINDED
+            report.canRemind -> FieldServiceRemindStatus.READY
+            else -> null
+        }
+    }
+}
 
 internal const val GROUP_REPORTS_SCREEN_LOCK_TITLE = "Set a screen lock"
 internal const val GROUP_REPORTS_SCREEN_LOCK_MESSAGE =
@@ -502,6 +535,7 @@ fun FieldServiceScreen(
     var showOtherGroups by rememberSaveable { mutableStateOf(false) }
     var selectedGroupId by rememberSaveable { mutableIntStateOf(0) }
     var statusFilter by rememberSaveable { mutableStateOf(FieldServiceReportFilter.ALL) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
     val missingShown by rememberUpdatedState(onMissingShown)
     val listsEverybody = showGroupReports && month?.listsEverybody() == true
@@ -593,6 +627,7 @@ fun FieldServiceScreen(
             pendingPeriodYear = targetYear
             pendingPeriodMonth = targetMonth
         } else {
+            searchQuery = ""
             onSelectPeriod(targetYear, targetMonth)
         }
     }
@@ -622,6 +657,7 @@ fun FieldServiceScreen(
                 val targetMonth = pendingPeriodMonth
                 pendingPeriodYear = 0
                 pendingPeriodMonth = 0
+                searchQuery = ""
                 discardGroupDrafts()
                 onSelectPeriod(targetYear, targetMonth)
             },
@@ -760,6 +796,16 @@ fun FieldServiceScreen(
                 } else {
                     0
                 }
+                val visible = if (isAdminView) {
+                    filterAdminFieldServiceSections(
+                        sections = sections,
+                        effectiveGroupId = effectiveGroupId,
+                        statusFilter = statusFilter,
+                        searchQuery = searchQuery,
+                    )
+                } else {
+                    sections.own + if (showOtherGroups) sections.others else emptyList()
+                }
                 if (isAdminView) {
                     val scopedReports = if (effectiveGroupId > 0) {
                         month.reports.filter { it.groupId == effectiveGroupId }
@@ -771,6 +817,29 @@ fun FieldServiceScreen(
                         month.groups.firstOrNull { it.id == effectiveGroupId }?.label ?: "Group $effectiveGroupId"
                     } else {
                         "All groups"
+                    }
+                    if (month.reports.isNotEmpty()) {
+                        item(key = "admin-publisher-search") {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                label = { Text("Search publishers") },
+                                leadingIcon = { Icon(imageVector = AppIcons.Search, contentDescription = null) },
+                                trailingIcon = if (searchQuery.isNotEmpty()) {
+                                    {
+                                        IconButton(onClick = { searchQuery = "" }) {
+                                            Icon(imageVector = AppIcons.Close, contentDescription = "Clear search")
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag(FIELD_SERVICE_SEARCH_TAG),
+                            )
+                        }
                     }
                     if (month.groups.size > 1) {
                         item(key = "admin-group-filter") {
@@ -789,6 +858,19 @@ fun FieldServiceScreen(
                             selected = statusFilter,
                             onSelect = { statusFilter = it },
                         )
+                    }
+                    if (month.reports.isNotEmpty()) {
+                        val visibleCount = visible.sumOf { it.reports.size }
+                        item(key = "admin-filter-count") {
+                            Text(
+                                adminFieldServiceMatchSummary(visibleCount, scopedReports.size),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .semantics { liveRegion = LiveRegionMode.Polite }
+                                    .testTag(FIELD_SERVICE_MATCH_COUNT_TAG),
+                            )
+                        }
                     }
                     item(key = "admin-s1-summary") {
                         FieldServiceSummaryCard(
@@ -817,32 +899,52 @@ fun FieldServiceScreen(
                         )
                     }
                 }
-                val visible = if (isAdminView) {
-                    val combined = sections.own + sections.others
-                    val groupFiltered = if (effectiveGroupId > 0) {
-                        combined.filter { it.groupId == effectiveGroupId }
-                    } else {
-                        combined
-                    }
-                    groupFiltered.mapNotNull { sec ->
-                        val rowsInSec = sec.reports.filter { rep ->
-                            when (statusFilter) {
-                                FieldServiceReportFilter.ALL -> true
-                                FieldServiceReportFilter.MISSING -> rep.id == null && rep.participantActive
-                                FieldServiceReportFilter.REPORTED -> rep.id != null
-                            }
-                        }
-                        if (rowsInSec.isEmpty()) null else sec.copy(reports = rowsInSec)
-                    }
-                } else {
-                    sections.own + if (showOtherGroups) sections.others else emptyList()
-                }
                 if (isAdminView && visible.isEmpty() && month.reports.isNotEmpty()) {
+                    val trimmedSearch = searchQuery.trim()
+                    val hasOtherFilters = statusFilter != FieldServiceReportFilter.ALL || effectiveGroupId > 0
                     item(key = "admin-filter-empty") {
                         InfoPanel(
                             title = "No matching publishers",
-                            message = "No publishers match the selected filter.",
+                            message = when {
+                                trimmedSearch.isNotEmpty() && hasOtherFilters ->
+                                    "No publishers match \"$trimmedSearch\" with the active filters."
+                                trimmedSearch.isNotEmpty() ->
+                                    "No publishers match \"$trimmedSearch\"."
+                                else ->
+                                    "No publishers match the selected filter."
+                            },
                             severity = InfoPanelSeverity.Info,
+                            extraContent = if (trimmedSearch.isNotEmpty() || hasOtherFilters) {
+                                {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(Dimens.spaceSm),
+                                        verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
+                                    ) {
+                                        if (trimmedSearch.isNotEmpty()) {
+                                            OutlinedButton(
+                                                onClick = { searchQuery = "" },
+                                                modifier = Modifier.testTag(FIELD_SERVICE_CLEAR_SEARCH_TAG),
+                                            ) {
+                                                Text("Clear search")
+                                            }
+                                        }
+                                        if (hasOtherFilters) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    searchQuery = ""
+                                                    selectedGroupId = 0
+                                                    statusFilter = FieldServiceReportFilter.ALL
+                                                },
+                                                modifier = Modifier.testTag(FIELD_SERVICE_RESET_FILTERS_TAG),
+                                            ) {
+                                                Text("Reset filters")
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -852,6 +954,11 @@ fun FieldServiceScreen(
                     val sectionItems = section.reports.mapNotNull { editableById[it.participantId] }
                     items(sectionItems, key = { it.report.participantId }) { item ->
                         val remindKey = fieldServiceRemindKey(month.year, month.month, item.report.participantId)
+                        val rowRemindStatus = if (onRemindPublisher != null) {
+                            fieldServiceRowRemindStatus(month, item.report, canWrite, remindKey in remindedParticipantKeys)
+                        } else {
+                            null
+                        }
                         FieldServiceReportCard(
                             item = item,
                             isOwnRow = item.report.participantId == month.ownParticipantId,
@@ -859,9 +966,10 @@ fun FieldServiceScreen(
                             enabled = fieldServicePageRowEditable(month, sections, item.report, canWrite) && !saving && !loading,
                             sentState = fieldServiceRowSentState(month, item.report),
                             showRemarks = fieldServiceRowShowsRemarks(month, item.report),
-                            canRemind = onRemindPublisher != null && fieldServiceRowCanRemind(month, item.report, canWrite),
+                            canRemind = rowRemindStatus == FieldServiceRemindStatus.READY || rowRemindStatus == FieldServiceRemindStatus.REMINDED,
                             reminding = item.report.participantId in remindingParticipantIds,
-                            reminded = remindKey in remindedParticipantKeys,
+                            reminded = rowRemindStatus == FieldServiceRemindStatus.REMINDED,
+                            remindStatus = rowRemindStatus,
                             onRemind = onRemindPublisher?.let { remind ->
                                 { remind(item.report.participantId, item.report.displayName) }
                             },
@@ -1213,6 +1321,7 @@ internal fun FieldServiceReportCard(
     canRemind: Boolean = false,
     reminding: Boolean = false,
     reminded: Boolean = false,
+    remindStatus: FieldServiceRemindStatus? = null,
     onRemind: (() -> Unit)? = null,
     onChange: (EditableReport) -> Unit,
 ) {
@@ -1264,53 +1373,73 @@ internal fun FieldServiceReportCard(
                     }
                 }
             }
-            if (canRemind && reminded) {
-                Spacer(Modifier.width(Dimens.spaceSm))
-                Surface(
-                    shape = RoundedCornerShape(percent = 50),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.testTag(fieldServiceRemindedTag(item.report.participantId)),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+            val effectiveRemindStatus = remindStatus ?: when {
+                canRemind && reminded -> FieldServiceRemindStatus.REMINDED
+                canRemind -> FieldServiceRemindStatus.READY
+                else -> null
+            }
+            when (effectiveRemindStatus) {
+                FieldServiceRemindStatus.REMINDED -> {
+                    Spacer(Modifier.width(Dimens.spaceSm))
+                    Surface(
+                        shape = RoundedCornerShape(percent = 50),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.testTag(fieldServiceRemindedTag(item.report.participantId)),
                     ) {
-                        Icon(
-                            imageVector = AppIcons.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            "Reminded",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                "Reminded",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
                     }
                 }
-            } else if (canRemind && onRemind != null) {
-                Spacer(Modifier.width(Dimens.spaceSm))
-                OutlinedButton(
-                    onClick = onRemind,
-                    enabled = !reminding,
-                    shape = RoundedCornerShape(percent = 50),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier
-                        .heightIn(min = 36.dp)
-                        .testTag(fieldServiceRemindButtonTag(item.report.participantId))
-                        .semantics { contentDescription = "Remind ${item.report.displayName}" },
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_nav_inbox),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
+                FieldServiceRemindStatus.NO_APP -> {
+                    Spacer(Modifier.width(Dimens.spaceSm))
                     Text(
-                        if (reminding) "Sending…" else "Remind",
+                        "No app",
                         style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag(fieldServiceNoAppTag(item.report.participantId)),
                     )
                 }
+                FieldServiceRemindStatus.READY -> {
+                    if (onRemind != null) {
+                        Spacer(Modifier.width(Dimens.spaceSm))
+                        OutlinedButton(
+                            onClick = onRemind,
+                            enabled = !reminding,
+                            shape = RoundedCornerShape(percent = 50),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .testTag(fieldServiceRemindButtonTag(item.report.participantId))
+                                .semantics { contentDescription = "Remind ${item.report.displayName}" },
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_nav_inbox),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                if (reminding) "Sending…" else "Remind",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+                null -> Unit
             }
         }
         if (inMyReport) {
@@ -1704,6 +1833,35 @@ internal fun fieldServiceHoursNeeded(pioneerStatus: String?, auxiliary: Boolean,
     pioneerStatus != "none" || auxiliary || hours.isNotBlank()
 
 private val FIELD_SERVICE_HOURS_PATTERN = Regex("\\d{1,6}(\\.\\d{1,2})?")
+
+internal fun filterAdminFieldServiceSections(
+    sections: FieldServiceSections,
+    effectiveGroupId: Int,
+    statusFilter: FieldServiceReportFilter,
+    searchQuery: String,
+): List<FieldServiceGroupSection> {
+    val needle = searchQuery.trim()
+    val combined = sections.own + sections.others
+    val groupFiltered = if (effectiveGroupId > 0) {
+        combined.filter { it.groupId == effectiveGroupId }
+    } else {
+        combined
+    }
+    return groupFiltered.mapNotNull { sec ->
+        val rowsInSec = sec.reports.filter { rep ->
+            val matchesStatus = when (statusFilter) {
+                FieldServiceReportFilter.ALL -> true
+                FieldServiceReportFilter.MISSING -> rep.id == null && rep.participantActive
+                FieldServiceReportFilter.REPORTED -> rep.id != null
+            }
+            matchesStatus && (needle.isEmpty() || rep.displayName.contains(needle, ignoreCase = true))
+        }
+        if (rowsInSec.isEmpty()) null else sec.copy(reports = rowsInSec)
+    }
+}
+
+internal fun adminFieldServiceMatchSummary(visibleCount: Int, totalInGroupCount: Int): String =
+    "Showing $visibleCount of $totalInGroupCount ${if (totalInGroupCount == 1) "publisher" else "publishers"}"
 
 @Composable
 private fun AdminFieldServiceGroupFilterRow(

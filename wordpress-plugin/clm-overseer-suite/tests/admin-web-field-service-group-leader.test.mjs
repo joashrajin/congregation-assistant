@@ -867,13 +867,29 @@ describe('Group overseer: one-tap Remind action', () => {
 				participantId: 'p-philip',
 				participant: { firstName: 'Philip', lastName: 'Palmer' },
 				canRemind: undefined,
+				remindStatus: undefined,
 			},
 			{
 				...clone(fixture.leaderList.reports[1]),
 				participantId: 'p-inactive',
 				canRemind: undefined,
+				remindStatus: undefined,
 				participant: { firstName: 'Old', lastName: 'Publisher' },
 				participantActive: false,
+			},
+			{
+				...clone(fixture.leaderList.reports[1]),
+				participantId: 'p-cooled',
+				canRemind: undefined,
+				remindStatus: 'reminded',
+				participant: { firstName: 'Samuel', lastName: 'Okafor' },
+			},
+			{
+				...clone(fixture.leaderList.reports[1]),
+				participantId: 'p-offline',
+				canRemind: undefined,
+				remindStatus: 'no_app',
+				participant: { firstName: 'Martha', lastName: 'Lindqvist' },
 			}
 		);
 		const { ctx, calls } = leaderContext({
@@ -890,6 +906,10 @@ describe('Group overseer: one-tap Remind action', () => {
 		expect(cardFor(container, 'Thandi Dlamini').querySelector('[data-clm-remind]')).toBeNull();
 		expect(cardFor(container, 'Philip Palmer').querySelector('[data-clm-remind]')).toBeNull();
 		expect(cardFor(container, 'Old Publisher').querySelector('[data-clm-remind]')).toBeNull();
+		expect(cardFor(container, 'Samuel Okafor').querySelector('[data-clm-remind]')).toBeNull();
+		expect(cardFor(container, 'Samuel Okafor').querySelector('[data-clm-reminded="p-cooled"]')?.textContent.trim()).toBe('Reminded');
+		expect(cardFor(container, 'Martha Lindqvist').querySelector('[data-clm-remind]')).toBeNull();
+		expect(cardFor(container, 'Martha Lindqvist').querySelector('[data-clm-remind-status="no_app"]')?.textContent.trim()).toBe('No app');
 
 		const siphoCard = cardFor(container, 'Sipho Zulu');
 		const remindBtn = siphoCard.querySelector('[data-clm-remind="p-sipho"]');
@@ -908,9 +928,8 @@ describe('Group overseer: one-tap Remind action', () => {
 		expect(calls.messages).toContainEqual({ text: 'Reminder sent to Sipho Zulu.', kind: 'success' });
 	});
 
-	it('says why nobody was reminded, and keeps what was typed on the other cards', async () => {
-		const answers = [['no_app', 'Sipho Zulu does not use the app, so no reminder was sent.'], ['already_reported', "Sipho Zulu's report is already in."], ['inactive', 'No reminder was sent to Sipho Zulu.']];
-		let answer = null;
+	it('retires Remind to No app on no_app and to Report received with auto-refresh when clean on already_reported', async () => {
+		let answer = 'no_app';
 		const { ctx, calls } = leaderContext({
 			request: vi.fn(async (method, path, options) => {
 				calls.requests.push({ method, path, options });
@@ -923,14 +942,48 @@ describe('Group overseer: one-tap Remind action', () => {
 		});
 		const container = await mount(ctx);
 		const button = cardFor(container, 'Sipho Zulu').querySelector('[data-clm-remind="p-sipho"]');
-		for (const [status, text] of answers) {
-			answer = status;
-			button.click();
-			await vi.waitFor(() => expect(calls.messages).toContainEqual({ text, kind: 'info' }));
-			await vi.waitFor(() => expect(button.disabled).toBe(false));
-		}
+		button.click();
+		await vi.waitFor(() => expect(calls.messages).toContainEqual({ text: 'Sipho Zulu does not use the app, so no reminder was sent.', kind: 'info' }));
+		expect(cardFor(container, 'Sipho Zulu').querySelector('[data-clm-remind="p-sipho"]')).toBeNull();
+		expect(cardFor(container, 'Sipho Zulu').querySelector('[data-clm-remind-status="no_app"]')?.textContent.trim()).toBe('No app');
 		expect(calls.requests.filter((c) => c.method === 'GET')).toHaveLength(1);
-		expect(container.querySelector('[data-clm-reminded]')).toBeNull();
+
+		// Clean already_reported triggers automatic refresh.
+		answer = 'already_reported';
+		const container2 = await mount(ctx);
+		const getBefore = calls.requests.filter((c) => c.method === 'GET').length;
+		cardFor(container2, 'Sipho Zulu').querySelector('[data-clm-remind="p-sipho"]').click();
+		await vi.waitFor(() => expect(calls.requests.filter((c) => c.method === 'GET').length).toBe(getBefore + 1));
+	});
+
+	it('preserves unsaved edits and shows Refresh list notice on already_reported when dirty', async () => {
+		const list = clone(fixture.leaderList);
+		list.reports.push({
+			...clone(fixture.leaderList.reports[1]),
+			participantId: 'p-elena',
+			participant: { firstName: 'Elena', lastName: 'Morales' },
+		});
+		const { ctx, calls } = leaderContext({
+			request: vi.fn(async (method, path, options) => {
+				calls.requests.push({ method, path, options });
+				if (method === 'POST' && path === '/field-service/remind') {
+					return { sent: 0, skipped: 1, rateLimited: 0, results: [{ participantId: 'p-sipho', status: 'already_reported' }] };
+				}
+				return clone(list);
+			}),
+		});
+		const container = await mount(ctx);
+		const elenaCheckbox = cardFor(container, 'Elena Morales').querySelector('input[type="checkbox"]');
+		elenaCheckbox.checked = true;
+		elenaCheckbox.dispatchEvent(new Event('change', { bubbles: true }));
+
+		cardFor(container, 'Sipho Zulu').querySelector('[data-clm-remind="p-sipho"]').click();
+		await vi.waitFor(() => expect(cardFor(container, 'Sipho Zulu').querySelector('[data-clm-remind-status="already_reported"]')?.textContent.trim()).toBe('Report received'));
+		expect(calls.requests.filter((c) => c.method === 'GET')).toHaveLength(1);
+		expect(cardFor(container, 'Elena Morales').querySelector('input[type="checkbox"]').checked).toBe(true);
+		const notice = container.querySelector('.clm-ops-refresh-notice');
+		expect(notice.hidden).toBe(false);
+		expect(notice.textContent).toContain("Sipho Zulu's report is already in. Your unsaved edits on other rows are kept.");
 	});
 
 	it('offers Remind again once the last reminder is a day old, on a page that stayed open', async () => {
@@ -964,6 +1017,7 @@ describe('Group overseer: one-tap Remind action', () => {
 	it('offers no Remind where WordPress does not say so (another month, or an older plugin)', async () => {
 		const list = clone(fixture.leaderList);
 		delete list.reports[1].canRemind;
+		delete list.reports[1].remindStatus;
 		const { ctx } = leaderContext({ request: vi.fn(async () => clone(list)) });
 		const container = await mount(ctx);
 		expect(cardFor(container, 'Sipho Zulu').querySelector('[data-clm-remind]')).toBeNull();

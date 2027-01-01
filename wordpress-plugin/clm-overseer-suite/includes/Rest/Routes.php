@@ -570,7 +570,7 @@ final class Routes {
 				)
 			)
 		);
-		self::route( '/field-service', 'GET', 'clm_manage_field_service', static fn( \WP_REST_Request $r ) => Controller::run( static fn() => Field_Service::mark_remindable( Field_Service::list( (int) $r->get_param( 'month' ), (int) $r->get_param( 'year' ), null === $r->get_param( 'groupId' ) ? null : (int) $r->get_param( 'groupId' ) ), (int) $r->get_param( 'month' ), (int) $r->get_param( 'year' ) ) ) );
+		self::route( '/field-service', 'GET', 'clm_manage_field_service', static fn( \WP_REST_Request $r ) => Controller::run( static fn() => Field_Service::mark_remindable( Field_Service::list( (int) $r->get_param( 'month' ), (int) $r->get_param( 'year' ), null === $r->get_param( 'groupId' ) ? null : (int) $r->get_param( 'groupId' ) ), (int) $r->get_param( 'month' ), (int) $r->get_param( 'year' ), Field_Service::current_user_participant_id() ) ) );
 		self::route(
 			'/field-service',
 			'PUT',

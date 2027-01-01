@@ -9,6 +9,7 @@ import org.junit.Test
 import za.org.congregationassistant.data.MAX_TERRITORY_MAP_CARD_BYTES
 import za.org.congregationassistant.data.TerritoryCardSummary
 import za.org.congregationassistant.data.TerritoryMapCardReference
+import za.org.congregationassistant.data.TerritoryRequest
 
 class TerritoriesScreenPolicyTest {
     @Test
@@ -115,5 +116,44 @@ class TerritoriesScreenPolicyTest {
         )
         assertFalse(looksLikeJpeg(byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xd9.toByte())))
         assertFalse(looksLikeJpeg(byteArrayOf(0x00, 0xd8.toByte(), 0xff.toByte(), 0xd9.toByte())))
+    }
+
+    @Test
+    fun personalTerritoryRequestsSeparateOpenAndDecidedItemsWithoutDuplicating() {
+        val openWithNote = TerritoryRequest(
+            id = "req-open",
+            territoryId = null,
+            territoryNumber = null,
+            territoryLocality = null,
+            groupId = 2,
+            status = "open",
+            note = "  Near home  ",
+            createdAt = "2030-01-10 08:00:00",
+            updatedAt = "2030-01-10 08:00:00",
+            resolvedAt = null,
+        )
+        val approved = TerritoryRequest(
+            id = "req-approved",
+            territoryId = "terr-12",
+            territoryNumber = 12,
+            territoryLocality = "Riverside",
+            groupId = 2,
+            status = "approved",
+            note = null,
+            createdAt = "2030-01-01 08:00:00",
+            updatedAt = "2030-01-02 08:00:00",
+            resolvedAt = "2030-01-02 08:00:00",
+        )
+        val declined = approved.copy(id = "req-declined", territoryNumber = null, status = "declined", note = "Try next month")
+        val all = listOf(openWithNote, approved, declined)
+
+        val open = personalTerritoryOpenRequests(all)
+        val decided = personalTerritoryDecidedRequests(all)
+
+        assertEquals(listOf(openWithNote), open)
+        assertEquals(listOf(approved, declined), decided)
+        assertEquals("Any free card: Pending — Near home", personalTerritoryPendingDetails(open))
+        assertEquals("Territory 12: Approved", personalTerritoryRequestLine(approved))
+        assertEquals("Any free card: Declined — Try next month", personalTerritoryRequestLine(declined))
     }
 }

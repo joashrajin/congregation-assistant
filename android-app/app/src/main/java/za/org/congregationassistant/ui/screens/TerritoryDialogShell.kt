@@ -14,7 +14,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,13 +21,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import java.time.LocalDate
 import za.org.congregationassistant.ui.components.InfoPanel
 import za.org.congregationassistant.ui.components.InfoPanelSeverity
 import za.org.congregationassistant.ui.theme.Dimens
 
-/** Keep only ISO date characters (digits and hyphens) up to YYYY-MM-DD length. */
-internal fun filterIsoDateInput(value: String): String =
-    value.filter { it.isDigit() || it == '-' }.take(10)
+private const val TERRITORY_DATE_PICKER_LOOKBACK_YEARS = 10L
+
+/**
+ * Valid selectable date range for territory assignment/return dialogs: up to the congregation's
+ * [today] (or [fallbackToday] when absent) and no earlier than [notBefore] when provided.
+ */
+internal fun territoryDateBounds(
+    today: String?,
+    notBefore: String? = null,
+    fallbackToday: LocalDate = LocalDate.now(),
+): ClosedRange<LocalDate> {
+    val latest = today?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: fallbackToday
+    val earliest = notBefore
+        ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        ?.coerceAtMost(latest)
+        ?: latest.minusYears(TERRITORY_DATE_PICKER_LOOKBACK_YEARS)
+    return earliest..latest
+}
 
 /** Shared primary button label switch for territory action dialogs. */
 internal fun territoryDialogConfirmLabel(
@@ -40,28 +55,6 @@ internal fun territoryDialogConfirmLabel(
     actionSaving -> savingLabel
     hasServerError -> "Try again"
     else -> confirmLabel
-}
-
-/**
- * Single-line ISO date input shared across territory dialogs. Filters out non-date characters
- * and passes the filtered value to [onValueChange] so callers update state and clear errors.
- */
-@Composable
-internal fun TerritoryIsoDateField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = { raw -> onValueChange(filterIsoDateInput(raw)) },
-        enabled = enabled,
-        label = { Text(label) },
-        singleLine = true,
-        modifier = modifier.fillMaxWidth(),
-    )
 }
 
 /**

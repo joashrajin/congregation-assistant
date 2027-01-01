@@ -313,6 +313,26 @@ test('what WordPress refuses is said in the family form, which keeps what was ty
 	assert.deepEqual(shown.messages, []);
 });
 
+test('a refused save gives the focus back to the button, never to a field', async (t) => {
+	const shown = await openFamilies(t, {
+		answers: { [`PATCH /families/${example.id}`]: () => { throw refused('Every family member must belong to the family group.'); } },
+	});
+	button(shown.card('Example family'), 'Edit').click();
+	await flush();
+	const dialog = shown.dialog();
+	const save = button(dialog, 'Save family');
+	save.focus();
+	twice(save);
+	await flush();
+	assert.match(dialog.textContent, /must belong to the family group/);
+	assert.equal(shown.doc.activeElement, save);
+	// A tap on an iPhone gives the button no focus.
+	save.blur();
+	twice(save);
+	await flush();
+	assert.equal(shown.doc.activeElement, shown.doc.body);
+});
+
 test('Delete asks first and names what goes too; it stays on Families and the focus is not lost', async (t) => {
 	const path = `POST /families/${example.id}/delete`;
 	const shown = await openFamilies(t, { answers: { [path]: () => { throw refused('Try again in a moment.', 503); } } });

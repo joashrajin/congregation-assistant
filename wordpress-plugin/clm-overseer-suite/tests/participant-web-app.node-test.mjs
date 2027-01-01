@@ -8401,6 +8401,69 @@ test('a livestream from the branch office has its title and two prayers, and not
 	}
 });
 
+test('in All dates mode, each active section interleaves month-labeled unpublished notices without duplicating midweek programme cards', async () => {
+	const harness = await openScheduleHarness({
+		schedule: () => jsonResponse(participantSchedule((schedule) => {
+			schedule.to = '2030-03-31';
+			schedule.unpublishedMonths = {
+				midweek: ['2030-02'],
+				support: ['2030-02', '2030-03'],
+				service: ['2030-02'],
+				publicTalks: ['2030-02'],
+			};
+			const [janWeek] = schedule.weeks;
+			// February midweek programme is loaded with unpublished names (no support team yet).
+			const febWeek = structuredClone(janWeek);
+			febWeek.id = 'week-2030-02';
+			febWeek.meetingDate = '2030-02-07';
+			febWeek.nominalMeetingDate = '2030-02-07';
+			febWeek.weekendDate = '2030-02-10';
+			febWeek.scheduleMonth = '2030-02';
+			febWeek.supportAssignments = [];
+			for (const part of febWeek.parts) {
+				part.assignments = [];
+				for (const slot of part.assignmentSlots ?? []) slot.assignment = null;
+			}
+			schedule.weeks = [janWeek, febWeek];
+			// Service schedule is not used by this congregation: zero items across loaded dates.
+			schedule.serviceAssignments = [];
+		})),
+		temporaryPrefix: 'clm-participant-schedule-all-dates-unpublished-'
+	});
+	try {
+		await harness.openSchedule();
+		click(nodeWithText(harness.scheduleContent, 'Show all dates'), 'Show all dates');
+		const sections = harness.scheduleContent.children.filter((node) => node.className.includes('clm-schedule-section'));
+		const byTitle = (needle) => sections.find((section) => section.children[0].textContent.includes(needle));
+		// Midweek already renders February's meeting card with "Names not published yet": no duplicate month card.
+		const midweek = byTitle('Thursday meeting');
+		assert.ok(midweek);
+		assert.equal(descendants(midweek).filter((node) => node.dataset?.clmNotPublished).length, 0);
+		assert.equal(descendants(midweek).filter((node) => node.textContent === 'Names not published yet').length, 1);
+		// Support team shows January card followed by February and March unpublished month cards.
+		const support = byTitle('Support team');
+		assert.ok(support);
+		const supportCards = support.children.slice(1);
+		assert.equal(supportCards.length, 3);
+		assert.equal(supportCards[1].dataset.clmNotPublished, 'support:2030-02');
+		assert.ok(descendants(supportCards[1]).some((node) => node.textContent === 'Not published yet'));
+		assert.ok(descendants(supportCards[1]).some((node) => node.textContent === 'The names for February 2030 will show here once they are published.'));
+		assert.equal(supportCards[2].dataset.clmNotPublished, 'support:2030-03');
+		assert.ok(descendants(supportCards[2]).some((node) => node.textContent === 'The names for March 2030 will show here once they are published.'));
+		// Public talks shows January talk followed by February unpublished month card.
+		const talks = byTitle('Public talk');
+		assert.ok(talks);
+		const talkCards = talks.children.slice(1);
+		assert.equal(talkCards.length, 2);
+		assert.equal(talkCards[1].dataset.clmNotPublished, 'publicTalks:2030-02');
+		assert.ok(descendants(talkCards[1]).some((node) => node.textContent === 'The public talks for February 2030 will show here once they are published.'));
+		// Unused Service schedule is omitted.
+		assert.equal(byTitle('Service schedule'), undefined);
+	} finally {
+		await harness.close();
+	}
+});
+
 test('a prayer nobody has is not assigned, a cancelled livestream says so, and the saved copy has both', async () => {
 	const { livestream } = livestreamContract.publisher;
 	const harness = await openScheduleHarness({
@@ -8421,6 +8484,29 @@ test('a prayer nobody has is not assigned, a cancelled livestream says so, and t
 		harness.refresh();
 		await waitFor(() => harness.toastText.textContent === 'Offline \u2014 showing the saved schedule.', 'the saved copy');
 		check();
+	} finally {
+		await harness.close();
+	}
+});
+
+test('in All dates mode, when all loaded months of an active schedule are unpublished, notices show instead of the empty state', async () => {
+	const harness = await openScheduleHarness({
+		schedule: () => jsonResponse(participantSchedule((schedule) => {
+			schedule.unpublishedMonths = { ...NOTHING_UNPUBLISHED, service: ['2030-01'] };
+			schedule.weeks = [];
+			schedule.publicTalks = [];
+			schedule.weekends = [];
+			schedule.serviceAssignments = [{ ...schedule.serviceAssignments[0], participantId: null, participantName: null }];
+		})),
+		temporaryPrefix: 'clm-participant-schedule-all-dates-all-unpublished-'
+	});
+	try {
+		await harness.openSchedule();
+		click(nodeWithText(harness.scheduleContent, 'Show all dates'), 'Show all dates');
+		const texts = scheduleTexts(harness);
+		assert.equal(texts.includes('No schedules have been added for these dates.'), false);
+		assert.ok(texts.includes('The names for January 2030 will show here once they are published.'));
+		assert.equal(texts.includes('Assigned to: Not published yet'), false, 'unnamed service rows are replaced by the month notice');
 	} finally {
 		await harness.close();
 	}

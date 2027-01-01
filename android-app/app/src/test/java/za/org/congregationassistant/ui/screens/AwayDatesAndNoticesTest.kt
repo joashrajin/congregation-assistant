@@ -10,7 +10,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import za.org.congregationassistant.data.AssignmentCategory
+import za.org.congregationassistant.data.AssignmentOccurrence
 import za.org.congregationassistant.data.AwayDates
+import za.org.congregationassistant.data.OwnFieldServiceMeeting
 import za.org.congregationassistant.data.OwnNotice
 import za.org.congregationassistant.data.ScheduleTerminology
 
@@ -163,5 +165,38 @@ class AwayDatesAndNoticesTest {
         assertEquals("more than 1 day’s notice", noticeLeadTime(2))
         assertEquals("more than 6 days’ notice", noticeLeadTime(7))
         assertEquals("notice before the day", noticeLeadTime(1))
+    }
+
+    @Test
+    fun `withdrawing a notice names the part and date in plain language`() {
+        val part = AssignmentOccurrence(
+            stableId = "midweek:w-1:p-1:student",
+            date = LocalDate.parse("2030-01-09"),
+            category = AssignmentCategory.MIDWEEK,
+            categoryLabel = "Midweek",
+            title = "Bible Reading",
+            roleLabel = "Student",
+        )
+        assertEquals(
+            "Tell the scheduler you can do Bible Reading on Wednesday 9 January after all?",
+            withdrawNoticeConfirmMessage(part),
+        )
+        val meeting = OwnFieldServiceMeeting(
+            key = "arr-sat|2030-01-19",
+            date = "2030-01-19",
+            cancelled = false,
+            groupName = "Group 2",
+            startTime = "08:30",
+            locationLabel = "Kingdom Hall",
+            conductorName = "Alan Elder",
+            zoomUrl = null,
+            locationNotes = null,
+            youConduct = true,
+            noticeTarget = "fsm:arr-sat:2030-01-19",
+        ).asNoticePart()!!
+        assertEquals(
+            "Tell the scheduler you can do Field service meeting — Group 2, 08:30 on Saturday 19 January after all?",
+            withdrawNoticeConfirmMessage(meeting),
+        )
     }
 }

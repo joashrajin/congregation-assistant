@@ -790,11 +790,12 @@ final class Field_Service {
 	 * @param int              $year            Calendar year.
 	 * @param array<int,mixed> $participant_ids Target publisher IDs.
 	 * @param bool             $mobile          Whether the caller is a signed-device request.
+	 * @param string|null      $own_id          Caller's own participant ID when known.
 	 * @return array{sent:int,skipped:int,rateLimited:int,results:list<array{participantId:string,status:string}>}
 	 * @throws Domain_Error When the month is not the due one, a target is unauthorized, or inputs are invalid.
 	 * @throws \RuntimeException When database reads fail.
 	 */
-	public static function remind( int $month, int $year, array $participant_ids, bool $mobile = false ): array {
+	public static function remind( int $month, int $year, array $participant_ids, bool $mobile = false, ?string $own_id = null ): array {
 		global $wpdb;
 		$month = Input::integer( $month, 1, 12, 'month' );
 		$year  = Input::integer( $year, 2000, 2200, 'year' );
@@ -878,6 +879,9 @@ final class Field_Service {
 		$connected      = self::connected_participants( $ordered_ids );
 		$today          = current_datetime()->format( 'Y-m-d' );
 		$leader         = self::$device_leader;
+		$self_id        = null !== $leader
+			? $leader['participantId']
+			: ( is_string( $own_id ) && '' !== $own_id ? $own_id : self::current_user_participant_id() );
 		$period_label   = sprintf( '%04d-%02d', $year, $month );
 		$touched_groups = array();
 		$skipped_status = array();
@@ -916,7 +920,7 @@ final class Field_Service {
 				$skipped_status[ $participant_id ] = 'inactive';
 				continue;
 			}
-			if ( null !== $leader && $participant_id === $leader['participantId'] ) {
+			if ( null !== $self_id && $participant_id === $self_id ) {
 				$skipped_status[ $participant_id ] = 'self';
 				continue;
 			}
@@ -1029,32 +1033,89 @@ final class Field_Service {
 	}
 
 	/**
-	 * Add `canRemind: true` to the rows a reminder can be sent for with remind();
-	 * the key is absent on every other row, never false. Clients offer Remind only
-	 * there, so a page never offers it for a month or by a plugin that refuses it,
-	 * nor for a publisher who has left, whose report stays on the list.
+	 * Resolve the signed-in WordPress user's active linked participant ID, or null.
+	 */
+	public static function current_user_participant_id(): ?string {
+		$user_id = get_current_user_id();
+		if ( $user_id <= 0 ) {
+			return null;
+		}
+		$link = User_Links::active_for_user( $user_id );
+		if ( ! is_array( $link ) ) {
+			return null;
+		}
+		$participant_id = $link['participantId'] ?? null;
+		return is_string( $participant_id ) && '' !== $participant_id ? $participant_id : null;
+	}
+
+	/**
+	 * Add server-authoritative `remindStatus` (`ready`, `reminded`, or `no_app`) and
+	 * `canRemind: true` (only when `ready`) to eligible unreported due-period rows.
+	 * Both keys are absent on every other row (reported, inactive, departed, self, or
+	 * non-due month), and `canRemind` is never false so older clients stop offering
+	 * Remind on offline and cooled-down rows without breaking JSON parsing.
 	 *
 	 * @param array<int,array<string,mixed>> $reports Rows of list().
 	 * @param int                            $month   Calendar month.
 	 * @param int                            $year    Calendar year.
-	 * @param string|null                    $own_id  The device's own publisher, who is never reminded.
+	 * @param string|null                    $own_id  The caller's own publisher, who is never reminded.
 	 * @return array<int,array<string,mixed>>
-	 * @throws \RuntimeException When it cannot be read who has left.
+	 * @throws \RuntimeException When departure, app connections, or cooldowns cannot be read.
 	 */
 	public static function mark_remindable( array $reports, int $month, int $year, ?string $own_id = null ): array {
 		if ( array() === $reports || ! self::is_reminder_period( $month, $year ) ) {
 			return $reports;
 		}
-		$departed = self::departed_participants();
+		$departed          = self::departed_participants();
+		$candidate_indices = array();
+		$candidate_ids     = array();
 		foreach ( $reports as $index => $report ) {
+			$participant_id = (string) ( $report['participantId'] ?? '' );
 			if (
-				null === ( $report['id'] ?? null )
+				'' !== $participant_id
+				&& null === ( $report['id'] ?? null )
 				&& true === ( $report['participantActive'] ?? null )
-				&& $own_id !== $report['participantId']
-				&& ! isset( $departed[ (string) $report['participantId'] ] )
+				&& $own_id !== $participant_id
+				&& ! isset( $departed[ $participant_id ] )
 			) {
-				$reports[ $index ]['canRemind'] = true;
+				$candidate_indices[ $index ] = $participant_id;
+				$candidate_ids[]             = $participant_id;
 			}
+		}
+		if ( array() === $candidate_indices ) {
+			return $reports;
+		}
+
+		$connected     = self::connected_participants( array_values( array_unique( $candidate_ids ) ) );
+		$period_label  = sprintf( '%04d-%02d', $year, $month );
+		$cooldown_keys = array();
+		foreach ( $candidate_indices as $participant_id ) {
+			if ( isset( $connected[ $participant_id ] ) ) {
+				$cooldown_keys[] = $participant_id . ':' . $period_label;
+			}
+		}
+		$cooldown_counts = array() === $cooldown_keys
+			? array()
+			: Abuse_Control_Store::active_counts(
+				'field_service_report_nudge',
+				array_values( array_unique( $cooldown_keys ) ),
+				1,
+				DAY_IN_SECONDS,
+				60
+			);
+
+		foreach ( $candidate_indices as $index => $participant_id ) {
+			if ( ! isset( $connected[ $participant_id ] ) ) {
+				$reports[ $index ]['remindStatus'] = 'no_app';
+				continue;
+			}
+			$cooldown_key = $participant_id . ':' . $period_label;
+			if ( ( $cooldown_counts[ $cooldown_key ] ?? 0 ) > 0 ) {
+				$reports[ $index ]['remindStatus'] = 'reminded';
+				continue;
+			}
+			$reports[ $index ]['remindStatus'] = 'ready';
+			$reports[ $index ]['canRemind']    = true;
 		}
 		return $reports;
 	}

@@ -902,18 +902,38 @@ describe("accessibleElementName and preserveFocusAcrossRedraw", () => {
 			redrawFn: () => T,
 			options?: { fallback?: HTMLElement | ((ctx: { container: Element; anchor: unknown }) => HTMLElement | null); preferFallback?: boolean },
 		) => T;
+		runWithBusyButtonFocus: <T>(
+			buttonEl: Element | null,
+			actionFn: () => T,
+			options?: {
+				container?: Element;
+				fallback?: HTMLElement | ((ctx: { container: Element | null; anchor: unknown }) => HTMLElement | null);
+				preferFallback?: boolean;
+				restoreIfBlurred?: boolean;
+			},
+		) => T;
 	} {
 		const sliceStart = adminScript.indexOf("\tconst tabbableSelector = [");
 		const sliceEnd = adminScript.indexOf("\t// A success or info message belongs to the action");
 		const factory = window.eval(`((mount) => {
 			${adminScript.slice(sliceStart, sliceEnd)}
-			return { accessibleElementName, preserveFocusAcrossRedraw };
+			return { accessibleElementName, preserveFocusAcrossRedraw, runWithBusyButtonFocus };
 		})`) as (el: HTMLElement) => {
 			accessibleElementName: (element: Element) => string;
 			preserveFocusAcrossRedraw: <T>(
 				container: Element,
 				redrawFn: () => T,
 				options?: { fallback?: HTMLElement | ((ctx: { container: Element; anchor: unknown }) => HTMLElement | null); preferFallback?: boolean },
+			) => T;
+			runWithBusyButtonFocus: <T>(
+				buttonEl: Element | null,
+				actionFn: () => T,
+				options?: {
+					container?: Element;
+					fallback?: HTMLElement | ((ctx: { container: Element | null; anchor: unknown }) => HTMLElement | null);
+					preferFallback?: boolean;
+					restoreIfBlurred?: boolean;
+				},
 			) => T;
 		};
 		return factory(mountEl);
@@ -994,6 +1014,108 @@ describe("accessibleElementName and preserveFocusAcrossRedraw", () => {
 			fallback: () => filePicker,
 		});
 		expect(document.activeElement).toBe(filePicker);
+	});
+
+	it("restores focus to a re-enabled button after async work in runWithBusyButtonFocus", async () => {
+		document.body.innerHTML = `
+			<div id="mount">
+				<button id="busy-btn" type="button">Download</button>
+			</div>
+		`;
+		const mountEl = document.querySelector("#mount") as HTMLElement;
+		const busyBtn = document.querySelector("#busy-btn") as HTMLButtonElement;
+		const { runWithBusyButtonFocus } = loadHelpers(mountEl);
+
+		busyBtn.focus();
+		expect(document.activeElement).toBe(busyBtn);
+
+		await runWithBusyButtonFocus(busyBtn, async () => {
+			busyBtn.disabled = true;
+			busyBtn.blur();
+			expect(document.activeElement).toBe(document.body);
+			await Promise.resolve();
+			busyBtn.disabled = false;
+		});
+
+		expect(document.activeElement).toBe(busyBtn);
+	});
+
+	it("moves focus to the supplied fallback when a busy button stays disabled or disconnects", async () => {
+		document.body.innerHTML = `
+			<div id="mount">
+				<button id="remind-btn" type="button">Remind</button>
+				<input id="next-control" type="checkbox">
+				<div id="list-host">
+					<article class="clm-card">
+						<h3>Accounts</h3>
+						<button id="edit-btn" type="button">Edit</button>
+						<button id="add-file-btn" type="button">Add file</button>
+					</article>
+				</div>
+			</div>
+		`;
+		const mountEl = document.querySelector("#mount") as HTMLElement;
+		const remindBtn = document.querySelector("#remind-btn") as HTMLButtonElement;
+		const nextControl = document.querySelector("#next-control") as HTMLInputElement;
+		const listHost = document.querySelector("#list-host") as HTMLElement;
+		const editBtn = document.querySelector("#edit-btn") as HTMLButtonElement;
+		const addFileBtn = document.querySelector("#add-file-btn") as HTMLButtonElement;
+		const { runWithBusyButtonFocus } = loadHelpers(mountEl);
+
+		remindBtn.focus();
+		await runWithBusyButtonFocus(remindBtn, async () => {
+			remindBtn.disabled = true;
+			remindBtn.blur();
+			await Promise.resolve();
+		}, {
+			fallback: () => nextControl,
+		});
+		expect(document.activeElement).toBe(nextControl);
+
+		// Native file picker drops focus to document.body before change fires, and redraw removes Add file.
+		nextControl.blur();
+		expect(document.activeElement).toBe(document.body);
+		await runWithBusyButtonFocus(addFileBtn, async () => {
+			addFileBtn.disabled = true;
+			await Promise.resolve();
+			addFileBtn.remove();
+		}, {
+			container: listHost,
+			restoreIfBlurred: true,
+		});
+		expect(document.activeElement).toBe(editBtn);
+	});
+
+	it("skips busy-button focus restoration when the user moves focus elsewhere during the request", async () => {
+		document.body.innerHTML = `
+			<div id="mount">
+				<button id="busy-btn" type="button">Download</button>
+				<button id="other-btn" type="button">Other</button>
+			</div>
+		`;
+		const mountEl = document.querySelector("#mount") as HTMLElement;
+		const busyBtn = document.querySelector("#busy-btn") as HTMLButtonElement;
+		const otherBtn = document.querySelector("#other-btn") as HTMLButtonElement;
+		const { runWithBusyButtonFocus } = loadHelpers(mountEl);
+
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+
+		busyBtn.focus();
+		const pending = runWithBusyButtonFocus(busyBtn, async () => {
+			busyBtn.disabled = true;
+			busyBtn.blur();
+			await gate;
+			busyBtn.disabled = false;
+		});
+
+		otherBtn.focus();
+		expect(document.activeElement).toBe(otherBtn);
+		release();
+		await pending;
+		expect(document.activeElement).toBe(otherBtn);
 	});
 });
 

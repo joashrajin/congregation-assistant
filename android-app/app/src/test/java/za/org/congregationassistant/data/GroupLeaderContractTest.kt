@@ -169,6 +169,7 @@ class GroupLeaderContractTest {
         assertEquals(listOf("r-thandi", null), month.reports.map { it.id })
         assertEquals(listOf(false, true), month.reports.map { it.canEdit })
         assertEquals(listOf(false, true), month.reports.map { it.canRemind })
+        assertEquals(listOf(null, "ready"), month.reports.map { it.remindStatus })
         assertEquals(listOf("Thandi Dlamini", "Sipho Zulu"), month.reports.map { it.displayName })
     }
 

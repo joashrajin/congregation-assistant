@@ -1371,7 +1371,7 @@ async function renderFieldService(container, ctx, h) {
   // reports are due (last month, in the site's time zone) and shows the month the answer
   // is for. Until then Previous and Next step from this device's own idea of that month
   // (the shell re-enables every button after a render, so they cannot wait disabled).
-  const state = { year: 0, month: 0, groupId: 0, statusFilter: 'all' };
+  const state = { year: 0, month: 0, groupId: 0, statusFilter: 'all', searchQuery: '' };
   // Whom he reminded, and when: WordPress sends one reminder in 24 hours, and this page can stay open for days.
   const remindedAt = new Map();
   // The Overview's "Reports missing" opens the list on those, until the first list is shown.
@@ -1421,13 +1421,105 @@ async function renderFieldService(container, ctx, h) {
   shell.body.appendChild(share.node);
 
   const filtersBar = document.createElement('div');
-  filtersBar.className = 'clm-ops-toolbar';
+  filtersBar.className = 'clm-ops-toolbar clm-fs-filters-bar';
   filtersBar.hidden = true;
+  let searchInput = null;
+  let clearSearchBtn = null;
+  if (!leader) {
+    const searchBox = document.createElement('div');
+    searchBox.className = 'clm-fs-search-box';
+    const searchIcon = document.createElement('span');
+    searchIcon.className = 'clm-fs-search-icon';
+    searchIcon.setAttribute('aria-hidden', 'true');
+    if (typeof document.createElementNS === 'function') {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', '18');
+      svg.setAttribute('height', '18');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '2');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('focusable', 'false');
+      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      circle.setAttribute('cx', '11');
+      circle.setAttribute('cy', '11');
+      circle.setAttribute('r', '8');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'm21 21-4.3-4.3');
+      svg.appendChild(circle);
+      svg.appendChild(path);
+      searchIcon.appendChild(svg);
+    } else {
+      searchIcon.textContent = '🔍';
+    }
+    searchInput = document.createElement('input');
+    searchInput.type = 'search';
+    searchInput.className = 'clm-fs-search-input';
+    searchInput.placeholder = 'Search publishers';
+    searchInput.setAttribute('aria-label', 'Search publishers');
+    searchInput.autocomplete = 'off';
+    searchInput.dataset.clmFsFilter = 'search';
+    clearSearchBtn = document.createElement('button');
+    clearSearchBtn.type = 'button';
+    clearSearchBtn.className = 'clm-fs-search-clear';
+    clearSearchBtn.setAttribute('aria-label', 'Clear search');
+    clearSearchBtn.dataset.clmFsClearSearch = '1';
+    clearSearchBtn.hidden = true;
+    const clearIcon = document.createElement('span');
+    clearIcon.setAttribute('aria-hidden', 'true');
+    clearIcon.textContent = '×';
+    clearSearchBtn.appendChild(clearIcon);
+    searchBox.appendChild(searchIcon);
+    searchBox.appendChild(searchInput);
+    searchBox.appendChild(clearSearchBtn);
+    filtersBar.appendChild(searchBox);
+  }
+  const dynamicFilters = document.createElement('div');
+  dynamicFilters.className = 'clm-fs-dynamic-filters';
+  filtersBar.appendChild(dynamicFilters);
   shell.body.appendChild(filtersBar);
+
+  const countLine = h.status('p', 'clm-ops-message clm-fs-count', '');
+  countLine.hidden = true;
+  shell.body.appendChild(countLine);
+  const countAnnouncer = createStatusAnnouncer(countLine, STATUS_DEBOUNCE_MS);
 
   const summaryWrap = document.createElement('div');
   summaryWrap.hidden = true;
   shell.body.appendChild(summaryWrap);
+
+  const refreshNotice = document.createElement('div');
+  refreshNotice.className = 'clm-ops-refresh-notice';
+  refreshNotice.hidden = true;
+  refreshNotice.setAttribute('role', 'status');
+  refreshNotice.setAttribute('aria-live', 'polite');
+  const refreshNoticeText = h.text('p', 'clm-ops-refresh-notice-text', '');
+  const refreshNoticeBtn = document.createElement('button');
+  refreshNoticeBtn.type = 'button';
+  refreshNoticeBtn.className = 'clm-ops-refresh-notice-action';
+  refreshNoticeBtn.textContent = 'Refresh list';
+  refreshNotice.appendChild(refreshNoticeText);
+  refreshNotice.appendChild(refreshNoticeBtn);
+  shell.body.appendChild(refreshNotice);
+
+  function showRefreshNotice(message) {
+    refreshNoticeText.textContent = message;
+    refreshNotice.hidden = false;
+  }
+
+  function clearRefreshNotice() {
+    refreshNotice.hidden = true;
+    refreshNoticeText.textContent = '';
+  }
+
+  refreshNoticeBtn.addEventListener('click', function () {
+    guardNavigation(function () {
+      load();
+    }, true);
+  });
 
   const list = document.createElement('div');
   list.className = 'clm-ops-list';
@@ -1570,20 +1662,65 @@ async function renderFieldService(container, ctx, h) {
     });
   }
 
+  function syncClearSearchButton() {
+    if (!clearSearchBtn || !searchInput) return;
+    clearSearchBtn.hidden = searchInput.value === '';
+  }
+
+  function clearSearch(focusInput) {
+    captureAdminEdits();
+    state.searchQuery = '';
+    if (searchInput) searchInput.value = '';
+    syncClearSearchButton();
+    drawFiltered(true, { skipFiltersRebuild: true });
+    if (focusInput && searchInput && typeof searchInput.focus === 'function') {
+      searchInput.focus({ preventScroll: true });
+    }
+  }
+
+  function resetAllFilters(focusInput) {
+    captureAdminEdits();
+    state.searchQuery = '';
+    state.groupId = 0;
+    state.statusFilter = 'all';
+    if (searchInput) searchInput.value = '';
+    syncClearSearchButton();
+    drawFiltered(true);
+    if (focusInput && searchInput && typeof searchInput.focus === 'function') {
+      searchInput.focus({ preventScroll: true });
+    }
+  }
+
+  if (searchInput) {
+    searchInput.addEventListener('input', function () {
+      captureAdminEdits();
+      state.searchQuery = searchInput.value;
+      syncClearSearchButton();
+      drawFiltered(true, { debounceCount: true, skipFiltersRebuild: true });
+    });
+  }
+  if (clearSearchBtn) {
+    clearSearchBtn.addEventListener('click', function () {
+      clearSearch(true);
+    });
+  }
+
   function renderAdminFiltersAndSummary() {
     const active = typeof document !== 'undefined' ? document.activeElement : null;
     let focusedFilter = null;
-    if (active && typeof filtersBar.contains === 'function' && filtersBar.contains(active)) {
+    if (active && typeof dynamicFilters.contains === 'function' && dynamicFilters.contains(active)) {
       if (active.dataset && active.dataset.clmFsFilter === 'group') {
         focusedFilter = { kind: 'group' };
       } else if (active.dataset && active.dataset.clmFsStatus) {
         focusedFilter = { kind: 'status', id: active.dataset.clmFsStatus };
       }
     }
-    filtersBar.replaceChildren();
+    dynamicFilters.replaceChildren();
     summaryWrap.replaceChildren();
     if (leader || !loadedData) {
       filtersBar.hidden = true;
+      countLine.hidden = true;
+      countAnnouncer.cancel();
       summaryWrap.hidden = true;
       return;
     }
@@ -1591,6 +1728,8 @@ async function renderFieldService(container, ctx, h) {
     const allReports = Array.isArray(loadedData.reports) ? loadedData.reports.map(normalizeReport) : [];
     if (allReports.length === 0) {
       filtersBar.hidden = true;
+      countLine.hidden = true;
+      countAnnouncer.cancel();
       summaryWrap.hidden = true;
       return;
     }
@@ -1621,7 +1760,7 @@ async function renderFieldService(container, ctx, h) {
         state.groupId = Number(groupSelect.value) || 0;
         drawFiltered(true);
       });
-      filtersBar.appendChild(groupSelect);
+      dynamicFilters.appendChild(groupSelect);
     }
 
     const missingCount = inGroup.filter(function (r) { return r.id === null && r.participantActive; }).length;
@@ -1648,16 +1787,20 @@ async function renderFieldService(container, ctx, h) {
       });
       statusBar.appendChild(btn);
     });
-    filtersBar.appendChild(statusBar);
+    dynamicFilters.appendChild(statusBar);
+    if (searchInput && searchInput.value !== state.searchQuery) {
+      searchInput.value = state.searchQuery;
+    }
+    syncClearSearchButton();
     filtersBar.hidden = false;
     if (focusedFilter) {
       let target = null;
       if (focusedFilter.kind === 'group') {
-        target = filtersBar.querySelector('[data-clm-fs-filter="group"]')
-          || filtersBar.querySelector('button');
+        target = dynamicFilters.querySelector('[data-clm-fs-filter="group"]')
+          || dynamicFilters.querySelector('button');
       } else if (focusedFilter.kind === 'status') {
-        target = filtersBar.querySelector('[data-clm-fs-status="' + focusedFilter.id + '"]')
-          || filtersBar.querySelector('button');
+        target = dynamicFilters.querySelector('[data-clm-fs-status="' + focusedFilter.id + '"]')
+          || dynamicFilters.querySelector('button');
       }
       if (target && typeof target.focus === 'function') {
         target.focus({ preventScroll: true });
@@ -1720,19 +1863,38 @@ async function renderFieldService(container, ctx, h) {
     summaryWrap.hidden = false;
   }
 
-  function drawFiltered(preserveHiddenCarried) {
+  function drawFiltered(preserveHiddenCarried, options) {
     if (!loadedData) return;
-    renderAdminFiltersAndSummary();
+    const opts = options || {};
+    if (!opts.skipFiltersRebuild) {
+      renderAdminFiltersAndSummary();
+    }
     const period = periodKey(state);
     const rawReports = Array.isArray(loadedData.reports) ? loadedData.reports : [];
+    const query = !leader ? String(state.searchQuery || '').trim().toLowerCase() : '';
+    const inGroup = leader
+      ? rawReports
+      : (state.groupId > 0
+        ? rawReports.filter(function (raw) { return Number(raw.groupId) === state.groupId; })
+        : rawReports);
     const filtered = leader
       ? rawReports
-      : rawReports.filter(function (raw) {
-        if (state.groupId > 0 && Number(raw.groupId) !== state.groupId) return false;
-        if (state.statusFilter === 'missing') return (raw.id === null || raw.id === undefined) && raw.participantActive !== false;
-        if (state.statusFilter === 'reported') return raw.id !== null && raw.id !== undefined;
+      : inGroup.filter(function (raw) {
+        if (state.statusFilter === 'missing' && !((raw.id === null || raw.id === undefined) && raw.participantActive !== false)) return false;
+        if (state.statusFilter === 'reported' && !(raw.id !== null && raw.id !== undefined)) return false;
+        if (query && normalizeReport(raw).displayName.toLowerCase().indexOf(query) === -1) return false;
         return true;
       });
+    if (!leader && rawReports.length > 0) {
+      const total = inGroup.length;
+      const countText = 'Showing ' + filtered.length + ' of ' + total + ' ' + (total === 1 ? 'publisher' : 'publishers');
+      countLine.hidden = false;
+      if (opts.debounceCount) countAnnouncer.schedule(countText);
+      else countAnnouncer.write(countText);
+    } else {
+      countLine.hidden = true;
+      countAnnouncer.cancel();
+    }
     const groups = Array.isArray(loadedData.groups) ? loadedData.groups : [];
     const showGroupBadges = !leader && groups.length > 1 && state.groupId === 0;
     const painted = paintReports(
@@ -1766,6 +1928,33 @@ async function renderFieldService(container, ctx, h) {
             });
         },
         onReportChanged: loadChangedReports,
+        hasDirty: function () {
+          return countDirty(false) > 0;
+        },
+        onStatusUpdate: function (participantId, nextStatus) {
+          if (!loadedData || !Array.isArray(loadedData.reports)) return;
+          loadedData.reports.forEach(function (raw) {
+            if (raw && String(raw.participantId) === String(participantId)) {
+              if (nextStatus) raw.remindStatus = nextStatus;
+              else delete raw.remindStatus;
+              if (nextStatus === 'ready') raw.canRemind = true;
+              else delete raw.canRemind;
+            }
+          });
+        },
+        onAlreadyReported: function (targetReport) {
+          if (countDirty(false) === 0 && !saving) {
+            load();
+          } else {
+            showRefreshNotice(targetReport.displayName + "'s report is already in. Your unsaved edits on other rows are kept.");
+          }
+        },
+        onClearSearch: function () {
+          clearSearch(true);
+        },
+        onResetFilters: function () {
+          resetAllFilters(true);
+        },
       }
     );
     shown = {
@@ -1792,17 +1981,21 @@ async function renderFieldService(container, ctx, h) {
       loadedData: loadedData,
       shown: shown,
       filtersHidden: filtersBar.hidden,
+      countHidden: countLine.hidden,
       summaryHidden: summaryWrap.hidden,
       listNodes: Array.prototype.slice.call(list.childNodes),
       activeSave: activeSave,
     } : null;
     const current = ++loads;
+    clearRefreshNotice();
     if (typed) rememberTyped(typed, shown);
     shown = { editors: [], period: '' };
     activeSave = null;
     loadedData = null;
     syncDirtyState();
     filtersBar.hidden = true;
+    countLine.hidden = true;
+    countAnnouncer.cancel();
     summaryWrap.hidden = true;
     shell.clearError();
     if (typeof document !== 'undefined' && list.contains(document.activeElement)) {
@@ -1830,6 +2023,7 @@ async function renderFieldService(container, ctx, h) {
         loadedData = previous.loadedData;
         shown = previous.shown;
         filtersBar.hidden = previous.filtersHidden;
+        countLine.hidden = previous.countHidden;
         summaryWrap.hidden = previous.summaryHidden;
         list.replaceChildren.apply(list, previous.listNodes);
         shell.clearError();
@@ -1949,6 +2143,9 @@ async function renderFieldService(container, ctx, h) {
       state.month = estimate.month;
     }
     stepPeriod(state, delta);
+    state.searchQuery = '';
+    if (searchInput) searchInput.value = '';
+    syncClearSearchButton();
     // Another month forgets what was typed, as Android does: what a failed reload carried too.
     if (carried) carried.clear();
     load();
@@ -2089,6 +2286,49 @@ function resolveDeliverPdf(ctx) {
   return deliverPdf;
 }
 
+async function fallbackRunWithBusyButtonFocus(button, task) {
+  if (!button || button.disabled) return undefined;
+  const doc = button.ownerDocument || (typeof document !== 'undefined' ? document : null);
+  const hadFocus = Boolean(doc && doc.activeElement === button);
+  button.disabled = true;
+  try {
+    return await task();
+  } finally {
+    button.disabled = false;
+    if (hadFocus) {
+      const active = doc ? doc.activeElement : null;
+      const focusLost = !active
+        || active === doc.body
+        || active === doc.documentElement
+        || ('isConnected' in active && !active.isConnected);
+      const connected = !('isConnected' in button) || Boolean(button.isConnected);
+      let available = !button.disabled && !button.hidden
+        && !(typeof button.closest === 'function' && button.closest('[hidden],[inert],[aria-hidden="true"]'));
+      if (available) {
+        const view = doc && doc.defaultView ? doc.defaultView : (typeof window !== 'undefined' ? window : null);
+        if (view && typeof view.getComputedStyle === 'function') {
+          let current = button;
+          while (current) {
+            try {
+              const style = view.getComputedStyle(current);
+              if (style && (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse')) {
+                available = false;
+                break;
+              }
+            } catch {
+              break;
+            }
+            current = current.parentElement || null;
+          }
+        }
+      }
+      if (focusLost && connected && available && typeof button.focus === 'function') {
+        try { button.focus({ preventScroll: true }); } catch { button.focus(); }
+      }
+    }
+  }
+}
+
 function fallbackPdfShareController(options) {
   const opts = options || {};
   const defaultLabel = opts.defaultLabel !== undefined ? opts.defaultLabel : 'Share PDF';
@@ -2102,6 +2342,9 @@ function fallbackPdfShareController(options) {
     ? opts.downloadedText
     : 'The PDF was downloaded. Open it from your Files or Downloads.';
   const deliver = typeof opts.deliver === 'function' ? opts.deliver : deliverPdf;
+  const runBusy = typeof opts.runWithBusyButtonFocus === 'function'
+    ? opts.runWithBusyButtonFocus
+    : fallbackRunWithBusyButtonFocus;
   const env = opts.env !== undefined ? opts.env : null;
   const resetOnSettle = Boolean(opts.resetOnSettle);
   let pending = null;
@@ -2123,6 +2366,7 @@ function fallbackPdfShareController(options) {
     const statusEl = co.status !== undefined ? co.status : (opts.status || null);
     const canShare = co.canShare || opts.canShare;
     if (typeof canShare === 'function' && canShare() === false) return null;
+    if (btn && btn.disabled) return null;
     const fetchPdf = co.fetchPdf || opts.fetchPdf;
     const resolveFilename = co.resolveFilename || opts.resolveFilename;
     const isCurrent = co.isCurrent || opts.isCurrent;
@@ -2132,73 +2376,73 @@ function fallbackPdfShareController(options) {
     const isStillCurrent = function () {
       return internalGen === generation && (typeof isCurrent !== 'function' || Boolean(isCurrent()));
     };
-    if (btn) btn.disabled = true;
-    try {
-      let file = pending;
-      let outcome;
-      if (file) {
-        outcome = await deliver(file, env, false);
-      } else {
-        if (statusEl) statusEl.textContent = co.preparingText !== undefined ? co.preparingText : preparingText;
-        const result = await fetchPdf();
-        if (result && result.bytes) {
-          try {
+    const runShare = async function () {
+      try {
+        let file = pending;
+        let outcome;
+        if (file) {
+          outcome = await deliver(file, env, false);
+        } else {
+          if (statusEl) statusEl.textContent = co.preparingText !== undefined ? co.preparingText : preparingText;
+          const result = await fetchPdf();
+          if (result && result.bytes) {
+            try {
+              if (!isStillCurrent()) {
+                if (typeof onStale === 'function') onStale({ button: btn, status: statusEl });
+                return 'stale';
+              }
+              const name = typeof resolveFilename === 'function' ? resolveFilename(result) : result.filename;
+              file = new File([result.bytes], name, { type: 'application/pdf' });
+            } finally {
+              if (typeof result.bytes.fill === 'function') result.bytes.fill(0);
+            }
+          } else {
             if (!isStillCurrent()) {
               if (typeof onStale === 'function') onStale({ button: btn, status: statusEl });
               return 'stale';
             }
-            const name = typeof resolveFilename === 'function' ? resolveFilename(result) : result.filename;
-            file = new File([result.bytes], name, { type: 'application/pdf' });
-          } finally {
-            if (typeof result.bytes.fill === 'function') result.bytes.fill(0);
+            file = result;
           }
-        } else {
-          if (!isStillCurrent()) {
-            if (typeof onStale === 'function') onStale({ button: btn, status: statusEl });
-            return 'stale';
-          }
-          file = result;
+          outcome = await deliver(file, env, true);
         }
-        outcome = await deliver(file, env, true);
-      }
-      if (!isStillCurrent()) {
-        if (typeof onStale === 'function') onStale({ button: btn, status: statusEl });
-        return 'stale';
-      }
-      if (outcome === 'needs-tap') {
-        pending = file;
-        if (btn) btn.textContent = 'Tap to share ' + file.name;
-        if (statusEl) statusEl.textContent = needsTapText;
-        return 'needs-tap';
-      }
-      if (resetOnSettle) generation += 1;
-      pending = null;
-      if (btn) btn.textContent = defaultLabel;
-      if (statusEl) {
-        statusEl.textContent = outcome === 'downloaded'
-          ? downloadedText
-          : (outcome === 'cancelled' ? cancelledText : sharedText);
-      }
-      return outcome;
-    } catch (err) {
-      const stale = !isStillCurrent();
-      if (!stale) {
+        if (!isStillCurrent()) {
+          if (typeof onStale === 'function') onStale({ button: btn, status: statusEl });
+          return 'stale';
+        }
+        if (outcome === 'needs-tap') {
+          pending = file;
+          if (btn) btn.textContent = 'Tap to share ' + file.name;
+          if (statusEl) statusEl.textContent = needsTapText;
+          return 'needs-tap';
+        }
+        if (resetOnSettle) generation += 1;
         pending = null;
         if (btn) btn.textContent = defaultLabel;
-        if (statusEl) statusEl.textContent = '';
+        if (statusEl) {
+          statusEl.textContent = outcome === 'downloaded'
+            ? downloadedText
+            : (outcome === 'cancelled' ? cancelledText : sharedText);
+        }
+        return outcome;
+      } catch (err) {
+        const stale = !isStillCurrent();
+        if (!stale) {
+          pending = null;
+          if (btn) btn.textContent = defaultLabel;
+          if (statusEl) statusEl.textContent = '';
+        }
+        if (typeof onError === 'function') {
+          await onError(err, {
+            stale: stale,
+            reset: function (ro) { reset(Object.assign({ button: btn, status: statusEl }, ro || {})); },
+            button: btn,
+            status: statusEl,
+          });
+        }
+        return 'error';
       }
-      if (typeof onError === 'function') {
-        await onError(err, {
-          stale: stale,
-          reset: function (ro) { reset(Object.assign({ button: btn, status: statusEl }, ro || {})); },
-          button: btn,
-          status: statusEl,
-        });
-      }
-      return 'error';
-    } finally {
-      if (btn) btn.disabled = false;
-    }
+    };
+    return btn ? runBusy(btn, runShare) : runShare();
   }
 
   return {
@@ -2214,6 +2458,9 @@ function resolvePdfShareController(ctx, options) {
   const merged = Object.assign({}, options || {}, { deliver: resolveDeliverPdf(ctx) });
   if (ctx && ctx.helpers && typeof ctx.helpers.createPdfShareController === 'function') {
     return ctx.helpers.createPdfShareController(merged);
+  }
+  if (ctx && ctx.helpers && typeof ctx.helpers.runWithBusyButtonFocus === 'function' && typeof merged.runWithBusyButtonFocus !== 'function') {
+    merged.runWithBusyButtonFocus = ctx.helpers.runWithBusyButtonFocus;
   }
   return fallbackPdfShareController(merged);
 }
@@ -2527,10 +2774,14 @@ function normalizeReport(raw) {
     // overseer's connection only a row with no saved report is; anything but false (an older
     // plugin, or the administrator path, where it is always true) reads as true.
     canEdit: raw.canEdit !== false,
-    // Whether POST /field-service/remind may remind this publisher (since plugin 0.1.333).
+    // Whether POST /field-service/remind may remind this publisher (since plugin 0.1.333),
+    // and server-authoritative status (since plugin 0.1.344): 'ready', 'reminded', 'no_app', or null.
     canRemind: raw.canRemind === true,
     // The saved report's version, null for none; undefined when WordPress did not say.
     updatedAt: raw.updatedAt === undefined || raw.updatedAt === null ? raw.updatedAt : String(raw.updatedAt),
+    remindStatus: raw.remindStatus === 'ready' || raw.remindStatus === 'reminded' || raw.remindStatus === 'no_app'
+      ? raw.remindStatus
+      : (raw.canRemind === true ? 'ready' : null),
     submittedBy: typeof raw.submittedBy === 'string' && raw.submittedBy.trim() !== '' ? raw.submittedBy.trim() : null,
   };
 }
@@ -2638,15 +2889,52 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
     return Number(b.participantActive) - Number(a.participantActive);
   });
   if (reports.length === 0) {
-    list.appendChild(h.text(
-      'p',
-      'clm-ops-message',
-      !leader && state.statusFilter === 'missing'
-        ? 'No missing active-publisher reports for ' + periodText(state.year, state.month) + '.'
-        : !leader && state.statusFilter === 'reported'
-          ? 'No submitted reports match this filter for ' + periodText(state.year, state.month) + '.'
-          : 'No publishers were found in your groups for ' + periodText(state.year, state.month) + '.'
-    ));
+    const trimmedQuery = !leader ? String(state.searchQuery || '').trim() : '';
+    const hasOtherFilters = !leader && (state.statusFilter !== 'all' || state.groupId > 0);
+    if (trimmedQuery !== '') {
+      list.appendChild(h.text(
+        'p',
+        'clm-ops-message',
+        hasOtherFilters
+          ? 'No publishers match "' + trimmedQuery + '" with the active filters.'
+          : 'No publishers match "' + trimmedQuery + '".'
+      ));
+      const actions = document.createElement('div');
+      actions.className = 'clm-fs-empty-actions';
+      if (hooks && typeof hooks.onClearSearch === 'function') {
+        const clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.textContent = 'Clear search';
+        clearBtn.dataset.clmFsEmptyClear = '1';
+        clearBtn.addEventListener('click', function () {
+          hooks.onClearSearch();
+        });
+        actions.appendChild(clearBtn);
+      }
+      if (hasOtherFilters && hooks && typeof hooks.onResetFilters === 'function') {
+        const resetBtn = document.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.textContent = 'Reset filters';
+        resetBtn.dataset.clmFsEmptyReset = '1';
+        resetBtn.addEventListener('click', function () {
+          hooks.onResetFilters();
+        });
+        actions.appendChild(resetBtn);
+      }
+      if (actions.childNodes.length > 0) {
+        list.appendChild(actions);
+      }
+    } else {
+      list.appendChild(h.text(
+        'p',
+        'clm-ops-message',
+        !leader && state.statusFilter === 'missing'
+          ? 'No missing active-publisher reports for ' + periodText(state.year, state.month) + '.'
+          : !leader && state.statusFilter === 'reported'
+            ? 'No submitted reports match this filter for ' + periodText(state.year, state.month) + '.'
+            : 'No publishers were found in your groups for ' + periodText(state.year, state.month) + '.'
+      ));
+    }
     // No one left to put typed reports back on: forget this month's.
     if (typed) restoreTyped(typed, period, []);
     // A filter showing nobody must still be able to save what was typed on hidden cards.
@@ -2656,12 +2944,23 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
   const groups = Array.isArray(data && data.groups) ? data.groups : [];
   const showGroupBadges = Boolean(data && data.showGroupBadges);
   const remindedAt = hooks && hooks.remindedAt instanceof Map ? hooks.remindedAt : new Map();
+  const onStatusUpdate = hooks && typeof hooks.onStatusUpdate === 'function' ? hooks.onStatusUpdate : function () {};
+  const onAlreadyReported = hooks && typeof hooks.onAlreadyReported === 'function' ? hooks.onAlreadyReported : function () {};
   editors = reports.map(function (report) {
     const badgeLabel = showGroupBadges ? groupLabel(groups, report.groupId) : '';
     const remindKey = String(state.year) + '-' + String(state.month) + ':' + report.participantId;
+    let initialRemindStatus = null;
+    if (canWrite && report.canEdit && report.remindStatus) {
+      if (report.remindStatus === 'no_app') {
+        initialRemindStatus = 'no_app';
+      } else if (report.remindStatus === 'reminded' || remindedToday(remindedAt.get(remindKey), Date.now())) {
+        initialRemindStatus = 'reminded';
+      } else if (report.remindStatus === 'ready') {
+        initialRemindStatus = 'ready';
+      }
+    }
     return renderReportCard(h, report, canWrite && report.canEdit, leader, badgeLabel, onDirtyChange, {
-      canRemind: canWrite && report.canEdit && report.canRemind,
-      reminded: remindedToday(remindedAt.get(remindKey), Date.now()),
+      remindStatus: initialRemindStatus,
       onRemind: async function (targetReport) {
         if (!fieldServiceAllowed(ctx, SCOPE_FIELD_SERVICE_WRITE, 'canWrite')) {
           shell.showError(new Error('This device is no longer allowed to send field-service reminders.'));
@@ -2679,17 +2978,32 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
           const rateLimited = Number(result && result.rateLimited) || 0;
           if (sent > 0) {
             remindedAt.set(remindKey, Date.now());
+            onStatusUpdate(targetReport.participantId, 'reminded');
             h.showMessage('Reminder sent to ' + targetReport.displayName + '.', 'success');
-            return { ok: true, reminded: true };
+            return { ok: true, status: 'reminded' };
           }
           if (rateLimited > 0) {
             remindedAt.set(remindKey, Date.now());
+            onStatusUpdate(targetReport.participantId, 'reminded');
             h.showMessage(targetReport.displayName + ' was already reminded in the last 24 hours.', 'info');
-            return { ok: true, reminded: true };
+            return { ok: true, status: 'reminded' };
           }
-          // The month is not loaded again: that would drop what was typed on the other cards.
+          const results = result && Array.isArray(result.results) ? result.results : [];
+          const status = results.length > 0 && results[0] ? results[0].status : '';
           h.showMessage(reportNotRemindedMessage(result, targetReport.displayName), 'info');
-          return { ok: true, reminded: false };
+          if (status === 'already_reported') {
+            onAlreadyReported(targetReport);
+            return { ok: true, status: 'already_reported' };
+          }
+          if (status === 'no_app') {
+            onStatusUpdate(targetReport.participantId, 'no_app');
+            return { ok: true, status: 'no_app' };
+          }
+          if (status === 'self') {
+            onStatusUpdate(targetReport.participantId, null);
+            return { ok: true, status: 'self' };
+          }
+          return { ok: true, status: 'other' };
         } catch (err) {
           shell.showError(err);
           return { ok: false };
@@ -2895,17 +3209,49 @@ function renderReportCard(h, report, enabled, leader, groupBadgeLabel, onDirtyCh
   head.className = 'clm-ops-card-head';
   head.appendChild(h.text('h3', 'clm-ops-card-title', report.displayName));
   const unsavedBadge = createUnsavedBadge();
-  if (remindOptions && remindOptions.canRemind) {
+  const remindStatus = remindOptions ? remindOptions.remindStatus : null;
+  if (remindStatus) {
     const createRemindedPill = function () {
       const pill = document.createElement('span');
       pill.className = 'clm-ops-reminded-pill';
       pill.setAttribute('data-clm-reminded', report.participantId);
+      pill.setAttribute('data-clm-remind-status', 'reminded');
       pill.textContent = 'Reminded';
       return pill;
     };
-    if (remindOptions.reminded) {
+    const createNoAppLabel = function () {
+      const label = document.createElement('span');
+      label.className = 'clm-ops-remind-no-app';
+      label.setAttribute('data-clm-remind-status', 'no_app');
+      label.setAttribute('data-clm-remind-participant', report.participantId);
+      label.textContent = 'No app';
+      return label;
+    };
+    const createReportReceivedPill = function () {
+      const pill = document.createElement('span');
+      pill.className = 'clm-ops-remind-received-pill';
+      pill.setAttribute('data-clm-remind-status', 'already_reported');
+      pill.setAttribute('data-clm-remind-participant', report.participantId);
+      pill.textContent = 'Report received';
+      return pill;
+    };
+    const replaceButton = function (btn, replacement) {
+      const focused = document.activeElement === btn || document.activeElement === document.body;
+      if (replacement) {
+        btn.replaceWith(replacement);
+        if (focused) {
+          replacement.tabIndex = -1;
+          replacement.focus({ preventScroll: true });
+        }
+      } else {
+        btn.remove();
+      }
+    };
+    if (remindStatus === 'reminded') {
       head.appendChild(createRemindedPill());
-    } else {
+    } else if (remindStatus === 'no_app') {
+      head.appendChild(createNoAppLabel());
+    } else if (remindStatus === 'ready') {
       const remindBtn = document.createElement('button');
       remindBtn.type = 'button';
       remindBtn.className = 'clm-ops-remind-btn';
@@ -2917,15 +3263,14 @@ function renderReportCard(h, report, enabled, leader, groupBadgeLabel, onDirtyCh
         remindBtn.disabled = true;
         remindBtn.textContent = 'Sending…';
         const outcome = await remindOptions.onRemind(report);
-        if (outcome && outcome.reminded) {
-          const pill = createRemindedPill();
-          // The button that had the focus goes: the reader stays at this card.
-          const focused = document.activeElement === remindBtn || document.activeElement === document.body;
-          remindBtn.replaceWith(pill);
-          if (focused) {
-            pill.tabIndex = -1;
-            pill.focus({ preventScroll: true });
-          }
+        if (outcome && outcome.status === 'reminded') {
+          replaceButton(remindBtn, createRemindedPill());
+        } else if (outcome && outcome.status === 'no_app') {
+          replaceButton(remindBtn, createNoAppLabel());
+        } else if (outcome && outcome.status === 'already_reported') {
+          replaceButton(remindBtn, createReportReceivedPill());
+        } else if (outcome && outcome.status === 'self') {
+          replaceButton(remindBtn, null);
         } else {
           remindBtn.disabled = false;
           remindBtn.textContent = 'Remind';
@@ -8718,6 +9063,7 @@ function openOpsModalShell(h, titleText, options) {
     errBox.hidden = !msg;
   }
   let saving = false;
+  let focusedButton = null;
   const savingValue = typeof opts.savingValue === 'string' ? opts.savingValue : '';
   const lockedWhileSaving = [];
   /**
@@ -8726,7 +9072,23 @@ function openOpsModalShell(h, titleText, options) {
    * Escape and a tap outside it wait: a refusal is then said inside the dialog.
    */
   function setSaving(busy) {
+    const starts = busy === true && !saving;
     saving = busy === true;
+    if (starts) {
+      // A button that is switched off loses the focus, and a refused save would leave it on the page behind.
+      // Never a field: on a phone that would open the keyboard over the message.
+      const active = document.activeElement;
+      focusedButton = active && active.tagName === 'BUTTON' && dialog.contains(active) ? active : null;
+    } else if (!saving && focusedButton) {
+      const button = focusedButton;
+      focusedButton = null;
+      // Once the caller has switched its own buttons on again.
+      Promise.resolve().then(function () {
+        const active = document.activeElement;
+        const lost = !active || active === document.body || active === button;
+        if (lost && !saving && button.isConnected && !button.disabled) button.focus({ preventScroll: true });
+      });
+    }
     if (saving) overlay.setAttribute('data-clm-saving', savingValue);
     else overlay.removeAttribute('data-clm-saving');
     lockedWhileSaving.forEach(function (control) {
@@ -10165,8 +10527,14 @@ function paintTalks(list, raw, canSwap, canHospitality, ctx, h, shell, reload, g
     return 0;
   });
   // A visit weekend is told of first: the circuit overseer gives the talk, whether or not one is planned.
-  const visits = upcomingWeekends(raw, today).filter(function (weekend) { return weekend.visit; });
+  const weekends = upcomingWeekends(raw, today);
+  const visits = weekends.filter(function (weekend) { return weekend.visit; });
   const publication = talkPublication(ctx, raw);
+  const conductorOptions = {
+    canSwap: canSwap,
+    today: today,
+    onChooseConductor: ctx && typeof ctx.chooseConductor === 'function' ? ctx.chooseConductor : null,
+  };
   visits.forEach(function (weekend) {
     list.appendChild(renderVisitWeekendCard(h, weekend, talks, canSwap, publication, function () {
       openVisitTalk(h, ctx, shell, weekend, reload, function (err) {
@@ -10177,7 +10545,7 @@ function paintTalks(list, raw, canSwap, canHospitality, ctx, h, shell, reload, g
           shell.showError(reloadErr);
         });
       });
-    }));
+    }, conductorOptions));
   });
   if (talks.length === 0) {
     if (visits.length === 0) list.appendChild(h.text('p', 'clm-ops-message', 'No upcoming public talks are scheduled.'));
@@ -10192,11 +10560,10 @@ function paintTalks(list, raw, canSwap, canHospitality, ctx, h, shell, reload, g
       .map(function (entry) { return entry[0] + ' ' + entry[1] + (entry[0] === 1 ? '' : 's'); })
       .join(' and ')
   ));
-  const weekends = upcomingWeekends(raw, today);
   const summary = renderHospitalitySummary(h, talks.map(function (talk) { return asVisitTalk(talk, weekends); }), publication);
   if (summary) list.appendChild(summary);
   talks.forEach(function (talk) {
-    list.appendChild(renderTalkCard(h, talk, canSwap, canHospitality, ctx, shell, reload, groupChoices, weekends, publication));
+    list.appendChild(renderTalkCard(h, talk, canSwap, canHospitality, ctx, shell, reload, groupChoices, weekends, publication, conductorOptions));
   });
   if (!canSwap) {
     list.appendChild(readOnlyPanel(
@@ -10211,35 +10578,58 @@ function paintTalks(list, raw, canSwap, canHospitality, ctx, h, shell, reload, g
  * What the coming weekends have besides their talks (GET /schedule weekends, since plugin 0.1.325):
  * the circuit overseer's visit and who conducts the Watchtower study.
  *
- * @returns {Array<{date:string, visit:(object|null), conductor:(string|null), reason:string, draft:(true|undefined)}>}
+ * @returns {Array<{date:string, visit:(object|null), conductor:(string|null), reason:string, conductorVersion:(string|null), draft:(true|undefined)}>}
  */
 export function upcomingWeekends(raw, today) {
   return (Array.isArray(raw && raw.weekends) ? raw.weekends : []).filter(function (weekend) {
     return weekend && typeof weekend === 'object' && typeof weekend.date === 'string' && weekend.date >= today;
   }).map(function (weekend) {
     const conductor = weekend.conductor && typeof weekend.conductor === 'object' ? weekend.conductor : null;
+    const conductorVersion = conductor !== null && typeof conductor.version === 'string' && conductor.version.trim() !== ''
+      ? conductor.version.trim()
+      : null;
     return {
       date: weekend.date,
       visit: weekend.circuitVisit && typeof weekend.circuitVisit === 'object' ? weekend.circuitVisit : null,
       conductor: conductor === null ? null : (conductor.needed === true || !conductor.name ? 'Conductor needed' : String(conductor.name)),
       reason: conductor !== null && conductor.needed === true ? String(conductor.reason || '') : '',
+      conductorVersion: conductorVersion,
       ...(conductor !== null && conductor.draft === true ? { draft: true } : {}),
     };
   });
 }
 
-/** "Watchtower conductor: Ben Elder", or why one is needed and where to choose him. */
-function appendConductor(h, card, weekend, publication) {
+/** "Watchtower conductor: Ben Elder", or why one is needed with an inline picker when permitted. */
+function appendConductor(h, card, weekend, publication, options) {
   if (!weekend || weekend.conductor === null) return;
   const needed = weekend.conductor === 'Conductor needed';
-  card.appendChild(needed
-    ? h.text('p', 'clm-ops-badge', 'Conductor needed')
-    : publication.mark(h.text('p', 'clm-ops-card-sub', 'Watchtower conductor: ' + weekend.conductor), weekend.draft === true));
-  if (needed) card.appendChild(h.text('p', 'clm-ops-note', (weekend.reason + ' Choose a conductor on the Schedule.').trim()));
+  if (!needed) {
+    card.appendChild(publication.mark(h.text('p', 'clm-ops-card-sub', 'Watchtower conductor: ' + weekend.conductor), weekend.draft === true));
+    return;
+  }
+  const canSwap = Boolean(options && options.canSwap);
+  const today = options && typeof options.today === 'string' ? options.today : '';
+  const onChoose = options && typeof options.onChooseConductor === 'function' ? options.onChooseConductor : null;
+  const canChoose = canSwap && onChoose !== null && Boolean(weekend.conductorVersion) && (!today || weekend.date >= today);
+  card.appendChild(h.text('p', 'clm-ops-badge', 'Conductor needed'));
+  if (canChoose) {
+    if (weekend.reason) card.appendChild(h.text('p', 'clm-ops-note', weekend.reason));
+    const choose = document.createElement('button');
+    choose.type = 'button';
+    choose.className = 'clm-ops-primary';
+    choose.textContent = 'Choose Watchtower conductor';
+    choose.addEventListener('click', function () {
+      onChoose(weekend);
+    });
+    card.appendChild(choose);
+  } else {
+    const note = canSwap ? (weekend.reason + ' Choose a conductor on the Schedule.').trim() : weekend.reason;
+    if (note) card.appendChild(h.text('p', 'clm-ops-note', note));
+  }
 }
 
 /** The circuit overseer's weekend programme, as the Schedule shows it. */
-function renderVisitWeekendCard(h, weekend, talks, canSwap, publication, onChoose) {
+function renderVisitWeekendCard(h, weekend, talks, canSwap, publication, onChoose, conductorOptions) {
   const visit = weekend.visit;
   const speaker = visit.overseerName || 'Circuit overseer';
   const title = function (value) { return (value || 'Title to be announced') + ' \u2014 ' + speaker; };
@@ -10253,7 +10643,7 @@ function renderVisitWeekendCard(h, weekend, talks, canSwap, publication, onChoos
   card.appendChild(h.text('p', 'clm-ops-card-sub', 'Closing song: ' + (visit.closingSongNumber || 'To be announced')));
   const planned = talks.filter(function (talk) { return talk.date === weekend.date; });
   if (planned.length === 0) {
-    appendConductor(h, card, weekend, publication);
+    appendConductor(h, card, weekend, publication, conductorOptions);
     if (canSwap) {
       const choose = document.createElement('button');
       choose.type = 'button';
@@ -10520,7 +10910,7 @@ function renderLivestreamCard(h, talk, canSwap, ctx, shell, reload, publication)
   return card;
 }
 
-function renderTalkCard(h, talk, canSwap, canHospitality, ctx, shell, reload, groupChoices, weekends, publication) {
+function renderTalkCard(h, talk, canSwap, canHospitality, ctx, shell, reload, groupChoices, weekends, publication, conductorOptions) {
   if (talk.livestream) return renderLivestreamCard(h, talk, canSwap, ctx, shell, reload, publication);
   const card = document.createElement('div');
   card.className = 'clm-ops-card';
@@ -10548,7 +10938,7 @@ function renderTalkCard(h, talk, canSwap, canHospitality, ctx, shell, reload, gr
     card.appendChild(h.text('p', 'clm-ops-card-sub', 'Speaker: ' + publication.notPublishedYet));
   }
   card.appendChild(talkDutyLine(h, publication, talk, 'Chairman', talk.chairmanName, 'chairman'));
-  if (!talk.weekendCancelled) appendConductor(h, card, itsWeekend, publication);
+  if (!talk.weekendCancelled) appendConductor(h, card, itsWeekend, publication, conductorOptions);
   card.appendChild(talkDutyLine(h, publication, talk, 'Watchtower reader', talk.watchtowerReaderName, 'watchtowerReader'));
   if (talk.weekendCancelled) {
     card.appendChild(h.text('p', 'clm-ops-badge', 'Weekend meeting cancelled'));

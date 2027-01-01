@@ -137,6 +137,79 @@ final class Abuse_Control_Store {
 	}
 
 	/**
+	 * Count active reservations for multiple buckets in one read-only batch without locking.
+	 *
+	 * @param string            $scope      Fixed caller scope.
+	 * @param array<int,string> $keys       Non-identifying caller bucket keys.
+	 * @param int               $limit      Maximum active reservations.
+	 * @param int               $window     Reservation lifetime in seconds.
+	 * @param int               $clock_skew Maximum accepted future timestamp skew.
+	 * @return array<string,int> Active reservation count keyed by input key.
+	 * @throws \RuntimeException When parameters or durable state are invalid.
+	 */
+	public static function active_counts(
+		string $scope,
+		array $keys,
+		int $limit,
+		int $window,
+		int $clock_skew
+	): array {
+		if ( array() === $keys ) {
+			return array();
+		}
+
+		$counts       = array();
+		$name_to_keys = array();
+		foreach ( $keys as $key ) {
+			if ( isset( $counts[ $key ] ) ) {
+				continue;
+			}
+			self::validate_parameters( $scope, $key, $limit, $window, $clock_skew, 0 );
+			$counts[ $key ]                 = 0;
+			$option_name                    = self::state_name( self::digest( $scope, $key ) );
+			$name_to_keys[ $option_name ][] = $key;
+		}
+
+		global $wpdb;
+		$now          = time();
+		$option_names = array_keys( $name_to_keys );
+		sort( $option_names, SORT_STRING );
+
+		foreach ( array_chunk( $option_names, 100 ) as $chunk ) {
+			$placeholders = implode( ',', array_fill( 0, count( $chunk ), '%s' ) );
+			Db::clear_error();
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- wpdb has no array placeholder; $placeholders contains one %s per option name.
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT option_name, option_value FROM %i WHERE option_name IN ({$placeholders})",
+					self::options_table(),
+					...$chunk
+				),
+				ARRAY_A
+			);
+			// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+			if ( Db::has_error() || ! is_array( $rows ) ) {
+				throw new \RuntimeException( 'The abuse-control state could not be read.' );
+			}
+			foreach ( $rows as $row ) {
+				if ( ! is_array( $row ) || ! is_string( $row['option_name'] ?? null ) || ! is_string( $row['option_value'] ?? null ) ) {
+					throw new \RuntimeException( 'The abuse-control state could not be read.' );
+				}
+				$matched_keys = $name_to_keys[ $row['option_name'] ] ?? null;
+				if ( null === $matched_keys ) {
+					continue;
+				}
+				$active = count( self::active_reservations( self::decode_state( $row['option_value'] ), $limit, $window, $clock_skew, $now ) );
+				foreach ( $matched_keys as $matched_key ) {
+					$counts[ $matched_key ] = $active;
+				}
+			}
+		}
+
+		return $counts;
+	}
+
+	/**
 	 * Release only one successful request's reservation.
 	 *
 	 * @param string $scope        Fixed caller scope.

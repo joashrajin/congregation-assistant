@@ -10831,25 +10831,28 @@ final class MobileBackendTest extends TestCase {
 		$ordinary  = array();
 		$elder     = array('is_elder' => '1', 'led_group_id' => '1', 'household_id' => 'family-1', 'household_group_id' => '1');
 		$household = array('household_id' => 'family-1', 'household_group_id' => '1');
-		$leader    = array('led_group_id' => '1');
-		$no_elder  = "Only the Coordinator or the Secretary can connect an elder's app, because it opens shepherding notes.";
-		$no_family = "Only the Coordinator or the Secretary can connect the app of a family's contact, because it opens the family's emergency details.";
+		$leader       = array('led_group_id' => '1');
+		$other_leader = array('led_group_id' => '3');
+		$no_elder     = "Only the Coordinator or the Secretary can connect an elder's app, because it opens shepherding notes.";
+		$no_family    = "Only the Coordinator or the Secretary can connect the app of a family's contact, because it opens the family's emergency details.";
+		$no_leader    = "Only the Coordinator, the Secretary, the Service Overseer, or the group's overseer can connect this app, because it opens the group's field service reports.";
 		return array(
-			'Coordinator, ordinary publisher'            => array(Capabilities::ROLE_COORDINATOR, $ordinary, null),
-			'Coordinator, elder'                         => array(Capabilities::ROLE_COORDINATOR, $elder, null),
-			'Coordinator, household contact'             => array(Capabilities::ROLE_COORDINATOR, $household, null),
-			'Secretary, ordinary publisher'              => array(Capabilities::ROLE_SECRETARY, $ordinary, null),
-			'Secretary, elder'                           => array(Capabilities::ROLE_SECRETARY, $elder, null),
-			'Secretary, household contact'               => array(Capabilities::ROLE_SECRETARY, $household, null),
-			'Secretary, ministerial servant who assists' => array(Capabilities::ROLE_SECRETARY, $leader, null),
-			'Service Overseer, ordinary publisher'       => array(Capabilities::ROLE_SERVICE_OVERSEER, $ordinary, null),
-			'Service Overseer, elder'                    => array(Capabilities::ROLE_SERVICE_OVERSEER, $elder, $no_elder),
-			'Service Overseer, household contact'        => array(Capabilities::ROLE_SERVICE_OVERSEER, $household, $no_family),
-			'Service Overseer, servant who assists'      => array(Capabilities::ROLE_SERVICE_OVERSEER, $leader, null),
-			'Talk coordinator, ordinary publisher'       => array(Capabilities::ROLE_GROUP_OVERSEER, $ordinary, null),
-			'Talk coordinator, elder'                    => array(Capabilities::ROLE_GROUP_OVERSEER, $elder, $no_elder),
-			'Talk coordinator, household contact'        => array(Capabilities::ROLE_GROUP_OVERSEER, $household, $no_family),
-			'Talk coordinator, servant who assists'      => array(Capabilities::ROLE_GROUP_OVERSEER, $leader, null),
+			'Coordinator, ordinary publisher'               => array(Capabilities::ROLE_COORDINATOR, $ordinary, null),
+			'Coordinator, elder'                            => array(Capabilities::ROLE_COORDINATOR, $elder, null),
+			'Coordinator, household contact'                => array(Capabilities::ROLE_COORDINATOR, $household, null),
+			'Secretary, ordinary publisher'                 => array(Capabilities::ROLE_SECRETARY, $ordinary, null),
+			'Secretary, elder'                              => array(Capabilities::ROLE_SECRETARY, $elder, null),
+			'Secretary, household contact'                  => array(Capabilities::ROLE_SECRETARY, $household, null),
+			'Secretary, ministerial servant who assists'    => array(Capabilities::ROLE_SECRETARY, $leader, null),
+			'Service Overseer, ordinary publisher'          => array(Capabilities::ROLE_SERVICE_OVERSEER, $ordinary, null),
+			'Service Overseer, elder'                       => array(Capabilities::ROLE_SERVICE_OVERSEER, $elder, $no_elder),
+			'Service Overseer, household contact'           => array(Capabilities::ROLE_SERVICE_OVERSEER, $household, $no_family),
+			'Service Overseer, servant who assists'         => array(Capabilities::ROLE_SERVICE_OVERSEER, $leader, null),
+			'Talk coordinator, ordinary publisher'          => array(Capabilities::ROLE_GROUP_OVERSEER, $ordinary, null),
+			'Talk coordinator, elder'                       => array(Capabilities::ROLE_GROUP_OVERSEER, $elder, $no_elder),
+			'Talk coordinator, household contact'           => array(Capabilities::ROLE_GROUP_OVERSEER, $household, $no_family),
+			'Talk coordinator, servant who assists'         => array(Capabilities::ROLE_GROUP_OVERSEER, $leader, null),
+			'Talk coordinator, leader of another group'     => array(Capabilities::ROLE_GROUP_OVERSEER, $other_leader, $no_leader),
 		);
 	}
 

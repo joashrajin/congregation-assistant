@@ -100,4 +100,62 @@ class FieldServiceSectionsTest {
         assertEquals(true, fieldServiceHoursNeeded("none", auxiliary = false, hours = "4"))
         assertEquals(true, fieldServiceHoursNeeded(null, auxiliary = false, hours = ""))
     }
+
+    @Test
+    fun `admin field service filter matches publisher display name case-insensitively with group and status filters`() {
+        val adminMonth = FieldServiceMonth(
+            month = 11,
+            year = 2026,
+            reports = listOf(
+                report("p1", 1).copy(id = "r1", displayName = "Grace Mokoena"),
+                report("p2", 2).copy(id = null, displayName = "David Mokoena"),
+                report("p3", 2).copy(id = "r3", displayName = "Elena Park"),
+                report("p4", 1).copy(id = null, displayName = "Samuel Nkosi"),
+            ),
+            groups = listOf(TerritoryGroup(1, "Group 1"), TerritoryGroup(2, "Group 2")),
+            ownParticipantId = null,
+            ownGroupId = null,
+        )
+        val sections = fieldServiceSections(adminMonth)
+
+        val byName = filterAdminFieldServiceSections(
+            sections = sections,
+            effectiveGroupId = 0,
+            statusFilter = FieldServiceReportFilter.ALL,
+            searchQuery = "  mokoena ",
+        )
+        assertEquals(listOf("Grace Mokoena", "David Mokoena"), byName.flatMap { it.reports }.map { it.displayName })
+
+        val missingByName = filterAdminFieldServiceSections(
+            sections = sections,
+            effectiveGroupId = 0,
+            statusFilter = FieldServiceReportFilter.MISSING,
+            searchQuery = "mokoena",
+        )
+        assertEquals(listOf("David Mokoena"), missingByName.flatMap { it.reports }.map { it.displayName })
+
+        val groupAndName = filterAdminFieldServiceSections(
+            sections = sections,
+            effectiveGroupId = 1,
+            statusFilter = FieldServiceReportFilter.ALL,
+            searchQuery = "mokoena",
+        )
+        assertEquals(listOf("Grace Mokoena"), groupAndName.flatMap { it.reports }.map { it.displayName })
+
+        val noMatches = filterAdminFieldServiceSections(
+            sections = sections,
+            effectiveGroupId = 0,
+            statusFilter = FieldServiceReportFilter.MISSING,
+            searchQuery = "Grace",
+        )
+        assertEquals(emptyList<FieldServiceGroupSection>(), noMatches)
+    }
+
+    @Test
+    fun `admin field service match summary formats singular and plural totals`() {
+        assertEquals("Showing 2 of 64 publishers", adminFieldServiceMatchSummary(2, 64))
+        assertEquals("Showing 0 of 4 publishers", adminFieldServiceMatchSummary(0, 4))
+        assertEquals("Showing 1 of 1 publisher", adminFieldServiceMatchSummary(1, 1))
+        assertEquals("Showing 0 of 1 publisher", adminFieldServiceMatchSummary(0, 1))
+    }
 }
