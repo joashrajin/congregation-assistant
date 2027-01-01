@@ -73,8 +73,10 @@ job waits for approval from the `android-production` environment and then:
 6. verifies the APK signature, and the AAB's single signer, against the
    committed certificate;
 7. deletes the keystore from the runner, also when an earlier step failed;
-8. emits SHA-256 checksums; and
-9. uploads `congregation-assistant-admin-<commit>` for 14 days.
+8. emits SHA-256 checksums;
+9. generates GitHub build provenance attestations for the signed APK, AAB, and
+   `mapping.txt`; and
+10. uploads `congregation-assistant-admin-<commit>` for 14 days.
 
 The verifier fails if the package is debuggable or test-only; backup or
 cleartext traffic is enabled; platform permissions or exported components
@@ -180,17 +182,29 @@ file, or running Gradle with `--dependency-verification off` or `lenient`.
 
 ## Sideload safely
 
-1. Compare the downloaded APK SHA-256 with `SHA256SUMS`.
-2. Keep Android Play Protect enabled and install only the verified
+1. Compare the downloaded APK SHA-256 with `SHA256SUMS` (for example,
+   `sha256sum --check SHA256SUMS` inside the extracted artifact folder).
+2. Verify the CI build provenance attestation with the GitHub CLI before
+   installing:
+
+   ```sh
+   gh attestation verify congregation-assistant-admin.apk \
+     --repo joashrajin/congregation-assistant
+   ```
+
+   The same command can verify `congregation-assistant-admin.aab` and
+   `mapping.txt` to confirm they were produced by the protected
+   `android-production` workflow on `main`.
+3. Keep Android Play Protect enabled and install only the verified
    `congregation-assistant-admin.apk`.
-3. From version 0.23.2 the app installs as `com.congregation_assistant`, the
+4. From version 0.23.2 the app installs as `com.congregation_assistant`, the
    ID its Google Play listing was created with. Earlier versions used
    `za.org.congregationassistant` and install as a separate app. Uninstall the
-   old app once the new one is paired (step 4).
-4. Pair the protected release again from the WordPress Mobile App screen
+   old app once the new one is paired (step 5).
+5. Pair the protected release again from the WordPress Mobile App screen
    (QR code, one-time code, or a connect link; since 0.64.0 an
    administrator's link connects as their WordPress account).
-5. Revoke the old device entry in WordPress.
+6. Revoke the old device entry in WordPress.
 
 Administrator mode also requires a configured PIN, pattern, or password. If a
 secure token refresh is interrupted, the app keeps its credentials and sends
