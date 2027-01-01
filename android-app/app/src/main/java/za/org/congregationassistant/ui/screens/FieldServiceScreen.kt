@@ -581,7 +581,7 @@ fun FieldServiceScreen(
     // report could not be loaded the page offers Try again, and this waits for it.
     val reportsRead = selfReports?.let { !it.loading && !it.saving } == true
     val ownReady = when (openOwn) {
-        OwnServicePart.REPORT -> reportsRead && selfReports?.overview != null
+        OwnServicePart.REPORT -> reportsRead && selfReports.overview != null
         // Also when the report itself could not be loaded: the application does not need it.
         OwnServicePart.AUXILIARY_PIONEER -> reportsRead && auxiliaryPioneer?.let { !it.loading && !it.saving } == true
         null -> false
@@ -999,7 +999,7 @@ fun FieldServiceScreen(
                             },
                             onChange = { updated ->
                                 if (useHoistedGroupDrafts) {
-                                    onUpdateGroupDraft?.invoke(month, updated)
+                                    onUpdateGroupDraft(month, updated)
                                 } else {
                                     localEditable = localEditable.map {
                                         if (it.report.participantId == updated.report.participantId) updated else it

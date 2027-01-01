@@ -84,10 +84,11 @@ internal class ParticipantNotificationCleanupScheduler(context: Context) {
                 "|${debt.cancelIfActiveToken.orEmpty()}"
 
         fun decodeCleanupDebts(
-            encoded: Array<String>?,
+            encoded: Array<out String?>?,
         ): Set<ParticipantNotificationCleanupDebt> {
             if (encoded == null) return emptySet()
             val decoded = encoded.mapNotNull { value ->
+                if (value == null) return@mapNotNull null
                 val parts = value.split('|')
                 if (parts.size != 4) return@mapNotNull null
                 val notificationId = parts[0].toIntOrNull()

@@ -89,7 +89,7 @@ fun OwnAssignments.toOverview(today: LocalDate? = null): AssignmentOverview {
                             val section = readableAssignmentLabel(assignment.section)
                             if (assignment.classroom != "main") {
                                 val room = assignment.classroomLabel ?: classroomLabel(assignment.classroom)
-                                if (section != null) "$section · $room" else room
+                                "$section · $room"
                             } else {
                                 section
                             }

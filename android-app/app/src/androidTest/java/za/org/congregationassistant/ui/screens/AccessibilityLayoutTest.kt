@@ -1261,7 +1261,7 @@ class AccessibilityLayoutTest {
                 // The question is a dialog over the first one, which has a "Clear assignment" of its own.
                 val layouts = mutableListOf<TextLayoutResult>()
                 composeRule.onAllNodes(hasText(label) and !hasClickAction(), useUnmergedTree = true).onLast()
-                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
                 val text = layouts.single()
                 (1 until text.lineCount).forEach { line ->
                     assertEquals("$label breaks at a space", ' ', label[text.getLineStart(line) - 1])
@@ -3503,8 +3503,10 @@ class AccessibilityLayoutTest {
             assertEquals(words, row.fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text })
             words.forEach { word ->
                 val layouts = mutableListOf<TextLayoutResult>()
-                composeRule.onNode(hasText(word) and hasAnyAncestor(hasTestTag(moreRowTag(entry))), useUnmergedTree = true)
-                    .fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                assertTrue(
+                    composeRule.onNode(hasText(word) and hasAnyAncestor(hasTestTag(moreRowTag(entry))), useUnmergedTree = true)
+                        .fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts) == true,
+                )
                 val layout = layouts.single()
                 assertFalse("$word must not be cut short", (0 until layout.lineCount).any(layout::isLineEllipsized))
                 assertFalse("$word must keep its height", layout.didOverflowHeight)
@@ -6178,8 +6180,10 @@ class AccessibilityLayoutTest {
         repeat(3) {
             val button = waitButton() ?: return
             button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            runCatching {
+            try {
                 composeRule.waitUntil(timeoutMillis = 5_000) { waitButton() == null }
+            } catch (_: Throwable) {
+                // Retry clicking the ANR dialog wait button on the next iteration.
             }
         }
         assertTrue(

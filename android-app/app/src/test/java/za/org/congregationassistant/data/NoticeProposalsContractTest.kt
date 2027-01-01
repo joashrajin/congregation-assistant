@@ -98,7 +98,7 @@ class NoticeProposalsContractTest {
         val sent = requireNotNull(lifts.sent)
         assertEquals(listOf(lifts.id, null, "Who needs a lift to the convention?", "all", 30), listOf(sent.id, sent.noticeId, sent.body, sent.audienceType, sent.expiryDays))
         // It came too late: the notice said something else by then.
-        assertTrue(change.sent?.outdated == true && change.sent?.noticeId == "notice-1")
+        assertTrue(change.sent?.outdated == true && change.sent.noticeId == "notice-1")
         assertTrue(change.reason.orEmpty().startsWith("The notice was changed after this was written"))
         assertEquals("Please read the letter.\nIt is about the convention.", change.sent?.current?.body)
         // An approved one is on the board, so its text is not here.
