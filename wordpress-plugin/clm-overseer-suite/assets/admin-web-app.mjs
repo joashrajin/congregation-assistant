@@ -159,6 +159,12 @@ function newerCoreFunction(name) {
 	return typeof value === "function" ? value : null;
 }
 
+function createDialogValidationState(alertEl, prefix) {
+	const factory = newerCoreFunction("createValidationState");
+	if (factory) return factory(alertEl, { prefix });
+	return { mark() {}, clear() {}, sync() {}, getAlertId: () => alertEl?.id || "" };
+}
+
 /*
  * Schedules that stay a draft until they are published (since plugin 0.1.329; the rules and words are
  * in ./core). On a page that still holds an older ./core nothing of it is asked for or shown: WordPress
@@ -3588,12 +3594,14 @@ export async function mountAdminShell(handover) {
 		problem.setAttribute("role", "alert");
 		problem.setAttribute("tabindex", "-1");
 		problem.hidden = true;
+		const dialogValidation = createDialogValidationState(problem, "clm-admin-dialog-alert");
 		overlay.append(problem, cancel);
 		backdrop.append(overlay);
 		panel.append(backdrop);
 		state.dialogBackdrop = backdrop;
 		state.dialog = overlay;
 		state.dialogError = problem;
+		state.dialogValidation = dialogValidation;
 		state.dialogOnClose = typeof onClose === "function" ? onClose : null;
 		const heading = overlay.querySelector("h2, h3");
 		if (heading instanceof HTMLElement) {
@@ -3610,6 +3618,7 @@ export async function mountAdminShell(handover) {
 			onBeforeDismiss: beforeClose ?? undefined,
 			onDismiss: () => onCancel?.(),
 			onClose: (closed) => {
+				dialogValidation.clear();
 				const finish = state.dialogBackdrop === backdrop ? state.dialogOnClose : null;
 				if (state.dialogBackdrop === backdrop) {
 					state.dialogOnClose = null;
@@ -3617,6 +3626,7 @@ export async function mountAdminShell(handover) {
 					state.dialogBackdrop = null;
 					state.dialog = null;
 					state.dialogError = null;
+					state.dialogValidation = null;
 				}
 				syncDialogOpen();
 				if (finish) finish();
@@ -3816,7 +3826,7 @@ export async function mountAdminShell(handover) {
 	// Counts what was said, so that a background read that ends later does not take it down.
 	let messagesSaid = 0;
 
-	function message(text, kind = "info", focus = false, { passive = false, quiet = false, inDialog: preferDialog = false } = {}) {
+	function message(text, kind = "info", focus = false, { passive = false, quiet = false, inDialog: preferDialog = false, control = null, related = [] } = {}) {
 		if (state.connectionEnded) return;
 		if (!passive) messagesSaid += 1;
 		const problem = state.dialogError;
@@ -3828,6 +3838,7 @@ export async function mountAdminShell(handover) {
 			problem.className = `clm-app-notice clm-app-notice--${inDialog ? dialogKind : "error"}`;
 			problem.setAttribute("role", inDialog && dialogKind !== "error" ? "status" : "alert");
 			problem.hidden = !inDialog;
+			state.dialogValidation?.sync(inDialog ? text : "", dialogKind, inDialog ? control : null, related);
 			// Focusing it also scrolls a long dialog to it.
 			if (inDialog && focus) problem.focus();
 		}
@@ -7600,6 +7611,7 @@ export async function mountAdminShell(handover) {
 						if (current()) withdrawToast(text);
 					},
 					mountAccessibleModal: mountAdminAccessibleModal,
+					createValidationState: (alertEl) => createDialogValidationState(alertEl, "clm-ops-dialog-alert"),
 					deliverPdf,
 					createPdfShareController: createAdminPdfShareController,
 				},
@@ -9503,6 +9515,8 @@ export async function mountAdminShell(handover) {
 			controls.append(metaRow);
 			overlay.append(controls);
 
+			// Named as the heading above the search, which is in sight already.
+			const candidateGroup = fieldsetGroup(currentName ? "Choose a replacement" : "Choose a name", { legendClassName: "clm-sr-only" });
 			const list = element("div", "clm-assignment-list");
 			const selectionSummary = element("div", "clm-swap-selection", "");
 			selectionSummary.hidden = true;
@@ -9624,7 +9638,8 @@ export async function mountAdminShell(handover) {
 			}
 
 			renderCandidates();
-			overlay.append(list);
+			candidateGroup.append(list);
+			overlay.append(candidateGroup);
 			overlay.append(selectionSummary);
 			if (allowClear) {
 				const clear = element("button", "clm-app-button--danger", "Clear assignment");
@@ -9648,7 +9663,7 @@ export async function mountAdminShell(handover) {
 			review.addEventListener("click", () => {
 				const selected = candidates.find((candidate) => candidate.id === selectedId) || null;
 				if (!selected) {
-					message("Select one name first.", "error", true);
+					message("Select one name first.", "error", true, { control: candidateGroup });
 					return;
 				}
 				closeDialog();
@@ -10130,7 +10145,13 @@ export async function mountAdminShell(handover) {
 				if (method !== "GET" && !(await scopeAllowsWrite(path))) throw new Error("This device is not allowed to perform that action.");
 				return client.request(method, path, options || {});
 			},
-			helpers: { element, showMessage: message, withdrawMessage: withdrawToast, mountAccessibleModal: mountAdminAccessibleModal },
+			helpers: {
+				element,
+				showMessage: message,
+				withdrawMessage: withdrawToast,
+				mountAccessibleModal: mountAdminAccessibleModal,
+				createValidationState: (alertEl) => createDialogValidationState(alertEl, "clm-ops-dialog-alert"),
+			},
 		}, weekend, async () => {
 			const reloaded = await showScheduleAgain();
 			if (reloaded === null) return;
@@ -13346,7 +13367,7 @@ export async function mountAdminShell(handover) {
 			confirm.addEventListener("click", () => {
 				const completed = date.value;
 				if (!isValidIsoDate(completed)) {
-					message("Choose a completion date.", "error", true);
+					message("Choose a completion date.", "error", true, { control: date });
 					return;
 				}
 				saveSwapMutation({
@@ -13392,7 +13413,9 @@ export async function mountAdminShell(handover) {
 			overseerRadio.name = "clm-assignee-type";
 			overseerRadio.addEventListener("change", () => { setAssigneeType("circuit_overseer"); });
 			overseerChoice.append(overseerRadio, document.createTextNode("Circuit overseer \u2014 record a visiting circuit overseer by name"));
-			overlay.append(groupChoice, overseerChoice, nameLabel);
+			const assigneeGroup = fieldsetGroup("Assign territory to");
+			assigneeGroup.append(groupChoice, overseerChoice);
+			overlay.append(assigneeGroup, nameLabel);
 			const dateLabel = element("label", "", "Date assigned");
 			const dateAssigned = document.createElement("input");
 			dateAssigned.type = "date";
@@ -13405,17 +13428,17 @@ export async function mountAdminShell(handover) {
 			confirm.addEventListener("click", () => {
 				const assigned = dateAssigned.value;
 				if (!isValidIsoDate(assigned)) {
-					message("Choose an assignment date.", "error", true);
+					message("Choose an assignment date.", "error", true, { control: dateAssigned });
 					return;
 				}
 				// A year left half typed is a date too: "202" gives 0202.
 				if (assigned < TERRITORY_EARLIEST_DATE) {
-					message("Check the year of the assignment date.", "error", true);
+					message("Check the year of the assignment date.", "error", true, { control: dateAssigned });
 					return;
 				}
 				const overseerName = name.value.trim();
 				if (assigneeType === "circuit_overseer" && overseerName === "") {
-					message("Enter the circuit overseer\u2019s name.", "error", true);
+					message("Enter the circuit overseer\u2019s name.", "error", true, { control: name, related: [groupRadio] });
 					return;
 				}
 				// Only with a circuit overseer: WordPress refuses the field, even empty, with a group.
@@ -14303,9 +14326,9 @@ export async function mountAdminShell(handover) {
 		let shown = null;
 		const isOpen = () => shown !== null && state.dialog === shown;
 		shown = openDialog((overlay) => build(overlay, {
-			say: (text, kind = "error") => {
+			say: (text, kind = "error", control = null) => {
 				if (!isOpen()) return;
-				message(text, kind, text !== "" && kind === "error", { inDialog: true });
+				message(text, kind, text !== "" && kind === "error", { inDialog: true, control });
 			},
 			isOpen,
 			saving: (on) => setLocalBusy(on),
@@ -14753,6 +14776,24 @@ export async function mountAdminShell(handover) {
 		const wrap = element("label", "clm-app-field");
 		wrap.append(element("span", "", labelText), control);
 		return wrap;
+	}
+
+	function fieldsetGroup(legendText, { className = "clm-app-fieldset", legendClassName = "", inlineReset = true } = {}) {
+		const buildFieldset = coreFn("formFieldset");
+		if (buildFieldset) {
+			return buildFieldset(document, legendText, { className, legendClassName, inlineReset });
+		}
+		const fieldset = element("fieldset", className);
+		const legend = element("legend", legendClassName, legendText);
+		if (inlineReset) {
+			// Also set here, not only in the stylesheet: a page that was open before an
+			// update loads this file new beside the stylesheet it already had, which has
+			// no rule for the group and would draw the browser's own border around it.
+			fieldset.style.cssText = "border:0;margin:0;padding:0;min-width:0";
+			legend.style.cssText = "padding:0;margin:0 0 0.35rem;font:inherit";
+		}
+		fieldset.append(legend);
+		return fieldset;
 	}
 
 	function buildSelectControl(choices, selectedValue, emptyOption = null) {
@@ -16857,14 +16898,7 @@ export async function mountAdminShell(handover) {
 	}
 
 	function legacyShepherdingHouseholdPicker(doc, { sections, selectedIds, onChange }) {
-		const householdField = element("fieldset", "clm-app-fieldset");
-		const householdLegend = element("legend", "", "Publishers / families visited (sorted by surname)");
-		// Also set here, not only in the stylesheet: a page that was open before an
-		// update loads this file new beside the stylesheet it already had, which has
-		// no rule for the group and would draw the browser's own border around it.
-		householdField.style.cssText = "border:0;margin:0;padding:0;min-width:0";
-		householdLegend.style.cssText = "padding:0;margin:0 0 0.35rem;font:inherit";
-		householdField.append(householdLegend);
+		const householdField = fieldsetGroup("Publishers / families visited (sorted by surname)");
 		const householdSearch = doc.createElement("input");
 		householdSearch.type = "search";
 		householdSearch.placeholder = "Type a name or family";
@@ -16937,8 +16971,7 @@ export async function mountAdminShell(handover) {
 	}
 
 	function legacyShepherdingVisitorPicker(doc, { visitors, storedVisitors, selectedIds, onChange }) {
-		const visitorsField = element("div", "clm-app-field");
-		visitorsField.append(element("span", "", "Visiting brothers (2, at least one elder)"));
+		const visitorsField = fieldsetGroup("Visiting brothers (2, at least one elder)");
 		const visitorList = element("div", "clm-visitor-list");
 		// Someone the call has who can no longer be chosen (no longer an elder or ministerial
 		// servant, or gone) is listed first, ticked, under the name the call has, so he can
@@ -17065,6 +17098,7 @@ export async function mountAdminShell(handover) {
 					visitors: bundle.visitors,
 					storedVisitors: current?.visitors || [],
 					selectedIds: draft.visitorIds,
+					inlineReset: true,
 					onChange: (ids) => { draft.visitorIds = ids; },
 				});
 
@@ -17083,7 +17117,20 @@ export async function mountAdminShell(handover) {
 					}
 					const check = buildPayload ? buildPayload(draft, current, bundle) : { error: "Shepherding helper unavailable." };
 					if (check.error) {
-						message(check.error, "error", true);
+						const shepherdingControls = {
+							visitDate: dateInput.disabled ? tbdCb : dateInput,
+							householdIds: householdField,
+							visitorIds: visitorsField,
+							status: statusSelect,
+							notes: notesInput,
+						};
+						message(check.error, "error", true, {
+							control: shepherdingControls[check.field] || null,
+							related: [
+								...(check.field === "visitDate" ? [dateField] : []),
+								...(check.related || []).map((key) => shepherdingControls[key]),
+							],
+						});
 						return;
 					}
 					if (!check.payload) {
@@ -17327,6 +17374,7 @@ export async function mountAdminShell(handover) {
 				});
 				skipLabel.append(skipCb, element("span", "", "Skip congregation events"));
 
+				const groupField = fieldsetGroup("Groups to visit");
 				const groupList = element("div", "clm-rotation-list");
 				bundle.groups.forEach((g) => {
 					const row = element("div", "clm-rotation-row");
@@ -17346,12 +17394,13 @@ export async function mountAdminShell(handover) {
 					row.append(lbl);
 					groupList.append(row);
 				});
+				groupField.append(groupList);
 
 				const previewBtn = element("button", "clm-button", "Preview schedule");
 				previewBtn.type = "button";
 				previewBtn.addEventListener("click", async () => {
 					if (stateGen.groupIds.length === 0) {
-						message("Choose at least one group.", "error", true);
+						message("Choose at least one group.", "error", true, { control: groupField });
 						return;
 					}
 					const key = choicesKey();
@@ -17385,8 +17434,7 @@ export async function mountAdminShell(handover) {
 					labeledControl("Interval", intervalSelect),
 					labeledControl("Visits to schedule (1–24)", countInput),
 					skipLabel,
-					element("p", "clm-help", "Groups to visit"),
-					groupList,
+					groupField,
 					previewBtn
 				);
 
@@ -19320,6 +19368,7 @@ export async function mountAdminShell(handover) {
 					showMessage: message,
 					withdrawMessage: withdrawToast,
 					mountAccessibleModal: mountAdminAccessibleModal,
+					createValidationState: (alertEl) => createDialogValidationState(alertEl, "clm-ops-dialog-alert"),
 					deliverPdf,
 					createPdfShareController: createAdminPdfShareController,
 					formatWordPressUtcTime: newerCoreFunction("formatWordPressUtcTime"),

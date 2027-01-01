@@ -207,6 +207,12 @@ function newerCoreFunction(name) {
 	return typeof value === "function" ? value : null;
 }
 
+function createDialogValidationState(alertEl, prefix) {
+	const factory = newerCoreFunction("createValidationState");
+	if (factory) return factory(alertEl, { prefix });
+	return { mark() {}, clear() {}, sync() {}, getAlertId: () => alertEl?.id || "" };
+}
+
 // Inbox notices that a request waits for an answer, and what opening one can say.
 const REQUEST_NOTICE_KINDS = new Set(["publisher_request", "territory_request", "emergency_info_request"]);
 // Inbox notices about a notice that waited for approval: they open the Notice board.
@@ -3613,11 +3619,13 @@ if (root) {
 		problem.setAttribute("role", "alert");
 		problem.setAttribute("tabindex", "-1");
 		problem.hidden = true;
-		const say = (text, kind = "error") => {
+		const validation = createDialogValidationState(problem, "clm-participant-dialog-alert");
+		const say = (text, kind = "error", control = null, related = []) => {
 			problem.textContent = text || "";
 			problem.className = `clm-app-notice clm-app-notice--${kind}`;
 			problem.setAttribute("role", kind === "error" ? "alert" : "status");
 			problem.hidden = !text;
+			validation.sync(text, kind, control, related);
 			if (text) problem.focus?.();
 		};
 		const cancel = element("button", "clm-button", "Close");
@@ -3650,6 +3658,7 @@ if (root) {
 			initialFocus: heading || null,
 			canDismiss: () => !cancel.disabled && !backdrop.clmSaving && participantDialogBackdrop === backdrop,
 			onClose: ({ restoreFocus } = {}) => {
+				validation.clear();
 				if (participantDialogBackdrop === backdrop) {
 					participantDialogController = null;
 					participantDialogBackdrop = null;
@@ -7709,7 +7718,7 @@ if (root) {
 						fs.append(field(rule.label, input));
 						return [rule.key, input];
 					});
-					return { fs, read: () => Object.fromEntries(inputs.map(([key, input]) => [key, input.value])) };
+					return { fs, inputs: Object.fromEntries(inputs), read: () => Object.fromEntries(inputs.map(([key, input]) => [key, input.value])) };
 				};
 
 				const curAddr = makeAddressFields("Current address", payload.currentAddress);
@@ -7811,6 +7820,18 @@ if (root) {
 				form.addEventListener("input", syncConfirm);
 				form.addEventListener("change", syncConfirm);
 
+				const emergencyControls = {
+					contactName,
+					contactPhone,
+					contactEmail,
+					emergencyContactName,
+					emergencyContactRelationship,
+					emergencyContactPhone,
+					emergencyContactEmail,
+					additionalNotes: notesInput,
+					...Object.fromEntries(Object.entries(curAddr.inputs).map(([key, el]) => [`currentAddress.${key}`, el])),
+					...Object.fromEntries(Object.entries(emAddr.inputs).map(([key, el]) => [`emergencyAddress.${key}`, el])),
+				};
 				// Each save this form sent: its answer can be lost, and then WordPress has it all the same.
 				const sent = [];
 				form.addEventListener("submit", async (event) => {
@@ -7818,7 +7839,7 @@ if (root) {
 					setDialogError("");
 					const built = buildSelfEmergencyInfoPayload(readDraft(), info);
 					if (built.error) {
-						setDialogError(built.error);
+						setDialogError(built.error, "error", built.field ? emergencyControls[built.field] || null : null);
 						return;
 					}
 					const send = () => selfServiceRequest("PUT", "self-emergency-info", { ...built.payload, expectedUpdatedAt: info.updatedAt }, fallback);
@@ -7961,6 +7982,8 @@ if (root) {
 			return section;
 		}
 		const form = element("form", "clm-app-form clm-report-form");
+		// What is wrong is said in the form, beside the box it is about, and not by the browser.
+		form.noValidate = true;
 		const id = (name) => `clm-report-${person.participantId}-${entry.year}-${entry.month}-${name}`;
 		const checkboxRow = (control, text) => {
 			const row = element("label", "clm-report-check");
@@ -8026,7 +8049,11 @@ if (root) {
 			label,
 			hours,
 			credit,
-			onFilled: () => sync(),
+			onFilled: () => {
+				sync();
+				// Filled in by the log, and not typed: the boxes tell nobody that they changed.
+				if ([hours, credit].some((box) => box.getAttribute("aria-invalid") === "true")) setReportError("");
+			},
 			request: (method, path, { query = {}, body = null }) => authenticatedJson(method, path, query, body, currentProfile.deviceId),
 			onError: async (error, fallback, block) => {
 				if (await endViewsIfConnectionEnded(error, fallback)) return;
@@ -8051,13 +8078,32 @@ if (root) {
 		};
 		for (const control of [auxiliary, studies, hours]) control.addEventListener("input", sync);
 		auxiliary.addEventListener("change", sync);
+		const reportError = element("p", "clm-app-notice clm-app-notice--error");
+		reportError.id = id("error");
+		reportError.setAttribute("role", "alert");
+		reportError.setAttribute("tabindex", "-1");
+		reportError.hidden = true;
+		const reportValidation = createDialogValidationState(reportError, "clm-report-alert");
+		const setReportError = (text, control = null, related = []) => {
+			reportError.textContent = text || "";
+			reportError.hidden = !text;
+			reportValidation.sync(text, "error", control, related);
+			if (text) reportError.focus?.();
+		};
+		// An empty box is fine, except when the browser emptied it because what was typed is no number.
+		const wrongNumber = (box, most, decimals) => {
+			if (box.validity?.badInput) return true;
+			const value = Number(box.value);
+			const inUnits = value * 10 ** decimals;
+			return !(value >= 0 && value <= most) || Math.abs(inUnits - Math.round(inUnits)) > 1e-6;
+		};
 		const submit = element("button", "", report ? "Update report" : "Send report");
 		submit.type = "submit";
 		form.append(checkboxRow(shared, "Shared in the ministry this month"), labelled(studies, "Bible studies conducted"));
 		if (!ongoingPioneer) form.append(checkboxRow(auxiliary, "Auxiliary pioneer this month"));
 		form.append(hoursField);
 		if (reportsCredit) form.append(creditField);
-		form.append(labelled(remarks, "Comments for the secretary (optional)"), submit);
+		form.append(labelled(remarks, "Comments for the secretary (optional)"), reportError, submit);
 		sync();
 		const typed = () => JSON.stringify([shared.checked, studies.value, auxiliary.checked, hours.value, credit.value, remarks.value]);
 		const drawn = typed();
@@ -8068,6 +8114,23 @@ if (root) {
 		});
 		form.addEventListener("submit", (event) => {
 			event.preventDefault();
+			setReportError("");
+			if (wrongNumber(studies, 999, 0)) {
+				setReportError("Enter a whole number of Bible studies from 0 to 999.", studies);
+				return;
+			}
+			if (!hoursField.hidden && wrongNumber(hours, 744, 2)) {
+				setReportError("Enter hours between 0 and 744 (up to two decimal places).", hours, [auxiliary]);
+				return;
+			}
+			if (reportsCredit && wrongNumber(credit, 744, 2)) {
+				setReportError("Enter credit hours between 0 and 744 (up to two decimal places).", credit);
+				return;
+			}
+			if (Array.from(remarks.value.trim()).length > 1000) {
+				setReportError("Comments can be up to 1,000 characters.", remarks);
+				return;
+			}
 			const body = {
 				participantId: person.participantId,
 				month: entry.month,
@@ -8096,6 +8159,7 @@ if (root) {
 					// A connection that has ended takes every private view away, the group's card too.
 					if (await endViewsIfConnectionEnded(error, "The report could not be sent.")) return;
 					submit.disabled = false;
+					// Said once, in the page's message: no box of the form is to blame for it.
 					setMessage(error instanceof Error ? error.message : "The report could not be sent.", "error", true);
 				})
 				.finally(() => setBusy(false));
@@ -8580,6 +8644,7 @@ if (root) {
 						if (isCurrent()) withdrawConnectedToast(text);
 					},
 					mountAccessibleModal,
+					createValidationState: (alertEl) => createDialogValidationState(alertEl, "clm-ops-dialog-alert"),
 					...extraHelpers,
 				},
 			});
@@ -10227,6 +10292,13 @@ if (root) {
 			notesInput.addEventListener("input", () => { draft.notes = notesInput.value; });
 			notesField.append(notesInput);
 
+			const shepherdingControls = {
+				visitDate: () => (dateInput.disabled ? tbdCb : dateInput),
+				householdIds: () => householdField,
+				visitorIds: () => visitorsField,
+				status: () => statusSelect,
+				notes: () => notesInput,
+			};
 			const saveBtn = element("button", "clm-button clm-button--primary", "Save call");
 			saveBtn.type = "button";
 			saveBtn.addEventListener("click", () => {
@@ -10234,7 +10306,10 @@ if (root) {
 				if (saveBtn.disabled) return;
 				const check = buildShepherdingCallSavePayload(draft, original, bundle);
 				if (check.error) {
-					say(check.error, "error");
+					say(check.error, "error", shepherdingControls[check.field]?.() ?? null, [
+						...(check.field === "visitDate" ? [dateField] : []),
+						...(check.related || []).map((key) => shepherdingControls[key]()),
+					]);
 					return;
 				}
 				if (!check.payload) {

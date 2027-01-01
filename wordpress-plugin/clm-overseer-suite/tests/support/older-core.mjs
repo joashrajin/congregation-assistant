@@ -39,6 +39,7 @@ export const SHARED_UI_BUILDER_EXPORTS = Object.freeze([
 	'fieldServiceSkipHint',
 	'fieldServiceTurnRequest',
 	'fieldServiceTurnState',
+	'formFieldset',
 	'formatOfflineFollowUpText',
 	'isNoticeOpened',
 	'matchBrowserBar',

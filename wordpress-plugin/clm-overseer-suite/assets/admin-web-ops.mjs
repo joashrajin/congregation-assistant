@@ -420,6 +420,12 @@ function makeHelpers(ctx) {
     }
     return raw !== undefined && raw !== null ? String(raw) : '';
   }
+  // Marks the field a dialog's error is about (see createValidationState in ./core). A page opened
+  // before an update has none to give: the error is said all the same.
+  function validationState(alertEl) {
+    if (typeof external.createValidationState === 'function') return external.createValidationState(alertEl);
+    return { sync: function () {}, clear: function () {} };
+  }
   return {
     text: function (tag, className, text) {
       return element(tag, className, text);
@@ -429,6 +435,7 @@ function makeHelpers(ctx) {
     withdrawMessage: withdrawMessage,
     sectionRetried: sectionRetried,
     formatWordPressUtcTime: formatWordPressUtcTime,
+    validationState: validationState,
   };
 }
 
@@ -3979,8 +3986,11 @@ function openParticipantDialog(h, ctx, shell, groups, entry, onSaved) {
   // is changed only in WordPress.
   let brotherInput = null;
   let sisterInput = null;
+  let genderGroup = null;
   if (!entry) {
-    dialog.appendChild(h.text('h4', 'clm-ops-dialog-sub', 'Brother or sister'));
+    genderGroup = makeOpsFieldset(h, 'Brother or sister', {
+      legendClassName: 'clm-ops-dialog-sub',
+    });
     const choices = [
       ['M', 'Brother \u2014 can be given every kind of part'],
       ['F', 'Sister \u2014 not given parts for brothers only'],
@@ -3993,9 +4003,10 @@ function openParticipantDialog(h, ctx, shell, groups, entry, onSaved) {
       radio.value = choice[0];
       wrap.appendChild(radio);
       wrap.appendChild(h.text('span', 'clm-ops-check-label', choice[1]));
-      dialog.appendChild(wrap);
+      genderGroup.appendChild(wrap);
       return radio;
     });
+    dialog.appendChild(genderGroup);
     brotherInput = choices[0];
     sisterInput = choices[1];
   }
@@ -4027,19 +4038,19 @@ function openParticipantDialog(h, ctx, shell, groups, entry, onSaved) {
     const groupId = Number(groupSelect.value);
     const gender = brotherInput && brotherInput.checked ? 'M' : (sisterInput && sisterInput.checked ? 'F' : '');
     if (firstName === '' || firstName.length > MAX_NAME) {
-      box.showError('Enter a first name.');
+      box.showError('Enter a first name.', firstInput);
       return;
     }
     if (lastName === '' || lastName.length > MAX_NAME) {
-      box.showError('Enter a last name.');
+      box.showError('Enter a last name.', lastInput);
       return;
     }
     if (!(groupId > 0)) {
-      box.showError('Choose the publisher\u2019s group.');
+      box.showError('Choose the publisher\u2019s group.', groupSelect);
       return;
     }
     if (!entry && gender === '') {
-      box.showError('Choose brother or sister.');
+      box.showError('Choose brother or sister.', genderGroup);
       return;
     }
     if (!hasScope(ctx, SCOPE_PARTICIPANTS_WRITE)) {
@@ -4404,10 +4415,13 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
   const notesField = emergencyFieldInput(h, 'Notes (optional)', isEdit ? (existingDetail.notes || '') : '', { multiline: true, rows: 2, maxLength: EMERGENCY_FAMILY_NOTES_MAX });
   dialog.appendChild(notesField.wrap);
 
-  dialog.appendChild(h.text('h4', 'clm-ops-dialog-sub', 'Family members'));
+  const membersFieldset = makeOpsFieldset(h, 'Family members', {
+    legendClassName: 'clm-ops-dialog-sub',
+  });
   const membersWrap = document.createElement('div');
   membersWrap.appendChild(loadingRow(h, 'Loading publishers\u2026'));
-  dialog.appendChild(membersWrap);
+  membersFieldset.appendChild(membersWrap);
+  dialog.appendChild(membersFieldset);
 
   const memberState = new Map();
   // Members of this family who have left or are no longer active (current is false).
@@ -4453,13 +4467,18 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
       cb.type = 'checkbox';
       cb.checked = current.checked;
       checkWrap.appendChild(cb);
-      let labelName = String(p.lastName || '') + (p.firstName ? ', ' + String(p.firstName) : '');
+      const memberName = String(p.lastName || '') + (p.firstName ? ', ' + String(p.firstName) : '');
+      let labelName = memberName;
       if (notCurrent.has(pid)) labelName += ' (no longer current)';
       else if (p.active === false) labelName += ' (Inactive)';
       checkWrap.appendChild(h.text('span', 'clm-ops-check-label', labelName));
       row.appendChild(checkWrap);
 
-      const detailBox = document.createElement('div');
+      const detailBox = makeOpsFieldset(h, memberName.trim() || 'Member', {
+        className: 'clm-ops-member-details',
+        // His name stands right above, beside the tick box.
+        legendClassName: 'clm-sr-only',
+      });
       detailBox.hidden = !current.checked;
 
       const relField = emergencyFieldInput(h, 'Relationship', current.relationship || 'member', { maxLength: EMERGENCY_RELATIONSHIP_MAX });
@@ -4555,11 +4574,11 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
     const name = nameField.control.value.trim();
     const groupId = Number(groupSelect.value) || 0;
     if (name === '') {
-      box.showError('Enter a family name.');
+      box.showError('Enter a family name.', nameField.control);
       return;
     }
     if (!(groupId > 0)) {
-      box.showError('Choose a group.');
+      box.showError('Choose a group.', groupSelect);
       return;
     }
     const members = [];
@@ -9284,9 +9303,12 @@ function openOpsModalShell(h, titleText, options) {
   errBox.className = 'clm-ops-error';
   errBox.setAttribute('role', 'alert');
   errBox.hidden = true;
-  function showError(msg) {
+  const validation = h.validationState(errBox);
+  overlay.addEventListener('clm-ops-dialog-dismiss', validation.clear);
+  function showError(msg, control, related) {
     errBox.textContent = msg || '';
     errBox.hidden = !msg;
+    validation.sync(msg || '', 'error', control, related);
   }
   let saving = false;
   let focusedButton = null;
@@ -9344,6 +9366,23 @@ function makeOpsField(h, labelText, control) {
   wrap.appendChild(h.text('span', 'clm-ops-field-label', labelText));
   wrap.appendChild(control);
   return wrap;
+}
+
+function makeOpsFieldset(h, legendText, options) {
+  const opts = options || {};
+  const className = opts.className || 'clm-app-fieldset';
+  const legendClassName = opts.legendClassName || '';
+  const fieldset = document.createElement('fieldset');
+  fieldset.className = className;
+  const legend = h.text('legend', legendClassName, legendText);
+  // Also set here, not only in the stylesheet: a page that was open before an
+  // update loads this module beside the stylesheet it already had, which has
+  // no rule for the group and would draw the browser's own border around it.
+  fieldset.style.cssText = 'position:relative;border:0;margin:0;padding:0;min-width:0';
+  // As the heading it replaces: bold, and as far from what follows as the rest of the dialog.
+  if (legendClassName !== 'clm-sr-only') legend.style.cssText = 'padding:0;margin:0 0 0.75rem;font:inherit;font-weight:700';
+  fieldset.appendChild(legend);
+  return fieldset;
 }
 
 /**
@@ -9640,17 +9679,17 @@ function openAwayTalkDialog(h, ctx, programme, original, todayIso, onSaved) {
   function submit() {
     box.showError('');
     if (!dateInput.value || !speakerSelect.value || !destInput.value.trim()) {
-      box.showError('Enter the date, speaker, and congregation.');
+      box.showError('Enter the date, speaker, and congregation.', !dateInput.value ? dateInput : (!speakerSelect.value ? speakerSelect : destInput));
       return;
     }
     const mode = outlineSelect.value;
     if (mode === '') {
-      box.showError('Choose an outline, a custom title, or To be announced.');
+      box.showError('Choose an outline, a custom title, or To be announced.', outlineSelect);
       return;
     }
     const isCustom = mode === AWAY_OUTLINE_CUSTOM;
     if (isCustom && !customTitleInput.value.trim()) {
-      box.showError('Enter the talk title.');
+      box.showError('Enter the talk title.', customTitleInput, [outlineSelect]);
       return;
     }
     const outlineId = isCustom || mode === AWAY_OUTLINE_LATER ? null : mode;
@@ -10296,15 +10335,15 @@ function openAutofillDialog(h, ctx, todayIso, waits, onApplied) {
     const weeks = Number(weeksInput.value);
     const repeatWeeks = Number(repeatInput.value);
     if (!fromInput.value || fromInput.value < todayIso) {
-      box.showError('Auto-fill starts today or later.');
+      box.showError('Auto-fill starts today or later.', fromInput);
       return;
     }
     if (!Number.isInteger(weeks) || weeks < 1 || weeks > 26) {
-      box.showError('Choose between 1 and 26 weeks.');
+      box.showError('Choose between 1 and 26 weeks.', weeksInput);
       return;
     }
     if (!Number.isInteger(repeatWeeks) || repeatWeeks < 4 || repeatWeeks > 104) {
-      box.showError('Repeat gap must be between 4 and 104 weeks.');
+      box.showError('Repeat gap must be between 4 and 104 weeks.', repeatInput);
       return;
     }
     previewBtn.disabled = true;
@@ -10476,7 +10515,7 @@ function openTalkImportDialog(h, ctx, onImported) {
   previewBtn.addEventListener('click', async function () {
     box.showError('');
     if (!csvInput.value.trim()) {
-      box.showError('Paste CSV rows to preview.');
+      box.showError('Paste CSV rows to preview.', csvInput);
       return;
     }
     checked = null;
@@ -12318,11 +12357,11 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
     box.showError('');
     const date = dateInput.value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      box.showError(programme.isLivestream() ? 'Choose the branch programme\u2019s date.' : 'Choose the talk\u2019s date.');
+      box.showError(programme.isLivestream() ? 'Choose the branch programme\u2019s date.' : 'Choose the talk\u2019s date.', dateInput);
       return;
     }
     if (date < today) {
-      box.showError('Choose today or a later date.');
+      box.showError('Choose today or a later date.', dateInput);
       return;
     }
     if (programme.isLivestream()) {
@@ -12345,7 +12384,7 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
     const chairmanId = chairmanSelect.value || null;
     const readerId = readerSelect.value || null;
     if (!visiting.input.checked && !speakerId) {
-      box.showError('Choose the local speaker, or turn on Visiting speaker.');
+      box.showError('Choose the local speaker, or turn on Visiting speaker.', speakerSelect, [visiting.input]);
       return;
     }
     const people = [speakerId, chairmanId, readerId].filter(function (id) { return !!id; });
