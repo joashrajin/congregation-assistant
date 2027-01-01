@@ -312,6 +312,7 @@ input[type="checkbox"][aria-invalid="true"]:not(:focus-visible) {
 }
 
 .clm-checkbox-card {
+	position: relative;
 	display: flex;
 	align-items: flex-start;
 	gap: 10px;
@@ -334,6 +335,13 @@ input[type="checkbox"][aria-invalid="true"]:not(:focus-visible) {
 	font-weight: 700;
 	color: var(--clm-public-text);
 	cursor: pointer;
+}
+
+/* The hint sits outside the label, but a tap anywhere on the card still toggles the box. */
+.clm-checkbox-card__title::after {
+	position: absolute;
+	inset: 0;
+	content: "";
 }
 
 .clm-checkbox-card__hint {

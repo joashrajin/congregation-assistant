@@ -2310,3 +2310,17 @@ test('field errors stay outside labels and preserve phone and address hint aria-
 		harness.cleanup();
 	}
 });
+
+test('a tap anywhere on the same-address card still reaches its label', () => {
+	const css = fs.readFileSync(path.resolve(__dirname, '../assets/public-forms.css'), 'utf8');
+	const rule = (selector) => css.split(`\n${selector} {\n`)[1]?.split('}')[0] ?? '';
+	// The hint is outside the label, so the label is stretched over the whole card,
+	// and the card itself must be the box it is stretched to.
+	assert.match(rule('.clm-checkbox-card'), /position: relative;/);
+	assert.doesNotMatch(rule('.clm-checkbox-card__title'), /position:/);
+	assert.doesNotMatch(rule('.clm-checkbox-card__body'), /position:/);
+	const stretched = rule('.clm-checkbox-card__title::after');
+	assert.match(stretched, /position: absolute;/);
+	assert.match(stretched, /inset: 0;/);
+	assert.match(stretched, /content: "";/);
+});
