@@ -532,7 +532,7 @@ test('a request for a card that is out offers only Decline and says why', async 
 });
 
 for (const code of ['clm_slot_conflict', 'slot_conflict']) {
-	test(`WordPress's reason for a refused servant change is shown, and the list is loaded again (${code})`, async (t) => {
+	test(`WordPress's reason for a refused servant change is shown inline in the dialog, and the list is loaded again (${code})`, async (t) => {
 		const shell = await mountShell(t, {
 			servant: fixture.servant,
 			answer: (route) => route === 'territory-servant/requests/req-2/approve'
@@ -542,16 +542,23 @@ for (const code of ['clm_slot_conflict', 'slot_conflict']) {
 		shell.openTab('Maps');
 		await waitFor(() => shell.content.textContent.includes('All territory cards'), 'the servant list');
 		shell.button(shell.article('Territory 3'), 'Approve').click();
-		shell.button(shell.dialog(), 'Approve request').click();
-		// The reason stays in the dialog, which offers only Close, over the list loaded again.
-		// The list drawn again takes the dialog with it, so the reason shows just above the bottom bar.
+		const dialog = shell.dialog();
+		shell.button(dialog, 'Approve request').click();
+		// The reason stays inside the open dialog with inputs disabled and only Close visible,
+		// while the list behind it refreshes and the page keeps the post-Close note.
 		const note = 'Territory is already assigned. The list now shows the latest.';
+		const dialogNote = 'Territory is already assigned. Close this to see the latest list.';
 		await waitFor(() => shell.messages.at(-1) === note, 'the reason');
 		assert.equal(shell.calls.servantLoads, 3, 'boot, the tab, and the list again after the refusal');
-		const toast = shell.panel.querySelector('[data-clm-admin-toast]');
-		assert.equal(toast.hidden, false);
-		assert.equal(toast.querySelector('.clm-app-toast-text').textContent, note);
-		assert.equal(toast.querySelector('.clm-app-toast-dismiss').hidden, false);
+		assert.equal(shell.dialog(), dialog, 'dialog stays open for the inline conflict message');
+		const alert = dialog.querySelector('[role="alert"]');
+		assert.equal(alert.hidden, false);
+		assert.equal(alert.textContent, dialogNote);
+		assert.equal(shell.button(dialog, 'Approve request').hidden, true);
+		assert.equal(shell.button(dialog, 'Close').disabled, false);
+		assert.equal([...dialog.querySelectorAll('input, select, textarea')].every((field) => field.disabled), true);
+		shell.button(dialog, 'Close').click();
+		assert.equal(shell.dialog(), null);
 	});
 }
 
@@ -723,4 +730,260 @@ test('pending territory requests show non-default card types and stay clean for 
 	assert.ok(headings.includes('Any available card'));
 	assert.ok(headings.includes('Territory 2 · Westbrook'));
 	assert.ok(!headings.some((title) => title.includes('House-to-house')));
+});
+
+test('sendServantWrite keeps Give out dialog open with inputs intact on failure and closes on retry', async (t) => {
+	let releaseIssue = null;
+	let issueAttempt = 0;
+	const shell = await mountShell(t, {
+		servant: fixture.servant,
+		answer: async (route) => {
+			if (route === 'territory-servant/cards/terr-3') {
+				return json({ ...fixture.card, territoryId: 'terr-3', number: 3, locality: 'Knoll', mapCard: null, highlightedRoads: [] });
+			}
+			if (route === 'territory-servant/cards/terr-3/issue') {
+				issueAttempt += 1;
+				if (releaseIssue) {
+					const wait = releaseIssue;
+					releaseIssue = null;
+					await wait;
+				}
+				if (issueAttempt === 1) {
+					return json({ code: 'clm_unavailable', message: 'Temporary connection drop.' }, 503);
+				}
+				return json(fixture.issueResponse);
+			}
+			return null;
+		},
+	});
+	const doc = shell.panel.ownerDocument;
+	shell.openTab('Maps');
+	await waitFor(() => shell.content.textContent.includes('All territory cards'), 'the servant list');
+	shell.button(shell.article('#3'), 'View card details').click();
+	await waitFor(() => shell.button(shell.content, 'Give out') !== undefined, 'the card');
+	shell.button(shell.content, 'Give out').click();
+
+	const dialog = shell.dialog();
+	const giveTo = dialog.querySelector('select');
+	giveTo.value = 'circuit_overseer';
+	giveTo.dispatchEvent(new doc.defaultView.Event('change'));
+	const [nameInput, dateInput] = dialog.querySelectorAll('input');
+	nameInput.value = 'Brother Example';
+	dateInput.value = '2029-12-30';
+
+	let resolveIssue;
+	releaseIssue = new Promise((resolve) => { resolveIssue = resolve; });
+	shell.button(dialog, 'Give out').click();
+
+	await waitFor(() => shell.button(dialog, 'Give out').disabled, 'in-flight give-out');
+	assert.equal(shell.dialog(), dialog);
+	assert.equal(giveTo.disabled, true);
+	assert.equal(nameInput.disabled, true);
+	assert.equal(dateInput.disabled, true);
+	assert.equal(shell.button(dialog, 'Close').disabled, true);
+	doc.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	shell.panel.querySelector('.clm-ops-dialog-overlay').click();
+	assert.equal(shell.dialog(), dialog, 'dismiss blocked while saving');
+
+	resolveIssue();
+	const alert = dialog.querySelector('[role="alert"]');
+	await waitFor(() => !alert.hidden && alert.textContent.includes('Temporary connection drop.'), 'inline error');
+	assert.equal(shell.dialog(), dialog);
+	assert.equal(giveTo.value, 'circuit_overseer');
+	assert.equal(nameInput.value, 'Brother Example');
+	assert.equal(dateInput.value, '2029-12-30');
+	assert.equal(nameInput.disabled, false);
+	assert.equal(dateInput.disabled, false);
+	assert.equal(shell.button(dialog, 'Give out').disabled, false);
+
+	shell.button(dialog, 'Give out').click();
+	await waitFor(() => shell.dialog() === null, 'dialog closed after retry');
+	await waitFor(() => shell.messages.includes('Territory 3 is out to Group 2.'), 'saved confirmation');
+});
+
+test('territory request dialog keeps group and note on failure, shows 409 conflict inline, and closes on success', async (t) => {
+	let releasePost = null;
+	let postAttempt = 0;
+	const shell = await mountShell(t, {
+		servant: fixture.notServant,
+		scopes: GROUP_OVERSEER_SCOPES,
+		wpRole: 'clm_group_overseer',
+		answer: async (route, { method }) => {
+			if (route === 'territory-cards') return json({ ...fixture.servant.portfolio, accessMode: 'allocated' });
+			if (route === 'territory-requests' && method === 'POST') {
+				postAttempt += 1;
+				if (releasePost) {
+					const wait = releasePost;
+					releasePost = null;
+					await wait;
+				}
+				if (postAttempt === 1) return json({ code: 'clm_unavailable', message: 'Network hiccup.' }, 503);
+				if (postAttempt === 2) return json({ code: 'clm_version_conflict', message: 'Already changed.' }, 409);
+				return json({ id: 'req-new', status: 'open' }, 201);
+			}
+			if (route === 'territory-requests') {
+				return json({ groups: [{ id: 1, label: 'Group 1' }, { id: 2, label: 'Group 2' }], requests: [] });
+			}
+			return null;
+		},
+	});
+	const doc = shell.panel.ownerDocument;
+	await waitFor(() => shell.content.textContent.includes('Allocated territory cards'), 'the card list');
+	shell.button(shell.content, 'Request a territory card').click();
+	const dialog = shell.dialog();
+	const picker = dialog.querySelector('select');
+	const note = dialog.querySelector('textarea');
+	picker.value = '2';
+	picker.dispatchEvent(new doc.defaultView.Event('change'));
+	note.value = 'Need a flat street map for Saturday morning.';
+
+	let resolvePost;
+	releasePost = new Promise((resolve) => { resolvePost = resolve; });
+	shell.button(dialog, 'Send request').click();
+	await waitFor(() => shell.button(dialog, 'Send request').disabled, 'in-flight request');
+	assert.equal(picker.disabled, true);
+	assert.equal(note.disabled, true);
+	assert.equal(shell.button(dialog, 'Close').disabled, true);
+	doc.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	assert.equal(shell.dialog(), dialog);
+
+	resolvePost();
+	const alert = dialog.querySelector('[role="alert"]');
+	await waitFor(() => !alert.hidden && alert.textContent.includes('Network hiccup.'), 'inline request error');
+	assert.equal(shell.dialog(), dialog);
+	assert.equal(picker.value, '2');
+	assert.equal(note.value, 'Need a flat street map for Saturday morning.');
+	assert.equal(picker.disabled, false);
+	assert.equal(note.disabled, false);
+
+	// 409 stale conflict keeps dialog open with inline conflict guidance and disabled fields.
+	shell.button(dialog, 'Send request').click();
+	await waitFor(() => alert.textContent.includes('Someone else changed this first. Close this to see the latest list.'), 'inline 409 conflict');
+	assert.equal(shell.dialog(), dialog);
+	assert.equal(shell.button(dialog, 'Send request').hidden, true);
+	assert.equal(picker.disabled, true);
+	assert.equal(note.disabled, true);
+	assert.equal(shell.button(dialog, 'Close').disabled, false);
+	shell.button(dialog, 'Close').click();
+	assert.equal(shell.dialog(), null);
+
+	// Fresh attempt succeeds and closes dialog.
+	shell.button(shell.content, 'Request a territory card').click();
+	const retryDialog = shell.dialog();
+	retryDialog.querySelector('textarea').value = 'Second try';
+	shell.button(retryDialog, 'Send request').click();
+	await waitFor(() => shell.dialog() === null, 'dialog closed after request success');
+	await waitFor(() => shell.messages.includes('Territory request sent.'), 'request sent confirmation');
+});
+
+test('territory complete dialog keeps date on failure, shows 409 conflict inline, and closes on success', async (t) => {
+	let completeAttempt = 0;
+	const shell = await mountShell(t, {
+		servant: fixture.notServant,
+		scopes: GROUP_OVERSEER_SCOPES,
+		wpRole: 'clm_group_overseer',
+		answer: async (route, { method }) => {
+			if (route === 'territory-cards') return json({ ...fixture.servant.portfolio, accessMode: 'allocated' });
+			if (route === 'territory-requests') return json({ groups: [{ id: 1, label: 'Group 1' }], requests: [] });
+			if (route === 'territory-cards/terr-1') return json({ ...fixture.card, mapCard: null });
+			if (route === 'territory-cards/terr-1/complete' && method === 'POST') {
+				completeAttempt += 1;
+				if (completeAttempt === 1) return json({ code: 'clm_unavailable', message: 'Could not save completion.' }, 503);
+				if (completeAttempt === 2) return json({ code: 'clm_version_conflict', message: 'Stale.' }, 409);
+				return json({ ok: true });
+			}
+			return null;
+		},
+	});
+	await waitFor(() => shell.content.textContent.includes('Allocated territory cards'), 'the card list');
+	shell.button(shell.article('#1'), 'Preview card').click();
+	await waitFor(() => shell.button(shell.content, 'Mark complete') !== undefined, 'card detail');
+	shell.button(shell.content, 'Mark complete').click();
+	const dialog = shell.dialog();
+	const dateInput = dialog.querySelector('input');
+	dateInput.value = '2029-12-28';
+
+	shell.button(dialog, 'Mark complete').click();
+	const alert = dialog.querySelector('[role="alert"]');
+	await waitFor(() => !alert.hidden && alert.textContent.includes('Could not save completion.'), 'inline complete error');
+	assert.equal(shell.dialog(), dialog);
+	assert.equal(dateInput.value, '2029-12-28');
+	assert.equal(dateInput.disabled, false);
+
+	shell.button(dialog, 'Mark complete').click();
+	await waitFor(() => alert.textContent.includes('Someone else changed this first. Close this to see the latest list.'), 'inline complete 409');
+	assert.equal(shell.dialog(), dialog);
+	assert.equal(shell.button(dialog, 'Mark complete').hidden, true);
+	assert.equal(dateInput.disabled, true);
+	assert.equal(shell.button(dialog, 'Close').disabled, false);
+	shell.button(dialog, 'Close').click();
+
+	await waitFor(() => shell.article('#1') !== undefined, 'refreshed list after conflict');
+	shell.button(shell.article('#1'), 'Preview card').click();
+	await waitFor(() => shell.button(shell.content, 'Mark complete') !== undefined, 'card detail again');
+	shell.button(shell.content, 'Mark complete').click();
+	shell.dialog().querySelector('input').value = '2029-12-28';
+	shell.button(shell.dialog(), 'Mark complete').click();
+	await waitFor(() => shell.dialog() === null, 'dialog closed after complete success');
+	await waitFor(() => shell.messages.includes('Territory marked complete.'), 'complete confirmation');
+});
+
+test('territory approve dialog keeps inputs on failure, shows 409 conflict inline, and closes on success', async (t) => {
+	let approveAttempt = 0;
+	const managerScopes = ['schedule:read', 'territories:cards:read', 'territories:request', 'territories:manage'];
+	const shell = await mountShell(t, {
+		servant: fixture.notServant,
+		scopes: managerScopes,
+		wpRole: 'clm_service_overseer',
+		answer: async (route, { method }) => {
+			if (route === 'territory-cards') return json(fixture.servant.portfolio);
+			if (route === 'territory-requests' && method !== 'POST') {
+				return json({ groups: [{ id: 1, label: 'Group 1' }], requests: [fixture.servant.requests[1]] });
+			}
+			if (route === 'territory-requests/req-2/approve' && method === 'POST') {
+				approveAttempt += 1;
+				if (approveAttempt === 1) return json({ code: 'clm_unavailable', message: 'Could not approve request.' }, 503);
+				if (approveAttempt === 2) return json({ code: 'clm_version_conflict', message: 'Stale.' }, 409);
+				return json({ ok: true });
+			}
+			return null;
+		},
+	});
+	const doc = shell.panel.ownerDocument;
+	shell.openTab('Maps');
+	await waitFor(() => shell.article('Territory 3') !== undefined, 'manager requests');
+	shell.button(shell.article('Territory 3'), 'Approve').click();
+	const dialog = shell.dialog();
+	const [, overseerRadio, nameInput, dateInput] = dialog.querySelectorAll('input');
+	overseerRadio.checked = true;
+	overseerRadio.dispatchEvent(new doc.defaultView.Event('change'));
+	nameInput.value = 'Brother Visiting';
+	dateInput.value = '2029-12-27';
+
+	shell.button(dialog, 'Approve request').click();
+	const alert = dialog.querySelector('[role="alert"]');
+	await waitFor(() => !alert.hidden && alert.textContent.includes('Could not approve request.'), 'inline approve error');
+	assert.equal(shell.dialog(), dialog);
+	assert.equal(overseerRadio.checked, true);
+	assert.equal(nameInput.value, 'Brother Visiting');
+	assert.equal(dateInput.value, '2029-12-27');
+	assert.equal(nameInput.disabled, false);
+	assert.equal(dateInput.disabled, false);
+
+	shell.button(dialog, 'Approve request').click();
+	await waitFor(() => alert.textContent.includes('Someone else changed this first. Close this to see the latest list.'), 'inline approve 409');
+	assert.equal(shell.dialog(), dialog);
+	assert.equal(shell.button(dialog, 'Approve request').hidden, true);
+	assert.equal(overseerRadio.disabled, true);
+	assert.equal(nameInput.disabled, true);
+	assert.equal(dateInput.disabled, true);
+	assert.equal(shell.button(dialog, 'Close').disabled, false);
+	shell.button(dialog, 'Close').click();
+
+	await waitFor(() => shell.article('Territory 3') !== undefined, 'refreshed requests');
+	shell.button(shell.article('Territory 3'), 'Approve').click();
+	shell.dialog().querySelectorAll('input')[3].value = '2029-12-27';
+	shell.button(shell.dialog(), 'Approve request').click();
+	await waitFor(() => shell.dialog() === null, 'dialog closed after approve success');
+	await waitFor(() => shell.messages.includes('Request approved.'), 'approve confirmation');
 });
