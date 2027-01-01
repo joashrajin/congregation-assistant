@@ -950,7 +950,9 @@
 
 	// The words of ADMIN_UNREACHABLE_MESSAGE in assets/admin-web-app.mjs.
 	const ADMIN_UNREACHABLE_MESSAGE = 'This device is offline or could not reach WordPress. Check the connection, then try again.';
-	const ADMIN_SESSION_EXPIRED_MESSAGE = 'Your WordPress sign-in expired. Sign in again in another tab to keep any unsaved changes, then try again.';
+	// WordPress ties this page's security key to the sign-in it was loaded with, so neither trying
+	// again nor signing in again in another tab helps: only loading the page again brings a new key.
+	const ADMIN_SESSION_EXPIRED_MESSAGE = 'This page was open for too long, or you are no longer signed in. Copy anything you have not saved, then reload the page.';
 
 	function isTypeError(error) {
 		return error instanceof TypeError || Boolean(error && typeof error === 'object' && error.name === 'TypeError');
@@ -969,6 +971,19 @@
 		return 'The request could not be completed. Try again.';
 	}
 
+	/** fetch(), with plain words in place of the browser's own when there is no answer. An aborted request stays an AbortError. */
+	async function fetchFromWordPress(url, options) {
+		try {
+			return await fetch(url, options);
+		} catch (error) {
+			if (!isTypeError(error)) throw error;
+			throw Object.assign(new TypeError(ADMIN_UNREACHABLE_MESSAGE), {
+				code: 'local_network_unavailable',
+				cause: error
+			});
+		}
+	}
+
 	async function api(path, options = {}) {
 		const headers = new Headers(options.headers || {});
 		headers.set('Accept', 'application/json');
@@ -983,16 +998,10 @@
 		const saveFailed = () => {
 			if (!['GET', 'HEAD'].includes(String(options.method || 'GET').toUpperCase())) invalidateUiPreferences();
 		};
-		const response = await fetch(endpoint.href, {
+		const response = await fetchFromWordPress(endpoint.href, {
 			...options, credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers
 		}).catch((error) => {
 			saveFailed();
-			if (isTypeError(error)) {
-				throw Object.assign(new TypeError(ADMIN_UNREACHABLE_MESSAGE), {
-					code: 'local_network_unavailable',
-					cause: error
-				});
-			}
 			throw error;
 		});
 		const type = (response.headers.get('content-type') || '').toLowerCase();
@@ -1231,7 +1240,7 @@
 		for (const [name, value] of Object.entries(fields)) {
 			body.append(name, String(value));
 		}
-		const response = await fetch(target.href, {
+		const response = await fetchFromWordPress(target.href, {
 			method: 'POST',
 			credentials: 'same-origin',
 			cache: 'no-store',
@@ -3158,7 +3167,7 @@
 				}
 				if (failure === 'uncertain') {
 					needsRedrawOnClose = true;
-					// Without an answer the browser has only its own words, such as "Failed to fetch".
+					// Without an answer there is no status, and the draft was just read again: say how it stands.
 					return verifyStatus((error?.status && error.message) || 'The draft is still waiting to be published. Look at it again.');
 				}
 				throw error;
@@ -34939,7 +34948,7 @@
 		}
 		const formData = new FormData();
 		for (const [name, value] of Object.entries(fields)) formData.append(name, String(value));
-		const response = await fetch(target.href, {
+		const response = await fetchFromWordPress(target.href, {
 			method: 'POST',
 			credentials: 'same-origin',
 			body: formData

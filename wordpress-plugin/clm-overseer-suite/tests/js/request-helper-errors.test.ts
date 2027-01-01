@@ -22,7 +22,8 @@ const participantWebAppSource = readFileSync(
 
 const UNREACHABLE_MESSAGE = "This device is offline or could not reach WordPress. Check the connection, then try again.";
 const ADMIN_SESSION_EXPIRED_MESSAGE =
-	"Your WordPress sign-in expired. Sign in again in another tab to keep any unsaved changes, then try again.";
+	"This page was open for too long, or you are no longer signed in. Copy anything you have not saved, then reload the page.";
+const REOPEN_LINK_MESSAGE = "Reopen your invitation link to start again.";
 
 function jsonResponse(data: unknown, status = 200): Response {
 	return {
@@ -351,6 +352,43 @@ describe("public-forms.js requestJson() and failureMessage() error translation",
 
 		const notice = document.querySelector("#clm-public-message")!;
 		expect(notice.textContent).not.toContain("Load failed");
+		// The link's key is no longer in the address, so reloading the page would not help.
+		expect(window.location.hash).toBe("");
+		expect(notice.textContent).toContain(REOPEN_LINK_MESSAGE);
+	});
+
+	it("says to reopen the link after a busy proxy on load, and leaves the server's own refusal as it is", async () => {
+		setupPublicTalkForm(async () => htmlResponse("<html><body>429</body></html>", 429));
+		await vi.waitFor(() => {
+			expect(document.querySelector("#clm-public-message")?.textContent).toBe(
+				`This site is busy right now. Wait a moment, then try again. ${REOPEN_LINK_MESSAGE}`,
+			);
+		});
+
+		setupPublicTalkForm(async () => jsonResponse({ code: "clm_link_unavailable", message: "This secure link is unavailable." }, 404));
+		await vi.waitFor(() => {
+			expect(document.querySelector("#clm-public-message")?.textContent).toBe("This secure link is unavailable.");
+		});
+	});
+
+	it("does not call a fault in the page a lost connection", async () => {
+		const requests: string[] = [];
+		setupPublicTalkForm(async (request) => {
+			requests.push(String(request));
+			return validTalkSessionResponse();
+		});
+		const form = await waitForElement<HTMLFormElement>("#clm-talk-form");
+		await vi.waitFor(() => expect(form.hidden).toBe(false));
+		form.querySelector<HTMLInputElement>('input[name="title"]')!.value = "Hope for the Future";
+		form.querySelector<HTMLInputElement>('input[name="songNumber"]')!.value = "55";
+		vi.spyOn(webcrypto.subtle, "encrypt").mockRejectedValue(new TypeError("undefined is not an object"));
+
+		form.dispatchEvent(new Event("submit", { cancelable: true }));
+
+		await vi.waitFor(() => {
+			expect(document.querySelector("#clm-public-message")?.textContent).toBe("The secure request could not be completed. Try again.");
+		});
+		expect(requests).toHaveLength(1);
 	});
 
 	it.each([
