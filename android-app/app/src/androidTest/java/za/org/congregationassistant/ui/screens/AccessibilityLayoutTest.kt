@@ -2086,6 +2086,8 @@ class AccessibilityLayoutTest {
         composeRule.onNodeWithTag(MESSAGE_FIELD_TAG).performScrollTo().performTextInput("  Bring a friend on Sunday.  ")
         composeRule.onNodeWithTag(SEND_MESSAGE_BUTTON_TAG).performScrollTo().assertIsNotEnabled()
         composeRule.onNodeWithTag(NOTICE_TITLE_FIELD_TAG).performScrollTo().performTextInput("Sunday")
+        // While the keyboard opens, the page moves, and a tap can land beside the button.
+        Espresso.closeSoftKeyboard()
         composeRule.onNodeWithTag(SEND_MESSAGE_BUTTON_TAG).performScrollTo().assertIsEnabled().performClick()
         composeRule.onNodeWithText("Post this notice?").assertIsDisplayed()
         composeRule.onNode(hasText("Files: Programme.pdf", substring = true) and hasAnyAncestor(isDialog())).assertExists()
