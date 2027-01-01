@@ -3,6 +3,7 @@ package za.org.congregationassistant.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -992,7 +993,11 @@ private fun PioneerMonthDays(
                     Text(year.creditKindLabel(entry.creditKind), style = MaterialTheme.typography.bodyMedium)
                 }
                 entry.note.takeIf(String::isNotEmpty)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spaceSm)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spaceSm),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
+                ) {
                     if (canEnter) {
                         OutlinedButton(
                             onClick = { onEdit(entry.date) },

@@ -95,30 +95,51 @@ class ParticipantReminderUiStateTest {
     }
 
     @Test
-    fun theScreenShowsWhatIsStoredWhileAChangeIsSaved() {
-        // The screen's copy was read before a background check switched the report reminder on.
-        val shown = ParticipantReminderUiState(
+    fun aReadFromBeforeASaveNeverBringsTheOldSwitchesBack() {
+        val order = ReminderReadOrder()
+        val before = ParticipantReminderUiState(available = true, dailyEnabled = false)
+        val saving = before.copy(dailyEnabled = true, updating = true)
+        val saved = before.copy(dailyEnabled = true)
+
+        // A load reads the switches, and the person flips one before the load is shown.
+        val ofTheLoad = order.send()
+        assertEquals(saving, order.shownAfter(ofTheLoad, shown = saving, read = before))
+        // So does the return to the app, which answers only once the save is shown.
+        val ofTheReturn = order.send()
+        order.saved()
+        assertEquals(saved, order.shownAfter(ofTheLoad, shown = saved, read = before))
+        assertEquals(saved, order.shownAfter(ofTheReturn, shown = saved, read = before))
+
+        // What is read after the save counts again.
+        val later = before.copy(monthlyReportEnabled = true)
+        assertEquals(later, order.shownAfter(order.send(), shown = saved, read = later))
+    }
+
+    @Test
+    fun theReadSentLastIsShownWhicheverAnswersFirst() {
+        val order = ReminderReadOrder()
+        val blocked = ParticipantReminderUiState(
             available = true,
-            exactLeadTimesSupported = true,
-            dailyEnabled = true,
-            checksAfterUnlock = true,
+            permission = ReminderPermissionUiState.BLOCKED_IN_ANDROID_SETTINGS,
         )
-        val stored = ParticipantNotificationSettings(
-            oneDayBeforeEnabled = true,
-            monthlyReportEnabled = true,
-            reminderHour = 9,
-            reminderMinute = 30,
-        )
+        val allowed = blocked.copy(permission = ReminderPermissionUiState.GRANTED)
+        val first = order.send()
+        val second = order.send()
+
+        assertEquals(allowed, order.shownAfter(second, shown = blocked, read = allowed))
+        assertEquals(allowed, order.shownAfter(first, shown = allowed, read = blocked))
+    }
+
+    @Test
+    fun whatALoadLearnedOfTheDayBeforeReminderCountsEvenWhenItsSwitchesAreOlder() {
+        val order = ReminderReadOrder()
+        val ofTheLoad = order.send()
+        order.saved()
+        val shown = ParticipantReminderUiState(available = true, dailyEnabled = true)
 
         assertEquals(
-            shown.copy(
-                oneDayBeforeEnabled = true,
-                dailyEnabled = false,
-                monthlyReportEnabled = true,
-                reminderHour = 9,
-                reminderMinute = 30,
-            ),
-            shown.showing(stored),
+            shown.copy(exactLeadTimesSupported = true),
+            order.shownAfter(ofTheLoad, shown, ParticipantReminderUiState(available = true), reportedSupport = true),
         )
     }
 

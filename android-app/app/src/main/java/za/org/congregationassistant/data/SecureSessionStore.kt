@@ -769,7 +769,11 @@ internal class SecureSessionStore internal constructor(
                     mode,
                 )
             ) {
-                runCatching { keyStore.deleteEntry(STORAGE_ALIAS) }
+                try {
+                    keyStore.deleteEntry(STORAGE_ALIAS)
+                } catch (_: Throwable) {
+                    // Best-effort cleanup before propagating the policy storage failure.
+                }
                 throw IllegalStateException("The credential-key policy could not be stored")
             }
             return generated

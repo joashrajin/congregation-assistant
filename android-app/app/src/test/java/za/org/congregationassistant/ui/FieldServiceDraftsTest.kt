@@ -90,24 +90,25 @@ class FieldServiceDraftsTest {
     )
 
     @Test
-    fun `group drafts are stored in AppUiState, applied to rows, and survive state copies`() {
+    fun `group drafts are stored in FieldServiceDraftState, applied to rows, and survive AppUiState copies`() {
         val editedDavid = david.toEditable().copy(ministry = true, pioneerAux = true, hours = "30", bibleStudies = "2")
         val editedSarah = sarah.toEditable().copy(ministry = true)
 
-        val state = leaderState()
-            .withFieldServiceDraft(novemberLeaderMonth, editedDavid)
-            .withFieldServiceDraft(novemberLeaderMonth, editedSarah)
+        val drafts = FieldServiceDraftState()
+            .withDraft(novemberLeaderMonth, editedDavid)
+            .withDraft(novemberLeaderMonth, editedSarah)
 
-        assertTrue(state.fieldServiceUnsaved)
-        assertEquals(2026 to 11, state.fieldServiceDraftPeriod)
-        assertEquals(2, state.fieldServiceDrafts.size)
+        assertTrue(drafts.hasUnsaved())
+        assertEquals(2026 to 11, drafts.period)
+        assertEquals(2, drafts.drafts.size)
 
-        // Switching bottom tabs leaves drafts intact in AppUiState.
-        val afterTabSwitch = state.copy(tab = AppTab.SCHEDULE)
+        // Switching bottom tabs copies AppUiState without touching the isolated draft holder.
+        val afterTabSwitch = leaderState().copy(fieldServiceUnsaved = drafts.hasUnsaved(), tab = AppTab.SCHEDULE)
+        assertTrue(afterTabSwitch.fieldServiceUnsaved)
         val rows = applyFieldServiceDrafts(
             afterTabSwitch.fieldService,
-            afterTabSwitch.fieldServiceDrafts,
-            afterTabSwitch.fieldServiceDraftPeriod,
+            drafts.drafts,
+            drafts.period,
         )
         assertEquals(2, rows.count { !it.sameAsLoaded() })
         assertEquals("30", rows.first { it.report.participantId == "p-david" }.hours)
@@ -123,14 +124,14 @@ class FieldServiceDraftsTest {
     @Test
     fun `reverting a publisher row back to loaded removes it from drafts`() {
         val editedDavid = david.toEditable().copy(ministry = true)
-        val drafted = leaderState().withFieldServiceDraft(novemberLeaderMonth, editedDavid)
-        assertEquals(1, drafted.fieldServiceDrafts.size)
-        assertTrue(drafted.fieldServiceUnsaved)
+        val drafted = FieldServiceDraftState().withDraft(novemberLeaderMonth, editedDavid)
+        assertEquals(1, drafted.drafts.size)
+        assertTrue(drafted.hasUnsaved())
 
-        val reverted = drafted.withFieldServiceDraft(novemberLeaderMonth, david.toEditable())
-        assertTrue(reverted.fieldServiceDrafts.isEmpty())
-        assertNull(reverted.fieldServiceDraftPeriod)
-        assertFalse(reverted.fieldServiceUnsaved)
+        val reverted = drafted.withDraft(novemberLeaderMonth, david.toEditable())
+        assertTrue(reverted.drafts.isEmpty())
+        assertNull(reverted.period)
+        assertFalse(reverted.hasUnsaved())
     }
 
     @Test
@@ -139,106 +140,112 @@ class FieldServiceDraftsTest {
         val peter = report(participantId = "p-peter", name = "Peter Dlamini").copy(auxiliaryApproved = true)
         listOf(true, false).forEach { leaderPage ->
             val month = novemberLeaderMonth.copy(reports = listOf(peter, sarah), groupLeaderAccess = leaderPage)
-            val start = leaderState().copy(fieldService = month)
-            fun AppUiState.peterRow() =
-                applyFieldServiceDrafts(month, fieldServiceDrafts, fieldServiceDraftPeriod)
+            val startState = leaderState().copy(fieldService = month)
+            val startDrafts = FieldServiceDraftState()
+            fun FieldServiceDraftState.peterRow() =
+                applyFieldServiceDrafts(month, drafts, period)
                     .first { it.report.participantId == "p-peter" }
-            assertTrue(start.peterRow().pioneerAux)
+            assertTrue(startDrafts.peterRow().pioneerAux)
 
             // He did not pioneer: the tick is taken off and stays off, with nothing to save yet.
-            val unticked = start.withFieldServiceDraft(month, start.peterRow().copy(pioneerAux = false))
+            val unticked = startDrafts.withDraft(month, startDrafts.peterRow().copy(pioneerAux = false))
             assertFalse(unticked.peterRow().pioneerAux)
             assertTrue(unticked.peterRow().sameAsLoaded())
-            assertFalse(unticked.fieldServiceUnsaved)
+            assertFalse(unticked.hasUnsaved())
 
             // What is typed next is built on the unticked row, so no auxiliary month is sent.
-            val typed = unticked.withFieldServiceDraft(month, unticked.peterRow().copy(ministry = true))
-            assertTrue(typed.fieldServiceUnsaved)
+            val typed = unticked.withDraft(month, unticked.peterRow().copy(ministry = true))
+            assertTrue(typed.hasUnsaved())
             val inputs = listOf(typed.peterRow()).validateReportsForSave(groupLeaderAccess = leaderPage).inputs
             assertFalse(inputs.single().pioneerAux)
 
             // Taking that back leaves the tick off as well.
-            val untyped = typed.withFieldServiceDraft(month, typed.peterRow().copy(ministry = false))
+            val untyped = typed.withDraft(month, typed.peterRow().copy(ministry = false))
             assertFalse(untyped.peterRow().pioneerAux)
-            assertFalse(untyped.fieldServiceUnsaved)
+            assertFalse(untyped.hasUnsaved())
 
             // A reload of the same month keeps it off, still with nothing unsaved ...
-            val reloaded = untyped.withFieldServiceLoaded(month, picked = null)
-            assertFalse(reloaded.peterRow().pioneerAux)
-            assertFalse(reloaded.fieldServiceUnsaved)
+            val reloadedDrafts = untyped.prunedFor(month)
+            val reloadedState = startState.withFieldServiceLoaded(month, picked = null, drafts = untyped)
+            assertFalse(reloadedDrafts.peterRow().pioneerAux)
+            assertFalse(reloadedState.fieldServiceUnsaved)
             // ... and next to real unsaved work the flag follows that work alone.
-            val withSarah = reloaded.withFieldServiceDraft(month, sarah.toEditable().copy(ministry = true))
-            assertTrue(withSarah.fieldServiceUnsaved)
-            assertFalse(withSarah.withFieldServiceDraft(month, sarah.toEditable()).fieldServiceUnsaved)
+            val withSarah = reloadedDrafts.withDraft(month, sarah.toEditable().copy(ministry = true))
+            assertTrue(withSarah.hasUnsaved())
+            assertFalse(withSarah.withDraft(month, sarah.toEditable()).hasUnsaved())
 
             // Ticked again the row is exactly as loaded, and no draft is left.
-            val reticked = untyped.withFieldServiceDraft(month, untyped.peterRow().copy(pioneerAux = true))
-            assertTrue(reticked.fieldServiceDrafts.isEmpty())
-            assertNull(reticked.fieldServiceDraftPeriod)
+            val reticked = untyped.withDraft(month, untyped.peterRow().copy(pioneerAux = true))
+            assertTrue(reticked.drafts.isEmpty())
+            assertNull(reticked.period)
 
             // Once the application no longer stands there is no tick to keep off, and no draft.
             val withdrawn = month.copy(reports = listOf(peter.copy(auxiliaryApproved = false), sarah))
-            assertTrue(untyped.withFieldServiceLoaded(withdrawn, picked = null).fieldServiceDrafts.isEmpty())
+            assertTrue(untyped.prunedFor(withdrawn).drafts.isEmpty())
         }
     }
 
     @Test
     fun `saved rows keep showing what was sent until the month is read again`() {
-        val state = leaderState()
-            .withFieldServiceDraft(novemberLeaderMonth, david.toEditable().copy(ministry = true))
-            .withFieldServiceDraft(novemberLeaderMonth, sarah.toEditable().copy(ministry = true))
+        val baseState = leaderState()
+        val drafts = FieldServiceDraftState()
+            .withDraft(novemberLeaderMonth, david.toEditable().copy(ministry = true))
+            .withDraft(novemberLeaderMonth, sarah.toEditable().copy(ministry = true))
 
-        val saved = state.withSavedFieldServiceDrafts(setOf("p-david"))
-        assertTrue(saved.fieldServiceDrafts.getValue("p-david").saved)
-        assertFalse(saved.fieldServiceDrafts.getValue("p-sarah").saved)
+        val saved = drafts.withSaved(setOf("p-david"))
+        assertTrue(saved.drafts.getValue("p-david").saved)
+        assertFalse(saved.drafts.getValue("p-sarah").saved)
         // Still on screen while the read is on its way, and if it fails.
-        val rows = applyFieldServiceDrafts(saved.fieldService, saved.fieldServiceDrafts, saved.fieldServiceDraftPeriod)
+        val rows = applyFieldServiceDrafts(baseState.fieldService, saved.drafts, saved.period)
         assertTrue(rows.first { it.report.participantId == "p-david" }.ministry)
 
         val reloaded = novemberLeaderMonth.copy(
             reports = listOf(david.copy(id = "r-david", ministry = true, canEdit = false), sarah, thandi),
         )
-        val afterReload = saved.withFieldServiceLoaded(reloaded, picked = null)
-        assertEquals(setOf("p-sarah"), afterReload.fieldServiceDrafts.keys)
-        assertTrue(afterReload.fieldServiceUnsaved)
+        val afterReloadDrafts = saved.prunedFor(reloaded)
+        val afterReloadState = baseState.withFieldServiceLoaded(reloaded, picked = null, drafts = saved)
+        assertEquals(setOf("p-sarah"), afterReloadDrafts.drafts.keys)
+        assertTrue(afterReloadState.fieldServiceUnsaved)
 
-        val discarded = state.withoutFieldServiceDrafts()
-        assertTrue(discarded.fieldServiceDrafts.isEmpty())
-        assertNull(discarded.fieldServiceDraftPeriod)
-        assertFalse(discarded.fieldServiceUnsaved)
+        val discarded = drafts.cleared()
+        assertTrue(discarded.drafts.isEmpty())
+        assertNull(discarded.period)
+        assertFalse(discarded.hasUnsaved())
     }
 
     @Test
     fun `an administrator's draft goes once someone else changed that report`() {
         val month = novemberLeaderMonth.copy(groupLeaderAccess = false)
-        val state = leaderState().copy(fieldService = month)
-            .withFieldServiceDraft(month, david.toEditable().copy(ministry = true))
-            .withFieldServiceDraft(month, sarah.toEditable().copy(ministry = true))
+        val drafts = FieldServiceDraftState()
+            .withDraft(month, david.toEditable().copy(ministry = true))
+            .withDraft(month, sarah.toEditable().copy(ministry = true))
 
         val reloaded = month.copy(
             reports = listOf(david, sarah.copy(id = "r-sarah", ministry = true, hours = "50"), thandi),
         )
-        val afterReload = state.withFieldServiceLoaded(reloaded, picked = null)
-        assertEquals(setOf("p-david"), afterReload.fieldServiceDrafts.keys)
-        val rows = applyFieldServiceDrafts(reloaded, state.fieldServiceDrafts, state.fieldServiceDraftPeriod)
+        val afterReloadDrafts = drafts.prunedFor(reloaded)
+        assertEquals(setOf("p-david"), afterReloadDrafts.drafts.keys)
+        val rows = applyFieldServiceDrafts(reloaded, drafts.drafts, drafts.period)
         assertEquals("50", rows.first { it.report.participantId == "p-sarah" }.hours)
     }
 
     @Test
     fun `revoking screen lock or leadership wipes in-memory group drafts immediately`() {
         val editedDavid = david.toEditable().copy(ministry = true, hours = "15", pioneerAux = true)
-        val drafted = leaderState().withFieldServiceDraft(novemberLeaderMonth, editedDavid)
+        val drafted = FieldServiceDraftState().withDraft(novemberLeaderMonth, editedDavid)
+        val state = leaderState().copy(fieldServiceUnsaved = drafted.hasUnsaved())
 
-        assertTrue(drafted.holdsGroupReports())
-        assertTrue(drafted.copy(fieldService = null).holdsGroupReports())
+        assertTrue(state.holdsGroupReports(drafted))
+        assertTrue(state.copy(fieldService = null).holdsGroupReports(drafted))
 
         listOf(false, true).forEach { dropLeadership ->
-            val wiped = drafted.withoutGroupLeaderReports(dropLeadership = dropLeadership)
-            assertTrue(wiped.fieldServiceDrafts.isEmpty())
-            assertNull(wiped.fieldServiceDraftPeriod)
-            assertFalse(wiped.fieldServiceUnsaved)
-            assertNull(wiped.fieldService)
-            assertFalse(wiped.holdsGroupReports())
+            val wipedState = state.withoutGroupLeaderReports(dropLeadership = dropLeadership)
+            val wipedDrafts = drafted.cleared()
+            assertTrue(wipedDrafts.drafts.isEmpty())
+            assertNull(wipedDrafts.period)
+            assertFalse(wipedState.fieldServiceUnsaved)
+            assertNull(wipedState.fieldService)
+            assertFalse(wipedState.holdsGroupReports(wipedDrafts))
         }
     }
 
@@ -246,25 +253,28 @@ class FieldServiceDraftsTest {
     fun `reloading the month keeps valid unsaved drafts and prunes reports sent meanwhile`() {
         val editedDavid = david.toEditable().copy(ministry = true)
         val editedSarah = sarah.toEditable().copy(ministry = true)
-        val drafted = leaderState()
-            .withFieldServiceDraft(novemberLeaderMonth, editedDavid)
-            .withFieldServiceDraft(novemberLeaderMonth, editedSarah)
+        val drafted = FieldServiceDraftState()
+            .withDraft(novemberLeaderMonth, editedDavid)
+            .withDraft(novemberLeaderMonth, editedSarah)
+        val state = leaderState().copy(fieldServiceUnsaved = drafted.hasUnsaved())
 
         // Sarah's report was sent meanwhile; David still has none.
         val reloaded = novemberLeaderMonth.copy(
             reports = listOf(david, sarah.copy(id = "r-sarah", ministry = true, canEdit = false), thandi),
         )
-        val afterReload = drafted.withFieldServiceLoaded(reloaded, picked = null)
-        assertEquals(setOf("p-david"), afterReload.fieldServiceDrafts.keys)
-        assertEquals(2026 to 11, afterReload.fieldServiceDraftPeriod)
-        assertTrue(afterReload.fieldServiceUnsaved)
+        val afterReloadDrafts = drafted.prunedFor(reloaded)
+        val afterReloadState = state.withFieldServiceLoaded(reloaded, picked = null, drafts = drafted)
+        assertEquals(setOf("p-david"), afterReloadDrafts.drafts.keys)
+        assertEquals(2026 to 11, afterReloadDrafts.period)
+        assertTrue(afterReloadState.fieldServiceUnsaved)
 
         // Loading a different month clears drafts from the previous month.
         val october = novemberLeaderMonth.copy(month = 10, reports = listOf(david.copy(month = 10)))
-        val afterMonthChange = drafted.withFieldServiceLoaded(october, picked = 10 to 2026)
-        assertTrue(afterMonthChange.fieldServiceDrafts.isEmpty())
-        assertNull(afterMonthChange.fieldServiceDraftPeriod)
-        assertFalse(afterMonthChange.fieldServiceUnsaved)
+        val afterMonthChangeDrafts = drafted.prunedFor(october)
+        val afterMonthChangeState = state.withFieldServiceLoaded(october, picked = 10 to 2026, drafts = drafted)
+        assertTrue(afterMonthChangeDrafts.drafts.isEmpty())
+        assertNull(afterMonthChangeDrafts.period)
+        assertFalse(afterMonthChangeState.fieldServiceUnsaved)
     }
 
     @Test
@@ -521,21 +531,27 @@ class FieldServiceDraftsTest {
 
     @Test
     fun `self-report drafts go with the session and group drafts with their permission`() {
+        val groupDrafts = FieldServiceDraftState()
+            .withDraft(novemberLeaderMonth, david.toEditable().copy(ministry = true))
         val withSelfDraft = leaderState().copy(
             selfReports = SelfReportUiState(loading = false)
                 .withOpenedEditor(pioneerKey, initialSelfReportDraft(pioneer, pioneerMonth).copy(hours = "52")),
-        ).withFieldServiceDraft(novemberLeaderMonth, david.toEditable().copy(ministry = true))
+            fieldServiceUnsaved = groupDrafts.hasUnsaved(),
+        )
 
         // Another session, or none, starts from a new state: nothing typed is carried along.
         val fresh = AppUiState(textScale = withSelfDraft.textScale)
         assertNull(fresh.selfReports)
-        assertTrue(fresh.fieldServiceDrafts.isEmpty())
-        assertNull(fresh.fieldServiceDraftPeriod)
+        assertFalse(fresh.fieldServiceUnsaved)
+        assertTrue(groupDrafts.cleared().isEmpty)
 
         // A full load that no longer allows the group's reports drops what was typed into them.
-        val denied = withSelfDraft.withFullLoadFieldService(allowed = false, answer = null, picked = null)
-        assertTrue(denied.fieldServiceDrafts.isEmpty())
-        assertNull(denied.fieldServiceDraftPeriod)
+        val denied = withSelfDraft.withFullLoadFieldService(
+            allowed = false,
+            answer = null,
+            picked = null,
+            drafts = groupDrafts,
+        )
         assertFalse(denied.fieldServiceUnsaved)
         // The phone's own report is another permission: its draft stays.
         assertEquals("52", denied.selfReports?.drafts?.get(pioneerKey)?.hours)

@@ -918,21 +918,17 @@ class MonthlyReportReminderTest {
                 "android-app/app/src/main/java/za/org/congregationassistant/ui/AppViewModel.kt",
             ),
         )
-        val read = viewModel.substringAfter("private fun onAssignmentsRead(deviceId: String) {").substringBefore("\n    }\n")
-        assertTrue(read.contains("val reportReminderSwitchedOn = notificationCoordinator.applyMonthlyReportDefault()"))
+        val read = viewModel.substringAfter("private suspend fun onAssignmentsRead(").substringBefore("\n    }\n")
+        assertTrue(read.contains("val reportReminderSwitchedOn = notificationCoordinator.applyMonthlyReportDefault(resolvedAccessState)"))
         assertTrue(read.contains("storedOn = notificationCoordinator::monthlyReportReminderStoredOn"))
-        // A change is stored over what is stored now, never over the screen's copy.
-        val save = viewModel.substringAfter("private fun updateReminderSettings(").substringBefore("\n    }\n")
-        assertTrue(save.contains("notificationCoordinator.currentSettings().withReminderChoices("))
-        assertTrue(save.contains("val requested = currentUi.showing(settings)"))
         // Before the other starting reminders, which return early when none is due.
         assertTrue(
-            read.indexOf("applyMonthlyReportDefault()") <
-                read.indexOf("if (!notificationCoordinator.reminderDefaultsDue()) return"),
+            read.indexOf("applyMonthlyReportDefault(resolvedAccessState)") <
+                read.indexOf("if (!defaultsDue) return"),
         )
         // Both full loads hand the reports they read to the reminder, after the switch-on.
-        assertEquals(2, Regex("""\n\s+syncReportReminderAfterLoad\(selfReportsResult\)\n""").findAll(viewModel).count())
-        val sync = viewModel.substringAfter("private fun syncReportReminderAfterLoad(").substringBefore("\n    }\n")
-        assertTrue(sync.contains("notificationCoordinator::syncReportReminderOverview"))
+        assertEquals(2, Regex("""\n\s+syncReportReminderAfterLoad\(current\.deviceId, selfReportsResult,""").findAll(viewModel).count())
+        val sync = viewModel.substringAfter("private suspend fun syncReportReminderAfterLoad(").substringBefore("\n    }\n")
+        assertTrue(sync.contains("notificationCoordinator.syncReportReminderOverview(overview, credentialAccessState, loadedFor = deviceId)"))
     }
 }

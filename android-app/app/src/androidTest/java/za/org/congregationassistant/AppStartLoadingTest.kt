@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -130,7 +131,7 @@ class AppStartLoadingTest {
     private val motion = TestMotionDurationScale()
 
     @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>(effectContext = motion)
+    val composeRule = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context: Context get() = instrumentation.targetContext
