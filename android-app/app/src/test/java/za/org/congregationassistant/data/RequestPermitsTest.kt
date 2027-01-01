@@ -56,7 +56,9 @@ class RequestPermitsTest {
         running.cancelAndJoin()
         runCurrent()
         assertEquals(listOf("a", "b", "e"), started)
-        runCatching { permits.withPermit(first = true) { error("Lost") } }.also { end("b"); end("e") }
+        end("b")
+        runCatching { permits.withPermit(first = true) { error("Lost") } }
+        end("e")
         ask("f")
         ask("g")
         assertEquals(listOf("f", "g"), started.takeLast(2))
