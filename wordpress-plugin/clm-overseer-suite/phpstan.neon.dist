@@ -13,15 +13,7 @@ parameters:
     - includes
     - templates
     - uninstall.php
-    - bin/wp-assignment-ownership-upgrade-fixture.php
-    - bin/wp-what-would-you-say-upgrade-fixture.php
-    - bin/wp-boundary-upgrade-smoke-test.php
-    - bin/wp-smoke-test.php
-    - bin/wp-unassigned-territory-concurrency-smoke-test.php
-    - bin/wp-mobile-pairing-matrix-smoke-test.php
-    - bin/wp-upgrade-rehearsal-check.php
-    - bin/wp-territory-delete-and-compact.php
-    - bin/wp-demo-site-seed.php
+    - bin
   excludePaths:
     analyse:
       - vendor

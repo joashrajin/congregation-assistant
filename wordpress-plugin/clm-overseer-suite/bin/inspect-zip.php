@@ -8,13 +8,24 @@
 
 declare(strict_types=1);
 
-/** Fail archive inspection with a stable diagnostic. */
+/**
+ * Fail archive inspection with a stable diagnostic.
+ *
+ * @param string $message Failure diagnostic message.
+ * @return never
+ */
 function clm_archive_fail( string $message ): never {
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- CLI-only STDERR diagnostic outside WordPress.
 	fwrite( STDERR, "Archive inspection failed: {$message}\n" );
 	exit( 1 );
 }
 
-/** Whether entry content contains a standard private-key serialization header. */
+/**
+ * Whether entry content contains a standard private-key serialization header.
+ *
+ * @param string $content Raw archive entry contents.
+ * @return bool
+ */
 function clm_archive_contains_private_key( string $content ): bool {
 	return 1 === preg_match(
 		'/(?:-----BEGIN (?:[A-Z0-9][A-Z0-9 -]* )?PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----|---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----|PuTTY-User-Key-File-[23]:)/',
@@ -29,6 +40,7 @@ if ( array( '--wporg' ) === array_slice( $clm_arguments, 0, 1 ) ) {
 	$clm_arguments = array_slice( $clm_arguments, 1 );
 }
 if ( 'cli' !== PHP_SAPI || 1 !== count( $clm_arguments ) ) {
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- CLI-only STDERR usage message outside WordPress.
 	fwrite( STDERR, "Usage: inspect-zip.php [--wporg] <plugin.zip>\n" );
 	exit( 2 );
 }
@@ -85,11 +97,12 @@ $seen            = array();
 $casefolded      = array();
 $total_size      = 0;
 
-if ( $archive->numFiles < 1 || $archive->numFiles > 5000 ) {
+$entry_count = $archive->count();
+if ( $entry_count < 1 || $entry_count > 5000 ) {
 	clm_archive_fail( 'the archive entry count is outside the approved range.' );
 }
 
-for ( $index = 0; $index < $archive->numFiles; ++$index ) {
+for ( $index = 0; $index < $entry_count; ++$index ) {
 	$stat = $archive->statIndex( $index, ZipArchive::FL_UNCHANGED );
 	if (
 		false === $stat
@@ -244,4 +257,4 @@ if ( $clm_wporg ) {
 }
 
 $archive->close();
-printf( "Archive inspection passed: %d entries, %d uncompressed bytes.\n", count( $seen ), $total_size );
+printf( "Archive inspection passed: %d entries, %d uncompressed bytes.\n", count( $seen ), (int) $total_size );
