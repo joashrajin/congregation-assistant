@@ -451,7 +451,7 @@ final class MultiClassroomSchedulingTest extends TestCase {
 	}
 
 	public function test_installer_schema_manifest_includes_classroom_and_approved_counselor(): void {
-		self::assertSame( '1.0.94', Installer::SCHEMA_VERSION );
+		self::assertSame( '1.0.95', Installer::SCHEMA_VERSION );
 		$statements_method = new ReflectionMethod( Installer::class, 'schema_statements' );
 		$manifest_method   = new ReflectionMethod( Installer::class, 'schema_manifest_from_statements' );
 		$manifest          = $manifest_method->invoke( null, $statements_method->invoke( null, 'wp_', 'DEFAULT CHARACTER SET utf8mb4' ) );

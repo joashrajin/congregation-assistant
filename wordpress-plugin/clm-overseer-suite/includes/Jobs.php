@@ -17,6 +17,7 @@ use CLM\OverseerSuite\Domain\Auxiliary_Pioneer;
 use CLM\OverseerSuite\Domain\Congregation_Profile;
 use CLM\OverseerSuite\Domain\Db;
 use CLM\OverseerSuite\Domain\Field_Service_Meetings;
+use CLM\OverseerSuite\Domain\Maintenance;
 use CLM\OverseerSuite\Domain\Notice_Proposals;
 use CLM\OverseerSuite\Domain\Notifications;
 use CLM\OverseerSuite\Domain\Pioneer_Hours;
@@ -354,6 +355,16 @@ final class Jobs {
 				'public_witnessing'       => static function (): void {
 					if ( self::cleanup_table_exists( Installer::table( 'public_witnessing_reservations' ) ) ) {
 						Public_Witnessing::purge_retention();
+					}
+				},
+				'maintenance_reminders'   => static function (): void {
+					if ( self::cleanup_table_exists( Installer::table( 'maintenance_cards' ) ) ) {
+						Maintenance::send_due_reminders();
+					}
+				},
+				'maintenance_cleanup'     => static function (): void {
+					if ( self::cleanup_table_exists( Installer::table( 'maintenance_assignments' ) ) ) {
+						Maintenance::purge_retention();
 					}
 				},
 				'visit_skip_cleanup'      => static function (): void {

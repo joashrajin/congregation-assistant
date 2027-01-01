@@ -770,7 +770,7 @@ final class PublisherTerritoriesTest extends TestCase {
 	}
 
 	public function test_schema_and_constants_support_publisher_assignments_and_reminders(): void {
-		self::assertSame( '1.0.94', Installer::SCHEMA_VERSION );
+		self::assertSame( '1.0.95', Installer::SCHEMA_VERSION );
 		$ref = new ReflectionClass( Territories::class );
 		self::assertContains( 'publisher', (array) $ref->getConstant( 'ASSIGNEE_TYPES' ) );
 		self::assertContains( 'publisher', (array) $ref->getConstant( 'SERVANT_ASSIGNEE_TYPES' ) );

@@ -122,6 +122,17 @@ connection or the access ends; it is in memory only. **Public witnessing**
 (since app 0.83.0, plugin 0.1.308) is a row of More too, only for a publisher
 approved for it: after **Notice board**, or under **Field service** on an
 administrator phone. It says how many shifts they have booked.
+**Maintenance** (since app 0.101.0, plugin 0.1.346) is a row of More for the
+Kingdom Hall Contact, the Assistant, the Coordinator, the Secretary and
+whoever has a task card. **My tasks** opens a card: its items are ticked,
+helpers asked for and the work reported as completed; after that only a
+manager can change the ticks, until it is recorded. **Manage** has what is due,
+with a planned month that was not done first, as **Overdue** with its month,
+until the card is done or a manager skips that month. A card somebody has says
+so, and is opened there instead of given out again; on its page a manager can
+cancel the assignment. Changing the team stays in WordPress. A helper request is
+approved with a list of names, as one with only a note names nobody. Cards are
+added and imported in WordPress only, and with none the page says so.
 **Field service meetings**, on the phone of whoever arranges them, has the
 repeating meetings by type and the dates of the next six weeks. Since app
 0.98.0 (plugin 0.1.334) the groups can take turns at a repeating **Cart
