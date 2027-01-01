@@ -95,10 +95,12 @@ jobs:
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
 
       - name: Run tests, lint, and release-equivalent shrinking
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebugAndroidTest lintDebug verifyVerificationApk bundleVerification
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebugAndroidTest lintDebug lintRelease verifyVerificationApk bundleVerification
 
       - name: Confirm lint has no findings
-        run: bash scripts/assert_no_lint_findings.sh app/build/reports/lint-results-debug.sarif
+        run: |
+          bash scripts/assert_no_lint_findings.sh app/build/reports/lint-results-debug.sarif
+          bash scripts/assert_no_lint_findings.sh app/build/reports/lint-results-release.sarif
 
       - name: Confirm release packaging fails closed without protected signing
         run: |
