@@ -109,7 +109,6 @@ import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -238,6 +237,9 @@ import za.org.congregationassistant.data.SelfService
 import za.org.congregationassistant.ui.AwayDatesUiState
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import za.org.congregationassistant.ui.OfflineMapsUiState
 import za.org.congregationassistant.data.OfflineTerritoryCard
 import za.org.congregationassistant.data.ScheduleHistoryKind
@@ -1212,6 +1214,8 @@ class AccessibilityLayoutTest {
         var dismissed = 0
         val sideways = mutableStateOf(false)
 
+        // The dialog scrolls past its title while a keyboard is open, also one left by the test before.
+        closeKeyboardLeftOpen()
         setContentWithFontScale(2f) {
             CongregationAssistantTheme(darkTheme = true) {
                 SwapCandidateDialog(
@@ -1224,9 +1228,7 @@ class AccessibilityLayoutTest {
             }
         }
 
-        val heading = composeRule.onNode(hasText("Replace: Living as Christians") and isHeading())
-        // A dialog has a window of its own, which a slow phone puts on the screen a moment later.
-        composeRule.waitUntil(timeoutMillis = 5_000) { heading.isDisplayed() }
+        composeRule.onNode(hasText("Replace: Living as Christians") and isHeading()).assertIsDisplayed()
         composeRule.onNodeWithText("Currently assigned: Current Participant").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Clear assignment").assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").assertIsDisplayed()
@@ -6357,6 +6359,17 @@ class AccessibilityLayoutTest {
         composeRule.onNodeWithTag(PAIRING_USE_LINK_TAG)
             .assertIsEnabled()
             .performSemanticsAction(SemanticsActions.OnClick)
+    }
+
+    /** Closes a keyboard that the test before this one left open, and waits until it is gone. */
+    private fun closeKeyboardLeftOpen() {
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.runOnUiThread {
+                val window = composeRule.activity.window
+                WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.ime())
+                ViewCompat.getRootWindowInsets(window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == false
+            }
+        }
     }
 
     private fun setContentWithFontScale(
