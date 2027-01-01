@@ -12,7 +12,8 @@ permissions:
 
 concurrency:
   group: privacy-guardrails-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
+  # A push to main is checked from the push before it, so none may be skipped.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   privacy-guardrails:

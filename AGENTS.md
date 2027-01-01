@@ -20,7 +20,8 @@ that has been pushed stays in the history, so look at the diff before you push.
 Enable the repository's pre-commit hook once after cloning with
 `git config core.hooksPath .githooks` so staged private keys, forbidden secret
 filenames, local machine paths, and personal commit email addresses are blocked
-before commit creation.
+before commit creation. The hooks in that folder also run a `pre-commit` or
+`pre-push` hook you already have in `.git/hooks`.
 
 ## Products and folders
 

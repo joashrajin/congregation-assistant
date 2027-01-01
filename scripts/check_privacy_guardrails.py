@@ -69,6 +69,9 @@ POLICY_PLACEHOLDER_PATH_RE = re.compile(
     r"^/(?:Users|home)/(?:…|\.\.\.)/?$"
 )
 
+# Emscripten writes this made-up home folder into every library it builds, such as PDF.js.
+LIBRARY_PLACEHOLDER_PATHS: frozenset[str] = frozenset({"/home/web_user"})
+
 PRIVATE_KEY_ALLOWLIST_PATHS: frozenset[str] = frozenset(
     {
         "scripts/check_privacy_guardrails.py",
@@ -145,6 +148,8 @@ def is_allowed_email(email: str) -> bool:
 
 
 def _is_allowlisted_local_path(rel_path: str, matched_text: str) -> bool:
+    if matched_text in LIBRARY_PLACEHOLDER_PATHS:
+        return True
     normalized = _normalize_repo_path(rel_path)
     if normalized in LOCAL_PATH_ALLOWLIST_FILES:
         return True
@@ -257,6 +262,7 @@ def scan_diff_text(diff_text: str) -> list[Violation]:
 def validate_commit_emails(
     commits: Sequence[tuple[str, str, str]],
 ) -> list[Violation]:
+    # The address itself stays out of the message: the CI log is public.
     violations: list[Violation] = []
     for commit_sha, author_email, committer_email in commits:
         short_sha = commit_sha[:12]
@@ -265,7 +271,7 @@ def validate_commit_emails(
                 Violation(
                     rule="commit-email",
                     location=f"commit {short_sha} (author)",
-                    message=f"Commit author email '{author_email}' is not an approved GitHub no-reply address.",
+                    message="Commit author email is not an approved GitHub no-reply address.",
                     fix=f"Set your Git email with: {EMAIL_FIX_COMMAND}",
                 )
             )
@@ -274,7 +280,7 @@ def validate_commit_emails(
                 Violation(
                     rule="commit-email",
                     location=f"commit {short_sha} (committer)",
-                    message=f"Commit committer email '{committer_email}' is not an approved GitHub no-reply address.",
+                    message="Commit committer email is not an approved GitHub no-reply address.",
                     fix=f"Set your Git email with: {EMAIL_FIX_COMMAND}",
                 )
             )

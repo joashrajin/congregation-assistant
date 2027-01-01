@@ -187,6 +187,14 @@ class PrivacyGuardrailsUnitTest(unittest.TestCase):
         self.assertEqual(violations[0].location, "commit abcdef123456 (author)")
         self.assertIn(guardrails.EMAIL_FIX_COMMAND, violations[0].fix)
         self.assertEqual(violations[1].location, "commit 1234567890ab (committer)")
+        # The CI log is public, so the address is not repeated there.
+        printed = guardrails.format_violations(violations)
+        self.assertNotIn("alice@example.com", printed)
+        self.assertNotIn("bob@example.org", printed)
+
+    def test_made_up_home_folder_of_a_library_is_no_local_path(self) -> None:
+        self.assertEqual(guardrails.scan_line("assets/lib.mjs", 1, 'HOME:"/home/web_user",PATH:"/"'), [])
+        self.assertEqual(len(guardrails.scan_line("assets/lib.mjs", 1, 'HOME:"/home/web_user/alice"')), 1)
 
 
 class PrivacyGuardrailsGitIntegrationTest(unittest.TestCase):
@@ -238,6 +246,33 @@ class PrivacyGuardrailsGitIntegrationTest(unittest.TestCase):
             text=True,
             check=check,
         )
+
+    def test_hooks_also_run_the_ones_already_in_the_git_folder(self) -> None:
+        with TemporaryDirectory() as tmp:
+            repo = self._init_temp_repo(Path(tmp))
+            pre_push = repo / ".githooks" / "pre-push"
+            shutil.copy2(PRE_COMMIT_HOOK.with_name("pre-push"), pre_push)
+            own_hooks = repo / ".git" / "hooks"
+            own_hooks.mkdir(exist_ok=True)
+            for name in ("pre-commit", "pre-push"):
+                hook = own_hooks / name
+                hook.write_text(f"#!/bin/sh\necho 'own {name} says no' >&2\nexit 1\n", encoding="utf-8")
+                hook.chmod(0o755)
+
+            (repo / "note.txt").write_text("Nothing private.\n", encoding="utf-8")
+            self._git(repo, "add", "note.txt")
+            commit = self._git(repo, "commit", "-m", "Add a note", check=False)
+            self.assertNotEqual(commit.returncode, 0)
+            self.assertIn("own pre-commit says no", commit.stderr)
+
+            target = Path(tmp) / "target.git"
+            self._git(repo, "init", "--bare", str(target))
+            push = self._git(repo, "push", str(target), "HEAD:refs/heads/main", check=False)
+            self.assertNotEqual(push.returncode, 0)
+            self.assertIn("own pre-push says no", push.stderr)
+
+            (own_hooks / "pre-push").unlink()
+            self._git(repo, "push", str(target), "HEAD:refs/heads/main")
 
     def test_pre_commit_hook_blocks_private_key_header(self) -> None:
         with TemporaryDirectory() as tmp:
