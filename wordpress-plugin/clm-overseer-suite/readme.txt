@@ -625,7 +625,10 @@ The ten most recent releases are listed here. The full release history is in `ch
 
 = 0.1.345 =
 
-* Hourly phone reminders now run before outgoing email jobs, and public-talk reminder emails stop after a 20-second budget so slow mail servers cannot delay phone notifications or stall hourly maintenance. Remaining talk reminders are sent on the next hourly pass.
+* Notifications on phones no longer wait for emails. Every hour they go out first, and sending reminders for public talks stops after 20 seconds when the mail server is slow. What is left is sent an hour later.
+* **Families** and **Emergency** in the web app: after you choose another primary contact, the keyboard and a screen reader stay at that choice.
+* Shepherding in the web app and the **Territory Dashboard** in WordPress are easier to follow with a screen reader. "Mark done", "Edit" and "Delete" also say whose call it is.
+* The warning about a schedule draft and the boxes of the emergency form have borders that are easier to see, and the buttons of the public forms keep their border in high contrast mode.
 
 = 0.1.344 =
 
