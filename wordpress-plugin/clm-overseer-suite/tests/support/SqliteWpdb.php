@@ -210,7 +210,7 @@ final class SqliteWpdb {
 		$sql                = (string) preg_replace( '/\bBINARY (?=[\w\'])/', '', $sql );
 		$sql                = str_replace( array( 'STRAIGHT_JOIN', '<=>' ), array( 'INNER JOIN', 'IS' ), $sql );
 		$sql                = (string) preg_replace_callback( '/\bON DUPLICATE KEY UPDATE (.+)$/s', static fn ( array $update ): string => 'ON CONFLICT DO UPDATE SET ' . preg_replace( '/\bVALUES\((\w+)\)/', 'excluded.$1', $update[1] ), $sql );
-		$sql                = (string) preg_replace( '/^\s*START TRANSACTION\s*$/', 'BEGIN', $sql );
+		$sql                = (string) preg_replace( '/^\s*START TRANSACTION(?:\s+READ ONLY)?\s*$/', 'BEGIN', $sql );
 		if ( 1 === preg_match( '/^\s*UPDATE (\S+) (\w+)(\s+INNER JOIN .+?)\s+SET (.+?)\s+WHERE (.+)$/s', $sql, $joined ) ) {
 			[ , $table, $alias, $joins, $set, $where ] = $joined;
 			$sql = "UPDATE {$table} SET " . str_replace( $alias . '.', '', $set ) . " WHERE rowid IN (SELECT {$alias}.rowid FROM {$table} {$alias}{$joins} WHERE {$where})";

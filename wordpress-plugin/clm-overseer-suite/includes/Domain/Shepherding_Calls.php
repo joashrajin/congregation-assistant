@@ -166,9 +166,11 @@ final class Shepherding_Calls {
 	 */
 	public static function bundle( mixed $from_input = null, mixed $to_input = null, mixed $undated_input = null ): array {
 		$include_undated = '1' === $undated_input;
-		return Access::with_provisioning_lock(
-			static function () use ( $from_input, $to_input, $include_undated ): array {
-				self::require_manager();
+		self::require_manager();
+		$can_delete = null === self::$authorized_device_id
+			&& true === Access::refresh_current_user_permission( Capabilities::MANAGE_SHEPHERDING );
+		return Db::read_snapshot(
+			static function () use ( $from_input, $to_input, $include_undated, $can_delete ): array {
 				$today         = Input::today();
 				[ $from, $to ] = self::range( $from_input, $to_input, $today );
 				$rows          = self::call_rows_between( $from, $to, $include_undated );
@@ -193,8 +195,7 @@ final class Shepherding_Calls {
 					'today'      => $today,
 					'from'       => $from,
 					'to'         => $to,
-					'canDelete'  => null === self::$authorized_device_id
-						&& true === Access::refresh_current_user_permission( Capabilities::MANAGE_SHEPHERDING ),
+					'canDelete'  => $can_delete,
 					'calls'      => array_map(
 						static function ( array $row ) use ( $visitors, $households ): array {
 							$id = (string) $row['id'];
@@ -236,9 +237,9 @@ final class Shepherding_Calls {
 	 * @return array{today:string,dueAfterMonths:int,ownFamilyLeftOut:bool,skipUntil:string,publishers:list<array{id:string,displayName:string,firstName:string,lastName:string,groupName:string,lastVisitDate:?string,due:bool,skippedUntil:?string,visitPlanned:bool,plannedVisitDate:?string}>}
 	 */
 	public static function overview(): array {
-		return Access::with_provisioning_lock(
+		self::require_manager();
+		return Db::read_snapshot(
 			static function (): array {
-				self::require_manager();
 				$today      = Input::today();
 				$own_ids    = self::own_ids();
 				$people     = self::overview_people( $today, $own_ids );

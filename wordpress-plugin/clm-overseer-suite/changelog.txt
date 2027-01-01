@@ -4,6 +4,10 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.349 =
+
+* **Faster reads and PDF exports during background work:** opening Field Service Meetings, Shepherding, Group Visits, Service Schedule, Public Witnessing, Public Talks, or downloading a group roster PDF no longer waits behind another overseer's bulk save or the hourly background job. Permissions and group scopes are still checked fresh on every request.
+
 = 0.1.348 =
 
 * **Field Service Meetings:** when you change the day of a meeting whose groups take turns, from a page you opened before the last meeting, the group that went is no longer put first again. This happened on servers with some versions of PHP, such as 8.3.6.

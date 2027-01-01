@@ -234,6 +234,49 @@ final class Db {
 	}
 
 	/**
+	 * Run a multi-query read inside a read-only database snapshot transaction.
+	 *
+	 * When already inside a managed transaction, runs the callback directly so
+	 * MySQL/MariaDB does not implicitly commit the outer transaction.
+	 *
+	 * @template T
+	 * @param callable(): T $callback Read-only snapshot body.
+	 * @return T Callback result.
+	 *
+	 * @throws \RuntimeException When the read-only snapshot transaction cannot be started or committed.
+	 */
+	public static function read_snapshot( callable $callback ): mixed {
+		global $wpdb;
+		if ( self::in_transaction() ) {
+			return $callback();
+		}
+		self::clear_error();
+		$started = $wpdb->query( 'START TRANSACTION READ ONLY' );
+		if ( false === $started || self::has_error() ) {
+			throw new \RuntimeException( 'Read-only snapshot transaction could not be started.' );
+		}
+		++self::$transaction_depth;
+		try {
+			$result = $callback();
+			--self::$transaction_depth;
+			self::clear_error();
+			$committed = $wpdb->query( 'COMMIT' );
+			if ( false === $committed || self::has_error() ) {
+				throw new \RuntimeException( 'Read-only snapshot transaction could not be committed.' );
+			}
+			return $result;
+		} catch ( \Throwable $error ) {
+			self::$transaction_depth = 0;
+			try {
+				$wpdb->query( 'ROLLBACK' );
+			} catch ( \Throwable ) {
+				do_action( 'clm_overseer_internal_error', 'db_read_snapshot_rollback', 'failed' );
+			}
+			throw $error;
+		}
+	}
+
+	/**
 	 * Run work atomically, using savepoints for nested domain operations.
 	 *
 	 * @template T

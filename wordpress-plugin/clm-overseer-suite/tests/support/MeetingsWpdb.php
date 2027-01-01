@@ -581,7 +581,7 @@ final class MeetingsWpdb {
 	}
 
 	public function query( string $token ): int|false {
-		if ( 'START TRANSACTION' === $token ) {
+		if ( 'START TRANSACTION' === $token || 'START TRANSACTION READ ONLY' === $token ) {
 			$this->snapshot = array(
 				'tables' => $this->tables,
 				'audit'  => $this->audit,

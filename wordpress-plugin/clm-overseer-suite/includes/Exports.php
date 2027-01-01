@@ -369,12 +369,9 @@ final class Exports {
 	}
 
 	/**
-	 * Serialize group-roster authorization and snapshot reads under the
-	 * provisioning lock, then release the lock before PDF rendering and auditing.
-	 *
-	 * A concurrent scope revocation still linearizes either before the fresh
-	 * permission check or after the bounded roster snapshot has been read,
-	 * without holding the global provisioning mutex across Dompdf rendering.
+	 * Refresh group-roster authorization and capture a consistent read-only
+	 * database snapshot without acquiring the global provisioning lock, then
+	 * render the PDF and write the mandatory audit record after the snapshot closes.
 	 *
 	 * @param array<string,mixed>      $input   Canonical POST input.
 	 * @param string                   $nonce   Submitted request nonce.
@@ -384,16 +381,17 @@ final class Exports {
 	 * @throws \RuntimeException When authorization, snapshot reading, rendering, or auditing fails.
 	 */
 	private static function prepare_group_roster_stream_export( array $input, string $nonce, ?array &$context ): array {
-		$snapshot = Access::with_provisioning_lock(
+		$snapshot = Access::with_fresh_read_permission(
+			Capabilities::EXPORT_GROUP_DATA,
 			static function () use ( $input, $nonce, &$context ): array {
-				$permission = Access::refresh_current_user_permission( Capabilities::EXPORT_GROUP_DATA );
-				if ( is_wp_error( $permission ) ) {
-					throw new \RuntimeException( 'Authorization failed.' );
-				}
-				return self::prepare_group_roster_snapshot( $input, $nonce, $context );
+				return Db::read_snapshot(
+					static function () use ( $input, $nonce, &$context ): array {
+						return self::prepare_group_roster_snapshot( $input, $nonce, $context );
+					}
+				);
 			}
 		);
-		if ( ! is_array( $context ) ) {
+		if ( is_wp_error( $snapshot ) || ! is_array( $context ) ) {
 			throw new \RuntimeException( 'Authorization failed.' );
 		}
 

@@ -702,12 +702,14 @@ final class Access {
 	}
 
 	/**
-	 * Re-read the current user's capability and authoritative scope under the
-	 * provisioning mutex before a long-lived request accesses global data.
+	 * Re-read the current user's capability and authoritative scope from durable
+	 * storage before accessing protected data.
 	 *
-	 * A request may have loaded WordPress's global user object before waiting for
-	 * an access update. Reading a fresh WP_User after clearing its object cache
-	 * prevents a just-revoked capability from surviving that wait.
+	 * A request may have loaded WordPress's global user object before an access
+	 * update committed. Reading a fresh WP_User after clearing its object cache
+	 * and special-assignment cache prevents a just-revoked capability or scope
+	 * from surviving. Safe both under the provisioning mutex (writes) and without
+	 * the lock (read-only endpoints and export snapshots).
 	 *
 	 * @param string $capability Canonical plugin capability.
 	 * @return true|\WP_Error True when the freshly persisted state permits access.
@@ -763,6 +765,26 @@ final class Access {
 			);
 		}
 		return true;
+	}
+
+	/**
+	 * Run a read-only operation after re-reading the current user's capability,
+	 * special-assignment, and authoritative group-scope state from the database,
+	 * without acquiring the global access-provisioning lock.
+	 *
+	 * @template T
+	 *
+	 * @param string        $capability Canonical plugin capability.
+	 * @param callable(): T $callback   Read-only callback to run when authorized.
+	 *
+	 * @return T|\WP_Error Callback result, or the fresh authorization error.
+	 */
+	public static function with_fresh_read_permission( string $capability, callable $callback ): mixed {
+		$permission = self::refresh_current_user_permission( $capability );
+		if ( is_wp_error( $permission ) ) {
+			return $permission;
+		}
+		return $callback();
 	}
 
 	/**
