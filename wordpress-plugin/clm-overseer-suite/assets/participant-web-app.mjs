@@ -2945,7 +2945,7 @@ if (root) {
 				// Unless its clock is wrong, or was when this was signed: a device that starts with a
 				// wrong clock corrects it as it goes online.
 				const clockWrong = refused && clockDisagreesWithSite(answerDate, [signedAt, Date.now()]);
-				const recovery = recoveryRecord(refused ? "ended" : "refresh");
+				const recovery = recoveryRecord("ended");
 				const settlement = await settleRefreshFailure({
 					record,
 					status: error?.status,
@@ -2967,11 +2967,7 @@ if (root) {
 				if (!settlement.settled) {
 					throw new Error("The uncertain refresh warning could not be saved. Close this web app without reconnecting; the original refresh journal was kept.");
 				}
-				throw connectionEndedError(
-					refused
-						? connectionEndedMessage
-						: "The secure connection could not be refreshed safely. Ask an administrator to revoke the old device in WordPress before requesting a new pairing code."
-				);
+				throw connectionEndedError(connectionEndedMessage);
 			} finally {
 				window.clearTimeout(timeout);
 			}

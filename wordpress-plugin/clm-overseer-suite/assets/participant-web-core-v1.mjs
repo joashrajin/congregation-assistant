@@ -276,24 +276,24 @@ export function clockDisagreesWithSite(dateHeader, moments) {
  * Whether a failed refresh keeps the connection so the same refresh
  * credential can be tried again.
  *
- * It does when WordPress proved it did not rotate, and when the outcome is
- * unknown because no answer arrived (`unanswered`) or WordPress failed with
- * a 5xx. WordPress may have rotated then, but this copy never stored the new
- * credentials, so they were never used, and WordPress accepts the previous
- * refresh credential once more while the login it issued is unused. It also
- * does when WordPress refused while this device's clock was wrong (`clockWrong`,
- * see clockDisagreesWithSite): it looks at the time before it looks at the
- * credential, and refuses again once the clock is right if the device was
- * disconnected. Any other answer (a refusal, or a malformed or misleading
- * success) fails closed.
+ * Matches Android (`MobileApiClient.kt`): only WordPress's own `401`
+ * `clm_mobile_auth_failed` answer with a matching clock ends the connection.
+ * Every other failure keeps the saved credentials and clears the refresh
+ * journal for retry — including unanswered requests, 5xx errors, rate limits,
+ * proxy or firewall 401/403/408/429 answers, captive-portal or unexpected 2xx
+ * answers, answered parse errors, and clock-skew `401 clm_mobile_auth_failed`
+ * (`clockWrong`, see `clockDisagreesWithSite`). WordPress may have rotated on
+ * an uncertain answer, but this copy never stored the new credentials, so they
+ * were never used, and WordPress accepts the previous refresh credential once
+ * more while the login it issued is unused.
  */
 export function refreshFailureSettlement(record, status, code, unanswered = false, clockWrong = false) {
-	const provablyNotRotated =
-		(status === 429 && code === "clm_rate_limited") ||
-		(status === 503 && code === "clm_mobile_refresh_not_rotated");
-	const serverFailed = Number.isInteger(status) && status >= 500 && status <= 599;
-	const refusedForClock = clockWrong === true && status === 401 && code === "clm_mobile_auth_failed";
-	if (!provablyNotRotated && !serverFailed && !refusedForClock && unanswered !== true) {
+	const endedByWordPress =
+		unanswered !== true &&
+		status === 401 &&
+		code === "clm_mobile_auth_failed" &&
+		clockWrong !== true;
+	if (endedByWordPress) {
 		return Object.freeze({
 			retainConnection: false,
 			replacement: null,
