@@ -1112,6 +1112,7 @@ final class Settings {
 										// New congregations get their stable ID here, and one
 										// that still holds weeks stays listed.
 										$input['hallCongregations'] = Hall_Duties::settle_congregations( $input['hallCongregations'] );
+										Maintenance::assert_congregations_removable( $input['hallCongregations'] );
 									}
 									self::assert_profile_update_valid( $input );
 									self::assert_support_role_scope_change_allowed( $input, $table );

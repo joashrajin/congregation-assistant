@@ -266,15 +266,21 @@ final class CongregationStatisticsTest extends TestCase {
 		self::assertSame( array(), $this->db->auditRows );
 	}
 
-	public function test_the_coordinator_and_the_secretary_have_the_page_in_congregation_records(): void {
+	public function test_the_coordinator_and_the_secretary_share_the_statistics_hub_tab(): void {
 		foreach ( array(
 			Capabilities::ROLE_COORDINATOR => Capabilities::coordinator_defaults(),
 			Capabilities::ROLE_SECRETARY   => Capabilities::secretary_defaults(),
 		) as $role => $capabilities ) {
+			$this->db->activeGroups = array( 3 );
 			$this->signIn( $role, $capabilities );
 			self::assertSame( 2030, Congregation_Statistics::get( 2030 )['serviceYear'], $role );
 			self::assertTrue( Publisher_Records::records_permission(), $role );
-			self::assertInstanceOf( WP_Error::class, Congregation_Statistics::screen_permission(), 'No second tab for the ' . $role );
+			self::assertTrue( Congregation_Statistics::screen_permission(), 'Top-level Statistics tab for the ' . $role );
+
+			// Not while one active group is missing.
+			$this->db->activeGroups = array( 3, 4 );
+			Access::refresh_user_groups( (int) $GLOBALS['clm_test_current_user_id'] );
+			self::assertInstanceOf( WP_Error::class, Congregation_Statistics::screen_permission(), 'Refused without every active group for ' . $role );
 		}
 	}
 
@@ -292,9 +298,10 @@ final class CongregationStatisticsTest extends TestCase {
 		$routes = (string) file_get_contents( dirname( __DIR__ ) . '/includes/Rest/Routes.php' );
 		self::assertStringContainsString( "self::route( '/statistics', 'GET', 'clm_manage_field_service'", $routes );
 		$source = (string) file_get_contents( dirname( __DIR__ ) . '/assets/admin-app.js' );
-		self::assertStringContainsString( "tab('statistics', 'Statistics')", $source );
-		self::assertStringContainsString( 'statistics: renderStatistics', $source, 'The tab of the Service Overseer.' );
-		self::assertStringContainsString( "if (recordsView === 'statistics' && config.canManageCongregationRecords === true) return renderStatistics();", $source );
+		self::assertStringNotContainsString( "tab('statistics', 'Statistics')", $source );
+		self::assertStringNotContainsString( "recordsView === 'statistics'", $source );
+		self::assertStringNotContainsString( "recordsTabs('statistics')", $source );
+		self::assertStringContainsString( 'statistics: renderStatistics', $source, 'Top-level Statistics hub tab.' );
 		self::assertStringContainsString( "field('Regular pioneer goal for the year (hours)', goalInput)", $source );
 		self::assertStringContainsString( 'pioneerGoal = value;
 					preserveFocusAcrossRedraw(mount, render);', $source, 'Changing the goal recalculates without another audited read.' );

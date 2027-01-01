@@ -1187,7 +1187,7 @@ final class InstallerTest extends TestCase {
 	}
 
 	public function test_first_run_bootstrap_schema_contract_is_versioned(): void {
-		self::assertSame('1.0.94', Installer::SCHEMA_VERSION);
+		self::assertSame('1.0.95', Installer::SCHEMA_VERSION);
 		self::assertSame('clm_overseer_suite_bootstrap_access', Installer::BOOTSTRAP_ACCESS_OPTION);
 		self::assertSame('wp_clm_schedule_revisions', Installer::table('schedule_revisions'));
 		self::assertSame('wp_clm_schedule_revision_assignments', Installer::table('schedule_revision_assignments'));
@@ -1803,7 +1803,7 @@ final class InstallerTest extends TestCase {
 
 			$statements = $GLOBALS['clm_test_dbdelta_queries'] ?? null;
 			self::assertIsArray($statements);
-			self::assertSame('1.0.94', Installer::SCHEMA_VERSION);
+			self::assertSame('1.0.95', Installer::SCHEMA_VERSION);
 			self::assertSame('1.0.28', get_option(Installer::DB_VERSION_OPTION));
 
 			$manifestMethod = new ReflectionMethod(Installer::class, 'schema_manifest_from_statements');

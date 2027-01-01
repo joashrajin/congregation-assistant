@@ -531,6 +531,20 @@ API31_EXECUTED_TESTS = {
             "territoriesScreen_portfolioCardOpenAndPreviewFailuresRetryInline",
         }
     ),
+    "za.org.congregationassistant.ui.screens.MaintenanceScreenTest": frozenset(
+        {
+            "back_closesTheOpenedCardFirst",
+            "cardOfARequest_isWhereAManagerAnswersIt_andThePublisherSeesItWaits",
+            "cardSomebodyHas_isOpenedFromTheDueListAndCancelledAfterAQuestion",
+            "completedCard_showsItsTicksWithoutButtonsToTheTeam",
+            "completion_isNotSavedWithATimeThatIsNoWholeNumber",
+            "completion_replacesSomebodyElsesOnlyAfterARefusal",
+            "completionNotes_stayAfterARotationAndATick_andCloseOnceSaved",
+            "emptyPlan_saysWhereTheFirstCardIsAdded",
+            "noteOnlyRequest_isApprovedOnlyWithAHelperChosen",
+            "overdueCard_showsItsMonthAndIsSkippedAfterAQuestion",
+        }
+    ),
     "za.org.congregationassistant.ui.screens.PublicTalkDialogStateRestorationTest": frozenset(
         {
             "awayTalkDelete_closesItsQuestionOnceTheTalkIsDeleted",
@@ -577,8 +591,8 @@ API31_EXECUTED_TESTS = {
         }
     ),
 }
-EXPECTED_TOTAL_TESTS = 369
-EXPECTED_API31_PASSED_TESTS = 363
+EXPECTED_TOTAL_TESTS = 379
+EXPECTED_API31_PASSED_TESTS = 373
 RESULT_PUBLICATION_TIMEOUT_SECONDS = 15.0
 RESULT_PUBLICATION_POLL_SECONDS = 0.1
 RESULT_PUBLICATION_SETTLE_SECONDS = 0.5

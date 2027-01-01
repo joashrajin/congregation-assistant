@@ -79,7 +79,7 @@ final class DepartureReadinessTest extends TestCase {
 		self::assertSame( Support_Digests::format_date( self::TODAY ), $result['leaveDateText'] );
 		self::assertSame( array( 'none' ), array_values( array_unique( array_column( $result['reminders']['items'], 'state' ) ) ) );
 		self::assertSame(
-			array( 'watchtower_conductor', 'talks_away', 'field_service_meetings', 'responsibilities', 'public_witnessing', 'territories', 'shepherding', 'report_permissions', 'emergency', 'login', 'devices' ),
+			array( 'watchtower_conductor', 'talks_away', 'field_service_meetings', 'responsibilities', 'public_witnessing', 'maintenance', 'territories', 'shepherding', 'report_permissions', 'emergency', 'login', 'devices' ),
 			array_column( $result['reminders']['items'], 'key' )
 		);
 		self::assertSame( array(), $result['reminders']['hidden'] );
@@ -341,6 +341,16 @@ final class DepartureReadinessTest extends TestCase {
 		self::assertTrue( Participants::departure_readiness( 'p-leo', '2030-01-08' )['canDepart'] );
 		$this->expectExceptionMessage( 'A participant cannot leave before they join.' );
 		Participants::departure_readiness( 'p-leo', '2030-01-05' );
+	}
+
+	public function test_open_maintenance_task_cards_are_listed(): void {
+		$task = static fn ( string $id, string $status, string $main, string $title ): array => array( 'id' => $id, 'card_id' => 'c1', 'card_snapshot_json' => (string) json_encode( array( 'title' => $title ) ), 'main_assignee_id' => $main, 'helper_ids_json' => '["p-leo"]', 'status' => $status, 'checklist_state_json' => '{}' );
+		$this->put( 'maintenance_assignments', $task( 'm1', 'in_progress', 'p-leo', 'Example gate check' ) );
+		$this->put( 'maintenance_assignments', $task( 'm2', 'assigned', 'p-other', 'Garden tap check' ) );
+		$this->put( 'maintenance_assignments', $task( 'm3', 'recorded', 'p-leo', 'Example frame dusting' ) );
+		$lines = $this->item( Participants::departure_readiness( 'p-leo', self::TODAY ), 'maintenance' )['lines'];
+		sort( $lines );
+		self::assertSame( array( 'Example gate check', 'Garden tap check (helper)' ), $lines );
 	}
 
 	public function test_a_reminder_that_cannot_be_read_says_so_and_the_others_are_still_there(): void {

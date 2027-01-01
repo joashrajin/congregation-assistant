@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { formatOfflineBytes } from '../assets/participant-web-core-v1.mjs';
+import { formatOfflineBytes, shouldFallbackToOffline } from '../assets/participant-web-core-v1.mjs';
 
 const origin = 'https://example.test';
 const pairingCode = 'A'.repeat(43);
@@ -1486,52 +1486,91 @@ async function openRecoveryHarness(initialRecord = unusableConnectedRecord()) {
 	});
 }
 
-async function openRefreshReuseHarness(field, credential) {
-	const fetchCalls = [];
-	const refreshed = {
-		deviceId: 'new-device',
-		mode: 'participant',
-		scopes: ['session:self', 'assignments:self'],
-		accessToken: 'E'.repeat(43),
-		accessExpiresAt: '2030-01-11 09:00:00',
-		refreshToken: 'F'.repeat(43),
-		refreshExpiresAt: '2030-02-11 09:00:00',
-		[field]: credential
-	};
+/**
+ * The page while WordPress refuses every request and the refresh gets an answer that says nothing
+ * about this device. It is ready once the connection was kept and the page says to try again.
+ */
+async function openUnusableRefreshHarness(initialRecord, refreshAnswer) {
+	const refreshCredentials = [];
 	const harness = await openStoredConnectionHarness({
-		initialRecord: await validConnectedRecord(),
+		initialRecord,
 		fetchImpl: async (url, options) => {
 			const pathname = new URL(String(url)).pathname;
-			fetchCalls.push({ options, pathname });
+			if (pathname.endsWith('/me') || pathname.endsWith('/assignments')) return authFailedResponse();
 			if (pathname.endsWith('/token/refresh')) {
-				return new Response(JSON.stringify(refreshed), {
-					headers: { 'Content-Type': 'application/json' },
-					status: 200
-				});
-			}
-			if (pathname.endsWith('/me') || pathname.endsWith('/assignments')) {
-				return new Response(JSON.stringify({
-					code: 'clm_mobile_auth_failed',
-					message: 'Mobile authentication failed.'
-				}), {
-					headers: { 'Content-Type': 'application/json' },
-					status: 401
-				});
+				refreshCredentials.push(options.headers.Authorization);
+				return refreshAnswer();
 			}
 			throw new Error(`Unexpected participant web request: ${pathname}`);
 		},
-		ready: ({ indexedDb, message }) => (
-			indexedDb.storedValue()?.state === 'recovery-required' &&
-			message.textContent.includes(
-				'secure connection refresh was interrupted'
-			)
+		ready: ({ indexedDb, toastText }) => (
+			refreshCredentials.length > 0 &&
+			indexedDb.storedValue()?.refreshStartedAt === null &&
+			/could not refresh the secure connection right now.*try again/.test(toastText.textContent)
 		),
-		readyDescription: 'a reused refresh credential to fail closed',
-		temporaryPrefix: 'clm-participant-web-refresh-reuse-'
+		readyDescription: 'the kept connection and what to do',
+		temporaryPrefix: 'clm-participant-web-unusable-refresh-'
 	});
-	return { ...harness, fetchCalls };
+	return { ...harness, refreshCredentials };
 }
 
+/** The next start sends the same refresh credential, and stores and uses the login it gets. */
+async function assertNextStartRecovers(sharedIndexedDb, original) {
+	const refreshCredentials = [];
+	const harness = await openStoredConnectionHarness({
+		initialRecord: undefined,
+		sharedIndexedDb,
+		fetchImpl: async (url, options) => {
+			const pathname = new URL(String(url)).pathname;
+			if (pathname.endsWith('/token/refresh')) {
+				refreshCredentials.push(options.headers.Authorization);
+				return jsonResponse(refreshedSession());
+			}
+			if (pathname.endsWith('/me') || pathname.endsWith('/assignments')) {
+				return options.headers.Authorization === `Bearer ${'E'.repeat(43)}`
+					? new Response('', { status: 503 })
+					: authFailedResponse(new Date().toUTCString());
+			}
+			throw new Error(`Unexpected participant web request: ${pathname}`);
+		},
+		ready: ({ indexedDb }) => indexedDb.storedValue()?.sessionVersion === original.sessionVersion + 1,
+		readyDescription: 'the connection to be refreshed',
+		temporaryPrefix: 'clm-participant-web-next-start-'
+	});
+	try {
+		assert.equal(harness.indexedDb.storedValue().state, 'connected');
+		assert.notDeepEqual(harness.indexedDb.storedValue().sessionEnvelope, original.sessionEnvelope);
+		assert.deepEqual(refreshCredentials, [`Bearer ${'D'.repeat(43)}`]);
+	} finally {
+		await harness.close();
+	}
+}
+
+/**
+ * Such an answer stores nothing, keeps the login and is not repeated on its own; the next start
+ * tries the same refresh credential again and recovers.
+ */
+async function assertUnusableRefreshKeepsConnection(refreshAnswer) {
+	const original = await validConnectedRecord();
+	const harness = await openUnusableRefreshHarness(original, refreshAnswer);
+	try {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assertRetainedOriginalConnection(harness.indexedDb.storedValue(), original);
+		// The two requests of a start, refused together, share one refresh.
+		assert.deepEqual(harness.refreshCredentials, [`Bearer ${'D'.repeat(43)}`]);
+		assert.equal(harness.pairingPanel.hidden, true);
+		assert.equal(harness.connectedPanel.hidden, false);
+		assert.equal(harness.recoveryPanel.hidden, true);
+		assert.ok(descendants(harness.overviewContent).some((node) => node.textContent === 'Try again'));
+		assert.doesNotMatch(harness.message.textContent + harness.toastText.textContent, /revoke|new code|Reset/);
+	} finally {
+		await harness.close();
+	}
+	await assertNextStartRecovers(harness.indexedDb, original);
+}
+
+// As on Android: WordPress never gives a prior credential back, so such an answer is not from it
+// (or is an old one). Its credentials are never stored.
 test('a successful refresh response cannot reuse either prior credential', async (t) => {
 	const priorAccess = 'C'.repeat(43);
 	const priorRefresh = 'D'.repeat(43);
@@ -1541,31 +1580,9 @@ test('a successful refresh response cannot reuse either prior credential', async
 		['refresh reuses access', 'refreshToken', priorAccess],
 		['refresh reuses refresh', 'refreshToken', priorRefresh]
 	]) {
-		await t.test(name, async () => {
-			const harness = await openRefreshReuseHarness(field, credential);
-			try {
-				assertRecoveryTombstone(harness.indexedDb.storedValue(), 'refresh');
-				assert.equal(harness.pairingPanel.hidden, false);
-				assert.equal(harness.connectedPanel.hidden, true);
-				assert.equal(harness.recoveryPanel.hidden, false);
-				assert.match(harness.message.textContent, /new code/);
-				assert.match(
-					harness.message.textContent,
-					/revoke the old device in WordPress.*Reset/
-				);
-
-				const refreshCalls = harness.fetchCalls.filter(
-					(call) => call.pathname.endsWith('/token/refresh')
-				);
-				assert.equal(refreshCalls.length, 1);
-				assert.equal(
-					refreshCalls[0].options.headers.Authorization,
-					`Bearer ${priorRefresh}`
-				);
-			} finally {
-				await harness.close();
-			}
-		});
+		await t.test(name, () => assertUnusableRefreshKeepsConnection(
+			() => jsonResponse({ ...refreshedSession(), [field]: credential })
+		));
 	}
 });
 
@@ -1838,33 +1855,7 @@ test('a refresh refused while the clock of the device is wrong keeps the connect
 			}
 
 			// The clock is right again: the same credential, which was never used, still works.
-			const refreshCredentials = [];
-			const second = await openStoredConnectionHarness({
-				initialRecord: undefined,
-				sharedIndexedDb: first.indexedDb,
-				fetchImpl: async (url, options) => {
-					const pathname = new URL(String(url)).pathname;
-					if (pathname.endsWith('/token/refresh')) {
-						refreshCredentials.push(options.headers.Authorization);
-						return new Response(JSON.stringify(refreshedSession()), { headers: { 'Content-Type': 'application/json' }, status: 200 });
-					}
-					if (pathname.endsWith('/me') || pathname.endsWith('/assignments')) {
-						return options.headers.Authorization === `Bearer ${'E'.repeat(43)}`
-							? new Response('', { status: 503 })
-							: authFailedResponse(new Date().toUTCString());
-					}
-					throw new Error(`Unexpected participant web request: ${pathname}`);
-				},
-				ready: ({ indexedDb }) => indexedDb.storedValue()?.sessionVersion === original.sessionVersion + 1,
-				readyDescription: 'the connection to be refreshed',
-				temporaryPrefix: 'clm-participant-web-clock-right-'
-			});
-			try {
-				assert.equal(second.indexedDb.storedValue().state, 'connected');
-				assert.deepEqual(refreshCredentials, [`Bearer ${'D'.repeat(43)}`]);
-			} finally {
-				await second.close();
-			}
+			await assertNextStartRecovers(first.indexedDb, original);
 		});
 	}
 });
@@ -3621,154 +3612,91 @@ test('a refresh WordPress refuses says the device was disconnected there, now an
 	}
 });
 
-test('a 401 refresh answer that is not WordPress\'s own refusal keeps the interrupted-refresh warning', async () => {
-	const harness = await openStoredConnectionHarness({
-		initialRecord: await validConnectedRecord(),
-		fetchImpl: async (url) => {
-			const pathname = new URL(String(url)).pathname;
-			if (pathname.endsWith('/me') || pathname.endsWith('/assignments')) return authFailedResponse();
-			// For example a password prompt from the hosting in front of WordPress.
-			if (pathname.endsWith('/token/refresh')) return new Response('Unauthorized', { status: 401 });
-			throw new Error(`Unexpected participant web request: ${pathname}`);
+test('a refresh answer from something in front of WordPress keeps the connection', async (t) => {
+	for (const [name, answer] of [
+		// For example a password prompt from the hosting in front of WordPress.
+		['a 401 that is not WordPress\'s own refusal', () => new Response('Unauthorized', { status: 401 })],
+		['a 401 from another plugin', () => jsonResponse({ code: 'rest_not_logged_in', message: 'You are not currently logged in.' }, 401)],
+		['a 403 from a firewall', () => new Response('<html>Forbidden</html>', { headers: { 'Content-Type': 'text/html' }, status: 403 })],
+		['a 408', () => new Response('', { status: 408 })],
+		['a page of its own', () => new Response('<html>Sign in</html>', { headers: { 'Content-Type': 'text/html' }, status: 200 })]
+	]) {
+		await t.test(name, () => assertUnusableRefreshKeepsConnection(answer));
+	}
+});
+
+test('a misleading refresh answer is not taken over, and keeps the connection', async (t) => {
+	for (const status of [201, 202, 299]) {
+		await t.test(`valid credentials at HTTP ${status}`, () => assertUnusableRefreshKeepsConnection(
+			() => jsonResponse(refreshedSession(), status)
+		));
+	}
+});
+
+test('a saved copy shows when the refresh gets an answer that says nothing about the device, and stays saved', async () => {
+	let refused = false;
+	let blocked = true;
+	const harness = await openOfflineStoreHarness({
+		answer: (route) => {
+			if (route === 'token/refresh') return blocked ? new Response('Unauthorized', { status: 401 }) : jsonResponse(refreshedSession());
+			return refused && blocked ? authFailedResponse() : undefined;
 		},
-		ready: ({ indexedDb, message }) => (
-			indexedDb.storedValue()?.recoveryReason === 'refresh' &&
-			message.textContent.includes('secure connection refresh was interrupted')
-		),
-		readyDescription: 'the interrupted-refresh warning',
-		temporaryPrefix: 'clm-participant-web-refresh-foreign-401-'
+		temporaryPrefix: 'clm-participant-web-blocked-refresh-'
 	});
 	try {
-		assertRecoveryTombstone(harness.indexedDb.storedValue(), 'refresh');
-		assert.match(harness.message.textContent, /revoke the old device in WordPress/);
+		await waitFor(() => harness.snapshots().has('assignments'), 'the saved copy to be written');
+		refused = true;
+		harness.refresh();
+		await waitFor(() => harness.toastText.textContent === 'Offline — showing saved copy.', 'the saved copy');
+		assert.equal(harness.connectedPanel.hidden, false);
+		assert.equal(harness.recoveryPanel.hidden, true);
+		assert.ok(descendants(harness.overviewContent).some((node) => String(node.className).startsWith('clm-offline-banner')));
+		assert.equal(harness.snapshots().has('assignments'), true);
+		assert.equal(harness.sharedIndexedDb.storedValue().state, 'connected');
+
+		blocked = false;
+		harness.refresh();
+		await waitFor(() => harness.subtitle.textContent.includes('Updated'), 'the overview from WordPress again');
 	} finally {
 		await harness.close();
 	}
 });
 
-test('a misleading refresh answer requires revoking the old WordPress device', async (t) => {
-	const cases = [
-		[
-			'valid credentials at HTTP 201',
-			async () => new Response(JSON.stringify(refreshedSession()), {
-				headers: { 'Content-Type': 'application/json' },
-				status: 201
-			})
-		],
-		[
-			'valid credentials at HTTP 202',
-			async () => new Response(JSON.stringify(refreshedSession()), {
-				headers: { 'Content-Type': 'application/json' },
-				status: 202
-			})
-		],
-		[
-			'valid credentials at HTTP 299',
-			async () => new Response(JSON.stringify(refreshedSession()), {
-				headers: { 'Content-Type': 'application/json' },
-				status: 299
-			})
-		]
-	];
-
-	for (const [name, refreshResponse] of cases) {
-		await t.test(name, async () => {
-			let refreshRequests = 0;
-			const harness = await openStoredConnectionHarness({
-				initialRecord: await validConnectedRecord(),
-				fetchImpl: async (url) => {
-					const pathname = new URL(String(url)).pathname;
-					if (pathname.endsWith('/me') || pathname.endsWith('/assignments')) {
-						return new Response(JSON.stringify({
-							code: 'clm_mobile_auth_failed',
-							message: 'Mobile authentication failed.'
-						}), {
-							headers: { 'Content-Type': 'application/json' },
-							status: 401
-						});
-					}
-					if (pathname.endsWith('/token/refresh')) {
-						refreshRequests += 1;
-						return refreshResponse();
-					}
-					throw new Error(`Unexpected participant web request: ${pathname}`);
-				},
-				ready: ({ indexedDb, message }) => (
-					indexedDb.storedValue()?.state === 'recovery-required' &&
-					message.textContent.includes(
-						'secure connection refresh was interrupted'
-					)
-				),
-				readyDescription: 'the ambiguous refresh warning',
-				temporaryPrefix: 'clm-participant-web-uncertain-refresh-'
-			});
-			try {
-				assert.equal(refreshRequests, 1);
-				assertRecoveryTombstone(harness.indexedDb.storedValue(), 'refresh');
-				assert.equal(harness.pairingPanel.hidden, false);
-				assert.equal(harness.connectedPanel.hidden, true);
-				assert.match(
-					harness.message.textContent,
-					/revoke the old device in WordPress.*Reset/
-				);
-			} finally {
-				await harness.close();
-			}
-		});
-	}
-});
-
+// The warning is still made for a damaged journal, and a device may have one from an older version.
 test('an uncertain refresh tombstone remains visible after a cold reload', async () => {
-	const first = await openStoredConnectionHarness({
-		initialRecord: await validConnectedRecord(),
-		fetchImpl: async (url) => {
-			const pathname = new URL(String(url)).pathname;
-			if (pathname.endsWith('/me') || pathname.endsWith('/assignments')) {
-				return new Response(JSON.stringify({
-					code: 'clm_mobile_auth_failed',
-					message: 'Mobile authentication failed.'
-				}), {
-					headers: { 'Content-Type': 'application/json' },
-					status: 401
-				});
-			}
-			if (pathname.endsWith('/token/refresh')) {
-				return new Response(JSON.stringify(refreshedSession()), {
-					headers: { 'Content-Type': 'application/json' },
-					status: 202
-				});
-			}
-			throw new Error(`Unexpected participant web request: ${pathname}`);
+	const openWithoutNetwork = (options) => openStoredConnectionHarness({
+		...options,
+		fetchImpl: async () => {
+			throw new Error('A refresh recovery barrier must not use the network.');
 		},
 		ready: ({ indexedDb, message }) => (
 			indexedDb.storedValue()?.recoveryReason === 'refresh' &&
 			message.textContent.includes('secure connection refresh was interrupted')
 		),
 		readyDescription: 'the refresh recovery tombstone',
-		temporaryPrefix: 'clm-participant-web-refresh-reload-first-'
+		temporaryPrefix: 'clm-participant-web-refresh-reload-'
+	});
+	const first = await openWithoutNetwork({
+		initialRecord: {
+			...await validConnectedRecord(),
+			refreshStartedAt: '2030-01-10T08:30:00.000Z',
+			refreshOwner: 'damaged',
+			refreshLeaseUntil: 0
+		}
 	});
 	const sharedIndexedDb = first.indexedDb;
 	try {
 		assertRecoveryTombstone(sharedIndexedDb.storedValue(), 'refresh');
+		assert.match(first.message.textContent, /revoke the old device in WordPress.*Reset/);
 	} finally {
 		await first.close();
 	}
 
-	const second = await openStoredConnectionHarness({
-		initialRecord: undefined,
-		sharedIndexedDb,
-		fetchImpl: async () => {
-			throw new Error('A refresh recovery barrier must not use the network.');
-		},
-		ready: ({ message }) => message.textContent.includes(
-			'secure connection refresh was interrupted'
-		),
-		readyDescription: 'the refresh recovery warning after reload',
-		temporaryPrefix: 'clm-participant-web-refresh-reload-second-'
-	});
+	const second = await openWithoutNetwork({ initialRecord: undefined, sharedIndexedDb });
 	try {
 		assertRecoveryTombstone(sharedIndexedDb.storedValue(), 'refresh');
 		assert.equal(second.form.hidden, true);
+		assert.equal(second.recoveryPanel.hidden, false);
 	} finally {
 		await second.close();
 	}
@@ -5032,10 +4960,10 @@ test('a 401 during GET /reports clears private views without leaving the report 
 			if (pathname.endsWith('/inbox')) return jsonResponse({}, 404);
 			if (pathname.endsWith('/territory-servant')) return jsonResponse(territoryFixture.notServant);
 			if (pathname.endsWith('/reports') && options.method === 'GET') {
-				return jsonResponse({ code: 'device_revoked', message: 'This device was disconnected.' }, 401);
+				return authFailedResponse();
 			}
 			if (pathname.endsWith('/token/refresh')) {
-				return jsonResponse({ code: 'device_revoked', message: 'This device was disconnected.' }, 401);
+				return authFailedResponse();
 			}
 			throw new Error(`Unexpected participant web request: ${options.method} ${pathname}`);
 		},
@@ -5387,6 +5315,34 @@ test('a refresh WordPress refuses for the administrator shell ends the connectio
 	}
 });
 
+test('a refresh answered by something in front of WordPress leaves the administrator shell and the connection', async (t) => {
+	t.after(() => {
+		delete globalThis.clmTestAdminRefresh;
+	});
+	const harness = await openAdminHandOverHarness({
+		shell: SHELL_KEEPING_REFRESH,
+		sessionStorage: memorySessionStorage(),
+		answer: (pathname) => (pathname.endsWith('/token/refresh') ? new Response('Unauthorized', { status: 401 }) : null),
+		ready: (message) => message.textContent === 'Administrator shell ready.',
+		readyDescription: 'the administrator shell',
+		temporaryPrefix: 'clm-participant-web-admin-blocked-'
+	});
+	try {
+		const error = await globalThis.clmTestAdminRefresh.refresh().then(
+			() => assert.fail('The refused refresh must not resolve.'),
+			(refused) => refused
+		);
+		assert.equal(error.connectionEnded, undefined);
+		assert.equal(error.status, undefined);
+		// The shell then shows its saved sections, as when it is offline.
+		assert.equal(shouldFallbackToOffline(error), true);
+		const stored = harness.indexedDb.storedValue();
+		assert.deepEqual([stored.state, stored.refreshStartedAt], ['connected', null]);
+	} finally {
+		await harness.close();
+	}
+});
+
 test('a refresh refused for the wrong clock of an administrator\'s device leaves the shell and the connection', async (t) => {
 	t.after(() => {
 		delete globalThis.clmTestAdminRefresh;
@@ -5615,10 +5571,10 @@ test('encrypted offline overview snapshot saves online, renders read-only offlin
 			if (pathname.endsWith('/messages')) return jsonResponse({ messages: [] });
 			if (pathname.endsWith('/hall-duties')) return jsonResponse({}, 404);
 			if (pathname.endsWith('/refresh')) {
-				if (failUnauthorized) return jsonResponse({ code: 'device_revoked', message: 'Revoked' }, 401);
+				if (failUnauthorized) return authFailedResponse();
 			}
 			if (pathname.endsWith('/assignments')) {
-				if (failUnauthorized) return jsonResponse({ code: 'device_revoked', message: 'Revoked' }, 401);
+				if (failUnauthorized) return authFailedResponse();
 				if (failOffline) throw new TypeError('Failed to fetch');
 				return jsonResponse(overviewResponse([overviewItem({ title: 'Midweek Bible Reading' })]));
 			}

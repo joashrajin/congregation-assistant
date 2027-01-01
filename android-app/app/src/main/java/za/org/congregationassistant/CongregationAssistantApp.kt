@@ -232,6 +232,7 @@ import za.org.congregationassistant.ui.canViewTerritoryCards
 import za.org.congregationassistant.ui.screens.OwnOutlineSuggestionDialog
 import za.org.congregationassistant.ui.screens.PublicTalkProgrammeActions
 import za.org.congregationassistant.ui.screens.PublicTalksScreen
+import za.org.congregationassistant.ui.screens.MaintenanceScreen
 import za.org.congregationassistant.ui.screens.PublicWitnessingScreen
 import za.org.congregationassistant.ui.screens.PublicTalkEditDialog
 import za.org.congregationassistant.ui.screens.AwayDatesDialog
@@ -1004,6 +1005,7 @@ private fun ConnectedSessionApp(
                         AppTab.SPECIAL_EVENTS -> viewModel::refreshSpecialEvents
                         AppTab.FAMILIES -> viewModel::refreshFamilies
                         AppTab.PUBLIC_WITNESSING -> viewModel::refreshPublicWitnessing
+                        AppTab.MAINTENANCE -> viewModel::refreshMaintenance
                         else -> viewModel::refresh
                     }
                 },
@@ -1022,6 +1024,7 @@ private fun ConnectedSessionApp(
                         (surface.tab == AppTab.SPECIAL_EVENTS && state.specialEvents?.loading == true) ||
                         (surface.tab == AppTab.FAMILIES && state.families?.loading == true) ||
                         (surface.tab == AppTab.PUBLIC_WITNESSING && state.publicWitnessing?.loading == true) ||
+                        (surface.tab == AppTab.MAINTENANCE && state.maintenance?.loading == true) ||
                         (surface.tab == AppTab.ATTENDANCE && state.attendanceGraphShown && state.attendanceGraph.loading)
                 },
             )
@@ -1155,6 +1158,7 @@ private fun ConnectedSessionApp(
                             year = item.year,
                             kind = item.kind,
                             date = item.occurrenceDate,
+                            assignmentId = item.assignmentId,
                         )
                     },
                 )
@@ -1349,6 +1353,25 @@ private fun ConnectedSessionApp(
                     onCancel = viewModel::askToCancelWitnessingShift,
                     onConfirm = viewModel::confirmWitnessingQuestion,
                     onDismiss = viewModel::closeWitnessingQuestion,
+                )
+                AppTab.MAINTENANCE -> MaintenanceScreen(
+                    state = state.maintenance,
+                    pdfBusy = state.maintenancePdfBusy,
+                    onRefresh = viewModel::refreshMaintenance,
+                    onShowManage = viewModel::showMaintenanceManage,
+                    onSelectAssignment = viewModel::selectMaintenanceAssignment,
+                    onToggleChecklist = viewModel::toggleMaintenanceChecklist,
+                    onOpenHelperCandidates = viewModel::loadMaintenanceCandidates,
+                    onSubmitHelperRequest = viewModel::submitMaintenanceHelperRequest,
+                    onSubmitCompletion = viewModel::completeMaintenanceAssignment,
+                    onRecordAssignment = viewModel::recordMaintenanceAssignment,
+                    onCancelAssignment = viewModel::cancelMaintenanceAssignment,
+                    onCreateAssignment = viewModel::createMaintenanceAssignment,
+                    onSkipMonth = viewModel::skipMaintenanceMonth,
+                    onHandleHelperRequest = viewModel::handleMaintenanceHelperRequest,
+                    onOpenAssignmentPdf = viewModel::openMaintenanceAssignmentPdf,
+                    onOpenCardPdf = viewModel::openMaintenanceCardPdf,
+                    onOpenYearlySchedulePdf = viewModel::openMaintenanceYearlySchedulePdf,
                 )
                 AppTab.PUBLIC_TALKS -> {
                     val canManageProgramme = state.schedule?.canManagePublicTalkProgramme == true
@@ -1825,6 +1848,7 @@ internal fun connectedScreenTitle(tab: AppTab): String = when (tab) {
     AppTab.SHEPHERDING -> "Shepherding"
     AppTab.SPECIAL_EVENTS -> "Special events"
     AppTab.PUBLIC_WITNESSING -> "Public witnessing"
+    AppTab.MAINTENANCE -> "Maintenance"
     AppTab.REQUESTS -> "Requests"
     AppTab.CONNECT -> "Connect phones"
     AppTab.SETTINGS -> "Settings"
@@ -1847,6 +1871,7 @@ internal fun refreshDescription(tab: AppTab): String = when (tab) {
     AppTab.SHEPHERDING -> "Refresh shepherding calls"
     AppTab.SPECIAL_EVENTS -> "Refresh special events"
     AppTab.PUBLIC_WITNESSING -> "Refresh public witnessing shifts"
+    AppTab.MAINTENANCE -> "Refresh maintenance task cards"
     AppTab.REQUESTS -> "Refresh requests"
     AppTab.CONNECT -> "Refresh connect links and app connections"
     AppTab.SETTINGS -> "Refresh connection"
@@ -2243,6 +2268,7 @@ internal fun navigationIconResource(tab: AppTab): Int = when (tab) {
     AppTab.SHEPHERDING -> R.drawable.ic_nav_shepherding
     AppTab.SPECIAL_EVENTS -> R.drawable.ic_nav_special_events
     AppTab.PUBLIC_WITNESSING -> R.drawable.ic_nav_public_witnessing
+    AppTab.MAINTENANCE -> R.drawable.ic_nav_maintenance
     AppTab.REQUESTS -> R.drawable.ic_nav_requests
     AppTab.CONNECT -> R.drawable.ic_nav_connect_links
     AppTab.SETTINGS -> R.drawable.ic_nav_settings

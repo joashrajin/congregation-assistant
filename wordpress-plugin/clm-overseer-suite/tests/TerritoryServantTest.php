@@ -586,7 +586,7 @@ final class TerritoryServantTest extends TestCase {
 	// ---- schema, migration and the duty's new home ---------------------------------
 
 	public function test_the_tick_is_a_participant_column_in_schema_1_0_61(): void {
-		self::assertSame( '1.0.94', Installer::SCHEMA_VERSION );
+		self::assertSame( '1.0.95', Installer::SCHEMA_VERSION );
 		$installer = (string) file_get_contents( dirname( __DIR__ ) . '/src/Installer.php' );
 		self::assertStringContainsString( "is_cleaning_coordinator tinyint(1) unsigned NOT NULL DEFAULT 0,\n\t\t\tis_territory_servant tinyint(1) unsigned NOT NULL DEFAULT 0,", $installer );
 	}

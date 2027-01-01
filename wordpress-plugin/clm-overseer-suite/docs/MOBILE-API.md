@@ -342,8 +342,9 @@ been used, still revokes the device. Every request also needs the device's
 signature, so a copied token alone cannot use this.
 
 The Android app keeps its credentials and its refresh journal when a refresh's
-outcome is unknown, and retries with the same token; only a 401/403 answer to a
-refresh erases the connection. Reusing a public key for a second live device is
+outcome is unknown, and retries with the same token; only the plugin's own
+`401 clm_mobile_auth_failed` answer to a refresh, with a right clock, erases the
+connection. Reusing a public key for a second live device is
 rejected.
 
 The web app writes its signing and encryption keys to IndexedDB, reads them
@@ -352,13 +353,15 @@ real persistence round trip in the running app, not a guarantee against later
 browser or operating-system eviction. It claims a short-lived, owner-bound
 enrollment journal before consuming a pairing code, then journals one-use
 refresh rotation before the request. Both paths use conditional IndexedDB
-updates so a losing or delayed tab cannot erase another tab's connection. When
-a refresh gets no answer, times out, gets a 5xx, or its page closes before the
-answer is saved, the web app keeps the connection and later retries with the
-same refresh token, which the recovery window above accepts because the new
-credentials were never stored or used. A refusal, a malformed or misleading
-answer, a damaged refresh journal, or a failed local save still clears only its
-owned record and requires revocation/re-pairing. These controls do not make browser storage equivalent to
+updates so a losing or delayed tab cannot erase another tab's connection. The
+web app has the same rule as Android: when a refresh gets no answer, any other
+answer than that refusal (a `401` or `403` from something in front of WordPress,
+a 5xx, an unexpected 2xx, credentials that are malformed or not new), or its
+answer cannot be saved, it stores nothing from it, keeps the connection and
+later retries with the same refresh token, which the recovery window above
+accepts because the new credentials were never stored or used. Only the
+plugin's own refusal with a right clock, or a damaged refresh journal, clears
+its owned record and requires re-pairing. These controls do not make browser storage equivalent to
 Android Keystore:
 same-origin script compromise, malicious browser extensions, device
 compromise, or browser-profile extraction remain relevant threats. The
@@ -416,7 +419,7 @@ account linked to no publisher). Clients only show the decision.
   connect another administrator's app."), and the person is listed as
   unavailable with that reason. From a device only an Android administrator
   phone may: the iPhone/iPad administrator web app's key is not
-  hardware-backed (as for app connections), so administrators are
+  hardware-backed, so administrators are
   unavailable there (403 `clm_forbidden`). Publishers' codes and links have
   their own rule, below.
 
@@ -706,16 +709,16 @@ phones never receive the codes made in WordPress, and
   holds the list payload; the server and the WordPress page are tested
   against it.
 
-### App connections on an administrator phone
+### App connections on an administrator device
 
-Since plugin 0.1.188 (app 0.35.0) an administrator phone lists and
+Since plugin 0.1.188 (app 0.35.0) an administrator phone, and since plugin
+0.1.345 the iPhone/iPad administrator web app, lists and
 disconnects the app connections its account may manage on WordPress's
 **Mobile App** page, in the app's More > Connect phones. No mobile scope was added:
 both routes take `schedule:read`, or `session:self` for a territory-only
-Group Overseer's phone. The server refuses participant devices and
-administrator web apps (403 `clm_forbidden`; the iPhone/iPad web app has no
-such screen and its browser key is not hardware-backed), and every account
-`admin_permission` refuses, as WordPress does. The Coordinator is recognised
+Group Overseer's device. The server refuses participant devices (403
+`clm_forbidden`), and every account `admin_permission` refuses, as WordPress
+does. A plugin before 0.1.345 refuses administrator web apps the same way. The Coordinator is recognised
 by his role even when his own publisher is ticked as territory servant (before
 0.1.188 that tick made WordPress treat him as a territory servant here, so he
 saw and managed only his own administrator devices).
@@ -727,27 +730,27 @@ saw and managed only his own administrator devices).
   manager the participant devices in his groups and his own administrator
   devices, and a Group Overseer only his own. Each device is
   `{id, mode, platform, deviceName, participantName, ownerName, pairedByName,
-  lastSeenAt, connectionStatus, thisDevice}`; the phone gets no scopes,
-  account IDs or credential times. `thisDevice` marks the phone asking.
+  lastSeenAt, connectionStatus, thisDevice}`; the device gets no scopes,
+  account IDs or credential times. `thisDevice` marks the device asking.
 - `POST /clm-mobile/v1/devices/{id}/revoke` (empty body) disconnects one
   device exactly as WordPress's Disconnect does: under the access lock, the
-  account's permission is checked afresh, the phone asking is read again (a
-  phone revoked meanwhile revokes nothing: 401), and the device must still be
+  account's permission is checked afresh, the device asking is read again (a
+  device revoked meanwhile revokes nothing: 401), and the device must still be
   one the account may manage (403 `clm_forbidden`; 404 `clm_not_found` when
-  it is gone). The phone asking is refused with 409 `clm_current_device`:
+  it is gone). The device asking is refused with 409 `clm_current_device`:
   Settings > Disconnect disconnects it. A device already disconnected stays
   as it was (who disconnected it and when) and nothing more is audited; this
   holds for WordPress's Disconnect too. Answers the list after the change.
   Audited as `mobile.device.revoke` with `source` `app` and the asking
-  phone's `deviceId`; WordPress's own Disconnect now records `source`
+  device's `deviceId`; WordPress's own Disconnect now records `source`
   `wp_admin`.
 - The app asks twice before revoking a connection or a connect link: a first
   warning says the person is signed out (or the link stops working) at once
   and needs a new connect link or one-time code; the second keeps the revoke
   off until the person's name is typed.
 - The shared fixture `contracts/fixtures/mobile-app-connections-v1.json`
-  holds the routes, payload and error codes; the server and the Android app
-  are tested against it. An older plugin answers 404 `rest_no_route`, and the
+  holds the routes, payload and error codes; the server, the Android app and
+  the web app are tested against it. An older plugin answers 404 `rest_no_route`, and the
   app says to update the plugin.
 
 ### Pairing compatibility and upgrade
@@ -1045,8 +1048,8 @@ encode as:
 | `POST /assignment-notices/{id}/withdraw` | `assignments:self` | Withdraw the publisher's own open notice ("I can do it after all" in the Android app) while its part is at least 7 days after the congregation's today; later: 409 `notice_too_late`. Since plugin 0.1.181; before that any open notice could be withdrawn |
 | `POST /assignment-notices/{id}/handled` | `schedule:read` (administrator device) | Mark a notice handled; only a device whose account schedules that kind of part (a device with no scope to change any kind of part: 403 before a notice is read; otherwise a kind the account doesn't schedule answers 403). Answers `{publisherNotices}` |
 | `GET /assignment-notices` | `schedule:read` (administrator device) | The app's More > Requests (since plugin 0.1.188): `{contractVersion: 1, kinds, handledDays: 14, publisherNotices, handledNotices}`, gated exactly like marking a notice handled. `publisherNotices` is the open list `/schedule` carries; `handledNotices` are those marked handled in the last 14 days (at most 50, most recent first), each `{id, kind, target, date, participantId, participantName, part, role, sentAt, handledAt, handledByName}` and never the reason. Shared fixture `contracts/fixtures/mobile-publisher-requests-v1.json` |
-| `GET /devices` | `schedule:read` or `session:self` (Android administrator phone) | The app connections this account may manage, as WordPress's Mobile App page lists them (since plugin 0.1.188); see "App connections on an administrator phone" |
-| `POST /devices/{id}/revoke` | `schedule:read` or `session:self` (Android administrator phone) | Disconnect one of them as WordPress does; never the phone asking (409 `clm_current_device`) |
+| `GET /devices` | `schedule:read` or `session:self` (administrator device; the web app since plugin 0.1.345) | The app connections this account may manage, as WordPress's Mobile App page lists them (since plugin 0.1.188); see "App connections on an administrator device" |
+| `POST /devices/{id}/revoke` | `schedule:read` or `session:self` (administrator device; the web app since plugin 0.1.345) | Disconnect one of them as WordPress does; never the device asking (409 `clm_current_device`) |
 
 Each talk in `/schedule` carries `hospitality`: `canOffer` (an upcoming,
 not cancelled talk by a visiting speaker, on a weekend whose meeting is held,
@@ -4665,6 +4668,22 @@ the rest after 30 days.
     answered, the request is switched off or the person may no longer answer. An
     app from before this kind shows "Update" and opens the Overview. See
     [Emergency info request](#emergency-info-request).
+  - **Maintenance task cards** (since plugin `0.1.346`, Android `0.101.0`):
+    kind `maintenance_assigned` tells a publisher that they got a card or were
+    added to its team, that an assignment they were on was cancelled, that they
+    were taken off its team, or how their request for helpers was answered; `maintenance_completed` tells the
+    Kingdom Hall Contact and the Assistant that a card was reported done;
+    `maintenance_helper_request` is a request like those above; and
+    `maintenance_due` is the monthly reminder. Category `maintenance`,
+    `targetTab` `assignments`. An item about one assignment has its
+    `assignmentId` (the `id` in `myAssignments` and `managedAssignments`), so
+    the app can open exactly that card. The field is left out for
+    `maintenance_due`, for a cancelled assignment, for somebody taken off the
+    team and for every other kind. The earlier `maintenance_assigned` items
+    about the assignment are then deleted, read or not: for everybody when it
+    is cancelled, otherwise for whoever was taken off or changed between main
+    assignee and helper. Whoever cancels, changes
+    the team or answers gets no item about what they did.
   - **Events send nothing**: Adding, changing or deleting a congregation
     event records no inbox item. WordPress refuses an event change that would
     cancel, reinstate or move a week that already has assignments or support
@@ -4765,3 +4784,24 @@ kinds above.
   approval: always the Coordinator and the Secretary. The WordPress console has
   no Inbox: there, requests show on the Overview and under Territory Admin as
   before.
+
+## Maintenance Task Cards (plugin 0.1.346, schema 1.0.95)
+
+`GET /clm-mobile/v1/me` includes `"maintenance": true` only when the signed-in device's publisher is assigned to a maintenance task card or manages maintenance (active Kingdom Hall Contact, active Assistant, Coordinator, or Secretary). It is omitted otherwise.
+
+All endpoints accept existing scopes (`assignments:self`, `schedule:read`, `session:self`) and enforce live authorization inside `Domain\Maintenance`:
+
+- `GET /maintenance` — overview (`currentMonth`, `isManager`, `canPickHelperNames`, `contacts`, `categories`, `congregations` for managers from `hallCongregations`, `myAssignments`, `dueCards`, `managedAssignments`, `openRequests`, `cards`). `cards` is empty until the congregation adds its own. `contacts` is filled in only for managers and for people with a task card. An assignment's `helperRequests` has all requests for a manager, and for anybody else only their own. Each assignment and card includes nullable `congregationId` and `congregationName` when assigned to another congregation at a shared Kingdom Hall. `myAssignments` leaves out cancelled assignments.
+- Each entry of `dueCards` has `overdue` (`true` or `false`) and `dueMonth` (`YYYY-MM`, the oldest planned month that was not done yet). A card is listed once, overdue cards first and the oldest on top. `scheduledMonth` is the current month. `assignedTo` (a name) and `assignmentId` are filled in when somebody has an overdue card: it stays on the list until it is done, and is opened from there instead of given out again. They are `null` when nobody has it, also when it was only given out for its next planned month. A card that is due this month is left out when somebody has it.
+- `POST /maintenance/cards/{id}/skip-month` — manager only. `{ "month": "YYYY-MM", "rowVersion": 3 }`, where `month` is the card's `dueMonth` and `rowVersion` (optional) is the card's. Answers with the card. `409 month_not_due` when the card is not waiting for that month (checked first), `409 stale_version` when the card was changed meanwhile.
+- `GET /maintenance/candidates[?assignmentId=...]` — name-only active publishers (`{ participantId, displayName }`). Strictly `403` for anyone except managers or active Elders / Ministerial Servants who are the main assignee.
+- `POST /maintenance/assignments` / `PATCH /maintenance/assignments/{id}` / `POST /maintenance/assignments/{id}/record` / `POST /maintenance/assignments/{id}/cancel` — manager only. Create and update accept optional `congregationId` (reusing `hallCongregations`) to assign an occurrence to another congregation without a local publisher team. Create answers `409 already_assigned` when somebody has the card for that `scheduledMonth`, and `409 card_archived` for an archived card. Cancel takes an optional body `{ "rowVersion": 2 }`. What became of the assignment is checked first: `409 assignment_cancelled` when it was cancelled already, `409 assignment_locked` when it is recorded, and `409 assignment_completed` when it was reported done and `rowVersion` is missing or not the newest. Any other change meanwhile is `409 stale_version`.
+- `POST /maintenance/assignments/{id}/checklist` — `{ itemId, status }` (`done`, `na`, or `""`). Main assignee, team helpers, or managers; locked per-item merge. After the card is reported done only managers can still change it (`409 assignment_completed` for the others), and `canTickChecklist` says so.
+- `POST /maintenance/assignments/{id}/complete` — main assignee or manager only (`403` for helpers). A `completedDate` after today is refused (`422 completed_in_future`). Optional `rowVersion`. `409 assignment_cancelled` when it was cancelled, `409 assignment_locked` when it is recorded, and `409 assignment_completed` when somebody else already reported the card done and `rowVersion` is missing or not the newest. Any other change meanwhile is `409 stale_version`. The messages of these answers say that the newest version is shown, so an app reads the page again after a `409`.
+- `POST /maintenance/assignments/{id}/helper-requests` — main assignee only. `requestedParticipantIds` returns `403` unless live-checked as Elder, Ministerial Servant, or manager; other publishers submit a plain-text `note`.
+- `POST /maintenance/helper-requests/{id}/handle` — manager only (`decision`: `approve` or `decline`, optional `addHelperIds`). The publisher who asked gets an Inbox item with the answer.
+- `GET /maintenance/assignments/{id}/pdf` — filled-in task card PDF (binary `application/pdf`, managers + main assignee + helpers).
+- `GET /maintenance/cards/{id}/pdf` — original task card PDF (binary `application/pdf`, managers + assigned members).
+- `GET /maintenance/yearly-schedule/pdf[?year=...]` — yearly plan PDF (binary `application/pdf`, manager only). A month that was skipped has its own mark.
+
+Contract fixture: `contracts/fixtures/mobile-maintenance-v1.json`.
