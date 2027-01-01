@@ -4,6 +4,11 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* **Hall cleaning and Territory dialogs in the web app stay open while saving.** If a save fails on a weak connection, your selections, dates, and notes stay in the dialog with the error shown above **Close** so you can try again without retyping. When a territory change hits a conflict, the guidance stays inside the dialog while the list behind it refreshes.
+* Goes with Android app 0.100.0 and earlier. The database does not change.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.

@@ -226,3 +226,164 @@ test('the rotation helper sends the pattern and the rota PDF names congregations
 	assert.deepEqual(shell.calls.reads.filter((read) => read.route === 'hall-duties/rota-pdf'), [{ route: 'hall-duties/rota-pdf', query: { weeks: '26' } }]);
 	assert.match(shell.shared[0].files[0].name, new RegExp(fixture.routes.rotaPdf.fileNamePattern));
 });
+
+test('hall week dialog stays open while saving, keeps selections on failure, and closes on retry or scope error', async (t) => {
+	let releaseSave = null;
+	let saveAttempt = 0;
+	let failMode = 'server';
+	const shell = await mountShell(t, {
+		answer: async (route, request) => {
+			if (route === 'hall-duties' && request.method === 'GET') return json(fixture.plan);
+			if (route === 'hall-duties' && request.method === 'PUT') {
+				saveAttempt += 1;
+				if (releaseSave) {
+					const wait = releaseSave;
+					releaseSave = null;
+					await wait;
+				}
+				if (saveAttempt === 1 && failMode === 'server') {
+					return json({ code: 'clm_unavailable', message: 'WordPress could not save the hall plan.' }, 503);
+				}
+				if (failMode === 'scope') {
+					return json({ code: 'clm_mobile_scope_forbidden', message: 'This device is not allowed to perform that action.' }, 403);
+				}
+				return json(fixture.plan);
+			}
+			return null;
+		},
+	});
+	const doc = shell.panel.ownerDocument;
+	shell.openTab('More');
+	shell.content.querySelector('[data-clm-more-target="hall"]').click();
+	await waitFor(() => shell.content.textContent.includes('Fill weeks with a pattern'), 'the hall plan');
+
+	const last = [...shell.content.querySelectorAll('article')].at(-1);
+	shell.button(last, 'Change this week').click();
+	const dialog = shell.dialog();
+	const [cleaning, gardening] = dialog.querySelectorAll('select');
+	cleaning.value = '2';
+	gardening.value = 'c:2';
+
+	let resolveSave;
+	releaseSave = new Promise((resolve) => { resolveSave = resolve; });
+	shell.button(dialog, 'Save this week').click();
+
+	await waitFor(() => shell.button(dialog, 'Save this week').disabled, 'in-flight busy state');
+	assert.equal(shell.dialog(), dialog, 'dialog stays open while saving');
+	assert.equal(cleaning.disabled, true);
+	assert.equal(gardening.disabled, true);
+	assert.equal(shell.button(dialog, 'Close').disabled, true);
+
+	// Escape and backdrop clicks are blocked while saving.
+	doc.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	shell.panel.querySelector('.clm-ops-dialog-overlay').click();
+	assert.equal(shell.dialog(), dialog, 'dialog cannot be dismissed while saving');
+
+	resolveSave();
+	const alert = dialog.querySelector('[role="alert"]');
+	await waitFor(() => !alert.hidden && alert.textContent.includes('WordPress could not save the hall plan.'), 'inline error');
+	assert.equal(shell.dialog(), dialog, 'dialog stays open after failed save');
+	assert.equal(cleaning.value, '2', 'cleaning selection is preserved');
+	assert.equal(gardening.value, 'c:2', 'gardening selection is preserved');
+	assert.equal(cleaning.disabled, false);
+	assert.equal(gardening.disabled, false);
+	assert.equal(shell.button(dialog, 'Save this week').disabled, false);
+	assert.equal(shell.button(dialog, 'Close').disabled, false);
+
+	// Retry succeeds and closes the dialog.
+	shell.button(dialog, 'Save this week').click();
+	await waitFor(() => shell.dialog() === null, 'dialog closed after retry');
+	await waitFor(() => shell.messages.includes('Hall cleaning saved.'), 'saved confirmation');
+
+	// Scope error closes the dialog automatically.
+	failMode = 'scope';
+	const refreshedLast = [...shell.content.querySelectorAll('article')].at(-1);
+	shell.button(refreshedLast, 'Change this week').click();
+	const secondDialog = shell.dialog();
+	shell.button(secondDialog, 'Save this week').click();
+	await waitFor(() => shell.dialog() === null, 'dialog closed on scope error');
+});
+
+test('hall fill dialog preserves multi-turn pattern and Add a turn boundary disabled state after failed save', async (t) => {
+	let releaseFill = null;
+	let fillAttempt = 0;
+	const shell = await mountShell(t, {
+		answer: async (route, request) => {
+			if (route === 'hall-duties' && request.method === 'GET') return json(fixture.plan);
+			if (route === 'hall-duties/fill' && request.method === 'POST') {
+				fillAttempt += 1;
+				if (releaseFill) {
+					const wait = releaseFill;
+					releaseFill = null;
+					await wait;
+				}
+				if (fillAttempt <= 2) {
+					return json({ code: 'clm_unavailable', message: 'Fill failed on a weak connection.' }, 503);
+				}
+				return json({ ...fixture.plan, filled: fixture.fill.filled });
+			}
+			return null;
+		},
+	});
+	const doc = shell.panel.ownerDocument;
+	shell.openTab('More');
+	shell.content.querySelector('[data-clm-more-target="hall"]').click();
+	await waitFor(() => shell.content.textContent.includes('Fill weeks with a pattern'), 'the hall plan');
+
+	shell.button(shell.content, 'Fill weeks with a pattern').click();
+	const dialog = shell.dialog();
+	const addTurn = shell.button(dialog, 'Add a turn');
+	const fillBtn = shell.button(dialog, 'Fill unplanned weeks');
+	const [from, weeks, duties, first, second] = dialog.querySelectorAll('select');
+	weeks.value = '4';
+	duties.value = 'cleaning';
+	first.value = '2';
+	second.value = 'c:1';
+
+	// First failure while below HALL_PATTERN_MAX: Add a turn re-enables.
+	let resolveFill;
+	releaseFill = new Promise((resolve) => { resolveFill = resolve; });
+	fillBtn.click();
+	await waitFor(() => fillBtn.disabled, 'in-flight fill busy state');
+	assert.equal(from.disabled, true);
+	assert.equal(weeks.disabled, true);
+	assert.equal(duties.disabled, true);
+	assert.equal(first.disabled, true);
+	assert.equal(second.disabled, true);
+	assert.equal(addTurn.disabled, true);
+	assert.equal(shell.button(dialog, 'Close').disabled, true);
+	doc.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	shell.panel.querySelector('.clm-ops-dialog-overlay').click();
+	assert.equal(shell.dialog(), dialog);
+
+	resolveFill();
+	const alert = dialog.querySelector('[role="alert"]');
+	await waitFor(() => !alert.hidden && alert.textContent.includes('Fill failed on a weak connection.'), 'inline fill error');
+	assert.equal(shell.dialog(), dialog);
+	assert.equal(weeks.value, '4');
+	assert.equal(duties.value, 'cleaning');
+	assert.equal(first.value, '2');
+	assert.equal(second.value, 'c:1');
+	assert.equal(addTurn.disabled, false, 'Add a turn re-enables when below the limit');
+
+	// Reach the HALL_PATTERN_MAX boundary and fail again: Add a turn must stay disabled.
+	while (!addTurn.disabled) {
+		addTurn.click();
+	}
+	assert.equal(addTurn.disabled, true);
+	assert.equal(addTurn.dataset.clmBoundaryDisabled, '1');
+	const turnSelects = [...dialog.querySelectorAll('.clm-hall-fill-turns select')];
+	turnSelects.at(-1).value = '1';
+
+	fillBtn.click();
+	await waitFor(() => fillAttempt === 2 && !fillBtn.disabled, 'second fill failure settled');
+	assert.equal(shell.dialog(), dialog);
+	assert.equal(addTurn.disabled, true, 'Add a turn stays disabled at the turn limit after a failed save');
+	assert.equal(turnSelects.at(-1).value, '1', 'added turn selection stays intact');
+	assert.equal(turnSelects.every((picker) => !picker.disabled), true);
+
+	// Third attempt succeeds and closes the dialog.
+	fillBtn.click();
+	await waitFor(() => shell.dialog() === null, 'dialog closed after fill retry succeeds');
+	await waitFor(() => shell.messages.includes(`Filled ${fixture.fill.filled} duties. Weeks already planned kept their choice.`), 'filled confirmation');
+});

@@ -3888,6 +3888,20 @@ export async function mountAdminShell(handover) {
 		for (const toggle of panel.querySelectorAll("[data-clm-schedule-edit-mode]")) {
 			if ("disabled" in toggle) toggle.disabled = busy;
 		}
+		if (state.dialog instanceof HTMLElement) {
+			for (const field of state.dialog.querySelectorAll("input, select, textarea")) {
+				if (!("disabled" in field)) continue;
+				if (busy) {
+					if (!field.disabled) {
+						field.dataset.clmBusyDisabled = "1";
+						field.disabled = true;
+					}
+				} else if (field.dataset?.clmBusyDisabled === "1") {
+					delete field.dataset.clmBusyDisabled;
+					field.disabled = false;
+				}
+			}
+		}
 		// Keep the dialog close control usable while idle errors show.
 		if (!busy && state.dialog) {
 			for (const button of state.dialog.querySelectorAll("button")) {
@@ -9740,7 +9754,10 @@ export async function mountAdminShell(handover) {
 					for (const button of dialog.querySelectorAll("button")) {
 						if (button instanceof HTMLButtonElement && button.textContent !== "Close") button.hidden = true;
 					}
-					for (const field of dialog.querySelectorAll("input, select, textarea")) field.disabled = true;
+					for (const field of dialog.querySelectorAll("input, select, textarea")) {
+						delete field.dataset.clmBusyDisabled;
+						field.disabled = true;
+					}
 					message(note, "error", true);
 					// What the page keeps for after Close: no dialog to close by then.
 					showMessage(`${reason} ${refreshed ? "The list now shows the latest." : "Tap the refresh button at the top to see the latest list."}`, "error", false);
@@ -12822,7 +12839,6 @@ export async function mountAdminShell(handover) {
 			message(error instanceof Error ? error.message : "Check the form and try again.", "error", true);
 			return;
 		}
-		closeDialog();
 		saveSwapMutation({ method: "POST", path, build: () => body, successMessage });
 	}
 
@@ -12985,7 +13001,6 @@ export async function mountAdminShell(handover) {
 			const send = element("button", "", "Send request");
 			send.type = "button";
 			send.addEventListener("click", () => {
-				closeDialog();
 				saveSwapMutation({
 					method: "POST",
 					path: "territory-requests",
@@ -13239,7 +13254,6 @@ export async function mountAdminShell(handover) {
 					message("Enter the completion date as YYYY-MM-DD.", "error", true);
 					return;
 				}
-				closeDialog();
 				saveSwapMutation({
 					method: "POST",
 					path: `territory-cards/${encodeURIComponent(detail.territoryId)}/complete`,
@@ -13299,7 +13313,6 @@ export async function mountAdminShell(handover) {
 					message("Enter the circuit overseer\u2019s name.", "error", true);
 					return;
 				}
-				closeDialog();
 				saveSwapMutation({
 					method: "POST",
 					path: `territory-requests/${encodeURIComponent(request.id)}/approve`,
@@ -14427,18 +14440,23 @@ export async function mountAdminShell(handover) {
 	}
 
 	async function saveHallChange(method, route, body, success) {
-		closeDialog();
+		const dialog = state.dialog;
 		setLocalBusy(true);
 		try {
 			const answer = await client.request(method, route, { body }).finally(() => {
 				// Also when no answer came: it may have been changed.
 				if (state.mounted) readAgainAfterChange("hall");
 			});
+			closeIfStillOpen(dialog);
 			await renderHallTab();
 			message(success(answer), "success");
 		} catch (error) {
-			if (isScopeError(error)) await handleScopeError(error);
-			else message(error instanceof Error ? error.message : "Hall cleaning could not be saved.", "error", true);
+			if (isScopeError(error)) {
+				closeIfStillOpen(dialog);
+				await handleScopeError(error);
+			} else {
+				message(error instanceof Error ? error.message : "Hall cleaning could not be saved.", "error", true);
+			}
 		} finally {
 			setLocalBusy(false);
 		}
@@ -14516,7 +14534,7 @@ export async function mountAdminShell(handover) {
 				turnPickers.push(picker);
 				label.append(element("span", "", `Turn ${turnPickers.length}`), picker);
 				turns.append(label);
-				addTurn.disabled = turnPickers.length >= HALL_PATTERN_MAX;
+				setBoundaryDisabled(addTurn, turnPickers.length >= HALL_PATTERN_MAX);
 			};
 			appendTurn();
 			appendTurn();
@@ -14881,7 +14899,10 @@ export async function mountAdminShell(handover) {
 			for (const button of dialog.querySelectorAll("button")) {
 				if (button instanceof HTMLButtonElement && button.textContent !== "Close") button.hidden = true;
 			}
-			for (const field of dialog.querySelectorAll("input, select, textarea")) field.disabled = true;
+			for (const field of dialog.querySelectorAll("input, select, textarea")) {
+				delete field.dataset.clmBusyDisabled;
+				field.disabled = true;
+			}
 			message(`${LIST_CHANGED_FIRST_NOTE} Close this, then tap the refresh button at the top to see the latest list.`, "error", true);
 			noteForAfterClose(section, note);
 			return;
