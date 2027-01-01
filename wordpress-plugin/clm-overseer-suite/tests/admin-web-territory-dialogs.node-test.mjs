@@ -1,6 +1,5 @@
-// Node-native JSDOM tests for the territory manager dialogs in admin-web-app.mjs:
-// native <input type="date"> fields in Mark complete and Approve request, and
-// conditional Circuit overseer name visibility + payload clearing on Approve.
+// The territory manager dialogs in admin-web-app.mjs (Mark complete and Approve request): the
+// native date fields, and the circuit overseer's name, which is shown and sent only when needed.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -12,6 +11,11 @@ import { JSDOM } from 'jsdom';
 
 const fixture = JSON.parse(readFileSync(
 	new URL('../../../contracts/fixtures/mobile-territory-servant-v1.json', import.meta.url),
+	'utf8'
+));
+// Its "today" is the congregation's date, which is not this computer's.
+const scheduleFixture = JSON.parse(readFileSync(
+	new URL('../../../contracts/fixtures/mobile-schedule-v2.json', import.meta.url),
 	'utf8'
 ));
 const origin = 'https://example.test';
@@ -120,7 +124,8 @@ async function mountManagerShell(t) {
 			});
 			return json({ ok: true });
 		}
-		if (route === 'schedule' || route === 'overview/admin' || route === 'hall-duties' || route === 'inbox') {
+		if (route === 'schedule') return json(structuredClone(scheduleFixture));
+		if (route === 'overview/admin' || route === 'hall-duties' || route === 'inbox') {
 			return json({ code: 'unavailable', message: 'Not in this test.' }, 503);
 		}
 		return json({ code: 'not_found', message: `Unhandled ${route}` }, 404);
@@ -201,6 +206,11 @@ async function mountManagerShell(t) {
 		disconnect: async () => true,
 	});
 
+	// The schedule says which day it is in the congregation.
+	for (let quiet = 0; quiet < 3; quiet = underWay === 0 ? quiet + 1 : 0) {
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	}
+
 	const content = doc.querySelector('#clm-admin-content');
 	const dialog = () => doc.querySelector('.clm-admin-dialog');
 	return {
@@ -235,9 +245,8 @@ test('Territory Mark complete dialog uses a native date input with a clean label
 	const dateInput = dateLabel.querySelector('input');
 	assert.ok(dateInput, 'expected completion date input');
 	assert.equal(dateInput.type, 'date');
-	assert.equal(dateInput.inputMode, '');
-	assert.equal(dateInput.getAttribute('maxlength'), null);
-	assert.match(dateInput.value, /^\d{4}-\d{2}-\d{2}$/);
+	assert.equal(dateInput.value, scheduleFixture.today, 'starts on the congregation\'s date, not the device\'s');
+	assert.equal(dateInput.max, scheduleFixture.today);
 
 	// Empty date is rejected with a plain prompt and sends no POST.
 	dateInput.value = '';
@@ -246,12 +255,12 @@ test('Territory Mark complete dialog uses a native date input with a clean label
 	assert.equal(shell.writes.length, 0);
 
 	// Valid date submits the expected payload.
-	dateInput.value = '2030-01-15';
+	dateInput.value = '2030-01-08';
 	shell.button(dialog, 'Mark complete').click();
 	await waitFor(() => shell.writes.length === 1, 'complete POST');
 	assert.deepEqual(shell.writes[0], {
 		route: 'territory-cards/terr-2/complete',
-		body: { dateCompleted: '2030-01-15' },
+		body: { dateCompleted: '2030-01-08' },
 	});
 });
 
@@ -279,8 +288,7 @@ test('Territory Approve request dialog uses a native date input, hides overseer 
 	const dateInput = dateLabel.querySelector('input');
 	assert.ok(dateInput, 'expected assignment date input');
 	assert.equal(dateInput.type, 'date');
-	assert.equal(dateInput.getAttribute('maxlength'), null);
-	assert.match(dateInput.value, /^\d{4}-\d{2}-\d{2}$/);
+	assert.equal(dateInput.value, scheduleFixture.today, 'starts on the congregation\'s date, not the device\'s');
 
 	// Switching to Circuit overseer reveals the name field.
 	overseerRadio.checked = true;
@@ -301,7 +309,15 @@ test('Territory Approve request dialog uses a native date input, hides overseer 
 	assert.equal(shell.messages.at(-1)?.text, 'Choose an assignment date.');
 	assert.equal(shell.writes.length, 0);
 
-	// Submitting as Service group sends circuitOverseerName: null despite prior input.
+	// A year left half typed is a valid date for the browser, but never what was meant.
+	dateInput.value = '0203-01-18';
+	assert.equal(dateInput.value, '0203-01-18');
+	shell.button(dialog, 'Approve request').click();
+	assert.equal(shell.messages.at(-1)?.text, 'Check the year of the assignment date.');
+	assert.equal(shell.writes.length, 0);
+
+	// As Service group no circuit overseer is sent at all, whatever was typed: WordPress answers
+	// 400 to the field, even empty, with a group (ReminderAndTerritoryRoutesEndToEndTest).
 	dateInput.value = '2030-01-18';
 	shell.button(dialog, 'Approve request').click();
 	await waitFor(() => shell.writes.length === 1, 'group approve POST');
@@ -309,7 +325,6 @@ test('Territory Approve request dialog uses a native date input, hides overseer 
 		route: 'territory-requests/req-2/approve',
 		body: {
 			assigneeType: 'group',
-			circuitOverseerName: null,
 			dateAssigned: '2030-01-18',
 		},
 	});
@@ -332,6 +347,12 @@ test('Territory Approve request dialog submits trimmed circuitOverseerName when 
 	overseerRadio.checked = true;
 	overseerRadio.dispatchEvent(new shell.doc.defaultView.Event('change'));
 	assert.equal(nameLabel.hidden, false);
+
+	// The name is needed once its field is shown.
+	shell.button(dialog, 'Approve request').click();
+	assert.equal(shell.messages.at(-1)?.text, 'Enter the circuit overseer\u2019s name.');
+	assert.equal(shell.dialog(), dialog, 'the dialog stays open');
+	assert.equal(shell.writes.length, 0);
 
 	nameLabel.querySelector('input').value = '  Brother Visiting  ';
 	dateLabel.querySelector('input').value = '2030-01-20';

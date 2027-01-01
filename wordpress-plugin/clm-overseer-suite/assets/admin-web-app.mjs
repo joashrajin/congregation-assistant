@@ -77,6 +77,8 @@ export {
 const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const CREDENTIAL_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+// Cards are recorded for service years from 2000 on (Territories::service_year()).
+const TERRITORY_EARLIEST_DATE = "2000-01-01";
 const HEX64_PATTERN = /^[0-9a-f]{64}$/;
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/;
@@ -13220,20 +13222,23 @@ export async function mountAdminShell(handover) {
 	}
 
 	function openTerritoryCompleteDialog(detail) {
+		const today = congregationToday();
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", `Mark territory ${detail.number} complete?`));
 			overlay.append(element("p", "clm-help", "The card leaves your open list. Managers can still correct the date in WordPress."));
 			const dateLabel = element("label", "", "Completion date");
 			const date = document.createElement("input");
 			date.type = "date";
-			date.value = deviceIsoDate();
+			date.value = today;
+			// For the calendar; WordPress decides, and refuses a day after its own today.
+			date.max = today;
 			dateLabel.append(date);
 			overlay.append(dateLabel);
 			const confirm = element("button", "", "Mark complete");
 			confirm.type = "button";
 			confirm.addEventListener("click", () => {
-				const normalized = date.value.trim();
-				if (!ISO_DATE_PATTERN.test(normalized) || !isValidIsoDate(normalized)) {
+				const completed = date.value;
+				if (!isValidIsoDate(completed)) {
 					message("Choose a completion date.", "error", true);
 					return;
 				}
@@ -13241,7 +13246,7 @@ export async function mountAdminShell(handover) {
 				saveSwapMutation({
 					method: "POST",
 					path: `territory-cards/${encodeURIComponent(detail.territoryId)}/complete`,
-					build: () => ({ dateCompleted: normalized }),
+					build: () => ({ dateCompleted: completed }),
 					successMessage: "Territory marked complete.",
 				});
 			});
@@ -13285,30 +13290,37 @@ export async function mountAdminShell(handover) {
 			const dateLabel = element("label", "", "Date assigned");
 			const dateAssigned = document.createElement("input");
 			dateAssigned.type = "date";
-			dateAssigned.value = deviceIsoDate();
+			dateAssigned.value = congregationToday();
+			dateAssigned.min = TERRITORY_EARLIEST_DATE;
 			dateLabel.append(dateAssigned);
 			overlay.append(dateLabel);
 			const confirm = element("button", "", "Approve request");
 			confirm.type = "button";
 			confirm.addEventListener("click", () => {
-				const assigned = dateAssigned.value.trim();
-				if (!ISO_DATE_PATTERN.test(assigned) || !isValidIsoDate(assigned)) {
+				const assigned = dateAssigned.value;
+				if (!isValidIsoDate(assigned)) {
 					message("Choose an assignment date.", "error", true);
 					return;
 				}
-				if (assigneeType === "circuit_overseer" && name.value.trim() === "") {
+				// A year left half typed is a date too: "202" gives 0202.
+				if (assigned < TERRITORY_EARLIEST_DATE) {
+					message("Check the year of the assignment date.", "error", true);
+					return;
+				}
+				const overseerName = name.value.trim();
+				if (assigneeType === "circuit_overseer" && overseerName === "") {
 					message("Enter the circuit overseer\u2019s name.", "error", true);
 					return;
 				}
+				// Only with a circuit overseer: WordPress refuses the field, even empty, with a group.
+				const body = assigneeType === "circuit_overseer"
+					? { assigneeType, circuitOverseerName: overseerName, dateAssigned: assigned }
+					: { assigneeType, dateAssigned: assigned };
 				closeDialog();
 				saveSwapMutation({
 					method: "POST",
 					path: `territory-requests/${encodeURIComponent(request.id)}/approve`,
-					build: () => ({
-						assigneeType,
-						circuitOverseerName: assigneeType === "circuit_overseer" ? name.value.trim() : null,
-						dateAssigned: assigned,
-					}),
+					build: () => body,
 					successMessage: "Request approved.",
 				});
 			});
