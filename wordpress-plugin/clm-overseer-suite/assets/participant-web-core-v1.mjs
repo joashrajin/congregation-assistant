@@ -3484,10 +3484,11 @@ function noticeProposalForm(doc, { values, groups, keepsEnd, textOptional, takes
 		values: now,
 		sent,
 		payload() {
-			if (length(title.value) < 1) throw new Error("Write a title first.");
-			if (length(body.value) < 1 && !textMayBeEmpty) throw new Error(takesFiles ? "Write the text, or add a document or picture." : "Write the text first.");
-			if (length(body.value) > MESSAGE_BODY_LIMIT) throw new Error(`The text can be up to ${limit} characters.`);
-			if (audience.value === "group" && group.value === "") throw new Error("There is no active group to choose.");
+			const invalid = (text, control) => Object.assign(new Error(text), { control });
+			if (length(title.value) < 1) throw invalid("Write a title first.", title);
+			if (length(body.value) < 1 && !textMayBeEmpty) throw invalid(takesFiles ? "Write the text, or add a document or picture." : "Write the text first.", body);
+			if (length(body.value) > MESSAGE_BODY_LIMIT) throw invalid(`The text can be up to ${limit} characters.`, body);
+			if (audience.value === "group" && group.value === "") throw invalid("There is no active group to choose.", group);
 			return sent();
 		},
 	});
@@ -4319,7 +4320,7 @@ export function createNoticeProposalsView({
 		try {
 			payload = draft.form.payload();
 		} catch (error) {
-			dialog.say(error.message, "error");
+			dialog.say(error.message, "error", error.control ?? null);
 			return;
 		}
 		if (!drafts.includes(draft)) drafts.push(draft);
@@ -9847,43 +9848,43 @@ export function filterShepherdingCalls(calls, today, filter = "upcoming") {
 export function buildShepherdingCallSavePayload(draft, original = null, bundle = null) {
 	const isTbd = Boolean(draft.dateTbd) || draft.visitDate === null;
 	const visitDate = isTbd ? null : draft.visitDate;
-	if (!isTbd && !isValidIsoDate(visitDate)) return { error: "Choose the date of the visit or tick Date TBD.", payload: null };
+	if (!isTbd && !isValidIsoDate(visitDate)) return { error: "Choose the date of the visit or tick Date TBD.", field: "visitDate", payload: null };
 	const origDate = original ? (original.visitDate ?? null) : undefined;
 	const dateChanged = !original || visitDate !== origDate;
 	if (!isTbd && dateChanged && bundle && (visitDate < bundle.from || visitDate > bundle.to)) {
-		return { error: "Choose a visit date between a year ago and 180 days ahead.", payload: null };
+		return { error: "Choose a visit date between a year ago and 180 days ahead.", field: "visitDate", payload: null };
 	}
 	const rawHouseholds = Array.isArray(draft.householdIds) && draft.householdIds.length > 0
 		? draft.householdIds
 		: (draft.householdParticipantId ? [draft.householdParticipantId] : []);
 	const householdIds = [...new Set(rawHouseholds.filter(Boolean))];
-	if (householdIds.length === 0) return { error: "Choose at least one publisher or family to visit.", payload: null };
+	if (householdIds.length === 0) return { error: "Choose at least one publisher or family to visit.", field: "householdIds", payload: null };
 	if (householdIds.length > SHEPHERDING_MAX_HOUSEHOLDS) {
-		return { error: `Choose up to ${SHEPHERDING_MAX_HOUSEHOLDS} publishers.`, payload: null };
+		return { error: `Choose up to ${SHEPHERDING_MAX_HOUSEHOLDS} publishers.`, field: "householdIds", payload: null };
 	}
 	const visitorIds = [...new Set((draft.visitorIds || []).filter(Boolean))];
 	const origVisitorSet = new Set((original?.visitors || []).map((v) => v.participantId));
 	const visitorListChanged = !original || visitorIds.length !== origVisitorSet.size || visitorIds.some((id) => !origVisitorSet.has(id));
 	// As WordPress counts them: only when the list itself changes, so a call saved before two
 	// were required (one to six brothers) can still be moved to another date or to Date TBD.
-	if (visitorListChanged && visitorIds.length !== SHEPHERDING_VISITORS) return { error: "Choose two visiting brothers.", payload: null };
+	if (visitorListChanged && visitorIds.length !== SHEPHERDING_VISITORS) return { error: "Choose two visiting brothers.", field: "visitorIds", payload: null };
 	if (householdIds.some((id) => visitorIds.includes(id))) {
-		return { error: "A publisher being visited can’t also be one of the brothers going.", payload: null };
+		return { error: "A publisher being visited can’t also be one of the brothers going.", field: "visitorIds", payload: null };
 	}
 	const appointments = new Map();
 	for (const v of original?.visitors || []) appointments.set(v.participantId, v.appointment);
 	for (const v of bundle?.visitors || []) appointments.set(v.id, v.appointment);
 	// The elder rule, as WordPress checks it: when the visitors or the date change (to TBD too).
 	if ((visitorListChanged || dateChanged) && !visitorIds.some((id) => appointments.get(id) === "elder")) {
-		return { error: "At least one visiting brother must be an elder.", payload: null };
+		return { error: "At least one visiting brother must be an elder.", field: "visitorIds", payload: null };
 	}
 	const notes = (draft.notes || "").trim();
 	if (charLength(notes) > SHEPHERDING_MAX_NOTES_CHARS) {
-		return { error: `The notes can be up to ${SHEPHERDING_MAX_NOTES_CHARS} characters.`, payload: null };
+		return { error: `The notes can be up to ${SHEPHERDING_MAX_NOTES_CHARS} characters.`, field: "notes", payload: null };
 	}
 	const status = SHEPHERDING_STATUSES.includes(draft.status) ? draft.status : "planned";
 	if (visitDate === null && !shepherdingStatusAllowsTbd(status)) {
-		return { error: SHEPHERDING_DATE_REQUIRED_MESSAGE, payload: null };
+		return { error: SHEPHERDING_DATE_REQUIRED_MESSAGE, field: "visitDate", payload: null };
 	}
 	if (!original) {
 		return {
@@ -10550,10 +10551,15 @@ export function buildSelfEmergencyInfoPayload(draft, original = null) {
 		["emergencyContactName"], ["emergencyContactRelationship"], ["emergencyContactPhone"], ["emergencyContactEmail"],
 		["emergencyAddress", "Emergency contact address"], ["additionalNotes"],
 	]) {
-		const problem = place
-			? SELF_EMERGENCY_ADDRESS_FIELDS.map((rule) => selfEmergencyFieldProblem(draft[key]?.[rule.key], rule, place)).find(Boolean)
-			: selfEmergencyFieldProblem(draft[key], SELF_EMERGENCY_FIELDS[key]);
-		if (problem) return { error: problem, payload: null };
+		if (place) {
+			for (const rule of SELF_EMERGENCY_ADDRESS_FIELDS) {
+				const problem = selfEmergencyFieldProblem(draft[key]?.[rule.key], rule, place);
+				if (problem) return { error: problem, field: `${key}.${rule.key}`, payload: null };
+			}
+		} else {
+			const problem = selfEmergencyFieldProblem(draft[key], SELF_EMERGENCY_FIELDS[key]);
+			if (problem) return { error: problem, field: key, payload: null };
+		}
 	}
 	const contactName = String(draft.contactName || "").trim();
 	const contactPhone = String(draft.contactPhone || "").trim();
@@ -13275,3 +13281,96 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 	};
 	return root;
 }
+
+let nextValidationAlertSeq = 0;
+
+/**
+ * Ensures an alert element has a unique, stable id so failing controls can link
+ * to it via aria-describedby.
+ *
+ * @param {HTMLElement|null} alertEl Alert element.
+ * @param {string} [prefix="clm-dialog-alert"] Prefix for generated IDs.
+ * @returns {string}
+ */
+export function ensureAlertId(alertEl, prefix = "clm-dialog-alert") {
+	if (!alertEl) return "";
+	if (!alertEl.id) {
+		nextValidationAlertSeq += 1;
+		alertEl.id = `${prefix}-${nextValidationAlertSeq}`;
+	}
+	return alertEl.id;
+}
+
+function addDescribedByToken(control, token) {
+	if (!control || !token || typeof control.getAttribute !== "function") return;
+	const tokens = (control.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+	if (!tokens.includes(token)) {
+		tokens.push(token);
+		control.setAttribute("aria-describedby", tokens.join(" "));
+	}
+}
+
+function removeDescribedByToken(control, token) {
+	if (!control || !token || typeof control.getAttribute !== "function") return;
+	const tokens = (control.getAttribute("aria-describedby") || "").split(/\s+/).filter((t) => t && t !== token);
+	if (tokens.length > 0) control.setAttribute("aria-describedby", tokens.join(" "));
+	else control.removeAttribute("aria-describedby");
+}
+
+/**
+ * Tracks a single active invalid control linked to an alert element via
+ * aria-invalid="true" and aria-describedby. Preserves existing aria-describedby
+ * tokens and clears automatically when replaced, cleared, or edited.
+ *
+ * @param {HTMLElement|null} alertEl Alert element (role="alert").
+ * @param {{ prefix?: string }} [options]
+ */
+export function createValidationState(alertEl, { prefix = "clm-dialog-alert" } = {}) {
+	const alertId = ensureAlertId(alertEl, prefix);
+	let activeControl = null;
+	let cleanupListeners = null;
+
+	const clear = () => {
+		if (cleanupListeners) {
+			cleanupListeners();
+			cleanupListeners = null;
+		}
+		if (activeControl) {
+			activeControl.removeAttribute("aria-invalid");
+			const id = alertEl?.id || alertId;
+			if (id) removeDescribedByToken(activeControl, id);
+			activeControl = null;
+		}
+	};
+
+	const mark = (control) => {
+		clear();
+		if (!control || typeof control.setAttribute !== "function") return;
+		const id = ensureAlertId(alertEl, prefix);
+		control.setAttribute("aria-invalid", "true");
+		if (id) addDescribedByToken(control, id);
+		activeControl = control;
+		if (typeof control.addEventListener === "function") {
+			const onEdit = () => clear();
+			control.addEventListener("input", onEdit);
+			control.addEventListener("change", onEdit);
+			cleanupListeners = () => {
+				control.removeEventListener("input", onEdit);
+				control.removeEventListener("change", onEdit);
+			};
+		}
+	};
+
+	const sync = (text, kind = "error", control = null) => {
+		if (text && kind === "error" && control) mark(control);
+		else clear();
+	};
+
+	return Object.freeze({
+		mark,
+		clear,
+		sync,
+		getAlertId: () => alertEl?.id || alertId,
+	});
+}
+
