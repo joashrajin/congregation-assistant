@@ -15,6 +15,8 @@ import za.org.congregationassistant.ui.AppTab
 import za.org.congregationassistant.ui.AppUiState
 import za.org.congregationassistant.ui.availableTabs
 import za.org.congregationassistant.ui.inboxDestinationTab
+import za.org.congregationassistant.ui.TerritoryDetailUiState
+import za.org.congregationassistant.ui.keepsOpenTerritoryCard
 import za.org.congregationassistant.ui.mayOpenTerritoryCard
 import za.org.congregationassistant.ui.personalTerritoriesAfterLoad
 import za.org.congregationassistant.ui.PERSONAL_TERRITORY_GONE_NOTICE
@@ -169,6 +171,23 @@ class PersonalTerritoriesTest {
         assertFalse(phone.mayOpenTerritoryCard("another-card", scopes))
         assertFalse(phone.copy(personalTerritories = own.copy(cards = emptyList())).mayOpenTerritoryCard(ownId, scopes))
         assertFalse(phone.copy(personalTerritories = null).mayOpenTerritoryCard(ownId, scopes))
+    }
+
+    @Test
+    fun `a publisher's own card stays open when they come back to the app`() {
+        val own = JsonCodec.personalTerritories(part("list"))
+        val scopes = listOf("schedule:read", "session:self")
+        val open = AppUiState(
+            session = AppSession("device-1", DeviceMode.PARTICIPANT, scopes),
+            personalTerritories = own,
+            territoryDetail = TerritoryDetailUiState(territoryId = own.cards.first().territoryId),
+        )
+        assertTrue(open.keepsOpenTerritoryCard(scopes))
+        // Not a card that is not theirs, nor one of a connection that lost the card scope.
+        assertFalse(open.copy(territoryDetail = TerritoryDetailUiState(territoryId = "another-card")).keepsOpenTerritoryCard(scopes))
+        assertFalse(open.copy(personalTerritories = null).keepsOpenTerritoryCard(scopes))
+        assertFalse(open.copy(territoryDetail = null).keepsOpenTerritoryCard(scopes))
+        assertTrue(open.copy(personalTerritories = null).keepsOpenTerritoryCard(scopes + "territories:cards:read"))
     }
 
     @Test

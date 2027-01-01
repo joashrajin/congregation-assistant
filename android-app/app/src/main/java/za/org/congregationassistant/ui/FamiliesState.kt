@@ -120,6 +120,8 @@ internal fun familyProblem(error: Throwable): String? {
     if (error !is ApiException) return null
     return when {
         error.isMissingRoute() -> FAMILIES_UPDATE_MESSAGE
+        // Changed meanwhile, and still there: WordPress says what to do with what was typed.
+        error.errorCode() == "stale_row" -> error.message
         error.showsOutdatedList() -> "This family is no longer there. The list has been refreshed."
         error.errorCode() == "rekey_required" -> FAMILY_MOVE_REFUSED_MESSAGE
         // One group only: WordPress's own sentence.

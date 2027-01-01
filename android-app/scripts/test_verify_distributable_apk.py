@@ -890,7 +890,7 @@ class ManifestPolicyTest(unittest.TestCase):
             "\n".join(
                 (
                     "package: name='com.congregation_assistant' "
-                    "versionCode='186' versionName='0.99.4'",
+                    "versionCode='187' versionName='0.99.5'",
                     "minSdkVersion:'29'",
                     "targetSdkVersion:'37'",
                     "application-label:'Congregation Assistant'",
@@ -903,7 +903,7 @@ class ManifestPolicyTest(unittest.TestCase):
                 "\n".join(
                     (
                         "package: name='com.congregation_assistant' "
-                        "versionCode='186' versionName='0.99.4'",
+                        "versionCode='187' versionName='0.99.5'",
                         "sdkVersion:'30'",
                         "targetSdkVersion:'36'",
                         "application-debuggable",
@@ -929,8 +929,8 @@ class ManifestPolicyTest(unittest.TestCase):
         validate_badging(valid)
 
         mutations = (
-            ("versionCode='186'", "versionCode='185'", "versionCode"),
-            ("versionName='0.99.4'", "versionName='0.99.3'", "versionName"),
+            ("versionCode='187'", "versionCode='186'", "versionCode"),
+            ("versionName='0.99.5'", "versionName='0.99.4'", "versionName"),
             (
                 f"name='{EXPECTED_PACKAGE}'",
                 f"name='{EXPECTED_PACKAGE}.stale'",

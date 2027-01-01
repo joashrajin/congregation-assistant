@@ -1467,6 +1467,17 @@ internal fun AppUiState.mayOpenTerritoryCard(territoryId: String, sessionScopes:
         (canViewTerritoryCards(sessionScopes) && canViewTerritoryCards(effectiveScopes()))
 
 /**
+ * Whether the territory card on screen stays when the person comes back to the app, with
+ * [nextScopes] as the connection's. A territory servant's card and a publisher's own card need no
+ * card scope: WordPress checks the tick, and whose card it is, on the next request, and the next
+ * load closes a card that has left the list.
+ */
+internal fun AppUiState.keepsOpenTerritoryCard(nextScopes: Collection<String>): Boolean =
+    canViewTerritoryCards(nextScopes) ||
+        isTerritoryServant() ||
+        territoryDetail?.let { open -> personalTerritories?.cards?.any { it.territoryId == open.territoryId } } == true
+
+/**
  * Whether this is the Coordinator's or Secretary's phone, which can send
  * connect links. WordPress checks the exact role again on every request.
  */
@@ -4578,8 +4589,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val nextScopes = if (scopesChanged) session.scopes else {
                 state.profile?.scopes ?: session.scopes
             }
-            // A territory servant's card stays open: WordPress checks the tick on the next request.
-            if (!canViewTerritoryCards(nextScopes) && !state.isTerritoryServant()) {
+            if (!state.keepsOpenTerritoryCard(nextScopes)) {
                 disposeTerritoryDetail(cancelRequest = true)
             }
             val nextProfile = state.profile.takeUnless { scopesChanged }
