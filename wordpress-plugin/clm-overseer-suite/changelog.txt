@@ -4,6 +4,10 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* Moving backward with the keyboard on WordPress admin screens and inside the web app's replacement picker now scrolls focused controls clear of the top bar and sticky search controls.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.

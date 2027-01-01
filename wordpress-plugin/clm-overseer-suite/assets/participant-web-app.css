@@ -5243,7 +5243,15 @@ html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm
 
 /* Swap picker live search and same-week conflict filter. */
 .clm-admin-dialog--swap {
+  --clm-swap-scroll-padding-top: 10.5rem;
   overflow-x: hidden;
+  scroll-padding-top: var(--clm-swap-scroll-padding-top);
+}
+
+@media (max-width: 34rem) {
+  .clm-admin-dialog--swap {
+    --clm-swap-scroll-padding-top: 12.5rem;
+  }
 }
 
 .clm-swap-controls {

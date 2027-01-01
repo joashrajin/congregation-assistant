@@ -7009,6 +7009,10 @@ button.clm-assignment-slot:focus-visible {
 }
 
 /* Keep focused controls clear of #wpadminbar and sticky save bars. */
+.clm-overseer-wrap :where(input, select, button, textarea, a, summary, [tabindex]:not([tabindex="-1"])) {
+	scroll-margin-top: 64px;
+}
+
 .clm-settings-form :is(input, select, button, textarea, a, summary) {
 	scroll-margin-top: 64px;
 	scroll-margin-bottom: 90px;
