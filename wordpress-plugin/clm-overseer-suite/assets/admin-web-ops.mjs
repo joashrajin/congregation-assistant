@@ -350,7 +350,7 @@ function createStatusAnnouncer(node, delayMs) {
     if (!node || node.isConnected === false) return;
     timer = setTimeout(function () {
       timer = null;
-      if (!node || node.isConnected === false) return;
+      if (!node || node.isConnected === false || node.textContent === text) return;
       node.textContent = text;
     }, wait);
   }
@@ -358,6 +358,26 @@ function createStatusAnnouncer(node, delayMs) {
     cancel: cancel,
     write: write,
     schedule: schedule,
+  };
+}
+
+/**
+ * The line a screen reader reads out after a filter changed what a list shows; nobody sees it. The
+ * same as createFilterStatusRegion in ./core, which this file cannot count on (see
+ * newerCoreFunction in admin-web-app.mjs).
+ */
+function createFilterStatus(h) {
+  const node = h.status('p', 'clm-sr-only', '');
+  const announcer = createStatusAnnouncer(node);
+  return {
+    node: node,
+    clear: function () { announcer.write(''); },
+    announceCount: function (count, one, many, none, typed) {
+      // A choice made is answered also when it shows as many as the one before it.
+      if (!typed) node.textContent = '';
+      const verb = typed ? (count === 1 ? 'matches' : 'match') : 'shown';
+      announcer.schedule(count === 0 ? none : count + ' ' + (count === 1 ? one : many) + ' ' + verb + '.');
+    },
   };
 }
 
@@ -728,6 +748,7 @@ function mountOverlayModal(overlay, focusTarget, canDismiss, onDismissed, option
       disarmConfirmInside(overlay);
       overlay.removeEventListener('clm-ops-dialog-dismiss', onDismissEvent);
       syncDialogOpen();
+      if (options && typeof options.onClose === 'function') options.onClose();
     },
   };
   if (callerPlacesFocus) mountOptions.opener = null;
@@ -5255,7 +5276,7 @@ async function renderFamilies(container, ctx, h) {
   const groupFilter = document.createElement('select');
   groupFilter.setAttribute('aria-label', 'Filter families by group');
   groupFilter.hidden = true;
-  groupFilter.addEventListener('change', function () { if (!awaitsLoad(list)) paint(); });
+  groupFilter.addEventListener('change', function () { if (!awaitsLoad(list)) paint({ announce: true }); });
   toolbar.appendChild(groupFilter);
   const addButton = document.createElement('button');
   addButton.type = 'button';
@@ -5277,6 +5298,9 @@ async function renderFamilies(container, ctx, h) {
   toolbar.appendChild(addButton);
   const emergencyLink = sectionLinkButton(ctx, 'emergency', 'Open Emergency');
   if (emergencyLink) toolbar.appendChild(emergencyLink);
+
+  const filterStatus = createFilterStatus(h);
+  shell.body.appendChild(filterStatus.node);
 
   const list = document.createElement('div');
   list.className = 'clm-ops-list';
@@ -5361,17 +5385,26 @@ async function renderFamilies(container, ctx, h) {
     return card;
   }
 
-  function paint() {
+  function paint(options) {
+    const announce = Boolean(options && options.announce);
     list.replaceChildren();
+    if (!announce) filterStatus.clear();
     const sections = familiesByGroup(data, groupFilter.hidden ? 0 : Number(groupFilter.value) || 0);
     if (sections.length === 0) {
-      list.appendChild(h.text('p', 'clm-ops-message', data.families.length === 0 ? 'No families yet.' : 'No families in this group yet.'));
+      const emptyText = data.families.length === 0 ? 'No families yet.' : 'No families in this group yet.';
+      list.appendChild(h.text('p', 'clm-ops-message', emptyText));
+      if (announce) filterStatus.announceCount(0, '', '', emptyText);
       return;
     }
+    let total = 0;
     sections.forEach(function (section) {
       list.appendChild(h.text('h3', 'clm-ops-group-heading', section.label));
-      section.families.forEach(function (family) { list.appendChild(familyCard(family)); });
+      section.families.forEach(function (family) {
+        total += 1;
+        list.appendChild(familyCard(family));
+      });
     });
+    if (announce) filterStatus.announceCount(total, 'family', 'families', '');
   }
 
   function paintGroupFilter() {
@@ -5504,6 +5537,9 @@ async function renderEmergency(container, ctx, h) {
   toolbar.className = 'clm-ops-toolbar';
   shell.body.appendChild(toolbar);
 
+  const filterStatus = createFilterStatus(h);
+  shell.body.appendChild(filterStatus.node);
+
   const list = document.createElement('div');
   list.className = 'clm-ops-list';
   shell.body.appendChild(list);
@@ -5543,7 +5579,7 @@ async function renderEmergency(container, ctx, h) {
       groupSelect.value = String(state.groupId);
       groupSelect.addEventListener('change', function () {
         state.groupId = Number(groupSelect.value) || 0;
-        if (!awaitsLoad(list)) renderCurrentView();
+        if (!awaitsLoad(list)) renderCurrentView(true);
       });
       toolbar.appendChild(groupSelect);
     }
@@ -5586,11 +5622,13 @@ async function renderEmergency(container, ctx, h) {
     }
   }
 
-  function renderFamiliesList() {
+  function renderFamiliesList(announce) {
     list.replaceChildren();
     const filtered = state.groupId > 0
       ? state.families.filter(function (f) { return Number(f.groupId) === state.groupId; })
       : state.families;
+    if (announce) filterStatus.announceCount(filtered.length, 'family', 'families', 'No families are recorded for your groups yet.');
+    else filterStatus.clear();
     if (filtered.length === 0) {
       list.appendChild(h.text('p', 'clm-ops-message', 'No families are recorded for your groups yet.'));
       return;
@@ -5656,11 +5694,13 @@ async function renderEmergency(container, ctx, h) {
     });
   }
 
-  function renderRequestsList() {
+  function renderRequestsList(announce) {
     list.replaceChildren();
     const filtered = state.groupId > 0
       ? state.requests.filter(function (r) { return Number(r.groupId) === state.groupId; })
       : state.requests;
+    if (announce) filterStatus.announceCount(filtered.length, 'deletion request', 'deletion requests', 'No deletion requests recorded.');
+    else filterStatus.clear();
     if (filtered.length === 0) {
       list.appendChild(h.text('p', 'clm-ops-message', 'No deletion requests recorded.'));
       return;
@@ -5705,11 +5745,11 @@ async function renderEmergency(container, ctx, h) {
     });
   }
 
-  function renderCurrentView() {
+  function renderCurrentView(announce) {
     if (state.view === 'requests' && state.canManage) {
-      renderRequestsList();
+      renderRequestsList(announce);
     } else {
-      renderFamiliesList();
+      renderFamiliesList(announce);
     }
   }
 
@@ -10008,6 +10048,7 @@ function buildProgrammeOutlinePicker(h, outlines, selected, onlyHis) {
   searchInput.type = 'search';
   searchInput.placeholder = 'Search outlines';
   const searchField = makeOpsField(h, 'Filter outlines', searchInput);
+  const filterStatus = createFilterStatus(h);
   const listBox = document.createElement('div');
   listBox.className = 'clm-talk-outline-list';
   const rows = [];
@@ -10034,11 +10075,21 @@ function buildProgrammeOutlinePicker(h, outlines, selected, onlyHis) {
   }
   searchInput.addEventListener('input', function () {
     const q = searchInput.value.trim().toLowerCase();
+    let visibleCount = 0;
     rows.forEach(function (item) {
-      item.row.hidden = q !== '' && item.text.indexOf(q) === -1;
+      const hide = q !== '' && item.text.indexOf(q) === -1;
+      item.row.hidden = hide;
+      if (!hide) visibleCount += 1;
     });
+    filterStatus.announceCount(visibleCount, 'outline', 'outlines', 'No outlines match.', q !== '');
   });
-  return { searchField: searchField, searchInput: searchInput, listBox: listBox };
+  return {
+    searchField: searchField,
+    searchInput: searchInput,
+    listBox: listBox,
+    statusNode: filterStatus.node,
+    clearStatus: filterStatus.clear,
+  };
 }
 
 /**
@@ -10089,11 +10140,14 @@ function openLocalSpeakerDialog(h, ctx, programme, speaker, onSaved) {
   }
 
   box.dialog.appendChild(picker.searchField);
+  box.dialog.appendChild(picker.statusNode);
   box.dialog.appendChild(picker.listBox);
   box.dialog.appendChild(box.errBox);
   box.dialog.appendChild(saveBtn);
   box.dialog.appendChild(closeBtn);
-  closeModal = mountOverlayModal(box.overlay, picker.searchInput, function () { return !box.isSaving(); });
+  closeModal = mountOverlayModal(box.overlay, picker.searchInput, function () { return !box.isSaving(); }, null, {
+    onClose: picker.clearStatus,
+  });
 }
 
 function openVisitingSpeakerDialog(h, ctx, programme, original, onSaved) {
@@ -10168,11 +10222,14 @@ function openVisitingSpeakerDialog(h, ctx, programme, original, onSaved) {
     box.dialog.appendChild(activeWrap);
   }
   box.dialog.appendChild(picker.searchField);
+  box.dialog.appendChild(picker.statusNode);
   box.dialog.appendChild(picker.listBox);
   box.dialog.appendChild(box.errBox);
   box.dialog.appendChild(saveBtn);
   box.dialog.appendChild(closeBtn);
-  closeModal = mountOverlayModal(box.overlay, nameInput, function () { return !box.isSaving(); });
+  closeModal = mountOverlayModal(box.overlay, nameInput, function () { return !box.isSaving(); }, null, {
+    onClose: picker.clearStatus,
+  });
 }
 
 /** What auto-fill chooses waits until it is published, also in a month that is published. */

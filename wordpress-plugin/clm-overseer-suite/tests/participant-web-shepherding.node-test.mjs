@@ -546,7 +546,7 @@ test('the shepherding dialog names each field once: no nested labels, the date r
 	// "Visit date" is on the page once, as the date's own label: no group around it says it again.
 	assert.equal(dateInput.closest('fieldset'), null);
 	assert.equal([...dlg.querySelectorAll('span, legend')].filter((node) => node.textContent === 'Visit date').length, 1);
-	assert.equal(dlg.querySelector('.clm-sr-only'), null);
+	assert.equal(dlg.querySelector('.clm-sr-only:not([role="status"])'), null);
 
 	const tbdCb = dateInput.labels[0].parentElement.querySelector('input[type="checkbox"]');
 	assert.equal(tbdCb.labels.length, 1);
@@ -636,6 +636,55 @@ test('Shepherding filter chips preserve keyboard focus across redraws including 
 	assert.notEqual(rebuiltAll, allChip);
 	assert.equal(rebuiltAll.getAttribute('aria-pressed'), 'true');
 	assert.equal(shell.doc.activeElement, rebuiltAll);
+});
+
+test('a screen reader hears how many calls or outlines a filter shows, and nothing once the page is left', async (t) => {
+	const shell = await openShell(t, {
+		prefix: 'clm-filter-status-',
+		answer: ({ route }) => {
+			if (route === 'assignments') return json({ ...assignments, selfService: { publicTalkOutlines: { enabled: true, approved: true } } });
+			if (route === 'my-public-talk-outlines') {
+				return json({ outlines: [{ id: 'out-1', number: 1, title: 'Outline One', active: true }, { id: 'out-2', number: 2, title: 'Outline Two', active: true }], selected: [], pending: null });
+			}
+			return undefined;
+		},
+	});
+	const pause = () => t.mock.timers.tick(275);
+	await shell.openShepherding();
+	const status = shell.content.querySelector('[role="status"]');
+	const chip = (id) => shell.content.querySelector(`[data-clm-shepherding-filter="${id}"]`);
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	pause();
+	assert.equal(status.textContent, '', 'opening the page is no filter');
+	chip('all').click();
+	assert.equal(shell.content.querySelector('[role="status"]'), status, 'the line was there before its words');
+	pause();
+	const cards = shell.content.querySelectorAll('.clm-app-card').length;
+	assert.ok(cards > 1);
+	assert.equal(status.textContent, `${cards} shepherding calls shown.`);
+	chip('section-last-visits').click();
+	assert.equal(status.textContent, '', 'the calls are no longer shown');
+	chip('section-calls').click();
+	chip('upcoming').click();
+	shell.doc.querySelector('[data-clm-view="more"]').click();
+	pause();
+	assert.equal(status.textContent, '');
+	t.mock.timers.reset();
+
+	moreItem(shell.doc, 'Talk outlines').click();
+	await waitFor(() => shell.doc.querySelector('.clm-outlines') !== null, 'the outline chooser');
+	const section = shell.doc.querySelector('.clm-outlines');
+	const before = section.querySelectorAll('p:not(.clm-sr-only)').length;
+	const filter = section.querySelector('input[type="search"]');
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	for (const [typed, said] of [['two', '1 outline matches.'], ['zzz', 'No outlines match.'], ['', '2 outlines shown.']]) {
+		filter.value = typed;
+		filter.dispatchEvent(new shell.dom.window.Event('input', { bubbles: true }));
+		pause();
+		assert.equal(section.querySelector('[role="status"]').textContent, said);
+	}
+	assert.equal(section.querySelectorAll('p:not(.clm-sr-only)').length, before, 'no new words in sight');
+	t.mock.timers.reset();
 });
 
 const overviewFixture = fixture('mobile-shepherding-overview-v1.json');

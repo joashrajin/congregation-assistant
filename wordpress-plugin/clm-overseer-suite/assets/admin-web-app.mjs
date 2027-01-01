@@ -7117,6 +7117,7 @@ export async function mountAdminShell(handover) {
 	}
 
 	function openAdminMyOutlinesDialog() {
+		let activeFilterStatus = null;
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", "My public talk outlines"));
 			overlay.append(element("p", "clm-help", "Suggest changes to the talk outlines you can give. Nothing changes until the public talk overseer accepts the list."));
@@ -7125,6 +7126,8 @@ export async function mountAdminShell(handover) {
 			overlay.append(body);
 
 			const drawOutlines = (raw) => {
+				activeFilterStatus?.clear();
+				activeFilterStatus = null;
 				body.replaceChildren();
 				if (raw?.enabled === false) {
 					body.append(element("p", "clm-app-notice", "Talk outline suggestions are turned off in this congregation."));
@@ -7144,6 +7147,8 @@ export async function mountAdminShell(handover) {
 					body.append(element("p", "clm-help", "No active public talk outlines are available."));
 					return;
 				}
+				const filterStatus = newerCoreFunction("createFilterStatusRegion")?.(document) ?? null;
+				activeFilterStatus = filterStatus;
 				const search = document.createElement("input");
 				search.type = "search";
 				search.placeholder = "Search outlines";
@@ -7164,9 +7169,13 @@ export async function mountAdminShell(handover) {
 
 				search.addEventListener("input", () => {
 					const query = search.value.trim().toLowerCase();
+					let visibleCount = 0;
 					for (const row of rows) {
-						row.label.hidden = query !== "" && !row.label.textContent.toLowerCase().includes(query);
+						const hide = query !== "" && !row.label.textContent.toLowerCase().includes(query);
+						row.label.hidden = hide;
+						if (!hide) visibleCount += 1;
 					}
+					filterStatus?.announceCount(visibleCount, "outline", "outlines", "No outlines match.", query !== "");
 				});
 
 				const saveBtn = element("button", "clm-button clm-button--primary", pending !== null ? "Replace pending suggestion" : "Send to overseer");
@@ -7187,7 +7196,7 @@ export async function mountAdminShell(handover) {
 					}
 				});
 
-				body.append(searchWrap, list, saveBtn);
+				body.append(searchWrap, ...(filterStatus ? [filterStatus.node] : []), list, saveBtn);
 			};
 
 			let loadGen = 0;
@@ -7211,6 +7220,9 @@ export async function mountAdminShell(handover) {
 					});
 			};
 			loadOutlines(false);
+		}, () => {
+			activeFilterStatus?.clear();
+			activeFilterStatus = null;
 		});
 	}
 
@@ -16970,6 +16982,7 @@ export async function mountAdminShell(handover) {
 		let opened = shepherdingCallDraft(original, bundle, person);
 		const draft = shepherdingCallDraft(original, bundle, person);
 
+		let activeHouseholdField = null;
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", original ? "Edit shepherding call" : "Add shepherding call"));
 			// Ticked in the list below, which may be too long to show it.
@@ -16978,6 +16991,8 @@ export async function mountAdminShell(handover) {
 			overlay.append(body);
 
 			const drawForm = () => {
+				activeHouseholdField?.clmClearFilterStatus?.();
+				activeHouseholdField = null;
 				body.replaceChildren();
 				const dateField = element("div", "clm-app-field");
 				const dateInput = document.createElement("input");
@@ -17035,6 +17050,7 @@ export async function mountAdminShell(handover) {
 						draft.householdParticipantId = ids[0] ?? null;
 					},
 				});
+				activeHouseholdField = householdField;
 
 				const statusSelect = buildSelectControl([
 					{ value: "planned", label: "Planned" },
@@ -17107,6 +17123,9 @@ export async function mountAdminShell(handover) {
 			};
 
 			drawForm();
+		}, () => {
+			activeHouseholdField?.clmClearFilterStatus?.();
+			activeHouseholdField = null;
 		});
 	}
 

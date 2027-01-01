@@ -43,6 +43,31 @@
 			announcer.textContent = text;
 		}, 0);
 	}
+
+	const FILTER_STATUS_DEBOUNCE_MS = 275;
+
+	// The line a screen reader reads out after a filter changed what a list shows; nobody sees it.
+	// The same as createFilterStatusRegion in participant-web-core-v1.mjs, a module this file cannot load.
+	function createFilterStatus() {
+		const statusNode = node('p', { class: 'clm-sr-only', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' });
+		let timer = 0;
+		const clear = () => {
+			window.clearTimeout(timer);
+			statusNode.textContent = '';
+		};
+		const announceCount = (count, one, many, none, typed = false) => {
+			// A choice made is answered also when it shows as many as the one before it.
+			if (!typed) statusNode.textContent = '';
+			window.clearTimeout(timer);
+			const verb = typed ? (count === 1 ? 'matches' : 'match') : 'shown';
+			const text = count === 0 ? none : `${count} ${count === 1 ? one : many} ${verb}.`;
+			timer = window.setTimeout(() => {
+				if (statusNode.isConnected && statusNode.textContent !== text) statusNode.textContent = text;
+			}, FILTER_STATUS_DEBOUNCE_MS);
+		};
+		return { node: statusNode, announceCount, clear };
+	}
+
 	// Takes back a message whose banner has just been replaced or dismissed, so
 	// what is spoken (or still waiting to be spoken) matches what is on screen.
 	function retractAnnouncement(text) {
@@ -5852,7 +5877,11 @@
 			event.returnValue = '';
 		};
 		window.addEventListener('beforeunload', beforeUnload);
-		groupBuilderNavigationCleanup = () => window.removeEventListener('beforeunload', beforeUnload);
+		const filterStatus = createFilterStatus();
+		groupBuilderNavigationCleanup = () => {
+			filterStatus.clear();
+			window.removeEventListener('beforeunload', beforeUnload);
+		};
 
 		const validGroupIds = () => new Set(listOf(plan, 'groups')
 			.filter((group) => !retiredGroupIds.has(String(group.id)))
@@ -6419,7 +6448,7 @@
 					: p(emptyText, 'clm-muted clm-group-roster-empty')
 			]);
 		};
-		const renderColumns = () => {
+		const renderColumns = ({ announce: announceFilter = false } = {}) => {
 			if (!state || !selectedBanner || !columnsContainer) return;
 			const selectedPerson = selectedId ? state.peopleById.get(selectedId) : null;
 			selectedBanner.textContent = selectedPerson
@@ -6427,15 +6456,27 @@
 				: 'Select a participant to show placement controls.';
 			const filter = query.trim().toLowerCase();
 			const filterMembers = (members) => (filter ? members.filter((person) => person._searchName.includes(filter)) : members);
-			columnsContainer.replaceChildren(
-				column('Unassigned', filterMembers(state.unassignedMembers), null, 'Every participant is placed in a group.'),
-				...state.activeGroups.map((group) => column(
+			const unassignedShown = filterMembers(state.unassignedMembers);
+			let visibleCount = unassignedShown.length;
+			const groupColumns = state.activeGroups.map((group) => {
+				const shown = filterMembers(state.membersByGroupId.get(String(group.id)) || []);
+				visibleCount += shown.length;
+				return column(
 					group.label || `Group ${group.id}`,
-					filterMembers(state.membersByGroupId.get(String(group.id)) || []),
+					shown,
 					group.id,
 					'No participants are assigned to this group.'
-				))
+				);
+			});
+			columnsContainer.replaceChildren(
+				column('Unassigned', unassignedShown, null, 'Every participant is placed in a group.'),
+				...groupColumns
 			);
+			if (announceFilter) {
+				filterStatus.announceCount(visibleCount, 'participant', 'participants', 'No participants match.', filter !== '');
+			} else {
+				filterStatus.clear();
+			}
 		};
 		const filterInput = input('groupBuilderFilter', query, 'search', {
 			placeholder: 'Filter names',
@@ -6449,7 +6490,7 @@
 				const nextFilter = query.trim().toLowerCase();
 				if (!selected || (nextFilter && !selected._searchName.includes(nextFilter))) selectedId = '';
 			}
-			renderColumns();
+			renderColumns({ announce: true });
 			if (document.activeElement !== filterInput && !filterInput.disabled) {
 				filterInput.focus();
 			}
@@ -6695,6 +6736,7 @@
 					draftRosterButton,
 					field('Filter names', filterInput)
 				]),
+				filterStatus.node,
 				...(discardReason ? [discardReason] : []),
 				...(draftRosterReason ? [draftRosterReason] : []),
 				selectedBanner,
@@ -34149,6 +34191,7 @@
 			].filter(Boolean))
 		];
 		const count = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' });
+		const filterStatus = createFilterStatus();
 		const listRegion = div({ id: 'clm-last-visits', role: 'region', 'aria-label': 'Last visits' });
 		const groups = [...new Set(people.map((person) => person.groupName))].sort((left, right) => (left ? 0 : 1) - (right ? 0 : 1)
 			|| left.localeCompare(right, browserLocale, { numeric: true, sensitivity: 'base' }));
@@ -34173,11 +34216,12 @@
 			const control = button(text, () => {
 				if (filters.view === key) return;
 				filters.view = key;
-				applyFilters();
+				applyFilters({ announce: true });
 			}, true);
 			control.setAttribute('aria-controls', 'clm-last-visits');
 			return [key, control];
 		});
+		// True when the line says something else now; it is read out then.
 		const updateCount = () => {
 			let inGroupCount = 0;
 			let dueCount = 0;
@@ -34193,9 +34237,11 @@
 				if (person.skippedUntil) skipped += 1;
 			}
 			const text = `${dueCount} of ${inGroupCount} due${unrecorded ? `, including ${unrecorded} with no visit recorded` : ''}${skipped ? `; ${skipped} skipped` : ''}`;
-			if (count.textContent !== text) count.textContent = text;
+			if (count.textContent === text) return false;
+			count.textContent = text;
+			return true;
 		};
-		const applyFilters = () => {
+		const applyFilters = ({ announce: announceFilter = false } = {}) => {
 			for (const [key, control] of viewButtons) control.setAttribute('aria-pressed', String(key === filters.view));
 			const query = personSearchKey(filters.query);
 			const showAll = filters.view === 'all';
@@ -34210,10 +34256,12 @@
 			const hasVisible = visibleCount > 0;
 			tableWrap.hidden = !hasVisible;
 			emptyState.hidden = hasVisible;
-			if (!hasVisible) {
-				const emptyText = query ? 'No publishers match.' : 'No one is due for a visit.';
-				if (emptyState.textContent !== emptyText) emptyState.textContent = emptyText;
+			const emptyText = query ? 'No publishers match.' : 'No one is due for a visit.';
+			if (!hasVisible && emptyState.textContent !== emptyText) {
+				emptyState.textContent = emptyText;
 			}
+			if (announceFilter) filterStatus.announceCount(visibleCount, 'publisher', 'publishers', emptyText, query !== '');
+			else filterStatus.clear();
 		};
 		const groupSelect = select(
 			'lastVisitsGroup',
@@ -34222,13 +34270,13 @@
 		);
 		groupSelect.addEventListener('change', () => {
 			filters.group = groupSelect.value === '' ? null : groups[Number(groupSelect.value)];
-			updateCount();
-			applyFilters();
+			// The line above, with how many are due in the group, says it; a name typed narrows the list further.
+			applyFilters({ announce: !updateCount() || personSearchKey(filters.query) !== '' });
 		});
 		const search = input('lastVisitsSearch', filters.query, 'search', { autocomplete: 'off', placeholder: 'Type part of a name' });
 		search.addEventListener('input', () => {
 			filters.query = search.value;
-			applyFilters();
+			applyFilters({ announce: true });
 		});
 		updateCount();
 		applyFilters();
@@ -34242,6 +34290,7 @@
 				groups.length > 1 ? field('Group', groupSelect) : null,
 				field('Find a publisher', search)
 			].filter(Boolean)),
+			filterStatus.node,
 			listRegion
 		].filter(Boolean));
 	}

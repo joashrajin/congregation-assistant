@@ -1535,6 +1535,7 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 	let busy = false;
 	let generation = 0;
 	let buttons = [];
+	const filterStatus = createFilterStatusRegion(doc);
 
 	const what = (shift) => `${shift.locationName}, ${overviewSiteDate(shift.date)}, ${witnessingTimesText(shift)}`;
 
@@ -1579,7 +1580,7 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 	}
 
 	/** Draws what is known. focusKey: the shift whose button takes the focus, as the pressed one is drawn anew. */
-	function draw(focusKey = null) {
+	function draw(focusKey = null, { announce = false } = {}) {
 		if (bundle === null) return;
 		buttons = [];
 		const bar = overviewNode(doc, "div", "clm-ops-segmented clm-ops-segmented--fit");
@@ -1593,7 +1594,7 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 			choice.addEventListener("click", () => {
 				if (id === filter || busy) return;
 				filter = id;
-				draw(id);
+				draw(id, { announce: true });
 			});
 			buttons.push(choice);
 			bar.append(choice);
@@ -1608,14 +1609,17 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 			}
 			nodes.push(shiftCard(shift));
 		}
+		const emptyText = {
+			all: "There are no shifts in the next four weeks.",
+			free: "There is no shift with a free place you can book.",
+			mine: "You have not booked a shift.",
+		}[filter];
 		if (shown.length === 0) {
-			nodes.push(overviewNode(doc, "p", "clm-empty-state", {
-				all: "There are no shifts in the next four weeks.",
-				free: "There is no shift with a free place you can book.",
-				mine: "You have not booked a shift.",
-			}[filter]));
+			nodes.push(overviewNode(doc, "p", "clm-empty-state", emptyText));
 		}
-		container.replaceChildren(...nodes);
+		filterStatus.replaceContent(container, ...nodes);
+		if (announce) filterStatus.announceCount(shown.length, "shift", "shifts", emptyText);
+		else filterStatus.clear();
 		if (focusKey === null) return;
 		const same = buttons.find((control) => control.dataset.clmPwShift === focusKey || control.dataset.clmPwFilter === focusKey);
 		(same || buttons.find((control) => control.dataset.clmPwFilter === filter))?.focus?.({ preventScroll: true });
@@ -1725,6 +1729,7 @@ export function createPublicWitnessingView({ doc, container, request, confirm, s
 		bundle = null;
 		filter = "all";
 		buttons = [];
+		filterStatus.clear();
 		container.replaceChildren();
 	}
 
@@ -12091,6 +12096,7 @@ export function shepherdingHouseholdPicker(
 	householdSearch.type = "search";
 	householdSearch.placeholder = "Type a name or family";
 	householdSearch.autocomplete = "off";
+	const filterStatus = createFilterStatusRegion(doc);
 	const householdList = overviewNode(doc, "div", "clm-household-list");
 	const memberItems = [];
 	const groupItems = [];
@@ -12131,7 +12137,7 @@ export function shepherdingHouseholdPicker(
 		groupItems.push({ groupCb, labelKey: normSearch(section.label), members, wrap });
 	}
 
-	const syncHouseholds = () => {
+	const syncHouseholds = (announce = false) => {
 		const q = normSearch(householdSearch.value);
 		for (const item of memberItems) {
 			item.row.hidden = Boolean(q) && !item.cb.checked && !item.key.includes(q);
@@ -12145,19 +12151,26 @@ export function shepherdingHouseholdPicker(
 			group.groupCb.checked = count === group.members.length;
 			group.groupCb.indeterminate = count > 0 && count < group.members.length;
 		}
+		if (announce) {
+			// One ticked stays in sight without matching, and is not a result.
+			const inFamily = new Set(groupItems.filter((group) => group.labelKey.includes(q)).flatMap((group) => group.members));
+			const found = memberItems.filter((item) => item.key.includes(q) || inFamily.has(item)).length;
+			filterStatus.announceCount(found, "publisher", "publishers", "No publishers or families match.", q !== "");
+		}
 		onChange(memberItems.filter((m) => m.cb.checked).map((m) => m.entry.id));
 	};
 
-	householdSearch.addEventListener("input", syncHouseholds);
-	for (const item of memberItems) item.cb.addEventListener("change", syncHouseholds);
+	householdSearch.addEventListener("input", () => syncHouseholds(true));
+	for (const item of memberItems) item.cb.addEventListener("change", () => syncHouseholds(false));
 	for (const group of groupItems) {
 		group.groupCb.addEventListener("change", () => {
 			for (const m of group.members) m.cb.checked = group.groupCb.checked;
-			syncHouseholds();
+			syncHouseholds(false);
 		});
 	}
-	syncHouseholds();
-	householdField.append(coreLabeledControl(doc, "Filter publishers or families", householdSearch), householdList);
+	syncHouseholds(false);
+	householdField.append(coreLabeledControl(doc, "Filter publishers or families", householdSearch), filterStatus.node, householdList);
+	householdField.clmClearFilterStatus = filterStatus.clear;
 	return householdField;
 }
 
@@ -13096,6 +13109,7 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 	const root = overviewNode(doc, "div", "clm-dialog-stack clm-last-visits");
 	const count = overviewNode(doc, "p", "");
 	count.setAttribute("role", "status");
+	const filterStatus = createFilterStatusRegion(doc);
 	const list = overviewNode(doc, "div", "clm-dialog-stack");
 	const emptyState = overviewNode(doc, "p", "clm-empty-state");
 	emptyState.hidden = true;
@@ -13109,15 +13123,18 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		return action === "skip" ? entry.skipButton : entry.addButton;
 	};
 
+	/** True when the line says something else now; it is read out then. */
 	const updateDueCount = () => {
 		const inGroup = filters.group === null
 			? overview.publishers
 			: overview.publishers.filter((person) => person.groupName === filters.group);
 		const text = shepherdingDueText(inGroup);
-		if (count.textContent !== text) count.textContent = text;
+		if (count.textContent === text) return false;
+		count.textContent = text;
+		return true;
 	};
 
-	const applyFilters = () => {
+	const applyFilters = ({ announce = false } = {}) => {
 		const query = key(filters.query);
 		const showAll = filters.view === "all";
 		let visibleCount = 0;
@@ -13131,10 +13148,12 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		const hasVisible = visibleCount > 0;
 		list.hidden = !hasVisible;
 		emptyState.hidden = hasVisible;
-		if (!hasVisible) {
-			const emptyText = query === "" ? "No one is due for a visit." : "No publishers match.";
-			if (emptyState.textContent !== emptyText) emptyState.textContent = emptyText;
+		const emptyText = query === "" ? "No one is due for a visit." : "No publishers match.";
+		if (!hasVisible && emptyState.textContent !== emptyText) {
+			emptyState.textContent = emptyText;
 		}
+		if (announce) filterStatus.announceCount(visibleCount, "publisher", "publishers", emptyText, query !== "");
+		else filterStatus.clear();
 	};
 
 	const rebuildCards = () => {
@@ -13200,9 +13219,10 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		const button = overviewNode(doc, "button", "", label);
 		button.type = "button";
 		button.addEventListener("click", () => {
+			if (filters.view === id) return;
 			filters.view = id;
 			markView();
-			applyFilters();
+			applyFilters({ announce: true });
 		});
 		views.append(button);
 		return [id, button];
@@ -13217,8 +13237,8 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 	groupSelect.addEventListener("change", () => {
 		const index = Number(groupSelect.value);
 		filters.group = index > 0 ? groups[index - 1] : null;
-		updateDueCount();
-		applyFilters();
+		// The line above, with how many are due in the group, says it; a name typed narrows the list further.
+		applyFilters({ announce: !updateDueCount() || key(filters.query) !== "" });
 	});
 
 	const search = doc.createElement("input");
@@ -13228,12 +13248,12 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 	search.value = filters.query;
 	search.addEventListener("input", () => {
 		filters.query = search.value;
-		applyFilters();
+		applyFilters({ announce: true });
 	});
 
 	const intro = overviewNode(doc, "p", "clm-help");
 	const searchField = coreLabeledControl(doc, "Find a publisher", search);
-	root.append(intro, count, views, searchField, list, emptyState);
+	root.append(intro, count, views, searchField, filterStatus.node, list, emptyState);
 
 	root.clmShowOverview = (next) => {
 		const focused = list.contains(doc.activeElement) ? doc.activeElement.dataset : {};
@@ -13274,4 +13294,54 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 		(target || count).focus({ preventScroll: true });
 	};
 	return root;
+}
+
+export const FILTER_STATUS_DEBOUNCE_MS = 275;
+
+/**
+ * The line a screen reader reads out after a filter changed what a list shows; nobody sees it.
+ *
+ * Put `node` on the page, inside the dialog of a picker in one, before the filter is used: words
+ * are only read out from a line that was there before they came. announceCount waits until typing
+ * stops and then says "1 outline matches." or "3 outlines match.", "12 outlines shown." when
+ * nothing is typed, or `none`, the words the page itself has for an empty list. clear takes back
+ * the words and what is still waiting: for a list drawn again without a filter being used, and for
+ * a page or dialog that is left. replaceContent draws a container anew around the line, which stays.
+ *
+ * @param {Document} doc The page document.
+ * @returns {{ node: HTMLParagraphElement, announceCount: (count: number, one: string, many: string, none: string, typed?: boolean) => void, clear: () => void, replaceContent: (container: HTMLElement, ...nodes: Node[]) => void }}
+ */
+export function createFilterStatusRegion(doc) {
+	const node = overviewNode(doc, "p", "clm-sr-only");
+	node.setAttribute("role", "status");
+	node.setAttribute("aria-live", "polite");
+	node.setAttribute("aria-atomic", "true");
+	let timer = null;
+	const clear = () => {
+		clearTimeout(timer);
+		timer = null;
+		node.textContent = "";
+	};
+	const announceCount = (count, one, many, none, typed = false) => {
+		// A choice made is answered also when it shows as many as the one before it.
+		if (!typed) node.textContent = "";
+		clearTimeout(timer);
+		const verb = typed ? (count === 1 ? "matches" : "match") : "shown";
+		const text = count === 0 ? none : `${count} ${count === 1 ? one : many} ${verb}.`;
+		timer = setTimeout(() => {
+			timer = null;
+			if (node.isConnected && node.textContent !== text) node.textContent = text;
+		}, FILTER_STATUS_DEBOUNCE_MS);
+	};
+	const replaceContent = (container, ...nodes) => {
+		if (node.parentNode !== container) {
+			container.replaceChildren(node, ...nodes);
+			return;
+		}
+		for (const child of [...container.children]) {
+			if (child !== node) child.remove();
+		}
+		container.append(...nodes);
+	};
+	return Object.freeze({ node, announceCount, clear, replaceContent });
 }

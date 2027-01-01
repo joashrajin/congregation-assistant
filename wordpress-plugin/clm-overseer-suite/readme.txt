@@ -632,6 +632,7 @@ The ten most recent releases are listed here. The full release history is in `ch
 * **Emergency** in the web app: the contacts of a family have a button to call, as in the Android app, and "Try again" when they could not be loaded.
 * **Attendance** and **Hall cleaning** in WordPress warn you before you leave with something not saved. While they save, the page waits, so nothing typed in between gets lost. "Download S-88" asks first when there are counts that are not saved.
 * The iPhone and iPad web app stays connected and shows its saved copy when a firewall, or the hosting in front of the site, answers instead of WordPress.
+* A screen reader says how many results a search or a filter shows, once, when you stop typing.
 * The iPhone and iPad web app follows the text size that is set in the browser.
 * When a page of the web app for administrators cannot be loaded, it says why and offers "Try again", which loads only that page.
 * In the web app, the windows of **Hall cleaning** and **Territories** stay open with what you typed until WordPress has saved it. If that fails, the window says why.
