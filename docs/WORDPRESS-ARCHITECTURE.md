@@ -392,8 +392,10 @@ of the apps, for the same accounts, has routes of its own (`/families`), which
 read no emergency record and no invite link. WordPress
 rechecks the account's live capabilities, scopes and participant link on
 every request, as it does for Android. It still gets no WordPress cookies or
-console access, and managing other app connections (More > Connect phones) stays on
-the Android app.
+console access. Since plugin 0.1.345 it also lists and disconnects the app
+connections its account may manage (More > Connect phones), by the same server rule
+as the Android app and WordPress; making an administrator's code or link stays on
+an Android administrator phone and WordPress.
 
 The territory servant routes (`/clm-mobile/v1/territory-servant`, since plugin
 0.1.184) also take `session:self` or `schedule:read`, so no new scope is

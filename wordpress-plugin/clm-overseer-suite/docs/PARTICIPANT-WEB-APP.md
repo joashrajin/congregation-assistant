@@ -1129,7 +1129,7 @@ per granted responsibility:
   — from the **Public talks** section, the window for a talk offers the outline catalogue and shows when an outline was last given and is planned at the hall (since plugin 0.1.316), the **Schedule** view exports a public talk schedule PDF (`GET /public-talks/schedule-pdf`), **Away talks** lists (`awayTalks` from `GET /public-talk-programme`), adds (`POST /public-talk-away`), edits (`PUT /public-talk-away/{id}`), removes (`POST /public-talk-away/{id}/delete`), and exports (`GET /public-talk-away/schedule-pdf`) away speaker assignments, and **Programme** manages outlines, local speakers, visiting speakers, incoming outline suggestion settings and accept/reject reviews (`POST /public-talk-outline-suggestions/{id}/review`), auto-fill preview/apply (`POST /public-talk-auto-fill/preview` and `/apply`), and talk CSV import (`POST /public-talk-import`);
 - **Overview & More self-service on administrator devices** (`assignments:self`, since plugin 0.1.229)
   — linked administrators have **My report** (`GET/PUT /reports`, also surfaced at the top of **Field service**), **My talk outlines** (`GET/POST /my-public-talk-outlines`) on **Overview** (and **Talk outlines** in **More**), and **Family emergency info** (`GET/PUT /self-emergency-info`) as **Emergency info** in **More**, as a participant has it, when online, with the same card on the **Overview** while the elders ask for it (see "The request to look at the family's emergency info"); none of those personal payloads are saved to IndexedDB. Since plugin 0.1.240, beside each **My report** button a linked administrator who is a regular pioneer (`pioneerHours: true` in `GET /me`) has **Pioneer hours**, and every other linked administrator has **Auxiliary pioneer**; since plugin 0.1.269 a linked administrator who is an approved auxiliary pioneer (`pioneerHoursAuxiliary: true` in `GET /me`) has both, **Pioneer hours** first: the same two sections as on a publisher connection (see "Pioneer hours, for a regular pioneer" and "Application for auxiliary pioneer service"), opened over the section with **Back to Overview** or **Back to Field service**, and never saved on the device. An approved month is ticked in **My report**, and in the **Field service** list a publisher with an approved month and no saved report starts with **Auxiliary pioneer** ticked and the line "Approved as an auxiliary pioneer for this month." (`auxiliaryApproved: true` on that row); a row nobody touched is still not sent;
-- **Connect phones** (`schedule:read`, Coordinator or Secretary, since plugin 0.1.228; **Connect** before)
+- **Connect phones** (every administrator; the links and codes `schedule:read`, Coordinator or Secretary, since plugin 0.1.228; **Connect** before)
   — create single-use, 24-hour participant connect links (`POST /connect-links`),
   view recent link status (`GET /connect-links`), and revoke waiting links
   after the two-step typed-name confirmation (`POST /connect-links/{id}/revoke`).
@@ -1170,8 +1170,20 @@ per granted responsibility:
   `webCodes`), or while the page still holds a core from before 0.1.230
   (its new helpers are read through the core's namespace), the section
   works exactly as before: `{participantId}` only, links only.
-  Managing paired devices stays in WordPress → **Privacy & Access → Mobile App** (and Android
-  More → Connect phones), because browser keys are not hardware-backed;
+  Since plugin 0.1.345 **Connected devices** below them lists the phones and
+  web apps the account may manage (`GET /devices`), the same ones as WordPress →
+  **Privacy & Access → Mobile App** and Android's More → Connect phones show it:
+  every administrator's for the Coordinator, publishers' in his groups for whoever
+  plans a schedule, and for a Group Overseer only his own. Each card has the
+  person, the kind of app, the device's name, who paired it, when it was last
+  used and its status; those not connected any more are behind **Show
+  disconnected**. **Disconnect** (`POST /devices/{id}/revoke`) asks twice, the
+  second time for the name to be typed, and then shows the list WordPress sent;
+  after a failure the list is read again. This device has no such button:
+  **Settings → Disconnect this device** is for that. The section needs a
+  connection: the list is never saved on the device, and it leaves the memory
+  when the connection ends. A failure of the links leaves the devices usable, and the
+  other way round;
 - **Attendance** (`attendance:read`, held by the Secretary and the
   Coordinator; saving also needs `attendance:write`) — **Record** enters a
   month's midweek and weekend headcounts, **In person** and **Online** apart

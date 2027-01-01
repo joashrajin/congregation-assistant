@@ -419,7 +419,7 @@ account linked to no publisher). Clients only show the decision.
   connect another administrator's app."), and the person is listed as
   unavailable with that reason. From a device only an Android administrator
   phone may: the iPhone/iPad administrator web app's key is not
-  hardware-backed (as for app connections), so administrators are
+  hardware-backed, so administrators are
   unavailable there (403 `clm_forbidden`). Publishers' codes and links have
   their own rule, below.
 
@@ -709,16 +709,16 @@ phones never receive the codes made in WordPress, and
   holds the list payload; the server and the WordPress page are tested
   against it.
 
-### App connections on an administrator phone
+### App connections on an administrator device
 
-Since plugin 0.1.188 (app 0.35.0) an administrator phone lists and
+Since plugin 0.1.188 (app 0.35.0) an administrator phone, and since plugin
+0.1.345 the iPhone/iPad administrator web app, lists and
 disconnects the app connections its account may manage on WordPress's
 **Mobile App** page, in the app's More > Connect phones. No mobile scope was added:
 both routes take `schedule:read`, or `session:self` for a territory-only
-Group Overseer's phone. The server refuses participant devices and
-administrator web apps (403 `clm_forbidden`; the iPhone/iPad web app has no
-such screen and its browser key is not hardware-backed), and every account
-`admin_permission` refuses, as WordPress does. The Coordinator is recognised
+Group Overseer's device. The server refuses participant devices (403
+`clm_forbidden`), and every account `admin_permission` refuses, as WordPress
+does. A plugin before 0.1.345 refuses administrator web apps the same way. The Coordinator is recognised
 by his role even when his own publisher is ticked as territory servant (before
 0.1.188 that tick made WordPress treat him as a territory servant here, so he
 saw and managed only his own administrator devices).
@@ -730,27 +730,27 @@ saw and managed only his own administrator devices).
   manager the participant devices in his groups and his own administrator
   devices, and a Group Overseer only his own. Each device is
   `{id, mode, platform, deviceName, participantName, ownerName, pairedByName,
-  lastSeenAt, connectionStatus, thisDevice}`; the phone gets no scopes,
-  account IDs or credential times. `thisDevice` marks the phone asking.
+  lastSeenAt, connectionStatus, thisDevice}`; the device gets no scopes,
+  account IDs or credential times. `thisDevice` marks the device asking.
 - `POST /clm-mobile/v1/devices/{id}/revoke` (empty body) disconnects one
   device exactly as WordPress's Disconnect does: under the access lock, the
-  account's permission is checked afresh, the phone asking is read again (a
-  phone revoked meanwhile revokes nothing: 401), and the device must still be
+  account's permission is checked afresh, the device asking is read again (a
+  device revoked meanwhile revokes nothing: 401), and the device must still be
   one the account may manage (403 `clm_forbidden`; 404 `clm_not_found` when
-  it is gone). The phone asking is refused with 409 `clm_current_device`:
+  it is gone). The device asking is refused with 409 `clm_current_device`:
   Settings > Disconnect disconnects it. A device already disconnected stays
   as it was (who disconnected it and when) and nothing more is audited; this
   holds for WordPress's Disconnect too. Answers the list after the change.
   Audited as `mobile.device.revoke` with `source` `app` and the asking
-  phone's `deviceId`; WordPress's own Disconnect now records `source`
+  device's `deviceId`; WordPress's own Disconnect now records `source`
   `wp_admin`.
 - The app asks twice before revoking a connection or a connect link: a first
   warning says the person is signed out (or the link stops working) at once
   and needs a new connect link or one-time code; the second keeps the revoke
   off until the person's name is typed.
 - The shared fixture `contracts/fixtures/mobile-app-connections-v1.json`
-  holds the routes, payload and error codes; the server and the Android app
-  are tested against it. An older plugin answers 404 `rest_no_route`, and the
+  holds the routes, payload and error codes; the server, the Android app and
+  the web app are tested against it. An older plugin answers 404 `rest_no_route`, and the
   app says to update the plugin.
 
 ### Pairing compatibility and upgrade
@@ -1048,8 +1048,8 @@ encode as:
 | `POST /assignment-notices/{id}/withdraw` | `assignments:self` | Withdraw the publisher's own open notice ("I can do it after all" in the Android app) while its part is at least 7 days after the congregation's today; later: 409 `notice_too_late`. Since plugin 0.1.181; before that any open notice could be withdrawn |
 | `POST /assignment-notices/{id}/handled` | `schedule:read` (administrator device) | Mark a notice handled; only a device whose account schedules that kind of part (a device with no scope to change any kind of part: 403 before a notice is read; otherwise a kind the account doesn't schedule answers 403). Answers `{publisherNotices}` |
 | `GET /assignment-notices` | `schedule:read` (administrator device) | The app's More > Requests (since plugin 0.1.188): `{contractVersion: 1, kinds, handledDays: 14, publisherNotices, handledNotices}`, gated exactly like marking a notice handled. `publisherNotices` is the open list `/schedule` carries; `handledNotices` are those marked handled in the last 14 days (at most 50, most recent first), each `{id, kind, target, date, participantId, participantName, part, role, sentAt, handledAt, handledByName}` and never the reason. Shared fixture `contracts/fixtures/mobile-publisher-requests-v1.json` |
-| `GET /devices` | `schedule:read` or `session:self` (Android administrator phone) | The app connections this account may manage, as WordPress's Mobile App page lists them (since plugin 0.1.188); see "App connections on an administrator phone" |
-| `POST /devices/{id}/revoke` | `schedule:read` or `session:self` (Android administrator phone) | Disconnect one of them as WordPress does; never the phone asking (409 `clm_current_device`) |
+| `GET /devices` | `schedule:read` or `session:self` (administrator device; the web app since plugin 0.1.345) | The app connections this account may manage, as WordPress's Mobile App page lists them (since plugin 0.1.188); see "App connections on an administrator device" |
+| `POST /devices/{id}/revoke` | `schedule:read` or `session:self` (administrator device; the web app since plugin 0.1.345) | Disconnect one of them as WordPress does; never the device asking (409 `clm_current_device`) |
 
 Each talk in `/schedule` carries `hospitality`: `canOffer` (an upcoming,
 not cancelled talk by a visiting speaker, on a weekend whose meeting is held,
