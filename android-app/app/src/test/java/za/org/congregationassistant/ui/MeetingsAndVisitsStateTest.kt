@@ -441,6 +441,11 @@ class MeetingsAndVisitsStateTest {
             source.substringAfter("override fun onCleared() {").substringBefore("\n    }\n")
                 .contains("jobs.cancelAll(includeAdminCredentialRefresh = true)"),
         )
+        // What was typed into the group's reports is kept beside the state, so the wipe of the state misses it.
+        assertTrue(
+            source.substringAfter("private fun clearInsecureAdminScreens(message: String) {").substringBefore("\n    }\n")
+                .contains("fieldServiceDraftState = FieldServiceDraftState()"),
+        )
         // A PDF being prepared holds names: a lock clears the staged files.
         assertTrue(source.substringAfter("private fun clearInsecureAdminScreens(").substringBefore("SharedReportFiles.purge(").contains("isAnyPdfExportBusy()"))
         // The notices say weekly or monthly, by the save or else the stored meeting.
