@@ -1920,12 +1920,15 @@ async function renderFieldService(container, ctx, h) {
           return periodKey(state);
         },
         remindedAt: remindedAt,
-        // The sent cards are marked sent by then, and say what was saved once they are loaded again.
-        onKeepTyped: function () {
-          editedReports({ period: shown.period, editors: shown.editors.filter(function (editor) { return !editor.sent; }) })
-            .forEach(function (entry, key) {
-              carried.set(key, entry);
-            });
+        // The sent cards say what was saved once they are loaded again.
+        onKeepTyped: function (sentIds) {
+          shown.editors.forEach(function (editor) {
+            if (!editor.enabled || sentIds.indexOf(editor.report.participantId) !== -1) return;
+            const key = typedReportKey(shown.period, editor.report);
+            const values = editor.read();
+            if (reportUnchanged(editor.report, values)) carried.delete(key);
+            else carried.set(key, { report: editor.report, values: values });
+          });
         },
         onReportChanged: loadChangedReports,
         hasDirty: function () {
@@ -3109,8 +3112,9 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
         if (sentIds.indexOf(editor.report.participantId) !== -1) editor.sent = true;
       });
       if (carried) {
-        Array.from(carried.keys()).forEach(function (key) {
-          if (key.indexOf(sentKey + '|') === 0) carried.delete(key);
+        // Only what was sent: a search may have put away a card that was typed on meanwhile.
+        Array.from(carried.entries()).forEach(function (pair) {
+          if (pair[0].indexOf(sentKey + '|') === 0 && sentIds.indexOf(pair[1].report.participantId) !== -1) carried.delete(pair[0]);
         });
       }
       unlock();
@@ -3119,7 +3123,7 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
       // would wipe what the administrator has typed there since.
       if (!skipReload && (leader || shownPeriodKey() === sentKey)) {
         // What was typed on the other cards meanwhile goes back on them.
-        if (!leader) onKeepTyped();
+        if (!leader) onKeepTyped(sentIds);
         reload();
       }
       // His own report, or one he may send for someone else, may be among them: the shell shows those too.

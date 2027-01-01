@@ -237,6 +237,48 @@ test('Admin Web Field Service preserves unsaved edits across search, clear, and 
 	assert.equal(samuelCard.querySelector('input[type="checkbox"]').checked, true);
 });
 
+test('a report typed while a save is on its way is kept when a search then puts its card away', async (t) => {
+	const doc = setupDom(t);
+	const root = doc.getElementById('root');
+	const sent = [];
+	let answerSave = null;
+	const { ctx } = makeCtx({
+		'GET /field-service': () => sampleMonth(),
+		'PUT /field-service': (opts) => {
+			sent.push(opts.body.reports.map((row) => row.participantId));
+			return new Promise((resolve) => { answerSave = () => resolve({ saved: opts.body.reports.length, cleared: 0 }); });
+		},
+	});
+	await renderOpsSection('field-service', root, ctx);
+	const searchInput = root.querySelector('[data-clm-fs-filter="search"]');
+	const ministry = (name) => [...root.querySelectorAll('.clm-ops-list .clm-ops-card')]
+		.find((card) => card.textContent.includes(name)).querySelector('input[type="checkbox"]');
+	const tick = (name) => {
+		ministry(name).checked = true;
+		ministry(name).dispatchEvent(new globalThis.Event('change', { bubbles: true }));
+	};
+	const press = (label) => [...root.querySelectorAll('.clm-ops-list button')].find((button) => button.textContent === label).click();
+
+	tick('David Mokoena');
+	press('Save reports');
+	press('Confirm save');
+	tick('Samuel Nkosi');
+	typeSearch(searchInput, 'Elena');
+	assert.deepEqual(visibleCardNames(root), ['Elena Park']);
+	answerSave();
+	await delay(20);
+	typeSearch(searchInput, '');
+	assert.match(root.textContent, /1 unsaved change/);
+	assert.equal(ministry('Samuel Nkosi').checked, true);
+
+	// Only his is sent next: the other is saved.
+	press('Save reports');
+	press('Confirm save');
+	assert.equal(sent.length, 2);
+	assert.equal(sent[1].length, 1);
+	assert.notDeepEqual(sent[1], sent[0]);
+});
+
 test('Admin Web Field Service empty state offers Reset filters when search and status filter yield zero matches', async (t) => {
 	const doc = setupDom(t);
 	const root = doc.getElementById('root');
