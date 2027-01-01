@@ -376,10 +376,6 @@ final class Admin {
 		$requested_tab = self::requested_tab();
 		$hub_tabs      = self::HUBS[ $hub ]['tabs'];
 		if ( '' !== $requested_tab && in_array( $requested_tab, $hub_tabs, true ) ) {
-			if ( 'statistics' === $requested_tab && ! in_array( $requested_tab, $allowed_tabs, true ) && in_array( 'records', $allowed_tabs, true ) ) {
-				// The Service Overseer's address: these accounts have the page inside Congregation Records.
-				$requested_tab = 'records';
-			}
 			if ( ! in_array( $requested_tab, $allowed_tabs, true ) ) {
 				wp_die(
 					esc_html__( 'You do not have permission to open this Congregation Assistant module.', 'clm-overseer-suite' ),

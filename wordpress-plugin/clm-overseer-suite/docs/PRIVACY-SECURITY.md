@@ -86,7 +86,7 @@ Before production use:
   * `clm_service_overseer` receives group-roster visibility, field-service,
     territory, and Service Schedule access and requires authoritative scope
     over every active group. It does not receive Meeting Schedule or Support
-    Roster access. Of Congregation Records it reads the Statistics page only,
+    Roster access. In Reports & Analysis it also reads the Statistics page,
     for the whole congregation: `GET /clm/v1/statistics` checks for exactly
     this role and every active group, so a group overseer who looks after every
     group is still refused. The page changes nothing and has no download, and

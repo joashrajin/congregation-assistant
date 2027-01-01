@@ -89,6 +89,7 @@ function startConsole(
 }
 
 afterEach(() => {
+	window.history.replaceState(null, "", "/");
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 	document.body.replaceChildren();
@@ -117,7 +118,6 @@ describe("Meeting Attendance dirty guards and save lock", () => {
 				if (path === "attendance" && method === "PUT") {
 					return saveHandler ? saveHandler(body) : jsonResponse(attendanceFixture.elderMonth);
 				}
-				if (path.startsWith("statistics")) return jsonResponse({ months: [] });
 				return jsonResponse({});
 			},
 		);
@@ -183,12 +183,12 @@ describe("Meeting Attendance dirty guards and save lock", () => {
 		expect(confirmDialog()).toBeNull();
 		await vi.waitFor(() => {
 			expect(requests.some((req) => req.path === `attendance/service-year?serviceYear=${previousServiceYear}`)).toBe(true);
-			expect(() => buttonNamed(mount, "Statistics")).not.toThrow();
+			expect(() => buttonNamed(mount, "Analysis report (S-10)")).not.toThrow();
 		});
 
-		buttonNamed(mount, "Statistics").click();
+		buttonNamed(mount, "Analysis report (S-10)").click();
 		expect(confirmDialog()).toBeNull();
-		await vi.waitFor(() => expect(requests.some((req) => req.path.startsWith("statistics?"))).toBe(true));
+		await vi.waitFor(() => expect(requests.some((req) => req.path.startsWith("analysis-report?"))).toBe(true));
 	});
 
 	it("prompts before discarding dirty edits on month, year, service year, and recordsTabs, restoring selectors on cancel", async () => {
@@ -232,17 +232,17 @@ describe("Meeting Attendance dirty guards and save lock", () => {
 		expect(inPerson.value).toBe("111");
 
 		// Records tab switch: cancel stays on attendance; confirm leaves and releases unload guard.
-		buttonNamed(mount, "Statistics").click();
+		buttonNamed(mount, "Analysis report (S-10)").click();
 		await vi.waitFor(() => expect(confirmDialog()).not.toBeNull());
 		buttonNamed(confirmDialog()!, "Cancel").click();
 		await vi.waitFor(() => expect(confirmDialog()).toBeNull());
 		expect(mount.querySelector<HTMLInputElement>('[name="a1_inPerson"]')?.value).toBe("111");
 		expect(leavingIsAllowed()).toBe(false);
 
-		buttonNamed(mount, "Statistics").click();
+		buttonNamed(mount, "Analysis report (S-10)").click();
 		await vi.waitFor(() => expect(confirmDialog()).not.toBeNull());
 		buttonNamed(confirmDialog()!, "Discard changes").click();
-		await vi.waitFor(() => expect(requests.some((req) => req.path.startsWith("statistics?"))).toBe(true));
+		await vi.waitFor(() => expect(requests.some((req) => req.path.startsWith("analysis-report?"))).toBe(true));
 		expect(leavingIsAllowed()).toBe(true);
 	});
 
@@ -292,7 +292,7 @@ describe("Meeting Attendance dirty guards and save lock", () => {
 			mount.querySelector<HTMLSelectElement>('[name="attendanceMonth"]')!,
 			mount.querySelector<HTMLInputElement>('[name="attendanceYear"]')!,
 			mount.querySelector<HTMLSelectElement>('[name="attendanceServiceYear"]')!,
-			buttonNamed(mount, "Statistics"),
+			buttonNamed(mount, "Analysis report (S-10)"),
 		];
 		expect(locked.map((control) => control.disabled)).toEqual([true, true, true, true, true]);
 		// A browser takes the focus away from a control that is disabled. jsdom does not, so it is moved and removed here.
@@ -351,6 +351,69 @@ describe("Meeting Attendance dirty guards and save lock", () => {
 		buttonNamed(mount, "Meeting attendance (S-88)").click();
 		await vi.waitFor(() => expect(confirmDialog()).not.toBeNull());
 		expect(loads()).toBe(2);
+	});
+
+	const view = (): string | null => new URLSearchParams(window.location.search).get("view");
+	const typeCount = (mount: HTMLElement): HTMLInputElement => {
+		const inPerson = mount.querySelector<HTMLInputElement>('[name="a1_inPerson"]') as HTMLInputElement;
+		inPerson.value = "105";
+		return inPerson;
+	};
+
+	it("asks once when Back would lose unsaved counts, and Cancel keeps the counts, the page and its address", async () => {
+		const { mount, requests } = await openAttendance();
+		const inPerson = typeCount(mount);
+		const entries = window.history.length;
+		window.history.back();
+		await vi.waitFor(() => expect(confirmDialog()).not.toBeNull());
+		buttonNamed(confirmDialog()!, "Cancel").click();
+		await vi.waitFor(() => expect(view()).toBe("attendance"));
+		expect(confirmDialog()).toBeNull();
+		expect(inPerson.isConnected).toBe(true);
+		expect(inPerson.value).toBe("105");
+		expect(window.history.length).toBe(entries);
+		expect(leavingIsAllowed()).toBe(false);
+
+		const lists = () => requests.filter((req) => req.path.startsWith("publisher-records")).length;
+		const before = lists();
+		window.history.back();
+		await vi.waitFor(() => expect(confirmDialog()).not.toBeNull());
+		buttonNamed(confirmDialog()!, "Discard changes").click();
+		await vi.waitFor(() => expect(lists()).toBe(before + 1));
+		expect(view()).toBeNull();
+		expect(confirmDialog()).toBeNull();
+		expect(leavingIsAllowed()).toBe(true);
+	});
+
+	it("stays on the attendance, without a question, when Back is pressed while the counts are saved", async () => {
+		let resolvePut: ((value: Response) => void) | null = null;
+		const { mount } = await openAttendance(() => new Promise<Response>((resolve) => {
+			resolvePut = resolve;
+		}));
+		typeCount(mount);
+		buttonNamed(mount, "Save attendance").click();
+		await vi.waitFor(() => expect(typeof resolvePut).toBe("function"));
+		const left = new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }));
+		window.history.back();
+		await left;
+		await vi.waitFor(() => expect(view()).toBe("attendance"));
+		expect(confirmDialog()).toBeNull();
+		resolvePut!(jsonResponse(attendanceFixture.elderMonth));
+		await vi.waitFor(() => expect(mount.textContent).toContain("Meeting attendance saved."));
+		await vi.waitFor(() => expect(mount.querySelector('[name="a1_inPerson"]')).not.toBeNull());
+		expect(view()).toBe("attendance");
+	});
+
+	it("stays when Back is pressed under an open question of the page", async () => {
+		const { mount } = await openAttendance();
+		typeCount(mount);
+		buttonNamed(mount, "Branch report (S-1)").click();
+		await vi.waitFor(() => expect(confirmDialog()).not.toBeNull());
+		const left = new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }));
+		window.history.back();
+		await left;
+		await vi.waitFor(() => expect(view()).toBe("attendance"));
+		expect(document.querySelectorAll(".clm-dialog-confirm")).toHaveLength(1);
 	});
 
 	it("asks before the S-88 leaves out unsaved counts, and the download itself is not taken for leaving", async () => {
