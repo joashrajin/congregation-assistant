@@ -3195,6 +3195,8 @@ export async function mountAdminShell(handover) {
 		overviewHallGeneration: 0,
 		// The notices for the top of the Overview, as this person sees them, with a count of the same kind.
 		overviewNotices: [],
+		// The routes of the pinned notice's files that are saved on this device.
+		savedNoticeFiles: new Set(),
 		overviewNoticesGeneration: 0,
 		// This account approves elders' notices, by the last answer with the board; and how many wait by the
 		// Notice board's own list after an answer given there (see noticesWaiting), or null.
@@ -3423,6 +3425,7 @@ export async function mountAdminShell(handover) {
 		state.overviewHallPlan = null;
 		state.overviewHallGeneration += 1;
 		state.overviewNotices = [];
+		state.savedNoticeFiles = new Set();
 		state.overviewNoticesGeneration += 1;
 		topNoticeCards?.leave();
 		noticeProposals?.clear();
@@ -5120,7 +5123,7 @@ export async function mountAdminShell(handover) {
 				element(
 					"p",
 					"clm-help",
-					"Keeps an encrypted copy of your Overview (your assignments, your group\u2019s meetings for field service and group visits), the schedule and the territory maps you download, for viewing offline. Shepherding visits, emergency information, field service reports, the directory, attendance and messages are never saved. Turning this off erases the copy and the maps."
+					"Keeps an encrypted copy of your Overview (your assignments, your group\u2019s meetings for field service and group visits), the schedule and the territory maps you download, for viewing offline. Shepherding visits, emergency information, field service reports, the directory and attendance are never saved. Of the notices only the files of the pinned one are, so that they show sooner. Turning this off erases the copy and the maps."
 				)
 			);
 			const toggleRow = element("label", "clm-storage-toggle");
@@ -8642,12 +8645,18 @@ export async function mountAdminShell(handover) {
 		const nodes = [element("p", "clm-message-time", facts.filter(Boolean).join(" \u00B7 "))];
 		if (notice.attachments.length === 0) return nodes;
 		const files = element("div", "clm-notice-attachments");
-		const saved = overviewIsSaved();
-		if (saved) files.append(element("p", "clm-help", "Files are not saved on this device. Reconnect to open them."));
+		// Over the saved copy only the pinned notice's files can be here.
+		const isHere = (route) => !overviewIsSaved() || state.savedNoticeFiles.has(route);
+		const here = notice.attachments.map((file) => isHere(noticeFilePath(notice.id, file.id)));
+		if (!here.every(Boolean)) {
+			files.append(element("p", "clm-help", here.some(Boolean)
+				? "Some files are not saved on this device. Reconnect to open them."
+				: "Files are not saved on this device. Reconnect to open them."));
+		}
 		files.append(...noticeFileViews(notice.id, notice.attachments.map((file) => ({ ...file, name: file.fileName })), {
 			section: "overview",
 			isOpen,
-			canOpen: !saved,
+			canOpen: isHere,
 		}));
 		return [...nodes, files];
 	}
@@ -8673,6 +8682,15 @@ export async function mountAdminShell(handover) {
 
 	function keepTopNotices(notices) {
 		state.overviewNotices = notices;
+		// Read before the page is drawn with it.
+		const read = (route, file) => noticePreviews.read(route, { ...file, name: file.fileName });
+		if (noticePreviews && offline?.readAndSavePinnedFiles) {
+			offline.readAndSavePinnedFiles(notices, read).then((saved) => {
+				if (state.overviewNotices === notices) state.savedNoticeFiles = saved;
+			}, () => {});
+		} else if (noticePreviews) {
+			for (const { route, file } of newerCoreFunction("pinnedNoticeFiles")?.(notices) ?? []) read(route, file).catch(() => {});
+		}
 		const opened = openedNoticesNow(state.overviewMarks.openedNotices, notices);
 		if (opened === state.overviewMarks.openedNotices) return;
 		state.overviewMarks.openedNotices = opened;
@@ -14298,25 +14316,34 @@ export async function mountAdminShell(handover) {
 		return button;
 	}
 
-	/** What notices show of their files, in memory only; null on a page that still holds an older ./core. */
-	const noticePreviews = newerCoreFunction("createNoticePreviews")?.({ fetchBytes: (route, file) => client.requestFile(route, file) }) ?? null;
+	/** What notices show of their files; null on a page that still holds an older ./core. The page saves those of the pinned one. */
+	const noticePreviews = newerCoreFunction("createNoticePreviews")?.({
+		fetchBytes: (route, file) => {
+			const fetchBytes = () => client.requestFile(route, file);
+			return offline?.readWithPinnedFiles ? offline.readWithPinnedFiles(route, file, fetchBytes) : fetchBytes();
+		},
+	}) ?? null;
 	/** The files on the Notice board, each row the same one while the board is drawn again: the pictures stay, and so does the place on the page. */
 	const boardFileRows = new Map();
+
+	function noticeFilePath(noticeId, fileId) {
+		return `messages/${encodeURIComponent(noticeId)}/attachments/${encodeURIComponent(fileId)}`;
+	}
 
 	/**
 	 * The files of a notice on the board, as ./core shows them: a picture or the first page of a PDF, and
 	 * never their names. more(file, label) are the buttons beside one. A page opened before an update has
 	 * the names, and a button that opens each.
 	 */
-	function noticeFileViews(noticeId, files, { section, isOpen, canOpen = true, keptAs = null, more = () => [] }) {
+	function noticeFileViews(noticeId, files, { section, isOpen, canOpen = () => true, keptAs = null, more = () => [] }) {
 		const labels = newerCoreFunction("noticeFileLabels")?.(files) ?? files.map((file) => file.name);
 		const view = newerCoreFunction("noticeFileView");
 		return files.map((file, index) => {
 			const label = labels[index];
-			const route = `messages/${encodeURIComponent(noticeId)}/attachments/${encodeURIComponent(file.id)}`;
+			const route = noticeFilePath(noticeId, file.id);
 			const key = `${route} ${label} ${keptAs}`;
 			if (keptAs !== null && boardFileRows.has(key)) return boardFileRows.get(key);
-			const button = canOpen ? fileOpenButton(route, { ...file, label }, section, isOpen) : null;
+			const button = canOpen(route) ? fileOpenButton(route, { ...file, label }, section, isOpen) : null;
 			if (button !== null) button.dataset.clmNoticeControl = `notice:${noticeId}:file:${file.id}:open`;
 			if (view) {
 				const shown = view(document, { file, label, button, readPreview: noticePreviews && (() => noticePreviews.read(route, file)), more: more(file, label) });

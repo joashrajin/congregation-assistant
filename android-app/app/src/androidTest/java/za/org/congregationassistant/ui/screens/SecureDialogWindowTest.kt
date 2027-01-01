@@ -208,7 +208,7 @@ class SecureDialogWindowTest {
         while (current != null && current !is DialogWindowProvider) {
             current = (current as? View)?.parent
         }
-        return checkNotNull(current as? DialogWindowProvider) { "The view is not inside a dialog." }.window
+        return checkNotNull(current) { "The view is not inside a dialog." }.window
     }
 
     /** One finger tap in the middle of the confirm button, sent to the dialog window as Android would. */

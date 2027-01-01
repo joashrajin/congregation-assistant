@@ -321,7 +321,11 @@ internal fun NoticeProposalFormCard(
         if (!takesFocus) return@LaunchedEffect
         // The heading can take the focus once it has been drawn.
         withFrameNanos { }
-        runCatching { headingFocus.requestFocus() }
+        try {
+            headingFocus.requestFocus()
+        } catch (_: Throwable) {
+            // Focus target may no longer be attached if the form was dismissed.
+        }
         onFocusTaken()
     }
     AppCard(modifier = modifier) {

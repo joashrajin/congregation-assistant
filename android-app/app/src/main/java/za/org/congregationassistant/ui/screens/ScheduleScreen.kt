@@ -802,14 +802,14 @@ private fun StudentSlipActions(
             Column(verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs)) {
                 Text(heading, style = MaterialTheme.typography.labelLarge)
                 Text(slip.studentName, style = MaterialTheme.typography.bodyMedium)
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.itemSpacing),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
                 ) {
                     OutlinedButton(
                         onClick = { copyToClipboard(heading, slip.message) },
                         modifier = Modifier
-                            .weight(1f)
                             .heightIn(min = Dimens.minTouchTarget)
                             .semantics { contentDescription = "Copy S-89 slip for $heading, week of $dateLabel" },
                     ) {
@@ -820,7 +820,6 @@ private fun StudentSlipActions(
                             onClick = { onSharePdf(slip) },
                             enabled = !pdfBusy,
                             modifier = Modifier
-                                .weight(1f)
                                 .heightIn(min = Dimens.minTouchTarget)
                                 .semantics { contentDescription = "Share S-89 PDF for $heading, week of $dateLabel" },
                         ) {

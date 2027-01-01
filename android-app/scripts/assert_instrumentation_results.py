@@ -77,6 +77,8 @@ API31_EXECUTED_TESTS = {
     "za.org.congregationassistant.NoticePreviewsTest": frozenset(
         {
             "anOpenNoticeShowsItsFiles_readOneAtATimeAndOnce_andNoneAfterDisconnecting",
+            "thePinnedNoticesFilesComeBackWithTheSavedNotices_andNoneStaysWhileNoCopyIsKept",
+            "thePinnedNoticesPicturesAreThereAsSoonAsTheAppOpensAgain_andGoWhenItIsUnpinned",
         }
     ),
     "za.org.congregationassistant.NotificationPermissionTest": frozenset(
@@ -203,6 +205,7 @@ API31_EXECUTED_TESTS = {
             "fieldService_adminWaitsForTheMonthWordPressNames",
             "fieldService_largeTextGoalCardShowsARegularPioneersLoggedHoursOrSaysTheyAreLoading",
             "fieldService_aMonthSwitchConfirmationEndsWithTheUnsavedReportsItAskedAbout",
+            "fieldService_largeTextSharePdfDialogScrollsToLastGroupAndShares",
             "fieldService_participantOpensOnTheirOwnReportWithFamilyBelow",
             "infoTip_aTextTallerThanTheScreenScrollsToItsEnd",
             "moreScreen_aPublishersRowsStayReadableInTheDark",
@@ -243,6 +246,7 @@ API31_EXECUTED_TESTS = {
             "noticeBoard_whatIsTypedIsThereAgainAfterEveryWayOut",
             "noticeDetailDialog_staysOpenWhileOpeningFileAndShowsInlineError",
             "noticeFiles_areShownThemselvesWithoutTheirNames",
+            "noticeFiles_largeTextStacksFilenameAboveWrappingOpenAndRemoveButtons",
             "notices_openingOneInFullForgetsWhatWentWrongWithItsFileBefore",
             "notices_theDocumentIsAboveTheTextAndEnoughWithoutOne",
             "scheduleHistory_largeTextConfirmsBeforeRestoringAVersion",
@@ -371,6 +375,19 @@ API31_EXECUTED_TESTS = {
             "editingWaitsForTheFamilyAndSaysWhenItOrThePublishersCouldNotBeRead",
             "loadingFailedAndEmptyAreThreeDifferentThings",
             "thePeopleSwitcherBreaksNoWordOnASmallPhone",
+        }
+    ),
+    "za.org.congregationassistant.ui.screens.DirectoryDialogPersistenceTest": frozenset(
+        {
+            "createDialog_persistsTypedFieldsAcrossRotationAndBackgroundRefresh",
+            "editDialog_blocksDismissalAndDisablesControlsWhileSaving",
+            "editDialog_persistsTypedFieldsAcrossRotationAndBackgroundRefresh",
+            "editDialog_showsInlineServerErrorPreservesFieldsAndClosesOnRetrySuccess",
+        }
+    ),
+    "za.org.congregationassistant.ui.screens.FieldServiceDraftRecompositionTest": frozenset(
+        {
+            "typingDoesNotRecomposeParentOrSummaryAndDraftsSurviveSearchReloadAndRotation",
         }
     ),
     "za.org.congregationassistant.ui.screens.FieldServiceGroupTurnsTest": frozenset(
@@ -586,8 +603,8 @@ API31_EXECUTED_TESTS = {
         }
     ),
 }
-EXPECTED_TOTAL_TESTS = 378
-EXPECTED_API31_PASSED_TESTS = 372
+EXPECTED_TOTAL_TESTS = 387
+EXPECTED_API31_PASSED_TESTS = 381
 RESULT_PUBLICATION_TIMEOUT_SECONDS = 15.0
 RESULT_PUBLICATION_POLL_SECONDS = 0.1
 RESULT_PUBLICATION_SETTLE_SECONDS = 0.5

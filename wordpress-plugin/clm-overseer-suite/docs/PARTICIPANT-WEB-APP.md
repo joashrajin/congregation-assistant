@@ -257,7 +257,13 @@ its arrow on a narrow phone), and **More** stays marked in the bar.
   Names are only for who adds or removes a file. A file over 2 MB, or one that
   can't be read or drawn, is a line that says what it is. They are read one at a
   time, once they are nearly on the screen, and the last six are held in memory
-  until the connection ends. A short one that is not opened yet shows whole, with
+  until the connection ends. Those of the pinned notice are read as soon as the
+  notices have come, before the page is drawn, and are saved encrypted with the
+  saved copy, so that the next start shows them at once and the saved copy has
+  them too (see PRIVACY-SECURITY.md for when they are deleted; the administrator
+  app saves them as well, but not the text of the notices, so that a start without
+  a connection shows none). While one is read, its place on the page is kept free:
+  WordPress says how large a picture is, and a PDF counts as an upright A4 page. A short one that is not opened yet shows whole, with
   **Mark as read**; one that was opened says "Read". A board that could not be loaded says so and offers
   **Try again**. A refresh and a tapped alert may ask for the notices at the
   same time: the ones asked for last count, whichever answer comes first.
@@ -1484,8 +1490,9 @@ storage key, origin, and device ID with distinct AAD per record kind:
   person's own rows still marked (from the saved profile) and no hospitality
   buttons.
 - Since plugin 0.1.306 a participant device also saves the notices of the notice
-  board (`messagesForSavedCopy`), except those for the elders. Their files are
-  never saved, and a notice that has ended since is not shown.
+  board (`messagesForSavedCopy`), except those for the elders. Of their files
+  only those of the pinned notice are saved (up to 2 MB each, since plugin
+  0.1.347), and a notice that has ended since is not shown.
 - Saved snapshots and downloaded maps expire after 30 days (with a 1-day
   clock-skew allowance); an older map is deleted the next time the list of
   maps is read. A saved copy opens read-only whenever WordPress cannot be

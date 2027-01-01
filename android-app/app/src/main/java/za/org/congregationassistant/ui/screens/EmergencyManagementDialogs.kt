@@ -2,7 +2,7 @@ package za.org.congregationassistant.ui.screens
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.KeyboardOptions
@@ -235,11 +235,15 @@ private fun EmergencyFamilyDetailDialog(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spaceSm), modifier = Modifier.fillMaxWidth()) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.spaceSm),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
+                    ) {
                         OutlinedButton(
                             onClick = onEditFamily,
                             enabled = !busy,
-                            modifier = Modifier.weight(1f).heightIn(min = Dimens.buttonHeight),
+                            modifier = Modifier.heightIn(min = Dimens.buttonHeight),
                         ) { Text("Edit family") }
                         OutlinedButton(
                             onClick = {
@@ -251,7 +255,7 @@ private fun EmergencyFamilyDetailDialog(
                                 }
                             },
                             enabled = !busy,
-                            modifier = Modifier.weight(1f).heightIn(min = Dimens.buttonHeight),
+                            modifier = Modifier.heightIn(min = Dimens.buttonHeight),
                         ) { Text(if (confirmAction == "delete-family") "Confirm delete" else "Delete family") }
                     }
 

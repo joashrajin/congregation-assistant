@@ -151,7 +151,11 @@ internal fun ZoomLine(zoom: String) {
             withLink(
                 LinkAnnotation.Url(link, TextLinkStyles(style = linkStyle)) {
                     // No browser on the phone: the link stays on screen to copy.
-                    runCatching { uriHandler.openUri(link) }
+                    try {
+                        uriHandler.openUri(link)
+                    } catch (_: Throwable) {
+                        // Leave the link on screen to copy when no handler is available.
+                    }
                 },
             ) { append(link) }
         },

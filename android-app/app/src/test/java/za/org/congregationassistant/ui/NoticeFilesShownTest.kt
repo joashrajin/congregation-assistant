@@ -5,6 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import za.org.congregationassistant.data.CongregationMessage
+import za.org.congregationassistant.data.CongregationMessages
 import za.org.congregationassistant.data.NoticeAttachment
 import za.org.congregationassistant.data.noticeFileLabels
 
@@ -27,6 +29,22 @@ class NoticeFilesShownTest {
         assertEquals(1_600 to 1_200, previewSize(4_000, 3_000))
         assertEquals(400 to 300, previewSize(400, 300))
         assertEquals(1 to 1_600, previewSize(1, 9_000))
+    }
+
+    @Test
+    fun `only the pinned notice's files are kept on the phone, the small ones, and never the elders'`() {
+        fun notice(id: String, pinned: Boolean, audience: String = "all", vararg sizes: Long) = CongregationMessage(
+            id = id, title = id, body = "", authorName = "Sam Secretary", createdAt = "2026-12-28 08:00:00", expiresAt = "2100-01-01 08:00:00", mine = false,
+            isPinned = pinned, audienceType = audience,
+            attachments = sizes.mapIndexed { index, size -> NoticeAttachment("$id-$index", "Hall.jpg", "image/jpeg", size) },
+        )
+        fun files(vararg notices: CongregationMessage) =
+            CongregationMessages(notices.toList(), canSend = false, version = "").pinnedFiles().map { (notice, file) -> "$notice ${file.id}" }
+
+        assertEquals(listOf("b b-0", "b b-2"), files(notice("a", false, sizes = longArrayOf(1)), notice("b", true, sizes = longArrayOf(MAX_NOTICE_PREVIEW_BYTES, MAX_NOTICE_PREVIEW_BYTES + 1L, 5))))
+        assertEquals(emptyList<String>(), files(notice("a", true, "elders", 1)))
+        assertEquals(emptyList<String>(), files(notice("a", false, sizes = longArrayOf(1)), notice("b", true)))
+        assertEquals(emptyList<String>(), files())
     }
 
     @Test

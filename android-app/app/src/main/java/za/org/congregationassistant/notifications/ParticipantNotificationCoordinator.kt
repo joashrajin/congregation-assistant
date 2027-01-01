@@ -40,13 +40,108 @@ internal object ParticipantNotificationContract {
         session != null && ASSIGNMENT_SCOPE in session.scopes
 }
 
-internal class ParticipantNotificationCoordinator(
+internal class ParticipantNotificationCoordinator internal constructor(
     context: Context,
+    private val preferencesProvider: () -> ParticipantNotificationPreferences,
+    private val schedulerProvider: () -> ParticipantNotificationWorkScheduler,
+    private val publisherProvider: () -> ParticipantNotificationPublisher,
+    private val credentialAccessStateProvider: () -> BackgroundCredentialAccessState,
+    private val currentSessionProvider: () -> MobileSession?,
+    private val permissionStateProvider: (() -> NotificationPermissionState)? = null,
+    private val cancelAllNotifications: (() -> Unit)? = null,
+    private val cancelDisabledNotifications: ((ParticipantNotificationSettings, Boolean) -> Unit)? = null,
+    private val cancelMonthlyReportNotification: (() -> Unit)? = null,
+    private val enqueueImmediateAssignmentWork: ((Long) -> Unit)? = null,
+    private val enqueueSuccessorAssignmentWork: ((ParticipantNotificationSettings, ParticipantNotificationWorkOrigin, Long) -> Unit)? = null,
+    private val enqueueReportCatchUp: (() -> Unit)? = null,
+    private val scheduleMonthlyReportWork: ((MonthlyReportReminderConfig, Long, ZonedDateTime, Boolean) -> Unit)? = null,
+    private val enqueueImmediateMonthlyReportWork: ((Long) -> Unit)? = null,
+    private val cancelMonthlyReportWork: (() -> Unit)? = null,
 ) {
+    constructor(context: Context) : this(
+        context = context,
+        preferencesProvider = { ParticipantNotificationPreferences(context.applicationContext) },
+        schedulerProvider = { ParticipantNotificationWorkScheduler(context.applicationContext) },
+        publisherProvider = { ParticipantNotificationPublisher(context.applicationContext) },
+        credentialAccessStateProvider = {
+            MobileApiProvider.get(context.applicationContext).backgroundCredentialAccessState()
+        },
+        currentSessionProvider = {
+            MobileApiProvider.get(context.applicationContext).currentSession()
+        },
+    )
+
     private val applicationContext = context.applicationContext
-    private val preferences by lazy { ParticipantNotificationPreferences(applicationContext) }
-    private val scheduler by lazy { ParticipantNotificationWorkScheduler(applicationContext) }
-    private val publisher by lazy { ParticipantNotificationPublisher(applicationContext) }
+    private val preferences by lazy { preferencesProvider() }
+    private val scheduler by lazy { schedulerProvider() }
+    private val publisher by lazy { publisherProvider() }
+
+    private fun resolveCredentialAccessState(
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ): BackgroundCredentialAccessState =
+        credentialAccessState ?: credentialAccessStateProvider()
+
+    private fun cancelAllPostedNotifications() {
+        cancelAllNotifications?.invoke() ?: publisher.cancelAll()
+    }
+
+    private fun cancelDisabledPostedNotifications(
+        settings: ParticipantNotificationSettings,
+        previousDeliveryWasCombined: Boolean,
+    ) {
+        cancelDisabledNotifications?.invoke(settings, previousDeliveryWasCombined)
+            ?: publisher.cancelDisabledReminders(settings, previousDeliveryWasCombined)
+    }
+
+    private fun cancelMonthlyReportPostedNotification() {
+        cancelMonthlyReportNotification?.invoke() ?: publisher.cancelMonthlyReportReminder()
+    }
+
+    private fun enqueueImmediateAssignment(generation: Long) {
+        enqueueImmediateAssignmentWork?.invoke(generation) ?: scheduler.enqueueImmediate(generation)
+    }
+
+    private fun enqueueSuccessorAssignment(
+        settings: ParticipantNotificationSettings,
+        origin: ParticipantNotificationWorkOrigin,
+        generation: Long,
+    ) {
+        enqueueSuccessorAssignmentWork?.invoke(settings, origin, generation)
+            ?: scheduler.enqueueSuccessor(
+                settings,
+                origin,
+                generation,
+                nextSiteBoundary = null,
+            )
+    }
+
+    private fun scheduleNextMonthlyReport(
+        config: MonthlyReportReminderConfig,
+        generation: Long,
+        now: ZonedDateTime,
+        catchUpPending: Boolean,
+    ) {
+        scheduleMonthlyReportWork?.invoke(config, generation, now, catchUpPending)
+            ?: MonthlyReportReminderWorkScheduler.scheduleNext(
+                context = applicationContext,
+                config = config,
+                generation = generation,
+                now = now,
+                catchUpPending = catchUpPending,
+            )
+    }
+
+    private fun enqueueImmediateMonthlyReport(generation: Long) {
+        enqueueImmediateMonthlyReportWork?.invoke(generation)
+            ?: MonthlyReportReminderWorkScheduler.enqueueImmediate(
+                context = applicationContext,
+                generation = generation,
+            )
+    }
+
+    private fun cancelScheduledMonthlyReport() {
+        cancelMonthlyReportWork?.invoke() ?: MonthlyReportReminderWorkScheduler.cancel(applicationContext)
+    }
 
     fun reconcilePendingCleanup() {
         publisher.reconcilePendingCleanup()
@@ -58,17 +153,20 @@ internal class ParticipantNotificationCoordinator(
         val generation: Long? = null,
     )
 
-    fun currentSettings(): ParticipantNotificationSettings =
+    fun currentSettings(
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ): ParticipantNotificationSettings =
         synchronized(ParticipantNotificationStateLock.monitor) {
-            if (requiresSecureRepair()) {
+            val resolvedAccessState = resolveCredentialAccessState(credentialAccessState)
+            if (requiresSecureRepair(resolvedAccessState)) {
                 preferences.clearAll()
-                publisher.cancelAll()
+                cancelAllPostedNotifications()
                 return@synchronized ParticipantNotificationSettings()
             }
-            val session = MobileApiProvider.get(applicationContext).currentSession()
+            val session = currentSessionProvider()
             if (session == null || !ParticipantNotificationContract.canReceiveReminders(session)) {
                 preferences.clearAll()
-                publisher.cancelAll()
+                cancelAllPostedNotifications()
                 return@synchronized ParticipantNotificationSettings()
             }
             when (preferences.bindSession(session.deviceId)) {
@@ -76,13 +174,14 @@ internal class ParticipantNotificationCoordinator(
                 SessionBindingResult.MATCHED -> preferences.settings()
                 SessionBindingResult.DIFFERENT_SESSION_CLEARED,
                 SessionBindingResult.STORAGE_FAILURE -> {
-                    publisher.cancelAll()
+                    cancelAllPostedNotifications()
                     ParticipantNotificationSettings()
                 }
             }
         }
 
     fun permissionState(): NotificationPermissionState {
+        permissionStateProvider?.let { return it() }
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             applicationContext.checkSelfPermission(ParticipantNotificationContract.PERMISSION) !=
@@ -103,15 +202,20 @@ internal class ParticipantNotificationCoordinator(
      * reminder choices. It survives an offline process restart, but re-pairing
      * clears it before a different participant can inherit the decision.
      */
-    fun exactLeadTimesSupport(): Boolean? {
-        if (!bindCurrentParticipantSession()) return null
+    fun exactLeadTimesSupport(
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ): Boolean? {
+        if (!bindCurrentParticipantSession(credentialAccessState)) return null
         return synchronized(ParticipantNotificationStateLock.monitor) {
             preferences.exactLeadTimesSupport()
         }
     }
 
-    fun recordExactLeadTimesSupport(supported: Boolean): Boolean {
-        if (!bindCurrentParticipantSession()) return false
+    fun recordExactLeadTimesSupport(
+        supported: Boolean,
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ): Boolean {
+        if (!bindCurrentParticipantSession(credentialAccessState)) return false
         return synchronized(ParticipantNotificationStateLock.monitor) {
             preferences.recordExactLeadTimesSupport(supported)
         }
@@ -122,19 +226,24 @@ internal class ParticipantNotificationCoordinator(
      * to the session like the choices, so it survives the app being ended and
      * never passes to another connection.
      */
-    fun reminderDefaultsDue(): Boolean {
+    fun reminderDefaultsDue(
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ): Boolean {
         // Every load asks, and nearly always nothing is due: read the flag before binding the
         // session, which reads the Keystore. A flag from another connection is cleared by the
         // binding, so it is read again after it.
         val due = synchronized(ParticipantNotificationStateLock.monitor) { preferences.reminderDefaultsDue() }
-        if (!due || !bindCurrentParticipantSession()) return false
+        if (!due || !bindCurrentParticipantSession(credentialAccessState)) return false
         return synchronized(ParticipantNotificationStateLock.monitor) {
             preferences.reminderDefaultsDue()
         }
     }
 
-    fun setReminderDefaultsDue(due: Boolean): Boolean {
-        if (!bindCurrentParticipantSession()) return false
+    fun setReminderDefaultsDue(
+        due: Boolean,
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ): Boolean {
+        if (!bindCurrentParticipantSession(credentialAccessState)) return false
         return synchronized(ParticipantNotificationStateLock.monitor) {
             preferences.setReminderDefaultsDue(due)
         }
@@ -147,18 +256,22 @@ internal class ParticipantNotificationCoordinator(
      * is on and the reminder starts when notifications are allowed. True when it was
      * switched on now.
      */
-    fun applyMonthlyReportDefault(): Boolean {
+    fun applyMonthlyReportDefault(
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ): Boolean {
         // Every load asks, and nearly always it is done: read the marker before binding the
         // session, which reads the Keystore (a marker from another connection goes with the
         // binding every reminder state read makes, and the next load then switches it on).
         val done = synchronized(ParticipantNotificationStateLock.monitor) {
             preferences.monthlyReportDefaultDone()
         }
-        if (done || !bindCurrentParticipantSession()) return false
+        if (done) return false
+        val resolvedAccessState = resolveCredentialAccessState(credentialAccessState)
+        if (!bindCurrentParticipantSession(resolvedAccessState)) return false
         val switchedOn = synchronized(ParticipantNotificationStateLock.monitor) {
             preferences.applyMonthlyReportDefault()
         }
-        if (switchedOn) reconcile()
+        if (switchedOn) reconcile(resolvedAccessState)
         return switchedOn
     }
 
@@ -174,33 +287,56 @@ internal class ParticipantNotificationCoordinator(
 
     fun updateSettings(
         settings: ParticipantNotificationSettings,
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ): NotificationSettingsUpdateResult =
+        storeSettings(settings, resolveCredentialAccessState(credentialAccessState)) { settings }
+
+    /**
+     * Changes only what [change] changes of the stored settings. It is applied again to what is
+     * stored at the moment of writing: a load or a background check can switch the report
+     * reminder on between the read and the write, and that must not be stored as switched off.
+     */
+    fun changeSettings(
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+        change: (ParticipantNotificationSettings) -> ParticipantNotificationSettings,
     ): NotificationSettingsUpdateResult {
-        if (settings.enabled && requiresSecureRepair()) {
+        val resolvedAccessState = resolveCredentialAccessState(credentialAccessState)
+        return storeSettings(change(currentSettings(resolvedAccessState)), resolvedAccessState, change)
+    }
+
+    private fun storeSettings(
+        asked: ParticipantNotificationSettings,
+        resolvedAccessState: BackgroundCredentialAccessState,
+        change: (ParticipantNotificationSettings) -> ParticipantNotificationSettings,
+    ): NotificationSettingsUpdateResult {
+        if (asked.enabled && requiresSecureRepair(resolvedAccessState)) {
             synchronized(ParticipantNotificationStateLock.monitor) {
                 preferences.clearAll()
-                publisher.cancelAll()
+                cancelAllPostedNotifications()
             }
             return NotificationSettingsUpdateResult.REPAIR_REQUIRED
         }
-        if (settings.enabled && !bindCurrentParticipantSession()) {
+        if (asked.enabled && !bindCurrentParticipantSession(resolvedAccessState)) {
             synchronized(ParticipantNotificationStateLock.monitor) {
-                publisher.cancelAll()
+                cancelAllPostedNotifications()
             }
             return NotificationSettingsUpdateResult.PREFERENCES_UNAVAILABLE
         }
         val updateState = synchronized(ParticipantNotificationStateLock.monitor) {
             val previousSettings = preferences.settings()
+            val settings = change(previousSettings)
             val previouslyAssignmentEnabled = previousSettings.assignmentRemindersEnabled
             val previousDeliveryWasCombined = preferences.lastDeliveryWasCombined()
             if (!preferences.updateSettings(settings)) {
-                publisher.cancelAll()
+                cancelAllPostedNotifications()
                 return@synchronized null
             }
-            publisher.cancelDisabledReminders(settings, previousDeliveryWasCombined)
+            cancelDisabledPostedNotifications(settings, previousDeliveryWasCombined)
             if (!settings.monthlyReportEnabled) {
-                publisher.cancelMonthlyReportReminder()
+                cancelMonthlyReportPostedNotification()
             }
-            Pair(
+            Triple(
+                settings,
                 !previouslyAssignmentEnabled && settings.assignmentRemindersEnabled,
                 preferences.workGeneration(),
             )
@@ -208,34 +344,42 @@ internal class ParticipantNotificationCoordinator(
         if (updateState == null) {
             return NotificationSettingsUpdateResult.PREFERENCES_UNAVAILABLE
         }
-        val (activationRequired, activationGeneration) = updateState
+        val (settings, activationRequired, activationGeneration) = updateState
         if (activationRequired) {
             // A generation-scoped chain starts independently of stale work,
             // whose prerequisite/delay state cannot postpone this activation.
-            scheduler.enqueueSuccessor(
+            enqueueSuccessorAssignment(
                 settings,
                 ParticipantNotificationWorkOrigin.CHAIN,
                 activationGeneration,
-                nextSiteBoundary = null,
             )
         }
         if (!settings.monthlyReportEnabled) {
-            MonthlyReportReminderWorkScheduler.cancel(applicationContext)
+            cancelScheduledMonthlyReport()
         }
-        return reconcile()
+        return reconcile(resolvedAccessState)
     }
 
-    fun onNotificationPermissionChanged(): NotificationSettingsUpdateResult = reconcile()
+    fun onNotificationPermissionChanged(
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ): NotificationSettingsUpdateResult = reconcile(credentialAccessState)
 
     /**
      * Re-checks current assignments in background. The Worker enforces the
      * configured reminder window and delivery digest, so a foreground refresh
      * cannot produce an out-of-hours or duplicate alert. [justLoaded], the
-     * assignments the app has just fetched, saves that check a request.
+     * assignments the app has just fetched, saves that check a request. Nothing is done when
+     * the phone is no longer on the connection they were [loadedFor].
      */
-    fun refreshNow(justLoaded: LoadedOwnAssignments? = null) {
-        if (requiresSecureRepair()) return
-        val session = MobileApiProvider.get(applicationContext).currentSession()
+    fun refreshNow(
+        justLoaded: LoadedOwnAssignments? = null,
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+        loadedFor: String? = null,
+    ) {
+        val resolvedAccessState = resolveCredentialAccessState(credentialAccessState)
+        if (requiresSecureRepair(resolvedAccessState)) return
+        val session = currentSessionProvider()
+        if (loadedFor != null && session?.deviceId != loadedFor) return
         if (
             justLoaded != null &&
             session != null &&
@@ -244,10 +388,10 @@ internal class ParticipantNotificationCoordinator(
             ParticipantReminderHandoff.offer(session.deviceId, justLoaded)
         }
         if (
-            currentSettings().assignmentRemindersEnabled &&
+            currentSettings(resolvedAccessState).assignmentRemindersEnabled &&
             permissionState() == NotificationPermissionState.GRANTED
         ) {
-            scheduler.enqueueImmediate(preferences.workGeneration())
+            enqueueImmediateAssignment(preferences.workGeneration())
         }
         enqueueReportReminderCatchUp()
     }
@@ -259,17 +403,24 @@ internal class ParticipantNotificationCoordinator(
      */
     private fun enqueueReportReminderCatchUp() {
         if (permissionState() != NotificationPermissionState.GRANTED) return
-        MonthlyReportReminderWorkScheduler.enqueueCatchUpIfDue(applicationContext)
+        enqueueReportCatchUp?.invoke()
+            ?: MonthlyReportReminderWorkScheduler.enqueueCatchUpIfDue(applicationContext)
     }
 
-    fun syncReportReminderOverview(overview: SelfReportOverview) {
-        if (requiresSecureRepair()) return
-        val session = MobileApiProvider.get(applicationContext).currentSession() ?: return
+    fun syncReportReminderOverview(
+        overview: SelfReportOverview,
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+        loadedFor: String? = null,
+    ) {
+        val resolvedAccessState = resolveCredentialAccessState(credentialAccessState)
+        if (requiresSecureRepair(resolvedAccessState)) return
+        val session = currentSessionProvider() ?: return
+        if (loadedFor != null && session.deviceId != loadedFor) return
         if (!ParticipantNotificationContract.canReceiveReminders(session)) return
         val now = ZonedDateTime.now()
         val reschedule = synchronized(ParticipantNotificationStateLock.monitor) {
             if (!hasUnsubmittedDueReport(overview)) {
-                publisher.cancelMonthlyReportReminder()
+                cancelMonthlyReportPostedNotification()
             }
             storeReportReminderSchedule(preferences, overview)
             val current = preferences.settings()
@@ -285,53 +436,57 @@ internal class ParticipantNotificationCoordinator(
         }
         if (reschedule != null) {
             val (config, generation, owed) = reschedule
-            MonthlyReportReminderWorkScheduler.scheduleNext(
-                context = applicationContext,
+            scheduleNextMonthlyReport(
                 config = config,
                 generation = generation,
                 now = now,
                 catchUpPending = owed,
             )
             if (owed && isReportReminderHours(now, config)) {
-                MonthlyReportReminderWorkScheduler.enqueueImmediate(applicationContext, generation)
+                enqueueImmediateMonthlyReport(generation)
             }
         }
     }
 
-    fun requiresSecureRepair(): Boolean =
-        MobileApiProvider.get(applicationContext).backgroundCredentialAccessState() !=
+    fun requiresSecureRepair(
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ): Boolean =
+        resolveCredentialAccessState(credentialAccessState) !=
             BackgroundCredentialAccessState.COMPATIBLE
 
     fun clearForDisconnect(): Boolean {
         ParticipantReminderHandoff.clear()
         val cleared = synchronized(ParticipantNotificationStateLock.monitor) {
             val result = preferences.clearAll()
-            publisher.cancelAll()
+            cancelAllPostedNotifications()
             result
         }
         // Disconnect intentionally invalidates local credentials, so it is the
         // one lifecycle boundary where cancelling an authenticated run is safe.
         scheduler.cancel()
-        MonthlyReportReminderWorkScheduler.cancel(applicationContext)
+        cancelScheduledMonthlyReport()
         return cleared
     }
 
-    private fun reconcile(): NotificationSettingsUpdateResult {
-        if (requiresSecureRepair()) {
+    private fun reconcile(
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ): NotificationSettingsUpdateResult {
+        val resolvedAccessState = resolveCredentialAccessState(credentialAccessState)
+        if (requiresSecureRepair(resolvedAccessState)) {
             synchronized(ParticipantNotificationStateLock.monitor) {
                 preferences.clearAll()
-                publisher.cancelAll()
+                cancelAllPostedNotifications()
             }
             return NotificationSettingsUpdateResult.REPAIR_REQUIRED
         }
         val decision = synchronized(ParticipantNotificationStateLock.monitor) {
-            val currentSettings = currentSettings()
+            val currentSettings = currentSettings(resolvedAccessState)
             if (!currentSettings.enabled) {
                 // Do not cancel a RUNNING authenticated worker: cancellation
                 // while a one-use refresh token rotates invalidates the whole
                 // pairing. It re-checks this disabled state before publishing
                 // and exits without a successor. A delayed request is a no-op.
-                publisher.cancelAll()
+                cancelAllPostedNotifications()
                 return@synchronized ReconciliationDecision(
                     NotificationSettingsUpdateResult.DISABLED,
                 )
@@ -342,7 +497,7 @@ internal class ParticipantNotificationCoordinator(
             when (permissionState()) {
                 NotificationPermissionState.GRANTED -> {
                     if (!preferences.markDeliveryAvailable()) {
-                        publisher.cancelAll()
+                        cancelAllPostedNotifications()
                         ReconciliationDecision(
                             NotificationSettingsUpdateResult.PREFERENCES_UNAVAILABLE,
                         )
@@ -356,7 +511,7 @@ internal class ParticipantNotificationCoordinator(
                 }
                 NotificationPermissionState.RUNTIME_PERMISSION_REQUIRED -> {
                     val blocked = preferences.blockDeliveryForGeneration()
-                    publisher.cancelAll()
+                    cancelAllPostedNotifications()
                     ReconciliationDecision(
                         result = if (blocked) {
                             NotificationSettingsUpdateResult.RUNTIME_PERMISSION_REQUIRED
@@ -369,7 +524,7 @@ internal class ParticipantNotificationCoordinator(
                 }
                 NotificationPermissionState.BLOCKED_IN_SYSTEM_SETTINGS -> {
                     val stored = preferences.blockDeliveryForGeneration()
-                    publisher.cancelAll()
+                    cancelAllPostedNotifications()
                     ReconciliationDecision(
                         result = if (stored) {
                             NotificationSettingsUpdateResult.BLOCKED_IN_SYSTEM_SETTINGS
@@ -392,14 +547,13 @@ internal class ParticipantNotificationCoordinator(
                 // directly in Android Settings can recover without reopening the
                 // app. KEEP prevents repeated foreground reconciliations from
                 // amplifying that probe chain.
-                scheduler.enqueueSuccessor(
+                enqueueSuccessorAssignment(
                     scheduledSettings,
                     ParticipantNotificationWorkOrigin.IMMEDIATE,
                     generation,
-                    nextSiteBoundary = null,
                 )
                 if (decision.result == NotificationSettingsUpdateResult.SCHEDULED) {
-                    scheduler.enqueueImmediate(generation)
+                    enqueueImmediateAssignment(generation)
                 }
             }
             if (scheduledSettings.monthlyReportEnabled) {
@@ -418,8 +572,7 @@ internal class ParticipantNotificationCoordinator(
                         ),
                     )
                 }
-                MonthlyReportReminderWorkScheduler.scheduleNext(
-                    context = applicationContext,
+                scheduleNextMonthlyReport(
                     config = config,
                     generation = generation,
                     now = now,
@@ -429,23 +582,22 @@ internal class ParticipantNotificationCoordinator(
                 // request is made only when a reminder may be owed, or to read the
                 // congregation's days and hour the first time.
                 if (decision.result == NotificationSettingsUpdateResult.SCHEDULED && checkNow) {
-                    MonthlyReportReminderWorkScheduler.enqueueImmediate(
-                        context = applicationContext,
-                        generation = generation,
-                    )
+                    enqueueImmediateMonthlyReport(generation)
                 }
             } else {
-                MonthlyReportReminderWorkScheduler.cancel(applicationContext)
+                cancelScheduledMonthlyReport()
             }
         } else {
-            MonthlyReportReminderWorkScheduler.cancel(applicationContext)
+            cancelScheduledMonthlyReport()
         }
         return decision.result
     }
 
-    private fun bindCurrentParticipantSession(): Boolean {
-        if (requiresSecureRepair()) return false
-        val session = MobileApiProvider.get(applicationContext).currentSession() ?: return false
+    private fun bindCurrentParticipantSession(
+        credentialAccessState: BackgroundCredentialAccessState? = null,
+    ): Boolean {
+        if (requiresSecureRepair(credentialAccessState)) return false
+        val session = currentSessionProvider() ?: return false
         if (!ParticipantNotificationContract.canReceiveReminders(session)) return false
         return synchronized(ParticipantNotificationStateLock.monitor) {
             when (preferences.bindSession(session.deviceId)) {

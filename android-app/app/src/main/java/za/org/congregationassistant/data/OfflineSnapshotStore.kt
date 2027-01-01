@@ -5,13 +5,18 @@ import android.content.Context
 import android.os.Build
 import org.json.JSONObject
 import java.io.File
+import java.nio.ByteBuffer
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicLong
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Whether the saved-copy key can require an unlocked phone. Before Android 15
@@ -32,7 +37,7 @@ internal data class OfflineSnapshot(val raw: String, val savedAt: String)
  * weak or no connection. Each is the server's own answer, so it is read back
  * with the same checks as a fresh one. Beside them is the phone's participant
  * id from its last profile, so the saved schedule still marks the person's
- * own rows.
+ * own rows, and the files of the pinned notice.
  *
  * Like the saved maps they are encrypted with a non-exportable Keystore key
  * that works only while the phone is unlocked (see
@@ -58,7 +63,7 @@ internal class OfflineSnapshotStore(
         /** The participant id from /me, not a whole answer: whose rows the saved schedule marks. */
         PARTICIPANT("participant.bin"),
 
-        /** The notices that are showing, except those for the elders; their files stay online. */
+        /** The notices that are showing, except those for the elders. Of their files only the pinned one's are kept ([keepPinnedFile]). */
         MESSAGES("messages.bin"),
     }
 
@@ -139,20 +144,7 @@ internal class OfflineSnapshotStore(
                 decrypted.fill(0)
             }
         } catch (error: Exception) {
-            // A locked phone or a passing storage error leaves the copy for later.
-            if (error.isPermanentOfflineDamage()) {
-                if (
-                    error is android.security.keystore.KeyPermanentlyInvalidatedException ||
-                    error is java.security.UnrecoverableKeyException ||
-                    error is OfflineMapKeyMissingException
-                ) {
-                    // The key sealed every saved copy, so all of them go with it,
-                    // and the memory of what was saved, so the next answer is written.
-                    erase()
-                } else {
-                    remove(kind)
-                }
-            }
+            dropDamaged(error) { remove(kind) }
             return null
         }
         val raw = json.opt("raw") as? String
@@ -179,10 +171,99 @@ internal class OfflineSnapshotStore(
         )
     }
 
+    /** After a copy could not be read: a locked phone or a passing storage error leaves it for later. */
+    private fun dropDamaged(error: Exception, removeCopy: () -> Unit) {
+        if (!error.isPermanentOfflineDamage()) return
+        if (
+            error is android.security.keystore.KeyPermanentlyInvalidatedException ||
+            error is java.security.UnrecoverableKeyException ||
+            error is OfflineMapKeyMissingException
+        ) {
+            // The key sealed every saved copy, so all of them go with it,
+            // and the memory of what was saved, so the next answer is written.
+            erase()
+        } else {
+            removeCopy()
+        }
+    }
+
+    /** The files of the pinned notice go with the saved notices: without those nothing says whether it is still pinned. */
     fun remove(kind: Kind) = synchronized(lock) {
         stored.remove(kind)
+        if (kind == Kind.MESSAGES) keepOnlyPinnedFiles(emptySet())
         File(directory, kind.fileName).delete()
     }
+
+    /**
+     * Keeps a file of the pinned notice, so that it is there as soon as the app opens. WordPress never
+     * changes the content of a file, so its id says whether the kept one is still the right one. Each has
+     * a key of its own, sealed with the Keystore key that seals the saved copies: on many phones Keystore
+     * is slow with a whole picture. True when it was written; false when it was there, or when
+     * [ifEraseCount] is given and the store was erased since it was read.
+     */
+    fun keepPinnedFile(deviceId: String, fileId: String, bytes: ByteArray, ifEraseCount: Long? = null): Boolean = synchronized(lock) {
+        val target = pinnedPath(fileId)
+        if ((ifEraseCount != null && ifEraseCount != eraseCount.get()) || target.exists()) return false
+        val key = ByteArray(PINNED_KEY_BYTES).also(SecureRandom()::nextBytes)
+        try {
+            val sealedKey = cipher.encrypt(pinnedFileOwner(deviceId, fileId) + key)
+            val content = Cipher.getInstance(PINNED_TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES")) }
+            val sealed = content.doFinal(bytes)
+            if (ifEraseCount != null && ifEraseCount != eraseCount.get()) return false
+            directory.mkdirs()
+            writeOfflineFileAtomically(
+                target,
+                ByteBuffer.allocate(Int.SIZE_BYTES + sealedKey.size + PINNED_IV_BYTES + sealed.size)
+                    .putInt(sealedKey.size).put(sealedKey).put(content.iv).put(sealed).array(),
+            )
+            true
+        } finally {
+            key.fill(0)
+        }
+    }
+
+    /** A kept file of the pinned notice, or null when this connection has none. */
+    fun pinnedFile(deviceId: String, fileId: String): ByteArray? = synchronized(lock) {
+        val file = pinnedPath(fileId)
+        if (!file.exists()) return null
+        try {
+            val stored = ByteBuffer.wrap(file.readBytes())
+            require(stored.remaining() > Int.SIZE_BYTES) { "Truncated file" }
+            val keySize = stored.getInt()
+            require(keySize > 0 && stored.remaining() > keySize + PINNED_IV_BYTES) { "Truncated file" }
+            val opened = cipher.decrypt(ByteArray(keySize).also { stored.get(it) })
+            try {
+                val owner = pinnedFileOwner(deviceId, fileId)
+                require(opened.size == owner.size + PINNED_KEY_BYTES && opened.copyOf(owner.size).contentEquals(owner)) {
+                    "A file of another connection"
+                }
+                val iv = ByteArray(PINNED_IV_BYTES).also { stored.get(it) }
+                val content = Cipher.getInstance(PINNED_TRANSFORMATION)
+                content.init(
+                    Cipher.DECRYPT_MODE,
+                    SecretKeySpec(opened, owner.size, PINNED_KEY_BYTES, "AES"),
+                    GCMParameterSpec(PINNED_TAG_BITS, iv),
+                )
+                content.doFinal(stored.array(), stored.position(), stored.remaining())
+            } finally {
+                opened.fill(0)
+            }
+        } catch (error: Exception) {
+            dropDamaged(error) { file.delete() }
+            null
+        }
+    }
+
+    /** Deletes every kept file but these: the notice was unpinned, changed or taken down, or has ended. */
+    fun keepOnlyPinnedFiles(fileIds: Set<String>) = synchronized(lock) {
+        val kept = fileIds.map { pinnedPath(it).name }
+        directory.listFiles { file -> file.name.startsWith(PINNED_PREFIX) && file.name !in kept }?.forEach { it.delete() }
+    }
+
+    private fun pinnedPath(fileId: String) = File(directory, "$PINNED_PREFIX${sha256(fileId).toHex()}.bin")
+
+    /** Stands before the key of a kept file, so that it opens for its own connection and id only. */
+    private fun pinnedFileOwner(deviceId: String, fileId: String): ByteArray = sha256("pinned-file\u0000$deviceId\u0000$fileId")
 
     /** Bytes the saved copies take on this phone. */
     fun sizeBytes(): Long = synchronized(lock) {
@@ -218,19 +299,23 @@ internal class OfflineSnapshotStore(
         return schedule.toString()
     }
 
-    private fun deviceHash(deviceId: String): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest("offline-snapshot\u0000$deviceId".toByteArray())
-            .joinToString("") { "%02x".format(it) }
+    private fun deviceHash(deviceId: String): String = sha256("offline-snapshot\u0000$deviceId").toHex()
 
-    private fun digest(deviceId: String, raw: String): String =
-        MessageDigest.getInstance("SHA-256")
-            .digest("$deviceId\u0000$raw".toByteArray())
-            .joinToString("") { "%02x".format(it) }
+    private fun digest(deviceId: String, raw: String): String = sha256("$deviceId\u0000$raw").toHex()
+
+    private fun sha256(text: String): ByteArray = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
     internal companion object {
         const val DIRECTORY_NAME = "offline-snapshot"
         const val KEY_ALIAS = "offline-snapshot-v1"
+
+        private const val PINNED_PREFIX = "pinned-"
+        private const val PINNED_TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val PINNED_KEY_BYTES = 32
+        private const val PINNED_IV_BYTES = 12
+        private const val PINNED_TAG_BITS = 128
 
         /** A schedule older than this is more misleading than helpful. */
         val MAX_AGE: Duration = Duration.ofDays(30)

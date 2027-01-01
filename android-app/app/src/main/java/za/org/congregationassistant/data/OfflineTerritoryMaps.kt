@@ -173,7 +173,11 @@ internal fun writeOfflineFileAtomically(target: File, bytes: ByteArray) {
         temp.outputStream().use { out ->
             out.write(bytes)
             out.flush()
-            runCatching { out.fd.sync() }
+            try {
+                out.fd.sync()
+            } catch (_: Throwable) {
+                // Some filesystems do not support fsync on this descriptor.
+            }
         }
         if (!temp.renameTo(target)) {
             throw IOException("The offline copy could not be saved")
@@ -390,7 +394,11 @@ internal class OfflineTerritoryMapStore(
     private fun erase() {
         directory.listFiles()?.forEach { it.delete() }
         directory.delete()
-        runCatching { cipher.destroyKey() }
+        try {
+            cipher.destroyKey()
+        } catch (_: Throwable) {
+            // Best-effort key cleanup when erasing offline maps.
+        }
     }
 
     private data class Index(val deviceId: String, val cards: List<OfflineTerritoryCard>)

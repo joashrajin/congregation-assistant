@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import za.org.congregationassistant.ui.components.AppPullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,6 +39,7 @@ import za.org.congregationassistant.data.DirectoryEntry
 import za.org.congregationassistant.data.NewParticipantInput
 import za.org.congregationassistant.data.ParticipantInput
 import za.org.congregationassistant.data.TerritoryGroup
+import za.org.congregationassistant.ui.DirectoryDialog
 import za.org.congregationassistant.ui.components.InfoPanel
 import za.org.congregationassistant.ui.components.InfoPanelSeverity
 import za.org.congregationassistant.ui.components.LoadErrorPanel
@@ -50,6 +52,8 @@ import androidx.compose.ui.semantics.Role
 import za.org.congregationassistant.ui.theme.AppIcons
 
 internal const val DIRECTORY_PULL_TO_REFRESH_TAG = "directory-pull-to-refresh"
+internal const val PARTICIPANT_EDIT_DIALOG_TAG = "participant-edit-dialog"
+internal const val PARTICIPANT_DIALOG_ERROR_TAG = "participant-dialog-error"
 
 /**
  * Add a publisher ([entry] null), with whether they are a brother or a sister,
@@ -61,161 +65,171 @@ private fun ParticipantEditDialog(
     entry: DirectoryEntry?,
     groups: List<TerritoryGroup>,
     saving: Boolean,
+    dialogError: String?,
     onDismiss: () -> Unit,
     onSubmit: (ParticipantInput) -> Unit,
     onAdd: (NewParticipantInput) -> Unit,
 ) {
-    var firstName by remember(entry) { mutableStateOf(entry?.firstName.orEmpty()) }
-    var lastName by remember(entry) { mutableStateOf(entry?.lastName.orEmpty()) }
-    // A group this phone doesn't list stays as it is: saving a name fix never moves them.
-    var selectedGroupId by remember(entry, groups) { mutableStateOf(entry?.groupId ?: groups.firstOrNull()?.id) }
-    // Only when adding, with nothing chosen for them: "M" or "F".
-    var gender by remember(entry) { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    FormDialog(onDismissRequest = onDismiss) {
-        Surface(color = MaterialTheme.colorScheme.surface) {
-            LazyColumn(
-                modifier = Modifier.padding(Dimens.screenPadding),
-                verticalArrangement = Arrangement.spacedBy(Dimens.spaceMd),
+    // What is typed belongs to this person as the list had them: WordPress takes no version here, so
+    // kept text beside newer names or a newer group would undo somebody else's change without a word.
+    key(entry?.id ?: "new", entry?.firstName, entry?.lastName, entry?.groupId) {
+        var firstName by rememberSaveable(entry?.id) { mutableStateOf(entry?.firstName.orEmpty()) }
+        var lastName by rememberSaveable(entry?.id) { mutableStateOf(entry?.lastName.orEmpty()) }
+        // A group this phone doesn't list stays as it is: saving a name fix never moves them.
+        var selectedGroupId by rememberSaveable(entry?.id) { mutableStateOf(entry?.groupId ?: groups.firstOrNull()?.id) }
+        // Only when adding, with nothing chosen for them: "M" or "F".
+        var gender by rememberSaveable(entry?.id) { mutableStateOf<String?>(null) }
+        var validationError by rememberSaveable(entry?.id) { mutableStateOf<String?>(null) }
+        val displayedError = validationError ?: dialogError
+        FormDialog(onDismissRequest = { if (!saving) onDismiss() }) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.testTag(PARTICIPANT_EDIT_DIALOG_TAG),
             ) {
-                item {
-                    Text(
-                        if (entry == null) "Add publisher" else "Edit publisher",
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                }
-                item {
-                    Text(
-                        if (entry == null) {
-                            "Names, group, and whether this is a brother or a sister. Once added, brother or " +
-                                "sister is changed only in WordPress, like appointments and other details."
-                        } else {
-                            "Names and group only. Whether this is a brother or a sister, appointments and other " +
-                                "details are changed in WordPress."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                item {
-                    OutlinedTextField(
-                        value = firstName,
-                        onValueChange = { value -> firstName = value.take(100) },
-                        enabled = !saving,
-                        label = { Text("First name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                item {
-                    OutlinedTextField(
-                        value = lastName,
-                        onValueChange = { value -> lastName = value.take(100) },
-                        enabled = !saving,
-                        label = { Text("Last name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                item { SectionHeading("Group") }
-                items(groups, key = TerritoryGroup::id) { group ->
-                    SelectableChoiceRow(
-                        title = group.label,
-                        explanation = "Publisher group",
-                        selected = selectedGroupId == group.id,
-                        enabled = !saving,
-                        onSelect = { selectedGroupId = group.id },
-                    )
-                }
-                if (entry == null) {
-                    item { SectionHeading("Brother or sister") }
+                LazyColumn(
+                    modifier = Modifier.padding(Dimens.screenPadding),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spaceMd),
+                ) {
                     item {
-                        SelectableChoiceRow(
-                            title = "Brother",
-                            explanation = "Can be given every kind of part",
-                            selected = gender == "M",
+                        Text(
+                            if (entry == null) "Add publisher" else "Edit publisher",
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                    }
+                    item {
+                        Text(
+                            if (entry == null) {
+                                "Names, group, and whether this is a brother or a sister. Once added, brother or " +
+                                    "sister is changed only in WordPress, like appointments and other details."
+                            } else {
+                                "Names and group only. Whether this is a brother or a sister, appointments and other " +
+                                    "details are changed in WordPress."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    item {
+                        OutlinedTextField(
+                            value = firstName,
+                            onValueChange = { value -> firstName = value.take(100) },
                             enabled = !saving,
-                            onSelect = { gender = "M" },
+                            label = { Text("First name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     item {
-                        SelectableChoiceRow(
-                            title = "Sister",
-                            explanation = "Not given parts for brothers only",
-                            selected = gender == "F",
+                        OutlinedTextField(
+                            value = lastName,
+                            onValueChange = { value -> lastName = value.take(100) },
                             enabled = !saving,
-                            onSelect = { gender = "F" },
+                            label = { Text("Last name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                }
-                error?.let {
+                    item { SectionHeading("Group") }
+                    items(groups, key = TerritoryGroup::id) { group ->
+                        SelectableChoiceRow(
+                            title = group.label,
+                            explanation = "Publisher group",
+                            selected = selectedGroupId == group.id,
+                            enabled = !saving,
+                            onSelect = { selectedGroupId = group.id },
+                        )
+                    }
+                    if (entry == null) {
+                        item { SectionHeading("Brother or sister") }
+                        item {
+                            SelectableChoiceRow(
+                                title = "Brother",
+                                explanation = "Can be given every kind of part",
+                                selected = gender == "M",
+                                enabled = !saving,
+                                onSelect = { gender = "M" },
+                            )
+                        }
+                        item {
+                            SelectableChoiceRow(
+                                title = "Sister",
+                                explanation = "Not given parts for brothers only",
+                                selected = gender == "F",
+                                enabled = !saving,
+                                onSelect = { gender = "F" },
+                            )
+                        }
+                    }
+                    displayedError?.let {
+                        item {
+                            InfoPanel(
+                                title = "Check the record",
+                                message = it,
+                                severity = InfoPanelSeverity.Error,
+                                live = true,
+                                modifier = Modifier.testTag(PARTICIPANT_DIALOG_ERROR_TAG),
+                            )
+                        }
+                    }
                     item {
-                        InfoPanel(
-                            title = "Check the record",
-                            message = it,
-                            severity = InfoPanelSeverity.Error,
-                            live = true,
-                        )
+                        Button(
+                            onClick = {
+                                val groupId = selectedGroupId
+                                when {
+                                    firstName.trim().isEmpty() || firstName.trim().length > 100 -> {
+                                        validationError = "Enter a first name."
+                                        return@Button
+                                    }
+                                    lastName.trim().isEmpty() || lastName.trim().length > 100 -> {
+                                        validationError = "Enter a last name."
+                                        return@Button
+                                    }
+                                    groupId == null -> {
+                                        validationError = "Choose the publisher's group."
+                                        return@Button
+                                    }
+                                    entry == null && gender == null -> {
+                                        validationError = "Choose brother or sister."
+                                        return@Button
+                                    }
+                                    entry == null -> {
+                                        validationError = null
+                                        onAdd(
+                                            NewParticipantInput(
+                                                firstName = firstName.trim(),
+                                                lastName = lastName.trim(),
+                                                groupId = groupId,
+                                                gender = requireNotNull(gender),
+                                            ),
+                                        )
+                                    }
+                                    else -> {
+                                        validationError = null
+                                        onSubmit(
+                                            ParticipantInput(
+                                                firstName = firstName.trim(),
+                                                lastName = lastName.trim(),
+                                                groupId = groupId,
+                                            ),
+                                        )
+                                    }
+                                }
+                            },
+                            enabled = !saving,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.buttonHeight),
+                        ) {
+                            Text(if (saving) "Saving…" else if (entry == null) "Add publisher" else "Save changes")
+                        }
                     }
-                }
-                item {
-                    Button(
-                        onClick = {
-                            val groupId = selectedGroupId
-                            when {
-                                firstName.trim().isEmpty() || firstName.trim().length > 100 -> {
-                                    error = "Enter a first name."
-                                    return@Button
-                                }
-                                lastName.trim().isEmpty() || lastName.trim().length > 100 -> {
-                                    error = "Enter a last name."
-                                    return@Button
-                                }
-                                groupId == null -> {
-                                    error = "Choose the publisher's group."
-                                    return@Button
-                                }
-                                entry == null && gender == null -> {
-                                    error = "Choose brother or sister."
-                                    return@Button
-                                }
-                                entry == null -> {
-                                    error = null
-                                    onAdd(
-                                        NewParticipantInput(
-                                            firstName = firstName.trim(),
-                                            lastName = lastName.trim(),
-                                            groupId = groupId,
-                                            gender = requireNotNull(gender),
-                                        ),
-                                    )
-                                }
-                                else -> {
-                                    error = null
-                                    onSubmit(
-                                        ParticipantInput(
-                                            firstName = firstName.trim(),
-                                            lastName = lastName.trim(),
-                                            groupId = groupId,
-                                        ),
-                                    )
-                                }
-                            }
-                        },
-                        enabled = !saving,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.buttonHeight),
-                    ) {
-                        Text(if (saving) "Saving…" else if (entry == null) "Add publisher" else "Save changes")
-                    }
-                }
-                item {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        enabled = !saving,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.buttonHeight),
-                    ) {
-                        Text("Cancel")
+                    item {
+                        OutlinedButton(
+                            onClick = onDismiss,
+                            enabled = !saving,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.buttonHeight),
+                        ) {
+                            Text("Cancel")
+                        }
                     }
                 }
             }
@@ -237,14 +251,17 @@ fun DirectoryScreen(
     onRefresh: () -> Unit,
     canWrite: Boolean = false,
     saving: Boolean = false,
+    dialog: DirectoryDialog? = null,
+    dialogError: String? = null,
+    onOpenEdit: (entryId: String) -> Unit = {},
+    onOpenCreate: () -> Unit = {},
+    onDismissDialog: () -> Unit = {},
     onSave: (entryId: String, input: ParticipantInput) -> Unit = { _, _ -> },
     /** Adds a publisher, with brother or sister chosen; WordPress changes that afterwards. */
     onAdd: (NewParticipantInput) -> Unit = {},
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var openGroups by rememberSaveable { mutableStateOf(emptyList<Int>()) }
-    var editingEntry by remember { mutableStateOf<DirectoryEntry?>(null) }
-    var showCreateDialog by remember { mutableStateOf(false) }
     val groups = directory?.groups.orEmpty()
     val searching = query.isNotBlank()
     val sections = remember(directory, query) {
@@ -362,7 +379,7 @@ fun DirectoryScreen(
                             entry = entry,
                             canWrite = canWrite,
                             enabled = canWrite && !saving && !loading,
-                            onEdit = { editingEntry = entry },
+                            onEdit = { onOpenEdit(entry.id) },
                         )
                     }
                 }
@@ -370,7 +387,7 @@ fun DirectoryScreen(
             if (canWrite) {
                 item(key = "add") {
                     Button(
-                        onClick = { showCreateDialog = true },
+                        onClick = onOpenCreate,
                         enabled = !saving && !loading && groups.isNotEmpty(),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -383,31 +400,33 @@ fun DirectoryScreen(
             }
         }
     }
-    editingEntry?.let { entry ->
-        ParticipantEditDialog(
-            entry = entry,
-            groups = groups,
-            saving = saving,
-            onDismiss = { editingEntry = null },
-            onSubmit = { input ->
-                editingEntry = null
-                onSave(entry.id, input)
-            },
-            onAdd = {},
-        )
-    }
-    if (showCreateDialog) {
-        ParticipantEditDialog(
-            entry = null,
-            groups = groups,
-            saving = saving,
-            onDismiss = { showCreateDialog = false },
-            onSubmit = {},
-            onAdd = { input ->
-                showCreateDialog = false
-                onAdd(input)
-            },
-        )
+    when (dialog) {
+        is DirectoryDialog.Edit -> {
+            val entry = directory?.entries?.firstOrNull { it.id == dialog.entryId }
+            if (entry != null) {
+                ParticipantEditDialog(
+                    entry = entry,
+                    groups = groups,
+                    saving = saving,
+                    dialogError = dialogError,
+                    onDismiss = onDismissDialog,
+                    onSubmit = { input -> onSave(entry.id, input) },
+                    onAdd = {},
+                )
+            }
+        }
+        DirectoryDialog.Create -> {
+            ParticipantEditDialog(
+                entry = null,
+                groups = groups,
+                saving = saving,
+                dialogError = dialogError,
+                onDismiss = onDismissDialog,
+                onSubmit = {},
+                onAdd = onAdd,
+            )
+        }
+        null -> Unit
     }
 }
 

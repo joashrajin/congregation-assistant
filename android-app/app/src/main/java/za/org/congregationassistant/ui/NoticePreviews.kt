@@ -11,7 +11,9 @@ import androidx.core.graphics.createBitmap
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
+import za.org.congregationassistant.data.CongregationMessages
 import za.org.congregationassistant.data.NoticeAttachment
+import za.org.congregationassistant.ui.screens.standsOpen
 
 /** The largest file that is read only to show it, and how many of those are kept. The web app has the same limits. */
 internal const val MAX_NOTICE_PREVIEW_BYTES = 2L * 1024 * 1024
@@ -20,10 +22,23 @@ private const val NOTICE_PREVIEWS_KEPT = 6
 /** The longest side of a preview, in pixels: sharp over the width of a phone, and small enough to keep a few. */
 private const val PREVIEW_SIDE = 1_600
 
-/** A notice's file as it was read to show it, kept in memory only. [image] is null when this phone can't draw it. */
+/** A notice's file as it was read to show it, kept in memory ([pinnedFiles] also on the phone). [image] is null when this phone can't draw it. */
 class NoticePreview(val image: ImageBitmap?, val bytes: ByteArray) {
     override fun toString(): String = "NoticePreview(bytes=<${bytes.size} bytes>)"
 }
+
+/**
+ * The files that the Overview shows as soon as the app opens, each with its notice's id: those of the pinned
+ * notice that stands open there. They are read before everything else that still waits, and kept on the phone
+ * while the notice is pinned (OfflineSnapshotStore.keepPinnedFile). Never one for the elders alone.
+ */
+internal fun CongregationMessages.pinnedFiles(): List<Pair<String, NoticeAttachment>> {
+    val pinned = messages.firstOrNull { it.standsOpen } ?: return emptyList()
+    return pinned.attachments.filter { it.byteSize <= MAX_NOTICE_PREVIEW_BYTES }.map { pinned.id to it }
+}
+
+/** How long the saved copy waits for them when the app opens; most take a tenth of it. */
+internal const val PINNED_FILES_WAIT_MILLIS = 1_000L
 
 /** With this one, and without the oldest when there are too many. */
 internal fun Map<String, NoticePreview>.keeping(fileId: String, preview: NoticePreview): Map<String, NoticePreview> =

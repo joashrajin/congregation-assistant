@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -323,7 +322,11 @@ internal fun SendMessageScreen(
                         showingNowFocused = true
                         // The heading can take the focus once it has been drawn so.
                         withFrameNanos { }
-                        runCatching { showingNowFocus.requestFocus() }
+                        try {
+                            showingNowFocus.requestFocus()
+                        } catch (_: Throwable) {
+                            // Focus target may no longer be attached if the screen moved away.
+                        }
                     } catch (scrolled: CancellationException) {
                         // The person's own scrolling wins; the screen going is another matter.
                         currentCoroutineContext().ensureActive()
@@ -735,33 +738,39 @@ internal fun NoticeFiles(
     files.forEachIndexed { index, (name, size) ->
         val fileId = fileIds.getOrNull(index)
         val isOpening = fileId != null && openingFile == fileId
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(Dimens.spaceSm),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
         ) {
             Text(
                 "$name (${formatAttachmentSize(size)})",
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             )
-            if (onOpen != null) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.spaceSm),
+                verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
+            ) {
+                if (onOpen != null) {
+                    TextButton(
+                        onClick = { onOpen(index) },
+                        enabled = enabled && fileId != null && openingFile == null,
+                        modifier = Modifier
+                            .heightIn(min = Dimens.minTouchTarget)
+                            .semantics {
+                                contentDescription = if (isOpening) "Opening $name" else "Open $name"
+                            },
+                    ) { Text(if (isOpening) "Opening…" else "Open") }
+                }
                 TextButton(
-                    onClick = { onOpen(index) },
-                    enabled = enabled && fileId != null && openingFile == null,
+                    onClick = { onRemove(index) },
+                    enabled = enabled,
                     modifier = Modifier
                         .heightIn(min = Dimens.minTouchTarget)
-                        .semantics {
-                            contentDescription = if (isOpening) "Opening $name" else "Open $name"
-                        },
-                ) { Text(if (isOpening) "Opening…" else "Open") }
+                        .semantics { contentDescription = "Remove $name" },
+                ) { Text("Remove") }
             }
-            TextButton(
-                onClick = { onRemove(index) },
-                enabled = enabled,
-                modifier = Modifier
-                    .heightIn(min = Dimens.minTouchTarget)
-                    .semantics { contentDescription = "Remove $name" },
-            ) { Text("Remove") }
         }
     }
     if (!rules.attachmentsEnabled) {

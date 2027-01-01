@@ -85,7 +85,7 @@ class ConnectWebCodePolicyTest {
         assertFalse(refused.connectLinks!!.webCodes)
         assertFalse(refused.canCreateWebCodes())
         // The people and links stay.
-        assertEquals(people, refused.connectLinks!!.people)
+        assertEquals(people, refused.connectLinks.people)
 
         // Any other failure leaves codes offered.
         for (failure in listOf(IOException("offline"), ApiException(429, "rate_limited", "Wait."), ApiException(409, "clm_version_conflict", "x"))) {

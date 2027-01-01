@@ -60,6 +60,8 @@ class AdminLockBlockStateTest {
         "messageNotifications",
         "notificationAccess",
         "textScale",
+        // No data: a save on its way still goes on, and its answer clears it.
+        "directorySaving",
     )
 
     private val loaded = AppUiState(

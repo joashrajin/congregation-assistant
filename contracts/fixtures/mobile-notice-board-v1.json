@@ -160,6 +160,10 @@
       "code": "clm_file_required"
     }
   },
+  "picture": {
+    "_comment": "A picture also says how wide and high it is when it is drawn, the right way up, so that the apps can set the room for it aside while it loads. One that was added before WordPress kept this says nothing, and neither does a PDF.",
+    "attachment": { "id": "file-4", "fileName": "Plan.png", "mimeType": "image/png", "byteSize": 379812, "width": 1240, "height": 1560 }
+  },
   "staleChange": {
     "_comment": "The answer to a change, or a file, for a notice that was changed after its revision was read.",
     "status": 409,

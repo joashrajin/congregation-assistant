@@ -3,7 +3,7 @@ package za.org.congregationassistant.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -420,7 +420,11 @@ internal fun HallFillDialog(
                 )
                 SectionHeading("First week")
                 Text(start?.let(::hallWeekRange) ?: "No weeks to fill", style = MaterialTheme.typography.bodyLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spaceXs)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
+                ) {
                     TextButton(
                         onClick = { startIndex -= 1 },
                         enabled = !saving && startIndex > 0,
@@ -474,7 +478,11 @@ internal fun HallFillDialog(
                             .heightIn(min = Dimens.minTouchTarget),
                     ) { Text("Add ${option.title}") }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.spaceXs)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
+                ) {
                     TextButton(
                         onClick = { pattern = pattern.dropLast(1) },
                         enabled = !saving && pattern.isNotEmpty(),

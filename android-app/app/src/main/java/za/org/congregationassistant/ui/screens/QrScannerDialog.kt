@@ -168,7 +168,13 @@ private fun CameraPreview(
         )
         onDispose {
             disposed.set(true)
-            if (providerFuture.isDone) runCatching { providerFuture.get().unbindAll() }
+            if (providerFuture.isDone) {
+                try {
+                    providerFuture.get().unbindAll()
+                } catch (_: Throwable) {
+                    // Best-effort camera teardown on dispose.
+                }
+            }
             analysisExecutor.shutdownNow()
         }
     }

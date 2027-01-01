@@ -108,7 +108,7 @@ internal fun ShepherdingScreen(
     val loading = when {
         screenLockOnly -> false
         activeSection == ShepherdingSection.CALLS -> callsLoading
-        activeSection == ShepherdingSection.LAST_VISITS -> callsLoading || state?.lastVisitsLoading == true
+        activeSection == ShepherdingSection.LAST_VISITS -> callsLoading || state.lastVisitsLoading
         else -> groupVisitsLoading
     }
     var filter by rememberSaveable { mutableStateOf(ShepherdingFilter.UPCOMING) }

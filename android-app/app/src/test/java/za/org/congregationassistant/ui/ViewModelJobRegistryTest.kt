@@ -10,8 +10,8 @@ import org.junit.Test
 
 class ViewModelJobRegistryTest {
     @Test
-    fun `registry enum covers all sixteen cancellable slots and excludes only admin refresh from admin lock`() {
-        assertEquals(16, ViewModelJobSlot.entries.size)
+    fun `registry enum covers all seventeen cancellable slots and excludes only admin refresh from admin lock`() {
+        assertEquals(17, ViewModelJobSlot.entries.size)
         val excludedFromAdminLock = ViewModelJobSlot.entries.filterNot { it.cancelOnAdminLock }
         assertEquals(listOf(ViewModelJobSlot.ADMIN_CREDENTIAL_ACCESS_REFRESH), excludedFromAdminLock)
     }

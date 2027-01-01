@@ -78,7 +78,22 @@ final class PictureMetadataTest extends TestCase {
 			$holed = substr_replace( $picture, "\xFF\xFF\xFF\xFF", $length, 4 );
 			self::assertSame( $length, strlen( Picture_Metadata::blank( $mime, $cut ) ) );
 			self::assertSame( strlen( $holed ), strlen( Picture_Metadata::blank( $mime, $holed ) ) );
+			Picture_Metadata::shown_size( $mime, $cut );
+			Picture_Metadata::shown_size( $mime, $holed );
 		}
+	}
+
+	/** The apps set the room for it aside, so a photo that lies on its side has to count as upright. */
+	public function test_its_size_is_that_of_the_picture_the_right_way_up(): void {
+		$jpeg = (string) base64_decode( self::JPEG, true );
+		$turn = static fn ( int $side ): array => Picture_Metadata::shown_size( 'image/jpeg', Picture_Metadata::blank( 'image/jpeg', "\xFF\xD8" . self::part( 0xE1, self::exif( $side, 'II' ) ) . substr( $jpeg, 2 ) ) );
+		$wide = array( 'width' => 16, 'height' => 8 );
+		$high = array( 'width' => 8, 'height' => 16 );
+		self::assertSame( array( $wide, $wide, $wide, $high, $high, $high ), array_map( $turn, array( 1, 2, 3, 5, 6, 8 ) ) );
+		self::assertSame( $wide, Picture_Metadata::shown_size( 'image/jpeg', $jpeg ) );
+		self::assertSame( array( 'width' => 4, 'height' => 2 ), Picture_Metadata::shown_size( 'image/png', (string) base64_decode( self::PNG, true ) ) );
+		self::assertSame( array( 'width' => 4, 'height' => 2 ), Picture_Metadata::shown_size( 'image/webp', (string) base64_decode( self::WEBP, true ) ) );
+		self::assertSame( array(), Picture_Metadata::shown_size( 'application/pdf', '%PDF-1.7' ) );
 	}
 
 	/** A part of a JPEG. */
