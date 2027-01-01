@@ -156,6 +156,11 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h /
 
+      # Compile before the emulator starts, so that Gradle does not take the
+      # processor and memory the emulator needs; the tests then only install and run.
+      - name: Build app and instrumentation APKs
+        run: ./gradlew --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest
+
       - name: Run accessibility tests on Android 12
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
@@ -215,6 +220,11 @@ jobs:
             | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+
+      # Compile before the emulator starts, so that Gradle does not take the
+      # processor and memory the emulator needs; the tests then only install and run.
+      - name: Build app and instrumentation APKs
+        run: ./gradlew --no-daemon --stacktrace assembleDebug assembleDebugAndroidTest
 
       - name: Exercise every credential-boundary test on Android 15
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
