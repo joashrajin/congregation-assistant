@@ -96,6 +96,46 @@ final class PluginTest extends TestCase {
 		self::assertStringContainsString("fail 'the archive inspector accepted an archive without changelog.txt.'", $build);
 	}
 
+	public function test_build_zip_runs_release_gate_by_default_and_supports_skip_release_gate_flag(): void {
+		$root = dirname(__DIR__);
+		$buildPath = $root . '/bin/build-zip.sh';
+		$build = (string) file_get_contents($buildPath);
+
+		self::assertStringContainsString('skip_release_gate=0', $build);
+		self::assertStringContainsString('--skip-release-gate)', $build);
+		self::assertStringContainsString('Usage: build-zip.sh [--wporg] [--skip-release-gate]', $build);
+		self::assertStringContainsString("if [[ \"\$skip_release_gate\" -eq 0 ]]; then\n  bash \"\$plugin_dir/bin/release-gate.sh\"\nfi", $build);
+
+		$invalidArgSets = array(
+			array('--unknown'),
+			array('--wporg', '--wporg'),
+			array('--skip-release-gate', '--skip-release-gate'),
+			array('--wporg', '--skip-release-gate', '--extra'),
+		);
+
+		foreach ($invalidArgSets as $args) {
+			$descriptors = array(
+				1 => array('pipe', 'w'),
+				2 => array('pipe', 'w'),
+			);
+			$process = proc_open(array_merge(array('bash', $buildPath), $args), $descriptors, $pipes);
+			self::assertIsResource($process);
+			$stdout = stream_get_contents($pipes[1]);
+			$stderr = stream_get_contents($pipes[2]);
+			fclose($pipes[1]);
+			fclose($pipes[2]);
+			$exitCode = proc_close($process);
+
+			self::assertSame(2, $exitCode, 'Expected exit code 2 for args: ' . implode(' ', $args));
+			self::assertSame('', $stdout, 'Expected empty stdout for args: ' . implode(' ', $args));
+			self::assertSame(
+				"Usage: build-zip.sh [--wporg] [--skip-release-gate]\n",
+				$stderr,
+				'Expected usage message on stderr for args: ' . implode(' ', $args)
+			);
+		}
+	}
+
 	public function test_entrypoint_exposes_current_brand_and_preserves_compatibility_version_constant(): void {
 		$entrypoint = dirname(__DIR__) . '/clm-overseer-suite.php';
 		$source = file_get_contents($entrypoint);

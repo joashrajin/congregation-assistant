@@ -7,19 +7,34 @@ dist_dir="$project_dir/dist"
 # The default build is the ZIP installed by hand on the live and demo sites.
 # `--wporg` builds the WordPress.org submission instead: the same files, but
 # without the Update URI header, which WordPress.org does not allow.
-build_target='site'
-case "${1:-}" in
-  '') ;;
-  --wporg) build_target='wporg' ;;
-  *)
-    printf 'Usage: build-zip.sh [--wporg]\n' >&2
-    exit 2
-    ;;
-esac
-if [[ $# -gt 1 ]]; then
-  printf 'Usage: build-zip.sh [--wporg]\n' >&2
+usage() {
+  printf 'Usage: build-zip.sh [--wporg] [--skip-release-gate]\n' >&2
   exit 2
-fi
+}
+
+build_target='site'
+skip_release_gate=0
+wporg_seen=0
+for arg in "$@"; do
+  case "$arg" in
+    --wporg)
+      if [[ "$wporg_seen" -ne 0 ]]; then
+        usage
+      fi
+      wporg_seen=1
+      build_target='wporg'
+      ;;
+    --skip-release-gate)
+      if [[ "$skip_release_gate" -ne 0 ]]; then
+        usage
+      fi
+      skip_release_gate=1
+      ;;
+    *)
+      usage
+      ;;
+  esac
+done
 inspect_flags=()
 other_inspect_flags=(--wporg)
 zip_path="$dist_dir/clm-overseer-suite.zip"
@@ -52,7 +67,9 @@ if find "$plugin_dir" -type l -print -quit | grep -q .; then
   fail 'the plugin source tree contains a symlink.'
 fi
 
-bash "$plugin_dir/bin/release-gate.sh"
+if [[ "$skip_release_gate" -eq 0 ]]; then
+  bash "$plugin_dir/bin/release-gate.sh"
+fi
 
 mkdir -p "$dist_dir"
 rm -f "$zip_path"
