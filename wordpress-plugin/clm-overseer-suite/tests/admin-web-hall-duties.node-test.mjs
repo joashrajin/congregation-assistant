@@ -387,3 +387,44 @@ test('hall fill dialog preserves multi-turn pattern and Add a turn boundary disa
 	await waitFor(() => shell.dialog() === null, 'dialog closed after fill retry succeeds');
 	await waitFor(() => shell.messages.includes(`Filled ${fixture.fill.filled} duties. Weeks already planned kept their choice.`), 'filled confirmation');
 });
+
+test('a refused or unanswered hall change says why in the dialog with the focus, is sent once, and its button has the focus after it is saved', async (t) => {
+	const refusals = [
+		() => json({ code: 'clm_conflict', message: 'The plan was changed.' }, 409),
+		() => json({ code: 'clm_validation', message: 'That group is not active.' }, 422),
+		() => { throw new TypeError('Failed to fetch'); },
+	];
+	const shell = await mountShell(t, {
+		answer: async (route, { method }) => {
+			if (route === 'hall-duties' && method === 'PUT' && refusals.length > 0) return refusals.shift()();
+			return hallAnswer()(route, { method });
+		},
+	});
+	const doc = shell.panel.ownerDocument;
+	shell.openTab('More');
+	shell.content.querySelector('[data-clm-more-target="hall"]').click();
+	await waitFor(() => shell.content.textContent.includes('Fill weeks with a pattern'), 'the hall plan');
+	const opener = shell.button([...shell.content.querySelectorAll('article')].at(-1), 'Change this week');
+	opener.focus();
+	opener.click();
+	const dialog = shell.dialog();
+	dialog.querySelector('select').value = '2';
+	const alert = dialog.querySelector('[role="alert"]');
+	for (const [index, reason] of ['The plan was changed.', 'That group is not active.', 'could not reach WordPress'].entries()) {
+		const save = shell.button(dialog, 'Save this week');
+		save.focus();
+		save.click();
+		save.click();
+		await waitFor(() => alert.textContent.includes(reason) && !save.disabled, reason);
+		assert.equal(shell.calls.writes.length, index + 1, 'a second press sends nothing');
+		assert.equal(shell.dialog(), dialog);
+		assert.equal(doc.activeElement, alert);
+		assert.equal(dialog.querySelector('select').value, '2');
+	}
+	shell.button(dialog, 'Save this week').click();
+	await waitFor(() => shell.messages.includes('Hall cleaning saved.'), 'the confirmation');
+	assert.equal(shell.dialog(), null);
+	assert.equal(opener.isConnected, false, 'the plan was drawn again');
+	assert.equal(doc.activeElement, shell.button([...shell.content.querySelectorAll('article')].at(-1), 'Change this week'));
+	assert.ok([...shell.panel.querySelectorAll('button')].every((button) => !button.disabled), 'no button stays off');
+});

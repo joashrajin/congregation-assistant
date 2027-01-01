@@ -987,3 +987,56 @@ test('territory approve dialog keeps inputs on failure, shows 409 conflict inlin
 	await waitFor(() => shell.dialog() === null, 'dialog closed after approve success');
 	await waitFor(() => shell.messages.includes('Request approved.'), 'approve confirmation');
 });
+
+test('a request for a group WordPress refuses keeps its note, and the focus goes back to the button drawn again', async (t) => {
+	const refusals = [
+		json({ code: 'clm_group_scope_required', message: 'This group is outside the authorized scope.' }, 403),
+		json({ code: 'clm_version_conflict', message: 'Already changed.' }, 409),
+	];
+	const shell = await mountShell(t, {
+		servant: fixture.notServant,
+		scopes: GROUP_OVERSEER_SCOPES,
+		wpRole: 'clm_group_overseer',
+		answer: (route, { method }) => {
+			if (route === 'territory-cards') return json({ ...fixture.servant.portfolio, accessMode: 'allocated' });
+			if (route === 'territory-requests' && method === 'POST') return refusals.shift() ?? json({ id: 'req-new', status: 'open' }, 201);
+			if (route === 'territory-requests') return json({ groups: [{ id: 1, label: 'Group 1' }, { id: 2, label: 'Group 2' }], requests: [] });
+			return null;
+		},
+	});
+	const doc = shell.panel.ownerDocument;
+	await waitFor(() => shell.content.textContent.includes('Allocated territory cards'), 'the card list');
+	const ask = () => shell.button(shell.content, 'Request a territory card');
+	const open = () => {
+		ask().focus();
+		ask().click();
+		return shell.dialog();
+	};
+	const send = (dialog) => {
+		shell.button(dialog, 'Send request').focus();
+		shell.button(dialog, 'Send request').click();
+	};
+	const dialog = open();
+	const first = ask();
+	const alert = dialog.querySelector('[role="alert"]');
+	dialog.querySelector('textarea').value = 'For Saturday.';
+	send(dialog);
+	await waitFor(() => alert.textContent === 'This group is outside the authorized scope.', 'the refusal in the dialog');
+	assert.equal(shell.dialog(), dialog);
+	assert.equal(doc.activeElement, alert);
+	assert.equal(dialog.querySelector('textarea').value, 'For Saturday.');
+
+	// Changed meanwhile: the list is drawn again under the dialog, with another button.
+	send(dialog);
+	await waitFor(() => alert.textContent.includes('Close this to see the latest list.') && !shell.button(dialog, 'Close').disabled, 'the conflict');
+	assert.equal(first.isConnected, false);
+	shell.button(dialog, 'Close').click();
+	assert.equal(doc.activeElement, ask());
+
+	const second = ask();
+	send(open());
+	await waitFor(() => shell.messages.includes('Territory request sent.'), 'the confirmation');
+	assert.equal(shell.dialog(), null);
+	assert.equal(second.isConnected, false);
+	assert.equal(doc.activeElement, ask());
+});

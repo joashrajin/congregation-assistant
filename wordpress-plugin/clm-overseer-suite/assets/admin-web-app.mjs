@@ -3623,7 +3623,7 @@ export async function mountAdminShell(handover) {
 				}
 				syncDialogOpen();
 				if (finish) finish();
-				if (closed?.restoreFocus) returnFocusAfterDialog();
+				if (closed?.restoreFocus) returnFocusAfterDialog(overlay.clmReturnFocus);
 			},
 		});
 		return overlay;
@@ -3859,6 +3859,8 @@ export async function mountAdminShell(handover) {
 	}
 
 	let busyFocusedButton = null;
+	// A field of the open dialog that had the focus: a browser takes it off one that is disabled.
+	let busyFocusedField = null;
 
 	function setLocalBusy(busy) {
 		state.localBusy = Boolean(busy);
@@ -3874,6 +3876,7 @@ export async function mountAdminShell(handover) {
 			) {
 				busyFocusedButton = active;
 			}
+			if (active?.matches?.("input, select, textarea") && !active.disabled && state.dialog?.contains?.(active)) busyFocusedField = active;
 		}
 		for (const button of panel.querySelectorAll("button")) {
 			// The "Turn on notifications" card keeps its own buttons: a section that
@@ -3909,6 +3912,12 @@ export async function mountAdminShell(handover) {
 					button.disabled = false;
 				}
 			}
+		}
+		if (!busy && busyFocusedField) {
+			const field = busyFocusedField;
+			busyFocusedField = null;
+			const active = document.activeElement;
+			if ((!active || active === document.body) && !field.disabled && state.dialog?.contains?.(field)) adminFocusElement(field);
 		}
 		if (!busy && busyFocusedButton) {
 			const target = busyFocusedButton;
@@ -8667,15 +8676,38 @@ export async function mountAdminShell(handover) {
 		}
 	}
 
-	/** A dialog closed over an Overview or a More that was drawn again under it: the button it came from is a new one. */
-	function returnFocusAfterDialog() {
+	/**
+	 * A dialog closed over an Overview or a More that was drawn again under it: the button it came
+	 * from is a new one. [elsewhere] finds it in another section (see focusDrawnAgain).
+	 */
+	function returnFocusAfterDialog(elsewhere = null) {
 		const active = document.activeElement;
 		if ((active && active !== document.body && active.isConnected) || state.dialog) return;
-		if (state.moreOpen && !state.inboxOpen) {
+		if (typeof elsewhere === "function") elsewhere();
+		else if (state.moreOpen && !state.inboxOpen) {
 			if (state.moreTarget) focusMoreRow(state.moreTarget);
 		} else if (state.overviewControl && sectionShown("overview") && !ownSectionCovers()) {
 			focusOverviewControl(state.overviewControl);
 		}
+	}
+
+	/**
+	 * A change drew the section again, with the button its dialog was opened from: the new one
+	 * (the button whose dataset has [control] as [key]) takes the focus, or the page's title when it
+	 * is not there any more. Not from somebody who went on meanwhile.
+	 */
+	function focusDrawnAgain(tabId, key, control) {
+		if (!sectionShown(tabId) || state.dialog) return;
+		const active = document.activeElement;
+		if (active && active !== document.body && active !== document.documentElement) return;
+		const button = [...content.querySelectorAll("button")]
+			.find((other) => other.dataset[key] === control && !other.disabled && !other.closest("[hidden]"));
+		if (!button) {
+			adminFocusSectionHeading(titleHeading);
+			return;
+		}
+		adminFocusElement(button);
+		button.scrollIntoView?.({ block: "center" });
 	}
 
 	/** What the Overview and More are drawn from, in the order it is read (see loadOverviewNumbers). */
@@ -9645,6 +9677,9 @@ export async function mountAdminShell(handover) {
 		const servantWrite = SERVANT_WRITE_PATH.test(String(path || "").replace(/^\/+/, ""));
 		// Which card requests wait is not known after this until Territory is read again.
 		const changesCardRequests = servantMode() && String(path || "").includes("requests");
+		// Territory is drawn again after this: the card's button in the list, or the one that asks for a card.
+		const territoryControl = state.detailTerritoryId ? `card-${state.detailTerritoryId}` : path === "territory-requests" ? "request" : null;
+		const focusTerritory = () => focusDrawnAgain("territory", "clmTerritoryControl", territoryControl);
 		setLocalBusy(true);
 		try {
 			const result = await client.request(method, path, { body: build() }).finally(() => {
@@ -9677,6 +9712,7 @@ export async function mountAdminShell(handover) {
 				rereadOwnWeek().then(() => redrawOverview()).catch(() => {});
 			} else if (state.activeTab === "territory") {
 				await renderTerritoryTab();
+				focusTerritory();
 			} else if (state.activeTab === "ops:talk-details") {
 				readAgainAfterChange("schedule");
 				if (activeOpsReload?.tabId === "ops:talk-details" && typeof activeOpsReload.reload === "function") {
@@ -9703,8 +9739,7 @@ export async function mountAdminShell(handover) {
 				closeDialog();
 				await endServantMode();
 			} else if (serverErrorCode(error) === "group_scope_required") {
-				// A group outside this device's own; not a change of role.
-				closeDialog();
+				// A group outside this device's own; not a change of role. Another can be chosen in the dialog.
 				message(error instanceof Error && error.message ? error.message : "This device cannot ask for a card for that group.", "error", true);
 			} else if (isScopeError(error)) {
 				closeDialog();
@@ -9727,6 +9762,7 @@ export async function mountAdminShell(handover) {
 						refreshed = true;
 					} else if (state.activeTab === "territory") {
 						const shown = state.portfolio;
+						if (dialog instanceof HTMLElement) dialog.clmReturnFocus = focusTerritory;
 						await renderTerritoryTab();
 						// Offline, Territory keeps what it had; only a newly loaded list counts.
 						refreshed = state.portfolio !== null && state.portfolio !== shown && !state.territoryFromCache;
@@ -12650,6 +12686,7 @@ export async function mountAdminShell(handover) {
 		if (hasScope("territories:request") && state.requestGroups.length > 0) {
 			const requestButton = element("button", "", "Request a territory card");
 			requestButton.type = "button";
+			requestButton.dataset.clmTerritoryControl = "request";
 			requestButton.addEventListener("click", openTerritoryRequestDialog);
 			content.append(requestButton);
 		}
@@ -14400,6 +14437,7 @@ export async function mountAdminShell(handover) {
 				const tools = element("div", "clm-hall-rota-share");
 				const fill = element("button", "", "Fill weeks with a pattern");
 				fill.type = "button";
+				fill.dataset.clmHallControl = "fill";
 				fill.addEventListener("click", () => openHallFillDialog());
 				const share = element("button", "", hallRotaShare.buttonLabel());
 				share.type = "button";
@@ -14423,6 +14461,7 @@ export async function mountAdminShell(handover) {
 					change.type = "button";
 					// Starts with the visible words; the week tells the buttons apart for VoiceOver.
 					change.setAttribute("aria-label", `Change this week, week of ${friendlyDate(week.weekStart)}`);
+					change.dataset.clmHallControl = week.weekStart;
 					change.addEventListener("click", () => openHallWeekDialog(week));
 					article.append(change);
 				}
@@ -14439,7 +14478,8 @@ export async function mountAdminShell(handover) {
 		}
 	}
 
-	async function saveHallChange(method, route, body, success) {
+	/** Sends a change from the open dialog, which stays as it is when it is refused. [control]: the button it was opened from. */
+	async function saveHallChange(method, route, body, success, control) {
 		const dialog = state.dialog;
 		setLocalBusy(true);
 		try {
@@ -14449,6 +14489,7 @@ export async function mountAdminShell(handover) {
 			});
 			closeIfStillOpen(dialog);
 			await renderHallTab();
+			focusDrawnAgain("hall", "clmHallControl", control);
 			message(success(answer), "success");
 		} catch (error) {
 			if (isScopeError(error)) {
@@ -14498,7 +14539,7 @@ export async function mountAdminShell(handover) {
 					message("Choose a group or congregation from the list.", "error", true);
 					return;
 				}
-				saveHallChange("PUT", "hall-duties", body, () => "Hall cleaning saved.").catch(() => {});
+				saveHallChange("PUT", "hall-duties", body, () => "Hall cleaning saved.", week.weekStart).catch(() => {});
 			});
 			overlay.append(save);
 		});
@@ -14554,7 +14595,7 @@ export async function mountAdminShell(handover) {
 					return filled === 0
 						? "Nothing was filled: those weeks were already planned."
 						: `Filled ${filled === 1 ? "1 duty" : `${filled} duties`}. Weeks already planned kept their choice.`;
-				}).catch(() => {});
+				}, "fill").catch(() => {});
 			});
 			overlay.append(addTurn, fill);
 		});
