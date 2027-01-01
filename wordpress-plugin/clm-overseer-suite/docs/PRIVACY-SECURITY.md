@@ -324,7 +324,7 @@ therefore still reveal meaningful information. The principal categories are:
 | Public talks | speaker identity/contact/congregation, coordinator/media notes, confirmations, private media bytes and metadata | date, number, title, linked local speaker, weekend chairman and Watchtower reader participant links, the two brothers who pray at a livestream from the branch office (since plugin 0.1.337), the regular Watchtower conductor since which day and another one for a single week (`wp_clm_watchtower_conductors`, since plugin 0.1.325), song, hospitality/media flags, workflow status and reminder timestamps |
 | Emergency | response payload, family notes and deletion-request text | family name/label, group, member relationships, record source, public-form consent/version timestamps, record/invite/request status and token HMACs |
 | Territories | geometry, highlighted roads, notes, exception reason, rendered JPEG map-card snapshot, and map-card editor metadata | number, locality, type, group, status, exception flag, assignment holder/history and service year, map-card byte dimensions, creator/updater IDs, and capture timestamp |
-| Notice board | each file's bytes and name, and the place on disk of a file from before plugin 0.1.330 | title, text, category, whether it is pinned, who it is for (everyone, the elders, the ministerial servants, the pioneers or a group), the author's name as it was when they wrote it, author and turned-off-by WordPress user IDs, since schema 1.0.84 the publisher who wrote it, posted, changed, end and turned-off times; each file's type and size |
+| Notice board | each file's bytes and name, a picture's width and height, and the place on disk of a file from before plugin 0.1.330 | title, text, category, whether it is pinned, who it is for (everyone, the elders, the ministerial servants, the pioneers or a group), the author's name as it was when they wrote it, author and turned-off-by WordPress user IDs, since schema 1.0.84 the publisher who wrote it, posted, changed, end and turned-off times; each file's type and size |
 | Notices that wait for approval (`wp_clm_announcement_proposals`, since plugin 0.1.322) | since plugin 0.1.330 each file's bytes and name | title, text, category, who it is for and how long it is to show; whether it is new or a change, and to which notice in which revision; the author's name, publisher and WordPress user ID; the status (open, approved, declined or withdrawn), when it was sent and answered, the WordPress user who answered, and (since plugin 0.1.328) the reason of up to 300 characters when it was not approved, and which one that was not approved it is the corrected text of |
 | Meetings for field service | the Zoom link and location notes | group, type (Midweek, Cart Witnessing or Afternoon Witnessing), weekly or monthly pattern (weekly, or the week of the month), weekday or date, start time, location label, conductor, status (scheduled or cancelled), whether a date changes more than its status, row version, and the WordPress users who created and last changed each row |
 | Public witnessing (since plugin 0.1.308) | the notes of a location and of a shift | location name and address, weekday or date, times, number of places, group, status; for each booking the publisher, the shift, its date and times, when it was made and the WordPress user who made it when it was not the publisher; on the publisher record, whether they are approved |
@@ -673,11 +673,19 @@ shepherding visits (the visited publisher and the other visitors) and the
 person's notices are not. Of a participant's schedule answer only the
 schedule itself is saved: notices from publishers, the weekly support message
 and the hospitality groups an editor may choose from are not. The notices of the
-notice board are saved too, except those for the elders; their files never are,
-also not those that an open notice shows (since plugin 0.1.332 and app 0.96.0: up to
-2 MB each, the last six in memory, dropped when the connection ends).
+notice board are saved too, except those for the elders. Of their files only those of
+the pinned notice are (up to 2 MB each, in the administrator web app too, and in the
+browser only what it can draw), so that they show as soon as the app opens. They are
+encrypted as the snapshots are, bound to the device ID and to the route that has the
+ids of the notice and the file, and are wiped with them. They are also deleted as soon as
+an answer of WordPress, or the saved notices, no longer has them in a pinned notice that
+still shows: it was unpinned, turned off or changed, or it ended. WordPress never changes
+the content of a file, so a saved one is not read again while its id is the same. The
+other files that an open notice shows are in memory only (since plugin 0.1.332 and app
+0.96.0: up to 2 MB each, the last six, dropped when the connection ends). The Android app
+does the same in its own encrypted saved copy.
 Emergency details, Field Service reports, Directory contacts, Attendance,
-Shepherding visits and notes, notices for the elders, the files of
+Shepherding visits and notes, notices for the elders, the other files of
 notices, and S-13 PDFs remain strictly memory-only.
 
 The web app also remembers a few things for its Overview beside the connection,

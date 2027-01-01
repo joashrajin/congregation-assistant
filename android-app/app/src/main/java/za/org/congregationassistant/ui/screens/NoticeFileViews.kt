@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import za.org.congregationassistant.data.NoticeAttachment
 import za.org.congregationassistant.data.noticeFileLabels
 import za.org.congregationassistant.ui.MAX_NOTICE_PREVIEW_BYTES
+import za.org.congregationassistant.ui.previewSize
 import za.org.congregationassistant.ui.theme.AppIcons
 import za.org.congregationassistant.ui.theme.Dimens
 
@@ -53,8 +55,8 @@ private val PREVIEW_HEIGHT = 640.dp
 
 /**
  * The files of an open notice: a picture itself, and of a PDF the first page, without their names. A tap
- * opens the file in the app the phone uses for it. A file that is large, is still being read or can't be
- * drawn is a row that says what it is.
+ * opens the file in the app the phone uses for it. A file that is large or can't be drawn is a row that
+ * says what it is. So is one that is still being read, with the room the picture will take.
  */
 @Composable
 internal fun NoticeFileViews(
@@ -70,7 +72,7 @@ internal fun NoticeFileViews(
             NoticeFileView(
                 file = file,
                 label = labels[index],
-                preview = rememberNoticePreview(noticeId, file, forApproval),
+                shown = rememberNoticePreview(noticeId, file, forApproval),
                 opening = openingFile == file.id,
                 enabled = openingFile == null,
                 onOpen = { onOpenFile(file) },
@@ -79,27 +81,44 @@ internal fun NoticeFileViews(
     }
 }
 
+private class ShownPreview(val image: ImageBitmap?, val reading: Boolean)
+
 @Composable
-private fun rememberNoticePreview(noticeId: String, file: NoticeAttachment, forApproval: Boolean): ImageBitmap? {
-    val source = LocalNoticePreviews.current ?: return null
+private fun rememberNoticePreview(noticeId: String, file: NoticeAttachment, forApproval: Boolean): ShownPreview {
+    val source = LocalNoticePreviews.current ?: return ShownPreview(null, reading = false)
     // Kept here too: the source lets go of the oldest ones.
     var preview by remember(file.id) { mutableStateOf(source.kept(file)) }
+    var reading by remember(file.id) { mutableStateOf(preview == null && file.byteSize <= MAX_NOTICE_PREVIEW_BYTES) }
     LaunchedEffect(noticeId, file.id) {
-        if (preview == null && file.byteSize <= MAX_NOTICE_PREVIEW_BYTES) preview = source.read(noticeId, file, forApproval)
+        if (reading) preview = source.read(noticeId, file, forApproval)
+        reading = false
     }
-    return preview
+    // The pinned notice's can come later, when the first try had no connection.
+    return ShownPreview(preview ?: source.kept(file), reading)
 }
+
+/** The room a preview takes before it is there, as width by height; null when nobody can tell. A PDF is nearly always an upright A4 page. */
+private fun NoticeAttachment.expectedSize(): Pair<Int, Int>? = when {
+    isPdf -> previewSize(A4_WIDTH * 10, A4_HEIGHT * 10)
+    width > 0 && height > 0 -> previewSize(width, height)
+    else -> null
+}
+
+private const val A4_WIDTH = 210
+private const val A4_HEIGHT = 297
 
 @Composable
 private fun NoticeFileView(
     file: NoticeAttachment,
     label: String,
-    preview: ImageBitmap?,
+    shown: ShownPreview,
     opening: Boolean,
     enabled: Boolean,
     onOpen: () -> Unit,
 ) {
     val shape = MaterialTheme.shapes.medium
+    val preview = shown.image
+    val room = if (shown.reading && preview == null) file.expectedSize() else null
     val lined = preview == null || file.isPdf
     Column(
         modifier = Modifier
@@ -116,16 +135,22 @@ private fun NoticeFileView(
                 bitmap = preview,
                 // The row under a page says what it is.
                 contentDescription = label.takeUnless { file.isPdf },
-                modifier = Modifier
-                    // A small picture is not blown up.
-                    .widthIn(max = preview.width.dp)
-                    .heightIn(max = PREVIEW_HEIGHT)
-                    .aspectRatio(preview.width.toFloat() / preview.height),
+                modifier = Modifier.previewRoom(preview.width, preview.height),
             )
         }
-        if (lined) NoticeFileRow(file, label, opening)
+        if (room != null) {
+            Box(Modifier.previewRoom(room.first, room.second), contentAlignment = Alignment.Center) {
+                // A picture has no row under it once it is there.
+                if (!file.isPdf) NoticeFileRow(file, label, opening)
+            }
+        }
+        if (lined && (room == null || file.isPdf)) NoticeFileRow(file, label, opening)
     }
 }
+
+/** A small picture is not blown up. */
+private fun Modifier.previewRoom(width: Int, height: Int): Modifier =
+    widthIn(max = width.dp).heightIn(max = PREVIEW_HEIGHT).aspectRatio(width.toFloat() / height)
 
 @Composable
 private fun NoticeFileRow(file: NoticeAttachment, label: String, opening: Boolean) {

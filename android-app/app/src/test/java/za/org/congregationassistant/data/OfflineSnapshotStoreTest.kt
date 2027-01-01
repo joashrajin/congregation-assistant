@@ -1,5 +1,6 @@
 package za.org.congregationassistant.data
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -102,6 +103,100 @@ class OfflineSnapshotStoreTest {
         assertEquals(0L, kept.sizeBytes())
         cipher.failure = null
         assertTrue(kept.save(DEVICE, OfflineSnapshotStore.Kind.ASSIGNMENTS, SCHEDULE_JSON))
+    }
+
+    @Test
+    fun `a file of the pinned notice comes back as it was, and nothing of it is stored in the clear`() {
+        assertTrue(store.keepPinnedFile(DEVICE, "f-1", PICTURE))
+
+        assertArrayEquals(PICTURE, store.pinnedFile(DEVICE, "f-1"))
+        assertNull(store.pinnedFile(DEVICE, "f-2"))
+        val file = directory.listFiles().orEmpty().single()
+        assertFalse(String(file.readBytes()).contains("Seth Holloway"))
+        assertFalse("its id is not in its name", file.name.contains("f-1"))
+        assertEquals("it counts in Settings", file.length(), store.sizeBytes())
+        assertFalse("the content of a file never changes", store.keepPinnedFile(DEVICE, "f-1", PICTURE))
+        assertEquals("only its key is sealed with the slow one", 1, cipher.encryptions)
+    }
+
+    @Test
+    fun `another connection, or another file's name, never opens it`() {
+        store.keepPinnedFile(DEVICE, "f-1", PICTURE)
+        assertNull(store.pinnedFile("other-device", "f-1"))
+        assertNull("and it is erased", store.pinnedFile(DEVICE, "f-1"))
+
+        store.keepPinnedFile(DEVICE, "f-1", PICTURE)
+        val first = directory.listFiles().orEmpty().single()
+        store.keepPinnedFile(DEVICE, "f-2", PICTURE)
+        val second = directory.listFiles().orEmpty().single { it != first }
+        first.copyTo(second, overwrite = true)
+        assertNull(store.pinnedFile(DEVICE, "f-2"))
+        assertArrayEquals(PICTURE, store.pinnedFile(DEVICE, "f-1"))
+    }
+
+    @Test
+    fun `only the files of the newest pinned notice stay, and the saved answers with them`() {
+        store.save(DEVICE, OfflineSnapshotStore.Kind.MESSAGES, SCHEDULE_JSON)
+        listOf("f-1", "f-2", "f-3").forEach { store.keepPinnedFile(DEVICE, it, PICTURE) }
+
+        store.keepOnlyPinnedFiles(setOf("f-2", "f-9"))
+
+        assertEquals(listOf(null, PICTURE.size, null), listOf("f-1", "f-2", "f-3").map { store.pinnedFile(DEVICE, it)?.size })
+        store.keepOnlyPinnedFiles(emptySet())
+        assertNull(store.pinnedFile(DEVICE, "f-2"))
+        assertEquals(SCHEDULE_JSON, store.load(DEVICE, OfflineSnapshotStore.Kind.MESSAGES)?.raw)
+    }
+
+    @Test
+    fun `it goes with the saved notices, also when those are too old, and with the whole copy`() {
+        fun keepBoth() {
+            store.save(DEVICE, OfflineSnapshotStore.Kind.MESSAGES, SCHEDULE_JSON)
+            store.keepPinnedFile(DEVICE, "f-1", PICTURE)
+        }
+        keepBoth()
+        store.remove(OfflineSnapshotStore.Kind.SCHEDULE)
+        assertArrayEquals(PICTURE, store.pinnedFile(DEVICE, "f-1"))
+        store.remove(OfflineSnapshotStore.Kind.MESSAGES)
+        assertNull(store.pinnedFile(DEVICE, "f-1"))
+
+        keepBoth()
+        now = now.plus(OfflineSnapshotStore.MAX_AGE).plusSeconds(1)
+        assertNull(store.load(DEVICE, OfflineSnapshotStore.Kind.MESSAGES))
+        assertNull(store.pinnedFile(DEVICE, "f-1"))
+
+        keepBoth()
+        store.clear()
+        assertFalse(directory.exists())
+        assertNull(store.pinnedFile(DEVICE, "f-1"))
+    }
+
+    @Test
+    fun `one that was read before the connection ended is not kept after it`() {
+        val shared = store
+        val atStart = shared.eraseCount()
+        shared.markErased()
+        assertFalse(shared.keepPinnedFile(DEVICE, "f-1", PICTURE, ifEraseCount = atStart))
+        assertFalse(directory.exists())
+        assertTrue(shared.keepPinnedFile(DEVICE, "f-1", PICTURE, ifEraseCount = shared.eraseCount()))
+    }
+
+    @Test
+    fun `a locked phone keeps it, and a damaged or cut off one is erased`() {
+        store.keepPinnedFile(DEVICE, "f-1", PICTURE)
+        val file = directory.listFiles().orEmpty().single()
+        val whole = file.readBytes()
+        cipher.locked = true
+        assertNull(store.pinnedFile(DEVICE, "f-1"))
+        cipher.locked = false
+        assertArrayEquals(PICTURE, store.pinnedFile(DEVICE, "f-1"))
+
+        val changed = whole.copyOf().also { it[it.lastIndex - 20] = (it[it.lastIndex - 20] + 1).toByte() }
+        for (damaged in listOf(changed, whole.copyOf(whole.size - 1), whole.copyOf(40), whole.copyOf(3), ByteArray(0), ByteArray(64) { -1 })) {
+            file.writeBytes(damaged)
+            assertNull(store.pinnedFile(DEVICE, "f-1"))
+            assertFalse("${damaged.size} bytes", file.exists())
+        }
+        assertFalse(cipher.destroyed)
     }
 
     @Test
@@ -360,6 +455,7 @@ class OfflineSnapshotStoreTest {
 
     private companion object {
         const val DEVICE = "device-1"
+        val PICTURE = ("Seth Holloway ".repeat(30_000)).toByteArray()
         const val SCHEDULE_JSON = """{"weeks":[{"parts":[{"assignee":"Seth Holloway"}]}]}"""
     }
 }

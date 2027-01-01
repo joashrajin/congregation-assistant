@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.346
+Stable tag: 0.1.347
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -627,6 +627,11 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.347 =
+
+* **Pinned notice:** the picture or PDF of the pinned notice is there as soon as the app opens, also without a connection (the administrator web app needs one to open). The apps keep only the files of the pinned notice, encrypted on the device, and delete them when the notice is no longer pinned or when saved copies are turned off.
+* Goes with Android app 0.101.2. The database does not change.
+
 = 0.1.346 =
 
 * **Maintenance:** a new page under **Meetings** in WordPress for the yearly maintenance plan of the Kingdom Hall. The Coordinator or Secretary chooses a Kingdom Hall Contact and an optional Assistant. In the Android app and the web app they give out cards, take a card back, answer requests for helpers, skip a month, and mark cards as done and recorded, without a WordPress login. Cards are added, imported and changed in WordPress, and so is the team of a card that was given out.
@@ -705,12 +710,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * Left without a title, a branch programme is called like the special event of that day, and now of several like the shortest: the programme of that weekend, not a campaign that goes on for weeks around it.
 * When a branch programme moves to another date, it is called like the special event there, unless you chose the title yourself.
 * Goes with Android app 0.99.2 and earlier.
-
-= 0.1.337 =
-
-* **A livestream from the branch office on a Sunday.** Under **Public Talks** a weekend can now be a **Livestream from the branch office** instead of a public talk. Choose it at the top of **Add talk** or **Edit**. It has a title, an opening prayer and a closing prayer, and nothing else: no speaker, chairman, Watchtower conductor or reader is asked for or shown as missing.
-* Left without a title, it is called like the special event of that day.
-* For the two prayers you can choose the brothers who are approved for prayer and free on that date, two different ones. They see it among their own parts in the app and are reminded of it, and it is on the schedule and in the PDF for the hall. It waits as a draft until the month is published, as every name does.
-* When a talk becomes a livestream, the brothers whose part falls away are told, the Watchtower conductor too. Tell a visiting speaker yourself. A livestream can become a talk again in WordPress.
-* Coordinators can also add and change a livestream in the web app. Older versions of the Android app show it with both names after the title, but cannot change it.
-* The database gets three new columns (schema 1.0.94). Goes with Android app 0.99.1 and earlier.

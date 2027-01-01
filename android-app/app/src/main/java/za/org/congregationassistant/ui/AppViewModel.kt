@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import za.org.congregationassistant.BuildConfig
 import za.org.congregationassistant.data.WeekendMeeting
 import za.org.congregationassistant.ui.components.StartupMeter
@@ -4276,6 +4277,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var personalTerritoriesGeneration = 0L
     private val offlineMaps: OfflineTerritoryMapStore by lazy { OfflineTerritoryMapStore(application) }
     private val offlineSnapshot: OfflineSnapshotStore by lazy { OfflineSnapshotStore(application) }
+
+    /** The pinned notice's files ([pinnedFiles]) by the newest answer; null until there is one. No other file is kept on the phone. */
+    @Volatile
+    private var pinnedFileIds: Set<String>? = null
+
+    /** The erase count of the saved copies when the notices were last read to be saved; null when they were not. */
+    private var noticesSavedAtErase: Long? = null
+
     /** Only the newest read or save of the household record updates its card. */
     private var selfEmergencyGeneration = 0
 
@@ -4668,6 +4677,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     textScale = state.textScale,
                     loading = true,
                     startupLoad = true,
+                    // The person's own setting outlasts a disconnect.
+                    storage = StorageUiState(keepOfflineCopy = offlineCopyPreference.keepCopy()),
                 )
                 startupMeter = StartupMeter()
                 // Stored with the connection, so it outlasts the app being ended before the first load.
@@ -6002,6 +6013,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         notificationRequestOpen = false
         offlineMaps.markErased()
         offlineSnapshot.markErased()
+        pinnedFileIds = null
         // The next person paired on this phone sees the report card and the missing reports again.
         monthlyReportPromptHiddenFor = null
         missingReportsHiddenFor = null
@@ -6469,6 +6481,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * What an open notice shows of its files. One is read at a time: WordPress.com refuses many requests
      * at once. A file that does not come says nothing here: its row stays, and a tap on it says why.
+     * Those of the pinned notice go before what else waits, and come from this phone when it has them.
      */
     internal val noticePreviews = object : NoticePreviewSource {
         private val turn = Mutex()
@@ -6479,14 +6492,55 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             state.noticePreviews[file.id]?.let { return it.image }
             val session = api.currentSession() ?: return null
             if (blockInsecureAdminAccess(session.mode)) return null
-            val result = captureRequest { api.noticeFile(noticeId, file, forApproval) }
-            result.exceptionOrNull()?.let { returnToPairingIfConnectionWasCleared(it) }
-            val bytes = result.getOrNull()?.bytes ?: return null
+            val kept = withContext(Dispatchers.IO) { keptPinnedFile(session.deviceId, file) }
+            val bytes = kept ?: run {
+                val result = captureRequest { api.noticeFile(noticeId, file, forApproval, first = file.id in pinnedFileIds.orEmpty()) }
+                result.exceptionOrNull()?.let { returnToPairingIfConnectionWasCleared(it) }
+                result.getOrNull()?.bytes ?: return null
+            }
             val image = withContext(Dispatchers.Default) { drawNoticePreview(file, bytes, getApplication<Application>().cacheDir) }
             if (!coroutineScope { pdfShareStillLive(session) }) return null
             state = state.copy(noticePreviews = state.noticePreviews.keeping(file.id, NoticePreview(image, bytes)))
+            if (kept == null) keepPinnedFile(session.deviceId, file.id, bytes)
             image
         }
+    }
+
+    /** The newest notices are [messages]: what is kept of another pinned one goes, and what is here already of this one stays. */
+    private fun keepOnlyPinnedFiles(deviceId: String, messages: CongregationMessages) {
+        val ids = messages.pinnedFiles().map { (_, file) -> file.id }.toSet()
+        pinnedFileIds = ids
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                offlineSnapshot.keepOnlyPinnedFiles(pinnedFileIds.orEmpty())
+            } catch (_: Exception) {
+                // The next answer with the notices tries again.
+            }
+        }
+        ids.forEach { id -> state.noticePreviews[id]?.let { keepPinnedFile(deviceId, id, it.bytes) } }
+    }
+
+    /** As [keepSavedCopy], for a file of the pinned notice. */
+    private fun keepPinnedFile(deviceId: String, fileId: String, bytes: ByteArray) {
+        if (!state.storage.keepOfflineCopy) return
+        val eraseCount = offlineSnapshot.eraseCount()
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                fun wanted() = state.storage.keepOfflineCopy && fileId in pinnedFileIds.orEmpty()
+                if (!wanted() || state.session?.deviceId != deviceId) return@launch
+                val written = offlineSnapshot.keepPinnedFile(deviceId, fileId, bytes, ifEraseCount = eraseCount)
+                if (written && (!wanted() || api.currentSession()?.deviceId != deviceId)) {
+                    offlineSnapshot.keepOnlyPinnedFiles(pinnedFileIds.orEmpty() - fileId)
+                }
+            } catch (_: Exception) {
+                // It is read from WordPress again the next time.
+            }
+        }
+    }
+
+    private fun keptPinnedFile(deviceId: String, file: NoticeAttachment): ByteArray? {
+        if (!state.storage.keepOfflineCopy) return null
+        return runCatching { offlineSnapshot.pinnedFile(deviceId, file.id) }.getOrNull()?.takeIf { it.size.toLong() == file.byteSize }
     }
 
     /**
@@ -9312,10 +9366,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * message spends nothing from the phone's request budget.
      */
     private suspend fun messagesIfChanged(server: String): CongregationMessages {
-        val shown = state.messages
-        if (shown != null && api.messagesVersion(server) == shown.version) return shown
+        // A saved copy has no version to compare.
+        val shown = state.messages.takeUnless { state.messagesFromSavedCopy }
+        val eraseCount = offlineSnapshot.eraseCount().takeIf { state.storage.keepOfflineCopy }
+        // Erased, or not kept until now: unchanged notices are read again once, to be saved again.
+        val saved = eraseCount == null || eraseCount == noticesSavedAtErase
+        if (shown != null && saved && api.messagesVersion(server) == shown.version) return shown
         val response = api.messagesWithRaw()
-        state.session?.deviceId?.let { keepSavedNotices(it, response.raw) }
+        noticesSavedAtErase = eraseCount
+        state.session?.deviceId?.let { deviceId ->
+            keepSavedNotices(deviceId, response.raw)
+            keepOnlyPinnedFiles(deviceId, response.value)
+            // Now, and not once the whole load has ended and the notice is drawn.
+            response.value.pinnedFiles().forEach { (noticeId, file) ->
+                viewModelScope.launch { noticePreviews.read(noticeId, file, forApproval = false) }
+            }
+        }
         return response.value
     }
 
@@ -9334,6 +9400,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             CongregationMessageInbox.opened(app, deviceId, messages)
         }
         if (state.session?.deviceId != deviceId) return
+        keepOnlyPinnedFiles(deviceId, messages)
         // Every connected load ends here: WordPress hears of this phone's push address once, and again when it changes.
         syncPush()
         state = state.copy(
@@ -12880,6 +12947,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         null
                     }
+                    // Among the first four, which go at once: the pinned notice's files come after it.
+                    val messagesRequest = if (scheduleOnly) {
+                        null
+                    } else {
+                        async { captureRequest { messagesIfChanged(session.server) } }
+                    }
                     val territoriesRequest = if (loadPlan.territoryCards) {
                         async { captureRequest { api.territoryPortfolio() } }
                     } else {
@@ -12905,11 +12978,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         async { captureRequest { api.emergencyFamilies() } }
                     } else {
                         null
-                    }
-                    val messagesRequest = if (scheduleOnly) {
-                        null
-                    } else {
-                        async { captureRequest { messagesIfChanged(session.server) } }
                     }
                     val inboxTicket = inboxFeedOrder.ticket()
                     val inboxRequest = if (!scheduleOnly && loadPlan.ownAssignments) {
@@ -13467,13 +13535,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun restoreSavedCopy(session: MobileSession) {
-        if (!state.storage.keepOfflineCopy) return
+        if (!state.storage.keepOfflineCopy) {
+            // Left by a run that ended before it was erased, or by an older version.
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    if (offlineSnapshot.sizeBytes() > 0 && !state.storage.keepOfflineCopy) offlineSnapshot.clear()
+                } catch (_: Exception) {
+                    // The next start tries again.
+                }
+            }
+            return
+        }
         // Only the schedule and the Overview are saved; a phone allowed neither has nothing to wait for.
         if (!canViewSchedule(session.scopes) && !canViewOwnAssignments(session.scopes)) return
         // Until it has been read, a start screen waits for it rather than starting its animation.
         state = state.copy(savedCopyPending = true)
         viewModelScope.launch {
             try {
+                val noticesRead = async { restoredNotices(session.deviceId) }
                 val restored = withContext(Dispatchers.IO) {
                     fun <T> read(kind: OfflineSnapshotStore.Kind, permitted: Boolean, parse: (String) -> T): Pair<T, String>? {
                         if (!permitted) return null
@@ -13493,13 +13572,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         },
                     )
                 }
-                val restoredMessages = withContext(Dispatchers.IO) {
-                    val saved = runCatching { offlineSnapshot.load(session.deviceId, OfflineSnapshotStore.Kind.MESSAGES) }.getOrNull()
-                        ?: return@withContext null
-                    runCatching { JsonCodec.congregationMessages(saved.raw).stillShowing(wordPressUtcNow()) }
-                        .onFailure { offlineSnapshot.remove(OfflineSnapshotStore.Kind.MESSAGES) }
-                        .getOrNull()
-                }
+                val (restoredMessages, restoredPreviews) = noticesRead.await()
                 // Known at once, or a notice this person opened would show again until the next load.
                 val restoredOpened = if (restoredMessages == null) {
                     emptySet()
@@ -13530,6 +13603,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         ?.let { own -> plan.context?.let { own.withScheduleContext(it) } ?: own }
                         ?: state.ownAssignments,
                     messages = state.messages ?: restoredMessages,
+                    noticePreviews = restoredPreviews + state.noticePreviews,
                     messagesFromSavedCopy = state.messagesFromSavedCopy || (state.messages == null && restoredMessages != null),
                     hiddenMessageIds = if (state.messages == null) state.hiddenMessageIds + restoredOpened else state.hiddenMessageIds,
                     savedScheduleAt = plan?.scheduleSavedAt ?: state.savedScheduleAt,
@@ -13542,6 +13616,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 state = state.copy(savedCopyPending = false)
             }
         }
+    }
+
+    /** The saved notices, and the pinned one's files with them, so that they stand there at once and nothing moves down for them. */
+    private suspend fun restoredNotices(deviceId: String): Pair<CongregationMessages?, Map<String, NoticePreview>> {
+        val messages = withContext(Dispatchers.IO) {
+            val saved = runCatching { offlineSnapshot.load(deviceId, OfflineSnapshotStore.Kind.MESSAGES) }.getOrNull()
+                ?: return@withContext null
+            runCatching { JsonCodec.congregationMessages(saved.raw).stillShowing(wordPressUtcNow()) }
+                .onFailure { offlineSnapshot.remove(OfflineSnapshotStore.Kind.MESSAGES) }
+                .getOrNull()
+        }
+        if (messages == null) {
+            // Without the notice its files are not shown, and nothing else would take them away.
+            withContext(Dispatchers.IO) { runCatching { offlineSnapshot.keepOnlyPinnedFiles(pinnedFileIds.orEmpty()) } }
+            return null to emptyMap()
+        }
+        // WordPress's own answer can be here first, and knows better what is pinned.
+        if (state.session?.deviceId == deviceId && pinnedFileIds == null) keepOnlyPinnedFiles(deviceId, messages)
+        val drawing = viewModelScope.async(Dispatchers.IO) {
+            messages.pinnedFiles().mapNotNull { (_, file) ->
+                keptPinnedFile(deviceId, file)?.let { file.id to NoticePreview(drawNoticePreview(file, it, getApplication<Application>().cacheDir), it) }
+            }.toMap()
+        }
+        return messages to withTimeoutOrNull(PINNED_FILES_WAIT_MILLIS) { drawing.await() }.orEmpty()
     }
 
     /** Sizes for Settings' Storage on this phone. */

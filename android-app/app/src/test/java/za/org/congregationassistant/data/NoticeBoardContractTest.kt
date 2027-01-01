@@ -36,6 +36,18 @@ class NoticeBoardContractTest {
         assertTrue(cleaning.isStanding)
         assertEquals("Group 3", cleaning.audienceLabel)
 
+        // A picture says how large it is drawn, and then its place is kept free; a size that makes no sense is none.
+        val picture = fixture.getJSONObject("picture").getJSONObject("attachment")
+        fun sized(width: Any?, height: Any?): Pair<Int, Int> {
+            val board = harness.copy(sender)
+            board.getJSONArray("messages").getJSONObject(0).getJSONArray("attachments")
+                .put(0, harness.copy(picture).put("width", width).put("height", height))
+            return JsonCodec.congregationMessages(board.toString()).messages[0].attachments.single().let { it.width to it.height }
+        }
+        assertEquals(1240 to 1560, sized(picture.get("width"), picture.get("height")))
+        assertEquals(0 to 0, sized(null, null))
+        assertEquals(0 to 0, sized(-5, 1_000_000_000))
+
         // A publisher's phone, and any plugin from before the notice board.
         val old = JsonCodec.congregationMessages(fixture.getJSONObject("olderApps").toString())
         assertFalse(old.noticeBoard)

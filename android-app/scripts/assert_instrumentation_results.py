@@ -77,6 +77,8 @@ API31_EXECUTED_TESTS = {
     "za.org.congregationassistant.NoticePreviewsTest": frozenset(
         {
             "anOpenNoticeShowsItsFiles_readOneAtATimeAndOnce_andNoneAfterDisconnecting",
+            "thePinnedNoticesFilesComeBackWithTheSavedNotices_andNoneStaysWhileNoCopyIsKept",
+            "thePinnedNoticesPicturesAreThereAsSoonAsTheAppOpensAgain_andGoWhenItIsUnpinned",
         }
     ),
     "za.org.congregationassistant.NotificationPermissionTest": frozenset(
@@ -601,8 +603,8 @@ API31_EXECUTED_TESTS = {
         }
     ),
 }
-EXPECTED_TOTAL_TESTS = 385
-EXPECTED_API31_PASSED_TESTS = 379
+EXPECTED_TOTAL_TESTS = 387
+EXPECTED_API31_PASSED_TESTS = 381
 RESULT_PUBLICATION_TIMEOUT_SECONDS = 15.0
 RESULT_PUBLICATION_POLL_SECONDS = 0.1
 RESULT_PUBLICATION_SETTLE_SECONDS = 0.5

@@ -404,9 +404,10 @@ final class Private_Media {
 			throw new RuntimeException( 'media-size-invalid' );
 		}
 
-		$file   = self::validate_announcement_file( $file_name, $declared_mime, $bytes );
-		$sha256 = self::content_fingerprint( $bytes );
-		$table  = Installer::table( 'private_media' );
+		$file       = self::validate_announcement_file( $file_name, $declared_mime, $bytes );
+		$sha256     = self::content_fingerprint( $bytes );
+		$shown_size = Picture_Metadata::shown_size( $file['mime'], $bytes );
+		$table      = Installer::table( 'private_media' );
 		try {
 			self::assert_room_on_notice( $owner_type, $announcement_id, $byte_size );
 			if ( self::OWNER_TYPE_NOTICE_PROPOSAL === $owner_type ) {
@@ -436,7 +437,7 @@ final class Private_Media {
 					'mimeType'   => $file['mime'],
 					'byteSize'   => $byte_size,
 					'uploadedAt' => gmdate( DATE_ATOM ),
-				),
+				) + $shown_size,
 				JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
 			);
 			if ( ! is_string( $metadata_json ) ) {
@@ -796,7 +797,8 @@ final class Private_Media {
 	 *
 	 * @param array<int,string> $announcement_ids Announcement identifiers.
 	 * @param string            $owner_type       OWNER_TYPE_NOTICE_PROPOSAL for notices that wait for approval.
-	 * @return array<string,list<array{id:string,fileName:string,mimeType:string,byteSize:int}>>
+	 * @return array<string,list<array{id:string,fileName:string,mimeType:string,byteSize:int,width?:int,height?:int}>> A picture
+	 *     has its width and height, so that the apps can set the room for it aside; one that was added before they were kept has none.
 	 */
 	public static function list_announcement_attachments( array $announcement_ids, string $owner_type = self::OWNER_TYPE_ANNOUNCEMENT ): array {
 		global $wpdb;
@@ -834,7 +836,7 @@ final class Private_Media {
 					'fileName' => self::announcement_file_name( (string) ( $metadata['fileName'] ?? '' ), (string) $row['mime_type'] ),
 					'mimeType' => (string) $row['mime_type'],
 					'byteSize' => (int) $row['byte_size'],
-				);
+				) + array_filter( array_intersect_key( $metadata, array_flip( array( 'width', 'height' ) ) ), 'is_int' );
 			} catch ( Throwable ) {
 				continue;
 			}

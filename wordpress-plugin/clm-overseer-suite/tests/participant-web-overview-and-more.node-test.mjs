@@ -829,6 +829,184 @@ test('a notice that is only a title and a document reads well everywhere, also f
 	nobodyWrote(offline.doc.body);
 });
 
+/** The files of the pinned notice that are saved on the device. */
+const savedFiles = (app) => [...app.indexedDb.records('clm-participant-offline-v1', 'snapshots').keys()].filter((key) => key.startsWith('pinned-file:'));
+const hallPicture = 'hall picture';
+const picture = (id = 'picture-1', over = {}) => ({ id, fileName: 'Hall.jpg', mimeType: 'image/jpeg', byteSize: hallPicture.length, width: 1240, height: 1560, ...over });
+const pictureAnswer = () => new Response(hallPicture, { headers: { 'Content-Type': 'image/jpeg' } });
+const pinnedNotice = (over = {}) => notice('notice-1', 'Hall cleaning', { isPinned: true, attachments: [picture()], ...over });
+const PICTURE = 'messages/notice-1/attachments/picture-1';
+
+test('the picture of the pinned notice is read before the page is drawn, and the next start and the saved copy have it here', async (t) => {
+	let arrive = null;
+	const assignments = new Promise((resolve) => { arrive = resolve; });
+	const answers = {
+		messages: board(pinnedNotice(), notice('notice-2', 'Accounts', { attachments: [picture('picture-2')] })),
+		[PICTURE]: pictureAnswer,
+	};
+	const opening = openApp(t, { answers: { ...answers, assignments: () => assignments, [PICTURE]: () => {
+		// Only now: it was asked for while the page still waits for the rest.
+		arrive(assignmentsAnswer());
+		return pictureAnswer();
+	} } });
+	const app = await opening;
+	await waitFor(() => savedFiles(app).length === 1, 'the picture to be saved');
+	assert.deepEqual(savedFiles(app), [`pinned-file:${PICTURE}`]);
+	assert.equal(app.reads(PICTURE), 1);
+	assert.equal(app.requests.some((request) => request.route.includes('picture-2')), false, 'only the pinned notice\'s');
+	const record = app.indexedDb.records('clm-participant-offline-v1', 'snapshots').get(`pinned-file:${PICTURE}`);
+	assert.equal(Buffer.from(record.envelope.ciphertext, 'base64url').includes(hallPicture), false, 'encrypted');
+	await app.close();
+
+	const again = await openApp(t, { indexedDb: app.indexedDb, answers });
+	assert.equal(again.reads(PICTURE), 0, 'the same file is not read again');
+	assert.deepEqual(savedFiles(again), [`pinned-file:${PICTURE}`]);
+	await again.close();
+
+	// Without a connection it is there to open, and nothing says that it is not.
+	const offline = await openApp(t, { loads: false, indexedDb: app.indexedDb, answers: offlineAnswers });
+	const shared = [];
+	navigator.canShare = () => true;
+	navigator.share = async ({ files }) => { shared.push(await files[0].text()); };
+	const card = offline.control('notice-notice-1').closest('.clm-top-notice');
+	assert.equal(card.textContent.includes('not saved'), false);
+	buttonNamed(card, 'Open').click();
+	await waitFor(() => shared.length === 1, 'the share sheet');
+	assert.deepEqual(shared, [hallPicture]);
+	assert.equal(offline.requests.some((request) => request.route.includes('attachments')), false);
+});
+
+test('the saved picture goes as soon as its notice is not pinned any more, has another file, is for the elders or is gone', async (t) => {
+	const changes = {
+		unpinned: [pinnedNotice({ isPinned: false })],
+		'another file': [pinnedNotice({ attachments: [picture('picture-9')] })],
+		'for the elders': [pinnedNotice({ audienceType: 'elders' })],
+		'turned off, ended or not for this person any more': [],
+		'another one pinned': [pinnedNotice({ isPinned: false }), notice('notice-2', 'Accounts', { isPinned: true })],
+	};
+	const app = await openApp(t, { answers: { [PICTURE]: pictureAnswer, 'messages/notice-1/attachments/picture-9': () => json({}, 404) } });
+	for (const [what, notices] of Object.entries(changes)) {
+		app.all.messages = board(pinnedNotice());
+		await app.refresh();
+		// A file still in memory is not read again, so it is saved here as the next start would.
+		await app.close();
+		const next = await openApp(t, { indexedDb: app.indexedDb, answers: { messages: board(pinnedNotice()), [PICTURE]: pictureAnswer, 'messages/notice-1/attachments/picture-9': () => json({}, 404) } });
+		await waitFor(() => savedFiles(next).length === 1, `the picture to be saved before: ${what}`);
+		next.all.messages = board(...notices);
+		await next.refresh();
+		await waitFor(() => savedFiles(next).length === 0, `the picture to go: ${what}`);
+		Object.assign(app, next);
+	}
+});
+
+test('a notice that ended takes its picture from the saved copy', async (t) => {
+	const app = await openApp(t, { answers: { messages: board(pinnedNotice()), [PICTURE]: pictureAnswer } });
+	await waitFor(() => savedFiles(app).length === 1, 'the picture to be saved');
+	await app.close();
+	t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+	const ended = await openApp(t, { answers: { messages: board(pinnedNotice({ expiresAt: new Date(Date.now() + 86400000).toISOString().slice(0, 19).replace('T', ' ') })), [PICTURE]: pictureAnswer }, indexedDb: app.indexedDb });
+	await settle();
+	await ended.close();
+	t.mock.timers.setTime(Date.now() + 2 * 86400000);
+	const offline = await openApp(t, { loads: false, indexedDb: app.indexedDb, answers: offlineAnswers });
+	await waitFor(() => savedFiles(offline).length === 0, 'the picture to go');
+	assert.equal(offline.top().length, 0);
+});
+
+test('the saved picture goes with the saved copy, with the connection, and is never kept where none is', async (t) => {
+	const answers = { messages: board(pinnedNotice()), [PICTURE]: pictureAnswer };
+	const without = await openApp(t, { keepCopy: false, answers });
+	await settle();
+	assert.equal(without.reads(PICTURE), 1);
+	assert.deepEqual(savedFiles(without), []);
+	await without.close();
+
+	// WordPress revoked the connection.
+	const app = await openApp(t, { answers });
+	await waitFor(() => savedFiles(app).length === 1, 'the picture to be saved');
+	app.all.assignments = () => json({ code: 'clm_device_revoked', message: 'Revoked.' }, 403);
+	await app.tapRefresh();
+	await waitFor(() => savedFiles(app).length === 0, 'the picture to go');
+	await app.close();
+
+	// Somebody else's connection on the same device cannot use one that was left behind.
+	const first = await openApp(t, { answers });
+	await waitFor(() => savedFiles(first).length === 1, 'the picture to be saved');
+	const left = first.indexedDb.records('clm-participant-offline-v1', 'snapshots').get(`pinned-file:${PICTURE}`);
+	await first.close();
+	for (const record of [left, { ...left, deviceId: 'other-device' }, { ...left, deviceId: 'other-device', envelope: { iv: 'x' } }]) {
+		const database = createIndexedDb(await connectedRecord('other-device'));
+		database.records('clm-participant-offline-v1', 'snapshots').set(`pinned-file:${PICTURE}`, record);
+		const other = await openApp(t, { indexedDb: database, deviceId: 'other-device', answers });
+		await settle();
+		assert.equal(other.reads(PICTURE), 1, 'it is read from WordPress');
+		await other.close();
+	}
+});
+
+/** Settings' "Clear saved copy", asked and answered. */
+async function clearSavedCopy(app) {
+	await app.open('settings');
+	await waitFor(() => app.doc.querySelector('[data-clm-clear-saved-copy]') !== null, 'the button');
+	app.doc.querySelector('[data-clm-clear-saved-copy]').click();
+	await waitFor(() => app.dialog() !== null, 'the question');
+	buttonNamed(app.dialog(), 'Clear saved copy').click();
+	await waitFor(() => app.said().includes('Saved copy erased.'), 'the copy to be erased');
+}
+
+test('a picture that is still on its way when the copy is cleared or the connection ends is not saved after it', async (t) => {
+	for (const ends of ['cleared', 'revoked']) {
+		let arrive = null;
+		const file = new Promise((resolve) => { arrive = resolve; });
+		const app = await openApp(t, { answers: { messages: board(pinnedNotice()), [PICTURE]: () => file } });
+		await waitFor(() => app.reads(PICTURE) === 1, 'the picture to be asked for');
+		if (ends === 'cleared') {
+			await clearSavedCopy(app);
+		} else {
+			for (const route of ['me', 'assignments', 'token/refresh']) app.all[route] = authFailed;
+			await app.tapRefresh();
+			await waitFor(() => app.doc.querySelector('#clm-connected-panel').hidden, 'the connection to end');
+		}
+		await settle();
+		arrive(pictureAnswer());
+		await settle();
+		assert.deepEqual(savedFiles(app), [], ends);
+		await app.close();
+	}
+});
+
+test('a picture that is in memory already is saved again once its copy was cleared', async (t) => {
+	const app = await openApp(t, { answers: { messages: board(pinnedNotice()), [PICTURE]: pictureAnswer } });
+	await waitFor(() => savedFiles(app).length === 1, 'the picture to be saved');
+	await clearSavedCopy(app);
+	assert.deepEqual(savedFiles(app), []);
+	await app.refresh();
+	await waitFor(() => savedFiles(app).length === 1, 'the picture to be saved again');
+	assert.equal(app.reads(PICTURE), 1, 'without asking WordPress for it again');
+});
+
+test('a saved picture keeps up with the rest of the saved copy, and a too old one is not offered', async (t) => {
+	const answers = { messages: board(pinnedNotice()), [PICTURE]: pictureAnswer };
+	const app = await openApp(t, { answers });
+	await waitFor(() => savedFiles(app).length === 1, 'the picture to be saved');
+	await app.close();
+	const records = app.indexedDb.records('clm-participant-offline-v1', 'snapshots');
+	const key = `pinned-file:${PICTURE}`;
+	const day = 86400000;
+	records.set(key, { ...records.get(key), savedAt: Date.now() - 29 * day });
+	const online = await openApp(t, { indexedDb: app.indexedDb, answers });
+	await waitFor(() => Date.now() - records.get(key).savedAt < day, 'its new date');
+	assert.equal(online.reads(PICTURE), 0);
+	await online.close();
+
+	records.set(key, { ...records.get(key), savedAt: Date.now() - 31 * day });
+	const offline = await openApp(t, { loads: false, indexedDb: app.indexedDb, answers: offlineAnswers });
+	const card = offline.control('notice-notice-1').closest('.clm-top-notice');
+	assert.match(card.textContent, /Files are not saved on this device/);
+	assert.equal(buttonNamed(card, 'Open'), null);
+	assert.deepEqual(savedFiles(offline), []);
+});
+
 test('a file opened on the Overview belongs to its open notice: another one leaves it alone, and closing it ends it', async (t) => {
 	const pdf = '%PDF-1.4 plan';
 	let arrive = null;
@@ -1885,7 +2063,7 @@ test('Settings says what this device keeps, with and without a saved copy', asyn
 	const card = [...app.doc.querySelectorAll('#clm-settings-content .clm-settings-card')]
 		.find((node) => node.querySelector('h2')?.textContent === 'Privacy on this device');
 	assert.deepEqual([...card.querySelectorAll('p')].slice(0, 2).map((node) => node.textContent), [
-		'When enabled, an encrypted copy of your Overview, your notices, the congregation schedule and downloaded territory maps is saved on this device.',
+		'When enabled, an encrypted copy of your Overview, your notices with the files of the pinned one, the congregation schedule and downloaded territory maps is saved on this device.',
 		'Either way, this device remembers which notices you opened, and whether your report was still due or its reminder is hidden, until you disconnect. Everything else stays in memory.',
 	]);
 });

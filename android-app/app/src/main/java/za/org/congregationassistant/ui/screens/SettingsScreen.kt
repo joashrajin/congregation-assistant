@@ -654,8 +654,8 @@ internal const val CONNECTION_INFO =
 
 internal const val STORAGE_INFO =
     "With Keep a copy on, the Overview, schedule and notices this phone last loaded are saved on it, " +
-        "encrypted, so they open with a weak or no connection. Notices for the elders, and the files " +
-        "of notices, are never saved. The copy updates whenever the phone is " +
+        "encrypted, with the files of the pinned notice, so they open with a weak or no connection. " +
+        "Notices for the elders, and the other files of notices, are never saved. The copy updates whenever the phone is " +
         "online, and changes still need a connection. A copy older than 30 days, and everything " +
         "saved when the phone disconnects, is erased."
 

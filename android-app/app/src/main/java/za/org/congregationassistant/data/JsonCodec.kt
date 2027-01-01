@@ -177,6 +177,8 @@ internal const val MAX_CONGREGATION_MESSAGE_TITLE_CHARS = 120
 internal const val MAX_CONGREGATION_MESSAGE_CHARS = 4000
 /** Private_Media::MAX_ANNOUNCEMENT_BYTES. */
 internal const val MAX_NOTICE_FILE_BYTES = 8L * 1024L * 1024L
+/** A picture that says it is wider or higher gets no room set aside. */
+private const val MAX_NOTICE_PICTURE_SIDE = 100_000
 /** The files posted with one notice, together. */
 internal const val MAX_NOTICE_FILES_TOTAL_BYTES = 11L * 1024L * 1024L
 private const val MAX_CONGREGATION_MESSAGE_AUTHOR_CHARS = 190
@@ -3950,6 +3952,8 @@ object JsonCodec {
                     mimeType = att.requiredString("mimeType", "attachment type").trim().lowercase(),
                     byteSize = size,
                     createdAt = att.optString("createdAt", "").trim(),
+                    width = att.optInt("width").takeIf { it in 1..MAX_NOTICE_PICTURE_SIDE } ?: 0,
+                    height = att.optInt("height").takeIf { it in 1..MAX_NOTICE_PICTURE_SIDE } ?: 0,
                 )
             }
     }

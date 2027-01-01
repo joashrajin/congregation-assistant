@@ -103,7 +103,7 @@ final class AdminPrivacyPolicyTest extends TestCase {
 		self::assertStringContainsString('unless the person turns off “Keep a saved copy” in the web app’s Settings, the web app keeps an encrypted copy of the last Overview it loaded', $content);
 		self::assertStringContainsString('in the browser’s IndexedDB storage for up to 30 days', $content);
 		self::assertStringContainsString('Turning that setting off, disconnecting, or a revoked connection erases the copy and the maps.', $content);
-		self::assertStringContainsString('Report details, notices for the elders, the files of notices, shepherding visits, the directory, attendance, and emergency information stay in memory', $content);
+		self::assertStringContainsString('Report details, notices for the elders, the other files of notices, shepherding visits, the directory, attendance, and emergency information stay in memory', $content);
 		self::assertStringContainsString('remain in app memory, unless the person chooses to save maps for offline use', $content);
 		// Since 0.1.221 the participant web app saves its read-only schedule too, not only in administrator mode.
 		self::assertStringContainsString('the last schedule it loaded too', $content);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createNoticePreviews, noticeFileLabels, noticeFilesText, noticeFileView } from "../assets/participant-web-core-v1.mjs";
+import { createNoticePreviews, noticeFileLabels, noticeFilesText, noticeFileView, pinnedNoticeFiles } from "../assets/participant-web-core-v1.mjs";
 
 /*
  * What a notice shows of its files, in the participant and the administrator web app: a picture itself
@@ -154,6 +154,44 @@ describe("a file in an open notice", () => {
 		// The button comes right after the hidden words: that is how it lies over the picture.
 		expect(words.nextElementSibling.textContent).toBe("Open");
 		expect(revoked).toEqual(["blob:0"]);
+	});
+
+	it("has its room on the page before it is there, where its size is known", async () => {
+		const room = (row) => row.querySelector(".clm-notice-preview--waiting");
+		const sized = { ...file("a.jpg"), width: 1240, height: 1560 };
+		const { row, words, image } = view(sized);
+		const box = room(row).firstElementChild;
+		expect(["width", "height"].map((side) => box.style.getPropertyValue(`--clm-preview-${side}`))).toEqual(["1240", "1560"]);
+		expect(words.hidden).toBe(false);
+		await settle();
+		images[0].onload();
+		await settle();
+		expect([room(row), image() !== null]).toEqual([null, true]);
+
+		// One that does not come leaves no hole.
+		const lost = view(sized, { readPreview: async () => { throw new Error("Lost."); } });
+		expect(room(lost.row)).not.toBeNull();
+		await settle();
+		expect(room(lost.row)).toBeNull();
+
+		// Nobody knows it of a picture from before, and nothing comes for one that is not read.
+		expect(room(view(file("a.jpg")).row)).toBeNull();
+		expect(room(view(sized, { button: null }).row)).toBeNull();
+		expect(room(view({ ...sized, byteSize: 3 * 1024 * 1024 }).row)).toBeNull();
+		apple("Apple Computer, Inc.");
+		expect(room(view(file("Letter.pdf")).row)).not.toBeNull();
+	});
+
+	it("is saved on the device only when it is the pinned notice's, small enough, drawn here and not for the elders alone", () => {
+		apple("Google Inc.");
+		const notice = (id, over = {}) => ({ id, isPinned: true, audienceType: "all", attachments: [file(`${id}.jpg`)], ...over });
+		const routes = (...notices) => pinnedNoticeFiles(notices).map(({ route }) => route);
+		expect(routes(notice("a", { isPinned: false }), notice("b"), notice("c"))).toEqual(["messages/b/attachments/b.jpg"]);
+		expect(routes(notice("a", { audienceType: "elders" }))).toEqual([]);
+		expect(routes(notice("a", { attachments: [] }))).toEqual([]);
+		expect(routes(notice("a", { attachments: [file("large.jpg", 2 * 1024 * 1024 + 1), file("b.pdf"), file("c.png")] }))).toEqual(["messages/a/attachments/c.png"]);
+		apple("Apple Computer, Inc.");
+		expect(routes(notice("a", { attachments: [file("b.pdf")] }))).toEqual(["messages/a/attachments/b.pdf"]);
 	});
 
 	it("is the first page of a PDF where the browser draws one, and what it is stays under it", async () => {

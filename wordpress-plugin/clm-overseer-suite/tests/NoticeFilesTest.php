@@ -360,6 +360,15 @@ final class NoticeFilesTest extends TestCase {
 		self::assertSame( array( 'page 2.pdf', 'Page 10.pdf', 'Page 1.pdf' ), $names() );
 	}
 
+	public function test_a_picture_says_how_large_it_is_drawn_and_a_document_does_not(): void {
+		$picture = (string) base64_decode( 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAIAAADwyuo0AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAFElEQVQImWM4o8RwRokBApgYkAAAK6IB34smHMAAAAAASUVORK5CYII=', true );
+		$this->post( array( 'attachments' => array( $this->file( 'Letter.pdf' ), array( 'mimeType' => 'image/png' ) + $this->file( 'Plan.png', $picture ) ) ) );
+		[ $letter, $plan ] = Mobile::messages( '1' )['messages'][0]['attachments'];
+		self::assertSame( array( 'id', 'fileName', 'mimeType', 'byteSize' ), array_keys( $letter ) );
+		self::assertSame( array( 'fileName' => 'Plan.png', 'mimeType' => 'image/png', 'byteSize' => strlen( $picture ), 'width' => 4, 'height' => 2 ), array_diff_key( $plan, array( 'id' => 0 ) ) );
+		self::assertSame( array_keys( $this->fixture['picture']['attachment'] ), array_keys( $plan ) );
+	}
+
 	public function test_a_notice_with_a_text_says_nothing_about_it(): void {
 		$this->post( array( 'body' => 'Please read', 'attachments' => array( $this->file() ) ) );
 		self::assertArrayNotHasKey( 'noText', Mobile::messages( '1' )['messages'][0] );
