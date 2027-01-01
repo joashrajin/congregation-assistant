@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.339
+Stable tag: 0.1.340
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -623,6 +623,13 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.340 =
+
+* **A report that was just sent is no longer replaced from an open page.** When a publisher sends a report while **Monthly Reports** is open in WordPress, or **Field service** in the web app, saving that page used to put the older figures over it. Now nothing is saved, the page shows the new report and says whose it is, and what you typed for the others stays.
+* **Reporting for the family:** sending one report no longer empties the other forms you were filling in, in the publishers' app on iPhone and iPad and under **My report** for administrators. The message says whose report was sent.
+* **Typing on while a save is on its way:** in the web app, figures you enter for other publishers under **Field service**, or for another meeting under **Attendance**, are no longer wiped when the save is done. The reports being saved are closed until the answer is there.
+* Goes with Android app 0.99.3 and earlier, which saves reports as before. The database does not change.
+
 = 0.1.339 =
 
 * **Service duties in the web app can be changed again.** On an iPhone, iPad or computer, changing a **cart group** was always refused, and so was giving a field service lead to a brother from another group. The app now sends the group of whoever you choose, as WordPress and the Android app do.
@@ -719,13 +726,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * **Groups page:** people who have departed are no longer listed or counted under a group, except a group overseer or assistant who still has to be replaced.
 * **Talk by chairman:** when the Meeting Workbook says "Talk by chairman" for a part of Apply Yourself to the Field Ministry, the import now names the part "Talk by chairman", without an assistant, and gives it to the chairman of the week. The name follows the chairman, as it does for the opening and concluding comments. For a week you imported earlier, open **Edit part details** on the schedule board and choose the part type **Talk by chairman**; that sets the title and the assistant too.
 * Upgrades the database to schema 1.0.91. The Android app does not change.
-
-= 0.1.330 =
-
-* **Documents and pictures on the Notice Board:** a notice can now be only a title and a file: a PDF, such as a letter or the schedule, or a picture (JPEG, PNG or WebP). In the form the file comes before the text, and with a file the text is optional. In the apps the file is at the top of the notice, with a button to open it. A photo in another format is refused as soon as it is chosen.
-* **A photo does not tell where it was taken.** The place, the time, the phone and a film that some phones hide in a photo are taken out before it is saved. The picture itself stays as it is.
-* **Files work without a private folder.** The files of notices are now kept in the site's database, encrypted as before, so nothing has to be set up on the server and files can be added on WordPress.com too. A file is deleted 30 days after its notice ended or was turned off, or as soon as you remove it. The site needs HTTPS; if anything else is missing, the Notice Board in WordPress says what. A file that was stored in the folder before still opens. Visiting-speaker media still needs `CLM_PRIVATE_MEDIA_PATH`.
-* **Older Android apps** show such a notice with "See the attached file." as its text.
-* **An elder who sends a new notice for approval** can add the file too, and then needs no text. The Coordinator or the Secretary opens it before approving, and it goes on the board with the notice. In a notice that was taken back or not approved the file is still there when it is sent again. A change to a notice cannot bring a file, but needs no text when the notice has one. To approve a notice with a file in the Android app, update it to 0.95.0.
-* **iPhone and iPad web app:** when the device's date or time was wrong by more than a few minutes, the app could think that it was disconnected and had to be connected again. It now stays connected and says that the date and time look wrong. When an administrator's app cannot start, it offers **Try again** and no longer looks as if the connection were lost.
-* Goes with Android app 0.95.0. Upgrades the database to schema 1.0.90.

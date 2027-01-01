@@ -282,6 +282,37 @@ final class Input {
 		return gmdate( 'Y-m-d H:i:s' );
 	}
 
+	/**
+	 * A time for a changed row that always differs from the one it replaces.
+	 *
+	 * The updated_at columns have whole seconds, so two saves in one second would
+	 * otherwise share a version, and a save that names the version it read could
+	 * not tell them apart.
+	 *
+	 * @param string|null $previous The updated_at being replaced; null for a new row.
+	 */
+	public static function now_after( ?string $previous ): string {
+		$now = self::now();
+		if ( null !== $previous && $now <= $previous ) {
+			$time = strtotime( $previous . ' UTC' );
+			$now  = gmdate( 'Y-m-d H:i:s', ( false === $time ? time() : $time ) + 1 );
+		}
+		return $now;
+	}
+
+	/**
+	 * The updatedAt a client read before it changed a row.
+	 *
+	 * @param mixed $value The sent expectedUpdatedAt: that time, or null for "there was none".
+	 * @throws Domain_Error When it is neither.
+	 */
+	public static function expected_updated_at( mixed $value ): ?string {
+		if ( null !== $value && ( ! is_string( $value ) || 1 !== preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $value ) ) ) {
+			throw new Domain_Error( 'expectedUpdatedAt is invalid.' );
+		}
+		return $value;
+	}
+
 	/** The congregation's date today (site time), the day departure dates compare with. */
 	public static function today(): string {
 		return current_datetime()->format( 'Y-m-d' );

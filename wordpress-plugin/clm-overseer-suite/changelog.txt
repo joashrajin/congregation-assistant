@@ -4,6 +4,13 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.340 =
+
+* **A report that was just sent is no longer replaced from an open page.** When a publisher sends a report while **Monthly Reports** is open in WordPress, or **Field service** in the web app, saving that page used to put the older figures over it. Now nothing is saved, the page shows the new report and says whose it is, and what you typed for the others stays.
+* **Reporting for the family:** sending one report no longer empties the other forms you were filling in, in the publishers' app on iPhone and iPad and under **My report** for administrators. The message says whose report was sent.
+* **Typing on while a save is on its way:** in the web app, figures you enter for other publishers under **Field service**, or for another meeting under **Attendance**, are no longer wiped when the save is done. The reports being saved are closed until the answer is there.
+* Goes with Android app 0.99.3 and earlier, which saves reports as before. The database does not change.
+
 = 0.1.339 =
 
 * **Service duties in the web app can be changed again.** On an iPhone, iPad or computer, changing a **cart group** was always refused, and so was giving a field service lead to a brother from another group. The app now sends the group of whoever you choose, as WordPress and the Android app do.

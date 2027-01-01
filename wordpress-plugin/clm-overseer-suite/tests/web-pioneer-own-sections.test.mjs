@@ -2099,7 +2099,7 @@ describe('an approved auxiliary pioneer month in the Field service list', () => 
 		await vi.waitFor(() => expect(calls.some((call) => call.method === 'PUT')).toBe(true));
 		const sent = calls.find((call) => call.method === 'PUT').options.body.reports;
 		expect(sent).toEqual([{
-			participantId: 'p-anele', groupId: 2, ministry: true, bibleStudies: 0, hours: null, pioneerAux: true, remarks: '', clear: false,
+			participantId: 'p-anele', groupId: 2, ministry: true, bibleStudies: 0, hours: null, pioneerAux: true, remarks: '', clear: false, expectedUpdatedAt: null,
 		}]);
 	});
 

@@ -27,6 +27,7 @@ type FieldServiceReport = {
 	canRemind?: boolean;
 	auxiliaryApproved?: boolean;
 	pioneerStatus?: string;
+	updatedAt?: string | null;
 };
 
 type FieldServiceMutation = {
@@ -38,6 +39,7 @@ type FieldServiceMutation = {
 	pioneerAux: boolean;
 	remarks: string;
 	clear: boolean;
+	expectedUpdatedAt?: string | null;
 };
 
 type FieldServicePutBody = {
@@ -87,7 +89,7 @@ function buttonNamed(name: string, root: ParentNode = document): HTMLButtonEleme
 async function startFieldServiceView(
 	reports: FieldServiceReport[],
 	preferences: Record<string, unknown> = { siteDate: "2026-08-15" },
-	options: { failPut?: string; remindResponse?: Record<string, unknown> } = {},
+	options: { failPut?: string; changedBeforePut?: () => FieldServiceReport[]; remindResponse?: Record<string, unknown> } = {},
 ): Promise<{
 	mount: HTMLElement;
 	putBodies: FieldServicePutBody[];
@@ -127,6 +129,17 @@ async function startFieldServiceView(
 		if (path === "field-service" && method === "PUT") {
 			const body = JSON.parse(String(init.body || "{}")) as FieldServicePutBody;
 			putBodies.push(body);
+			if (options.changedBeforePut && putBodies.length === 1) {
+				reports = options.changedBeforePut();
+				const refusal = { code: "clm_report_changed", message: "A report changed.", data: { status: 409 } };
+				return {
+					ok: false,
+					status: 409,
+					headers: new Headers({ "content-type": "application/json" }),
+					json: async () => refusal,
+					text: async () => JSON.stringify(refusal),
+				} as Response;
+			}
 			if (options.failPut) {
 				return {
 					ok: false,
@@ -254,6 +267,39 @@ describe("field-service changed-row saves", () => {
 			remarks: "",
 			clear: true,
 		}]);
+	});
+});
+
+describe("a report sent or changed while the page was open", () => {
+	it("is shown instead of replaced, and what was typed for the others stays", async () => {
+		const ruth = existingReport(0, { id: null, updatedAt: null, pioneerStatus: "regular" });
+		const sipho = existingReport(1, { ministry: true, updatedAt: "2026-09-02 08:00:00" });
+		const sentByRuth = { ...ruth, id: "report-1", ministry: true, bibleStudies: 3, hours: 31, remarks: "Two weeks away", updatedAt: "2026-09-02 09:30:00" };
+		const { mount, putBodies } = await startFieldServiceView([ruth, sipho], undefined, { changedBeforePut: () => [sentByRuth, sipho] });
+		const box = (name: string) => mount.querySelector<HTMLInputElement>(`input[name="${name}"]`) as HTMLInputElement;
+		box("r0_ministry").checked = true;
+		box("r0_ministry").dispatchEvent(new Event("change", { bubbles: true }));
+		setInputValue(box("r1_bibleStudies"), "2");
+		setInputValue(box("r1_remarks"), "New study");
+		buttonNamed("Save reports", mount).click();
+
+		await vi.waitFor(() => expect(mount.textContent).toContain("Nothing was saved."));
+		expect(putBodies[0].reports.map((report) => [report.participantId, report.expectedUpdatedAt])).toEqual([
+			["participant-1", null],
+			["participant-2", "2026-09-02 08:00:00"],
+		]);
+		expect(mount.textContent).toContain("Meanwhile a report was sent or changed for Publisher 1, and it is shown now. What you typed for the others is still here");
+		expect([box("r0_bibleStudies").value, box("r0_hours").value, box("r0_remarks").value]).toEqual(["3", "31", "Two weeks away"]);
+		expect([box("r1_bibleStudies").value, box("r1_remarks").value]).toEqual(["2", "New study"]);
+		expect(mount.textContent).toContain("1 unsaved change");
+
+		const save = buttonNamed("Save reports", mount);
+		save.click();
+		await vi.waitFor(() => {
+			expect(putBodies).toHaveLength(2);
+			expect(buttonNamed("Save reports", mount)).not.toBe(save);
+		});
+		expect(putBodies[1].reports.map((report) => report.participantId)).toEqual(["participant-2"]);
 	});
 });
 

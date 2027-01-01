@@ -877,10 +877,7 @@ final class Emergency {
 		if ( ! array_key_exists( 'expectedUpdatedAt', $input ) ) {
 			throw new Domain_Error( 'expectedUpdatedAt is required.' );
 		}
-		$expected = $input['expectedUpdatedAt'];
-		if ( null !== $expected && ( ! is_string( $expected ) || 1 !== preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $expected ) ) ) {
-			throw new Domain_Error( 'expectedUpdatedAt is invalid.' );
-		}
+		$expected = Input::expected_updated_at( $input['expectedUpdatedAt'] );
 		unset( $input['expectedUpdatedAt'] );
 		return \CLM\OverseerSuite\Access::with_provisioning_lock(
 			static fn(): array => Db::transaction(
@@ -916,7 +913,7 @@ final class Emergency {
 					}
 					$payload = self::overseer_payload( $input );
 					$id      = null !== $existing ? (string) $existing['id'] : Input::uuid();
-					$now     = self::next_updated_at( null === $existing ? null : (string) $existing['updated_at'] );
+					$now     = Input::now_after( null === $existing ? null : (string) $existing['updated_at'] );
 					$consent = array(
 						'consent_version' => null,
 						'consent_hash'    => null,
@@ -1054,7 +1051,7 @@ final class Emergency {
 						throw new Domain_Error( 'Someone else changed this. Refresh and try again.', 409, 'stale_row' );
 					}
 					$id  = (string) $existing['id'];
-					$now = self::next_updated_at( (string) $existing['updated_at'] );
+					$now = Input::now_after( (string) $existing['updated_at'] );
 					Db::assert_write( $wpdb->update( $table, array( 'updated_at' => $now ), array( 'id' => $id ) ) );
 					Security::require_audit( 'mobile.emergency.self_confirm', 'emergency_record', $id, $group_id, 'success' );
 					Emergency_Info_Request::note_family_answer( $family_id );
@@ -1146,23 +1143,6 @@ final class Emergency {
 			$out[ $key ] = $blank( $value );
 		}
 		return $out;
-	}
-
-	/**
-	 * A new record version that always differs from the one it replaces.
-	 *
-	 * The column has whole seconds, so two saves in one second would otherwise
-	 * share a version and the stale-write check could not tell them apart.
-	 *
-	 * @param string|null $previous Version being replaced.
-	 */
-	private static function next_updated_at( ?string $previous ): string {
-		$now = Input::now();
-		if ( null !== $previous && $now <= $previous ) {
-			$time = strtotime( $previous . ' UTC' );
-			$now  = gmdate( 'Y-m-d H:i:s', ( false === $time ? time() : $time ) + 1 );
-		}
-		return $now;
 	}
 
 	/**

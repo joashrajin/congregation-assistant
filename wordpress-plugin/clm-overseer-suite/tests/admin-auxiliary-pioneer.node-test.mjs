@@ -411,7 +411,7 @@ test('an approved month is ticked for a report not saved yet, and the tick alone
 	assert.deepEqual(page.writes()[0].body, {
 		month: 1,
 		year: 2027,
-		reports: [{ participantId: 'p-anele', groupId: 2, ministry: true, bibleStudies: 0, hours: 31, pioneerAux: true, remarks: '', clear: false }]
+		reports: [{ participantId: 'p-anele', groupId: 2, ministry: true, bibleStudies: 0, hours: 31, pioneerAux: true, remarks: '', clear: false, expectedUpdatedAt: null }]
 	});
 });
 

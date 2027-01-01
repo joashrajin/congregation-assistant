@@ -4614,7 +4614,7 @@ test('Send early opens the running month\'s form and sends that month', async ()
 		assert.ok(descendants(form).some((node) => node.focused), 'The form\'s first control has focus.');
 
 		form.dispatchEvent({ preventDefault() {}, type: 'submit' });
-		await waitFor(() => harness.toastText.textContent === 'Report for November 2026 sent.', 'the early report to be sent');
+		await waitFor(() => harness.toastText.textContent === 'Your report for November 2026 sent.', 'the early report to be sent');
 
 		assert.deepEqual(harness.puts.map(({ participantId, month, year }) => ({ participantId, month, year })), [
 			{ participantId: 'p-ruth', month: 11, year: 2026 }
@@ -4938,6 +4938,76 @@ test('topbar Refresh on the Report tab keeps figures typed but not sent, and dro
 		// The month still open and unsent keeps its figure through that same Refresh.
 		assert.equal(field('p-ruth-2026-11-studies'), earlyStudies);
 		assert.equal(earlyStudies.value, '1');
+	} finally {
+		await harness.close();
+	}
+});
+
+test('sending one report keeps what is typed in the other forms, and says whose report was sent', async () => {
+	const reportContent = new TestElement();
+	const reportNav = new TestButtonElement();
+	reportNav.dataset = { clmView: 'report' };
+	reportNav.classList = { toggle() {} };
+	let current = structuredClone(selfReportFixture.overview);
+	const sent = [];
+	const harness = await openStoredConnectionHarness({
+		initialRecord: await validConnectedRecord(),
+		extraElements: [['#clm-report-content', reportContent]],
+		viewButtons: [reportNav],
+		fetchImpl: async (url, options) => {
+			const pathname = new URL(String(url)).pathname;
+			if (pathname.endsWith('/me')) return jsonResponse(participantProfile());
+			if (pathname.endsWith('/messages')) return jsonResponse({ messages: [] });
+			if (pathname.endsWith('/assignments')) return jsonResponse(overviewResponse([]));
+			if (pathname.endsWith('/territory-servant')) return jsonResponse(territoryFixture.notServant);
+			if (pathname.endsWith('/reports') && options.method === 'GET') return jsonResponse(structuredClone(current));
+			if (pathname.endsWith('/reports') && options.method === 'PUT') {
+				const body = JSON.parse(String(options.body));
+				sent.push(body);
+				current = structuredClone(current);
+				current.people.find((person) => person.participantId === body.participantId)
+					.reports.find((entry) => entry.month === body.month)
+					.report = {
+						sharedInMinistry: body.sharedInMinistry,
+						bibleStudies: body.bibleStudies,
+						auxiliaryPioneer: body.auxiliaryPioneer,
+						hours: body.hours,
+						remarks: body.remarks || null,
+						sentBy: 'you',
+						locked: false
+					};
+				return jsonResponse(structuredClone(current));
+			}
+			return jsonResponse({}, 404);
+		},
+		ready: ({ subtitle }) => subtitle.textContent.includes('Updated'),
+		readyDescription: 'the overview to load',
+		temporaryPrefix: 'clm-participant-web-report-send-keeps-'
+	});
+	const field = (name) => descendants(reportContent).find((node) => node.id === `clm-report-${name}`);
+	const send = (card, month) => reportFormIn(reportMonth(reportCard(reportContent, card), month)).dispatchEvent({ preventDefault() {}, type: 'submit' });
+	try {
+		reportNav.dispatchEvent({ type: 'click' });
+		await waitFor(() => field('p-anele-2026-10-studies') !== undefined, 'the report forms');
+		const own = field('p-ruth-2026-10-studies');
+		own.value = '4';
+		const family = field('p-anele-2026-10-studies');
+		family.value = '3';
+		const familyRemarks = field('p-anele-2026-10-remarks');
+		familyRemarks.value = 'A new study';
+
+		send('My field service report', 'October 2026');
+		await waitFor(() => harness.toastText.textContent === 'Your report for October 2026 sent.', 'her own report to be sent');
+		assert.equal(sent.length, 1);
+		assert.equal(field('p-anele-2026-10-studies'), family, 'the other form is the one that was being filled in');
+		assert.equal(family.value, '3');
+		assert.equal(familyRemarks.value, 'A new study');
+		assert.notEqual(field('p-ruth-2026-10-studies'), own, 'the form just sent is drawn from the answer');
+		assert.equal(field('p-ruth-2026-10-studies').value, '4');
+
+		send('Report for Anele Moyo', 'October 2026');
+		await waitFor(() => harness.toastText.textContent === 'Anele Moyo’s report for October 2026 sent.', 'his report to be sent');
+		assert.deepEqual([sent[1].participantId, sent[1].bibleStudies, sent[1].remarks], ['p-anele', 3, 'A new study']);
 	} finally {
 		await harness.close();
 	}
@@ -9289,7 +9359,7 @@ test('a group overseer\'s own report sent above reads the group card\'s month ag
 		const section = await harness.mounted();
 		const october = reportMonth(reportCard(harness.reportContent, 'My field service report'), 'October 2026');
 		reportFormIn(october).dispatchEvent({ preventDefault() {}, type: 'submit' });
-		await waitFor(() => harness.toastText.textContent === 'Report for October 2026 sent.', 'his own report to be sent');
+		await waitFor(() => harness.toastText.textContent === 'Your report for October 2026 sent.', 'his own report to be sent');
 		assert.equal(section.reloads, 1, 'his group\'s month is read again');
 		assert.ok(harness.groupCard(), 'the group card stays after his own report');
 		assert.equal(harness.reportContent.children.at(-1), harness.groupCard());

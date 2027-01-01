@@ -7165,7 +7165,13 @@ export async function mountAdminShell(handover) {
 			body.append(element("p", "clm-help", "Loading monthly report form…"));
 			overlay.append(body);
 
-			const drawReports = (data) => {
+			// Each month's form on screen: what WordPress said when it was drawn, and whether something
+			// was typed in it since. Sending one report leaves the others as they are.
+			let drawnMonths = new Map();
+			const reportMonthKey = (person, entry) => `${person.participantId}|${entry.year}|${entry.month}`;
+			const drawReports = (data, sentKey = null) => {
+				const before = drawnMonths;
+				drawnMonths = new Map();
 				body.replaceChildren();
 				for (const person of data.people) {
 					const card = element("section", "clm-app-card");
@@ -7173,6 +7179,14 @@ export async function mountAdminShell(handover) {
 					const ongoingPioneer = Boolean(person.pioneerStatus && person.pioneerStatus !== "none");
 					for (const entry of person.reports) {
 						const monthLabel = `${SELF_REPORT_MONTHS[entry.month] || ""} ${entry.year}`;
+						const monthKey = reportMonthKey(person, entry);
+						const signature = JSON.stringify([{ ...person, reports: null }, entry]);
+						const shownMonth = before.get(monthKey);
+						if (shownMonth && monthKey !== sentKey && shownMonth.signature === signature && shownMonth.unsent()) {
+							drawnMonths.set(monthKey, shownMonth);
+							card.append(shownMonth.node);
+							continue;
+						}
 						const monthBox = element("div", "clm-report-month");
 						monthBox.append(element("h4", "", monthLabel));
 						const report = entry.report;
@@ -7254,6 +7268,10 @@ export async function mountAdminShell(handover) {
 						for (const ctrl of [auxiliary, studies, hours]) ctrl.addEventListener("input", sync);
 						auxiliary.addEventListener("change", sync);
 						sync();
+						const typed = () => JSON.stringify([shared.checked, studies.value, auxiliary.checked, hours.value, credit.value, remarks.value]);
+						const drawn = typed();
+						let openedEarly = false;
+						drawnMonths.set(monthKey, { node: monthBox, signature, unsent: () => openedEarly || typed() !== drawn });
 
 						const saveBtn = element("button", "clm-button clm-button--primary", report ? "Update report" : "Send report");
 						saveBtn.type = "submit";
@@ -7302,9 +7320,11 @@ export async function mountAdminShell(handover) {
 							try {
 								const updated = parseReports(await client.request("PUT", "reports", { body: built.payload }));
 								takeSelfReports(updated);
-								drawReports(updated);
-								message(`Report for ${monthLabel} sent.`, "success");
-								toast(`Report for ${monthLabel} sent.`, "success");
+								drawReports(updated, monthKey);
+								// By name once there is more than one person to send for.
+								const whose = updated.people.length < 2 ? "Report" : person.isSelf ? "Your report" : `${person.displayName}’s report`;
+								message(`${whose} for ${monthLabel} sent.`, "success");
+								toast(`${whose} for ${monthLabel} sent.`, "success");
 								if (typeof onSaved === "function") onSaved(updated);
 								// It counts among the reports the Overview and More speak of.
 								readAgainAfterChange("reports");
@@ -7323,6 +7343,7 @@ export async function mountAdminShell(handover) {
 							earlyBtn.addEventListener("click", () => {
 								form.hidden = false;
 								earlyBtn.hidden = true;
+								openedEarly = true;
 								shared.focus();
 							});
 							monthBox.append(

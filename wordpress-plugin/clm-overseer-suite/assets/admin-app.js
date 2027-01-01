@@ -891,6 +891,7 @@
 			const error = new Error(data?.message || data?.error || `Request failed (${response.status})`);
 			error.code = data?.code || '';
 			error.status = response.status;
+			error.data = data?.data || null;
 			throw error;
 		}
 		return data;
@@ -8199,6 +8200,9 @@
 		let selectedGroupId = null;
 		let focusTargetName = '';
 		let lastSaveMessage = '';
+		// What was typed when a save was refused because a report had changed meanwhile, and the month
+		// it is for: the month is loaded again, and it goes back on every report that is still the same.
+		let typedBeforeReload = null;
 		// Whom he reminded, and when: WordPress sends one reminder in 24 hours.
 		const remindedAt = new Map();
 		// Set by each draw: loads the reports again after an application for the month shown was approved.
@@ -8503,9 +8507,35 @@
 				return [reportWithoutHiddenCredit({
 					participantId: form.elements[`r${index}_participantId`].value,
 					groupId: row.groupId, ...values,
-					clear: !hasData && Boolean(row.id)
+					clear: !hasData && Boolean(row.id),
+					// The report this row was drawn from, so that one sent or changed since is not replaced.
+					...('updatedAt' in row ? { expectedUpdatedAt: row.updatedAt ?? null } : {})
 				}, !form.elements[`r${index}_creditHours`].hidden)];
 			};
+
+			const typedFields = ['ministry', 'bibleStudies', 'hours', 'creditHours', 'pioneerAux', 'remarks'];
+			/** What is typed and not saved, by publisher, with the report it was typed over. */
+			const typedRows = () => new Map(reports.flatMap((row, index) => (fieldServiceRowChanges(row, index).length === 0 ? [] : [[
+				String(row.participantId || row.participant?.id || ''),
+				{ name: fullName(row.participant || row) || 'participant', id: row.id ?? null, updatedAt: row.updatedAt ?? null, values: typedFields.map((name) => {
+					const control = form.elements[`r${index}_${name}`];
+					return control.type === 'checkbox' ? control.checked : control.value;
+				}) }
+			]])));
+			/** Puts [typed] back; the names of those whose report is another one now, which shows what WordPress has. */
+			const putTypedBack = (typed) => [...typed].flatMap(([participantId, kept]) => {
+				const index = reports.findIndex((row) => String(row.participantId || row.participant?.id || '') === participantId);
+				const row = reports[index];
+				if (!row || kept.id !== (row.id ?? null) || kept.updatedAt !== (row.updatedAt ?? null)) return [kept.name];
+				typedFields.forEach((name, field) => {
+					const control = form.elements[`r${index}_${name}`];
+					if (control.type === 'checkbox') control.checked = kept.values[field];
+					else control.value = kept.values[field];
+				});
+				// Hours shows or hides with the Pioneer / Aux tick.
+				form.elements[`r${index}_pioneerAux`].dispatchEvent(new Event('change'));
+				return [];
+			});
 
 			const isRowReported = (row, index) => {
 				const values = fieldServiceRowValues(row, index);
@@ -8664,6 +8694,12 @@
 				try {
 					result = await api('field-service', { method: 'PUT', body: JSON.stringify({ ...query, reports: payload }) });
 				} catch (error) {
+					if (String(error?.code || '').replace(/^clm_/, '') === 'report_changed') {
+						typedBeforeReload = { month: query.month, year: query.year, rows: typedRows() };
+						reportDirty = false;
+						draw().catch((failure) => showError(failure, () => draw().catch(fail)));
+						return;
+					}
 					setBusy(false);
 					showSaveFeedback(error?.message || 'The field-service reports could not be saved.', 'error', true);
 					return;
@@ -8685,7 +8721,16 @@
 				div({ class: 'clm-toolbar' }, [field('Group', groupSelect), field('Month', monthSelect), field('Year', yearInput), pdfButton, exportButton]),
 				form
 			);
+			const kept = typedBeforeReload;
+			typedBeforeReload = null;
+			const changedNames = kept && kept.month === query.month && kept.year === query.year ? putTypedBack(kept.rows) : null;
 			refreshFieldServiceState(false);
+			if (changedNames) {
+				const others = reportDirty ? ' What you typed for the others is still here: check it, then save again.' : '';
+				showSaveFeedback(changedNames.length > 0
+					? `Nothing was saved. Meanwhile a report was sent or changed for ${changedNames.join(', ')}, and it is shown now.${others}`
+					: `Nothing was saved, because a report changed meanwhile.${others}`, 'error', true);
+			}
 			if (lastSaveMessage) {
 				showSaveFeedback(lastSaveMessage, 'success');
 				lastSaveMessage = '';

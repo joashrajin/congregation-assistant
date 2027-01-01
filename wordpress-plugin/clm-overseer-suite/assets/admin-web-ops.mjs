@@ -36,6 +36,8 @@
  *   never part of hours: a row carries it from a plugin that keeps it, its box is
  *   shown only to those who report it or where the report holds some, and it is sent
  *   only from a card with the box. Without the key WordPress keeps what it holds.
+ *   expectedUpdatedAt is the updatedAt the card was loaded with (null: no report): when a
+ *   report was sent, changed or cleared since, nothing is saved (409 report_changed).
  * - The Field service section is also shown on a publisher connection, for a group
  *   overseer or assistant overseer (plugin 0.1.226; contract: contracts/fixtures/
  *   mobile-group-leader-v1.json). That connection holds no field-service scope, so the
@@ -426,6 +428,11 @@ function plainErrorCode(err) {
 /** WordPress refused a report because one is already saved for that publisher and month. */
 function isReportAlreadySent(err) {
   return !!err && err.status === 409 && plainErrorCode(err) === 'report_already_sent';
+}
+
+/** WordPress refused a save because one of its reports was sent, changed or cleared since the month was loaded. */
+function isReportChanged(err) {
+  return !!err && err.status === 409 && plainErrorCode(err) === 'report_changed';
 }
 
 /** WordPress refused a group overseer's report because the publisher is no longer in a group he leads. */
@@ -1746,6 +1753,14 @@ async function renderFieldService(container, ctx, h) {
           return periodKey(state);
         },
         remindedAt: remindedAt,
+        // The sent cards are marked sent by then, and say what was saved once they are loaded again.
+        onKeepTyped: function () {
+          editedReports({ period: shown.period, editors: shown.editors.filter(function (editor) { return !editor.sent; }) })
+            .forEach(function (entry, key) {
+              carried.set(key, entry);
+            });
+        },
+        onReportChanged: loadChangedReports,
       }
     );
     shown = {
@@ -1854,6 +1869,32 @@ async function renderFieldService(container, ctx, h) {
       askedFilter = '';
     }
     return state.month ? periodText(state.year, state.month) + ' updated.' : null;
+  }
+
+  /**
+   * A save was refused because a report had been sent or changed meanwhile: the month is loaded
+   * again. Those reports show what WordPress has now; what was typed for the others stays.
+   */
+  async function loadChangedReports(monthText) {
+    captureAdminEdits();
+    const prefix = periodKey(state) + '|';
+    const typedOver = Array.from(carried.entries()).filter(function (entry) { return entry[0].indexOf(prefix) === 0; });
+    await load();
+    if (!loadedData || prefix !== periodKey(state) + '|') return;
+    const now = new Map();
+    (Array.isArray(loadedData.reports) ? loadedData.reports : []).forEach(function (raw) {
+      const report = normalizeReport(raw);
+      now.set(typedReportKey(periodKey(state), report), report);
+    });
+    const changed = typedOver.filter(function (entry) {
+      const current = now.get(entry[0]);
+      return !current || !sameSavedReport(entry[1].report, current);
+    }).map(function (entry) { return entry[1].report.displayName; });
+    shell.showError(new Error(
+      'Nothing was saved. Meanwhile a report for ' + monthText + ' was sent or changed' +
+        (changed.length > 0 ? ' for ' + changed.join(', ') : '') + ', and it is shown now.' +
+        (typedOver.length > changed.length ? ' What you typed for the others is kept: check it, then save again.' : '')
+    ));
   }
 
   /** Whether the shown month holds reports he typed and has not sent. */
@@ -2483,6 +2524,8 @@ function normalizeReport(raw) {
     canEdit: raw.canEdit !== false,
     // Whether POST /field-service/remind may remind this publisher (since plugin 0.1.333).
     canRemind: raw.canRemind === true,
+    // The saved report's version, null for none; undefined when WordPress did not say.
+    updatedAt: raw.updatedAt === undefined || raw.updatedAt === null ? raw.updatedAt : String(raw.updatedAt),
     submittedBy: typeof raw.submittedBy === 'string' && raw.submittedBy.trim() !== '' ? raw.submittedBy.trim() : null,
   };
 }
@@ -2558,11 +2601,30 @@ export function summarizeFieldServiceReports(reports) {
   return summary;
 }
 
+/** Closes every box of these cards while they are being saved; the answer opens the same ones again. */
+function lockCards(editors) {
+  const closed = [];
+  editors.forEach(function (editor) {
+    Array.prototype.forEach.call(editor.node ? editor.node.querySelectorAll('input, textarea, select') : [], function (control) {
+      if (control.disabled) return;
+      control.disabled = true;
+      closed.push(control);
+    });
+  });
+  return function () {
+    closed.splice(0).forEach(function (control) {
+      control.disabled = false;
+    });
+  };
+}
+
 function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed, period, carried, hooks) {
   const leader = isGroupLeaderView(ctx);
   const onDirtyChange = hooks && typeof hooks.onDirtyChange === 'function' ? hooks.onDirtyChange : function () {};
   const onSavingChange = hooks && typeof hooks.onSavingChange === 'function' ? hooks.onSavingChange : function () {};
   const shownPeriodKey = hooks && typeof hooks.shownPeriodKey === 'function' ? hooks.shownPeriodKey : function () { return period; };
+  const onKeepTyped = hooks && typeof hooks.onKeepTyped === 'function' ? hooks.onKeepTyped : function () {};
+  const onReportChanged = hooks && typeof hooks.onReportChanged === 'function' ? hooks.onReportChanged : function () {};
   let saveButton = null;
   let editors = [];
   list.innerHTML = '';
@@ -2711,6 +2773,10 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
     const sentPeriod = { year: state.year, month: state.month };
     const sentIds = validation.inputs.map(function (input) { return input.participantId; });
     const sentKey = period;
+    // An administrator can go on with the other cards while these are on their way.
+    const unlock = leader ? function () {} : lockCards(editors.filter(function (editor) {
+      return sentIds.indexOf(editor.report.participantId) !== -1;
+    }));
     const request = ctx.request('PUT', '/field-service', {
       body: { month: state.month, year: state.year, reports: validation.inputs },
     }).then(function (result) {
@@ -2728,10 +2794,13 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
           if (key.indexOf(sentKey + '|') === 0) carried.delete(key);
         });
       }
+      unlock();
       onSavingChange(false);
       // After Previous or Next the other month is on screen already: reading it again
       // would wipe what the administrator has typed there since.
       if (!skipReload && (leader || shownPeriodKey() === sentKey)) {
+        // What was typed on the other cards meanwhile goes back on them.
+        if (!leader) onKeepTyped();
         reload();
       }
       // His own report, or one he may send for someone else, may be among them: the shell shows those too.
@@ -2740,7 +2809,12 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
     }).catch(function (err) {
       if (button && !isStickyButton) button.disabled = false;
       if (saveButton) saveButton.disabled = false;
+      unlock();
       onSavingChange(false);
+      if (!leader && isReportChanged(err) && shownPeriodKey() === sentKey) {
+        onReportChanged(sentMonth);
+        return false;
+      }
       if (leader && (isReportAlreadySent(err) || isOutsideLeaderGroups(err))) {
         // Someone (the publisher, the other overseer or the secretary) saved one of these
         // reports first, or a publisher has moved out of his groups: show the month as it
@@ -3158,6 +3232,7 @@ function validateReports(editors, leader) {
       pioneerAux: values.pioneerAux,
       remarks: remarks,
       clear: empty,
+      ...(report.updatedAt === undefined ? {} : { expectedUpdatedAt: report.updatedAt }),
     });
   }
   return { inputs: inputs, error: null };
@@ -6186,8 +6261,13 @@ function paintAttendance(list, data, state, canWrite, ctx, h, shell, reload, onS
     }, Promise.resolve()).then(function () {
       h.showMessage('Attendance saved.', 'success');
       onSavingChange(false);
-      // Another month may be on screen by now, with changes of its own: leave it be.
-      if (skipReload || (hooks && hooks.shownPeriodKey && hooks.shownPeriodKey() !== sentKey)) {
+      // Another month may be on screen by now, with changes of its own: leave it be. So are counts
+      // typed while these were on their way: the saved cards have their answer already, and reading
+      // the month again would empty the others.
+      const typedMeanwhile = editors.some(function (editor) {
+        return !attendanceUnchanged(editor.meeting, editor.read());
+      });
+      if (skipReload || typedMeanwhile || (hooks && hooks.shownPeriodKey && hooks.shownPeriodKey() !== sentKey)) {
         if (button && !isStickyButton) button.disabled = false;
         saveButton.disabled = false;
         if (typeof onSaved === 'function') onSaved();

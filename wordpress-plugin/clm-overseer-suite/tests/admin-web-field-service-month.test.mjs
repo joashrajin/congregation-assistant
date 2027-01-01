@@ -299,6 +299,84 @@ describe('Field service opening month', () => {
 		});
 	});
 
+	it('sends the version each card was loaded with, and shows a report sent meanwhile instead of replacing it', async () => {
+		const { held, request } = heldRequests();
+		const { container, rendered } = mount(request);
+		await vi.waitFor(() => expect(held).toHaveLength(1));
+		const answer = (reports) => ({ ...monthAnswer(10, 2026, []), reports });
+		const zelda = report(10, 1, 'Zelda', { updatedAt: null });
+		const yusuf = report(10, 2, 'Yusuf', { id: 'r-2', ministry: true, updatedAt: '2026-11-02 08:00:00' });
+		held[0].resolve(answer([zelda, yusuf]));
+		await rendered;
+		const studies = (index) => cards(container)[index].querySelector('input[inputmode="numeric"]');
+		const write = (input, value) => {
+			input.value = value;
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+		};
+		write(studies(0), '1');
+		write(studies(1), '2');
+		buttonNamed(container, 'Save reports').click();
+		buttonNamed(container, 'Confirm save').click();
+		await vi.waitFor(() => expect(held).toHaveLength(2));
+		expect(held[1].options.body.reports.map((row) => [row.participantId, row.expectedUpdatedAt])).toEqual([
+			['p-10-1', null],
+			['p-10-2', '2026-11-02 08:00:00'],
+		]);
+
+		// Zelda sent hers from the app in the meantime.
+		held[1].reject(Object.assign(new Error('A report changed.'), { status: 409, code: 'clm_report_changed' }));
+		await vi.waitFor(() => expect(held).toHaveLength(3));
+		held[2].resolve(answer([{ ...zelda, id: 'r-1', ministry: true, bibleStudies: 3, hours: 31, updatedAt: '2026-11-02 09:30:00' }, yusuf]));
+		await vi.waitFor(() => expect(error(container).hidden).toBe(false));
+		expect(error(container).textContent).toContain('Nothing was saved. Meanwhile a report for October 2026 was sent or changed for Zelda Example, and it is shown now. What you typed for the others is kept');
+		expect(studies(0).value).toBe('3');
+		expect(studies(1).value).toBe('2');
+		buttonNamed(container, 'Save reports').click();
+		buttonNamed(container, 'Confirm save').click();
+		await vi.waitFor(() => expect(held).toHaveLength(4));
+		expect(held[3].options.body.reports.map((row) => row.participantId)).toEqual(['p-10-2']);
+	});
+
+	it('keeps what is typed on other cards while a save is on its way, and closes the cards being saved', async () => {
+		const { held, request } = heldRequests();
+		const { container, rendered } = mount(request);
+		await vi.waitFor(() => expect(held).toHaveLength(1));
+		held[0].resolve(monthAnswer(10, 2026, ['Zelda', 'Yusuf']));
+		await rendered;
+		const studies = (index) => cards(container)[index].querySelector('input[inputmode="numeric"]');
+		const write = (input, value) => {
+			input.value = value;
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+		};
+		write(studies(0), '1');
+		buttonNamed(container, 'Save reports').click();
+		buttonNamed(container, 'Confirm save').click();
+		await vi.waitFor(() => expect(held).toHaveLength(2));
+		expect(studies(0).disabled).toBe(true);
+		expect(studies(1).disabled).toBe(false);
+		write(studies(1), '5');
+
+		held[1].resolve({ saved: 1, cleared: 0 });
+		await vi.waitFor(() => expect(held).toHaveLength(3));
+		const saved = monthAnswer(10, 2026, ['Zelda', 'Yusuf']);
+		Object.assign(saved.reports[0], { id: 'r-1', bibleStudies: 1 });
+		held[2].resolve(saved);
+		await vi.waitFor(() => expect(cards(container)).toHaveLength(2));
+		expect(studies(0).value).toBe('1');
+		expect(studies(0).disabled).toBe(false);
+		expect(studies(1).value).toBe('5');
+
+		// A save that fails opens the card again, with what was typed.
+		buttonNamed(container, 'Save reports').click();
+		buttonNamed(container, 'Confirm save').click();
+		await vi.waitFor(() => expect(held).toHaveLength(4));
+		expect(held[3].options.body.reports.map((row) => [row.participantId, row.bibleStudies])).toEqual([['p-10-2', 5]]);
+		expect(studies(1).disabled).toBe(true);
+		held[3].reject(Object.assign(new Error('Not now.'), { status: 503 }));
+		await vi.waitFor(() => expect(studies(1).disabled).toBe(false));
+		expect(studies(1).value).toBe('5');
+	});
+
 	it('names the month when no publisher is in scope', async () => {
 		const { held, request } = heldRequests();
 		const { container, rendered } = mount(request);
