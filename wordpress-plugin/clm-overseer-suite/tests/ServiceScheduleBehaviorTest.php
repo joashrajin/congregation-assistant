@@ -6,6 +6,7 @@ use CLM\OverseerSuite\Access;
 use CLM\OverseerSuite\Capabilities;
 use CLM\OverseerSuite\Domain\Congregation_Profile;
 use CLM\OverseerSuite\Domain\Domain_Error;
+use CLM\OverseerSuite\Domain\Security;
 use CLM\OverseerSuite\Domain\Service_Schedule;
 use PHPUnit\Framework\TestCase;
 
@@ -312,6 +313,86 @@ final class ServiceScheduleBehaviorTest extends TestCase {
 					&& ! str_contains($query, 'deleted_at IS NULL')
 			)
 		);
+	}
+
+	public function test_mobile_projections_memoize_participant_away_periods_and_preserve_flags_and_fail_closed_behavior(): void {
+		$encrypted = Security::encrypt_json(
+			array(
+				'awayPeriods' => array(
+					array(
+						'start' => '2030-07-08',
+						'end'   => '2030-07-10',
+						'days'  => 'both',
+						'note'  => 'Travel',
+					),
+				),
+			),
+			'participant.private',
+			'participant-memo',
+			7
+		);
+
+		$make_row = static function (string $id, string $date, string $slot_key, ?string $ciphertext): array {
+			return array(
+				'id'                        => $id,
+				'kind'                      => Service_Schedule::WEEKDAY_GROUP_LEAD,
+				'slot_key'                  => $slot_key,
+				'assignment_date'           => $date,
+				'group_id'                  => 7,
+				'group_label'               => 'Group 7',
+				'group_active'              => 1,
+				'group_deleted_at'          => null,
+				'participant_id'            => 'participant-memo',
+				'participant_group_id'      => 7,
+				'participant_active'        => 1,
+				'first_name'                => 'Jordan',
+				'last_name'                 => 'Lee',
+				'join_date'                 => '2020-01-01',
+				'leave_date'                => null,
+				'is_elder'                  => 1,
+				'is_ministerial_servant'    => 0,
+				'away_periods'              => null,
+				'private_payload_encrypted' => $ciphertext,
+				'row_version'               => 1,
+			);
+		};
+
+		// Identical needsReview/canEdit results for repeated assignments of the same participant.
+		$row_away      = $make_row('asgn-away', '2030-07-09', '2030-W28', $encrypted);
+		$row_available = $make_row('asgn-ok', '2030-07-16', '2030-W29', $encrypted);
+
+		$projected = Service_Schedule::mobile_projections(array($row_away, $row_available), false);
+		self::assertCount(2, $projected);
+		self::assertTrue($projected[0]['needsReview']);
+		self::assertFalse($projected[1]['needsReview']);
+		self::assertFalse($projected[0]['canEdit']);
+		self::assertFalse($projected[1]['canEdit']);
+		self::assertSame(Service_Schedule::export_projection($row_away)['needsReview'], $projected[0]['needsReview']);
+		self::assertSame(Service_Schedule::export_projection($row_available)['needsReview'], $projected[1]['needsReview']);
+
+		// Proves away_periods are decrypted once per (participant_id, participant_group_id) in one request:
+		// the second row reuses the cached decrypted periods from the first row instead of re-decrypting.
+		$row_second_with_sentinel = $make_row('asgn-cached', '2030-07-16', '2030-W29', 'not-valid-ciphertext');
+		$cached_projected = Service_Schedule::mobile_projections(array($row_away, $row_second_with_sentinel), false);
+		self::assertTrue($cached_projected[0]['needsReview']);
+		self::assertFalse($cached_projected[1]['needsReview']);
+
+		// Unreadable encrypted payload on the first row keeps fail-closed full-range absence across all rows.
+		$row_unreadable_1 = $make_row('asgn-bad-1', '2030-07-09', '2030-W28', 'not-valid-ciphertext');
+		$row_unreadable_2 = $make_row('asgn-bad-2', '2030-07-16', '2030-W29', 'not-valid-ciphertext');
+		$fail_closed      = Service_Schedule::mobile_projections(array($row_unreadable_1, $row_unreadable_2), false);
+		self::assertTrue($fail_closed[0]['needsReview']);
+		self::assertTrue($fail_closed[1]['needsReview']);
+
+		// An incomplete row projection still throws even when an earlier row populated the cache.
+		$row_incomplete = $row_available;
+		unset($row_incomplete['private_payload_encrypted']);
+		try {
+			Service_Schedule::mobile_projections(array($row_away, $row_incomplete), false);
+			self::fail('Expected incomplete participant availability projection to throw.');
+		} catch (\RuntimeException $error) {
+			self::assertStringContainsString('availability projection is incomplete', $error->getMessage());
+		}
 	}
 
 	/** @param array<string,mixed> $input @return array<string,mixed> */

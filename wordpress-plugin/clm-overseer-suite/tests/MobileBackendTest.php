@@ -828,6 +828,11 @@ final class MobileReadSafetyWpdb {
 		return $key;
 	}
 
+	/** @return array<int,mixed> */
+	public function preparedArgsFor( string $query ): array {
+		return $this->prepared[ $query ] ?? array();
+	}
+
 	/** @return list<int> */
 	public function get_col( string $query ): array {
 		$args = $this->prepared[ $query ] ?? array();
@@ -11870,6 +11875,207 @@ final class MobileBackendTest extends TestCase {
 			$GLOBALS['clm_test_timezone']              = $previous_timezone;
 			$GLOBALS['clm_test_now']                   = $previous_now;
 			Congregation_Profile::reset();
+		}
+	}
+
+	/**
+	 * schedule_weeks_in_range() bounds both the meeting_weeks year query and the
+	 * congregation_events date range to a 14-day buffer while preserving Dec-Jan
+	 * cross-year weeks and circuit-visit rescheduling.
+	 */
+	public function test_schedule_weeks_in_range_bounds_year_and_event_queries_across_midyear_crossyear_and_circuit_visit(): void {
+		$device_property  = new ReflectionProperty( Mobile::class, 'device' );
+		$previous_device  = $device_property->getValue();
+		$previous_wpdb    = $GLOBALS['wpdb'];
+		$previous_profile = $GLOBALS['clm_test_congregation_profile'];
+		$GLOBALS['clm_test_congregation_profile'] = array(
+			'midweekMeetingDay'      => 'thursday',
+			'weekendMeetingDay'      => 'sunday',
+			'circuitVisitMeetingDay' => 'tuesday',
+			'supportRoles'           => Congregation_Profile::defaults()['supportRoles'],
+		);
+		Congregation_Profile::reset();
+		Support_Digests::reset_operational_week_cache();
+
+		$device_property->setValue(
+			null,
+			array(
+				'id'             => 'device-bounded-range',
+				'participant_id' => 'participant-1',
+				'mode'           => 'participant',
+				'scopes'         => 'schedule:read',
+			)
+		);
+
+		try {
+			// 1. Mid-year request queries a single calendar year and bounds congregation_events to the buffered window.
+			$db = new MobileReadSafetyWpdb();
+			$db->weekRows = array(
+				array(
+					'id'            => 'week-2029-dec',
+					'week_date'     => 'DECEMBER 30-JANUARY 5',
+					'month'         => 12,
+					'year'          => 2029,
+					'bible_reading' => 'Genesis 1-2',
+					'updated_at'    => '2029-12-30 00:00:00',
+				),
+				array(
+					'id'            => 'week-2030-jan',
+					'week_date'     => 'JANUARY 6-12',
+					'month'         => 1,
+					'year'          => 2030,
+					'bible_reading' => 'Genesis 3-4',
+					'updated_at'    => '2030-01-06 00:00:00',
+				),
+				array(
+					'id'            => 'week-2030-jun',
+					'week_date'     => 'JUNE 3-9',
+					'month'         => 6,
+					'year'          => 2030,
+					'bible_reading' => 'Exodus 1-2',
+					'updated_at'    => '2030-06-03 00:00:00',
+				),
+				array(
+					'id'            => 'week-2030-dec',
+					'week_date'     => 'DECEMBER 9-15',
+					'month'         => 12,
+					'year'          => 2030,
+					'bible_reading' => 'Leviticus 1-2',
+					'updated_at'    => '2030-12-09 00:00:00',
+				),
+				array(
+					'id'            => 'week-2031-jan',
+					'week_date'     => 'JANUARY 6-12',
+					'month'         => 1,
+					'year'          => 2031,
+					'bible_reading' => 'Numbers 1-2',
+					'updated_at'    => '2031-01-06 00:00:00',
+				),
+			);
+			$GLOBALS['wpdb'] = $db;
+			Support_Digests::reset_operational_week_cache();
+
+			$midyear = Mobile::schedule( '2030-06-01', '2030-06-30' );
+			self::assertSame( array( 'week-2030-jun' ), array_column( $midyear['weeks'], 'id' ) );
+
+			$week_queries = array_values( array_filter( $db->queries, static fn( string $sql ): bool => str_contains( $sql, 'WHERE year BETWEEN' ) ) );
+			self::assertCount( 1, $week_queries );
+			$week_args = $db->preparedArgsFor( $week_queries[0] );
+			self::assertSame( 2030, $week_args[1] );
+			self::assertSame( 2030, $week_args[2] );
+
+			$event_queries = array_values( array_filter( $db->queries, static fn( string $sql ): bool => str_contains( $sql, 'cancels_midweek = 1' ) && str_contains( $sql, 'end_date >= %s' ) && str_contains( $sql, 'start_date <= %s' ) ) );
+			self::assertNotEmpty( $event_queries );
+			$event_ranges = array();
+			foreach ( $event_queries as $event_query ) {
+				$event_args  = $db->preparedArgsFor( $event_query );
+				$arg_count   = count( $event_args );
+				$event_start = (string) $event_args[ $arg_count - 2 ];
+				$event_end   = (string) $event_args[ $arg_count - 1 ];
+				self::assertGreaterThanOrEqual( '2030-05-18', $event_start );
+				self::assertLessThanOrEqual( '2030-07-14', $event_end );
+				$event_ranges[] = array( $event_start, $event_end );
+			}
+			self::assertContains( array( '2030-06-03', '2030-06-09' ), $event_ranges );
+
+			// 2. Dec-Jan cross-year boundary request queries 2029..2030 and keeps DECEMBER 30-JANUARY 5.
+			$db->queries = array();
+			Support_Digests::reset_operational_week_cache();
+			$cross_year = Mobile::schedule( '2030-01-02', '2030-01-10' );
+			self::assertSame( array( 'week-2029-dec', 'week-2030-jan' ), array_column( $cross_year['weeks'], 'id' ) );
+
+			$cross_week_queries = array_values( array_filter( $db->queries, static fn( string $sql ): bool => str_contains( $sql, 'WHERE year BETWEEN' ) ) );
+			self::assertCount( 1, $cross_week_queries );
+			$cross_week_args = $db->preparedArgsFor( $cross_week_queries[0] );
+			self::assertSame( 2029, $cross_week_args[1] );
+			self::assertSame( 2030, $cross_week_args[2] );
+
+			// 3. Circuit-visit rescheduling moves Thursday 2030-06-06 to Tuesday 2030-06-04 inside a narrow range.
+			$db->queries  = array();
+			$db->partRows = array(
+				array(
+					'id'                  => 'part-jun-cbs',
+					'meeting_week_id'     => 'week-2030-jun',
+					'section'             => 'living',
+					'part_number'         => 8,
+					'title'               => 'Congregation Bible Study',
+					'duration'            => 30,
+					'part_type'           => 'cbs',
+					'requires_assistant'  => 0,
+					'delegated'           => 0,
+					'song_number'         => null,
+					'start_time_override' => null,
+				),
+				array(
+					'id'                  => 'part-jun-concl',
+					'meeting_week_id'     => 'week-2030-jun',
+					'section'             => 'living',
+					'part_number'         => 9,
+					'title'               => 'Concluding Comments',
+					'duration'            => 3,
+					'part_type'           => 'concludingComments',
+					'requires_assistant'  => 0,
+					'delegated'           => 0,
+					'song_number'         => null,
+					'start_time_override' => null,
+				),
+				array(
+					'id'                  => 'part-jun-song',
+					'meeting_week_id'     => 'week-2030-jun',
+					'section'             => 'closing',
+					'part_number'         => 10,
+					'title'               => 'Song and Prayer',
+					'duration'            => 5,
+					'part_type'           => 'song',
+					'requires_assistant'  => 0,
+					'delegated'           => 0,
+					'song_number'         => 12,
+					'start_time_override' => null,
+				),
+				array(
+					'id'                  => 'part-jun-prayer',
+					'meeting_week_id'     => 'week-2030-jun',
+					'section'             => 'closing',
+					'part_number'         => 11,
+					'title'               => 'Closing Prayer',
+					'duration'            => 2,
+					'part_type'           => 'prayer',
+					'requires_assistant'  => 0,
+					'delegated'           => 0,
+					'song_number'         => null,
+					'start_time_override' => null,
+				),
+			);
+			$db->eventRows = array(
+				array(
+					'id'                          => 'evt-co-visit',
+					'type'                        => 'circuit-visit',
+					'label'                       => 'Circuit Overseer Visit',
+					'start_date'                  => '2030-06-04',
+					'end_date'                    => '2030-06-09',
+					'circuit_overseer_name'       => 'Alex Mercer',
+					'service_talk_title'          => 'Keep Serving Together',
+					'closing_song_number'         => 88,
+					'public_talk_title'           => null,
+					'concluding_talk_title'       => null,
+					'weekend_closing_song_number' => null,
+					'cancels_midweek'             => 0,
+					'cancels_weekend'             => 0,
+				),
+			);
+			Support_Digests::reset_operational_week_cache();
+
+			$circuit = Mobile::schedule( '2030-06-01', '2030-06-04' );
+			self::assertCount( 1, $circuit['weeks'] );
+			self::assertSame( 'week-2030-jun', $circuit['weeks'][0]['id'] );
+			self::assertSame( '2030-06-04', $circuit['weeks'][0]['meetingDate'] );
+			self::assertTrue( $circuit['weeks'][0]['circuitVisit'] );
+		} finally {
+			$device_property->setValue( null, $previous_device );
+			$GLOBALS['wpdb']                          = $previous_wpdb;
+			$GLOBALS['clm_test_congregation_profile'] = $previous_profile;
+			Congregation_Profile::reset();
+			Support_Digests::reset_operational_week_cache();
 		}
 	}
 

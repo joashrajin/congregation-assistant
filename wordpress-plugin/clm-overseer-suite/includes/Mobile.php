@@ -6738,9 +6738,11 @@ final class Mobile {
 	 * GET /schedule and GET /assignments both resolve their weeks here, so the
 	 * two cannot disagree about which weeks a range holds.
 	 *
-	 * Weeks are read by stored year, one year either side of the range: the
-	 * stored month is not authoritative (the real dates come from the week
-	 * label), so a narrower month window could miss a week.
+	 * Weeks are read by stored year over a 14-day buffered window around the
+	 * requested range: the stored month is not authoritative (the real dates
+	 * come from the week label), so a narrower month window could miss a week,
+	 * while the 14-day buffer covers cross-month/cross-year weeks and same-week
+	 * circuit-visit rescheduling without scanning unrelated years.
 	 *
 	 * @param string $from      First date (Y-m-d).
 	 * @param string $to        Last date (Y-m-d).
@@ -6751,8 +6753,11 @@ final class Mobile {
 	 */
 	private static function schedule_weeks_in_range( string $from, string $to, bool $full_rows ): array {
 		global $wpdb;
-		$from_year = (int) substr( $from, 0, 4 ) - 1;
-		$to_year   = (int) substr( $to, 0, 4 ) + 1;
+		$utc         = new \DateTimeZone( 'UTC' );
+		$window_from = ( new \DateTimeImmutable( $from, $utc ) )->modify( '-14 days' )->format( 'Y-m-d' );
+		$window_to   = ( new \DateTimeImmutable( $to, $utc ) )->modify( '+14 days' )->format( 'Y-m-d' );
+		$from_year   = (int) substr( $window_from, 0, 4 );
+		$to_year     = (int) substr( $window_to, 0, 4 );
 		Db::clear_error();
 		$week_rows = $full_rows
 			? $wpdb->get_results(
@@ -6770,9 +6775,10 @@ final class Mobile {
 		$nominal_dates = array();
 		foreach ( $sorted_weeks as $week ) {
 			$dates = Support_Digests::resolved_dates( $week );
-			if ( null !== $dates ) {
-				$nominal_dates[ (string) $week['id'] ] = $dates;
+			if ( null === $dates || $dates['end'] < $window_from || $dates['start'] > $window_to ) {
+				continue;
 			}
+			$nominal_dates[ (string) $week['id'] ] = $dates;
 		}
 		$calendar_states = Support_Digests::operational_week_states( $nominal_dates );
 		$weeks           = array();

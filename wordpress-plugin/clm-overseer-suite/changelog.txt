@@ -4,6 +4,11 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* Mobile schedule and assignment reads now query only meeting weeks and congregation events within a 14-day buffer around the requested date range, and decrypt each participant's availability once per request in service schedule projections.
+* Goes with Android app 0.100.0 and earlier. The database does not change.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.
