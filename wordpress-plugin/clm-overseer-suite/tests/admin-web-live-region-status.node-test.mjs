@@ -216,14 +216,14 @@ test('Publisher directory count line is a polite live region: debounced while ty
 
 	assertPoliteLiveRegion(countLine, 'Publisher directory countLine');
 	assert.equal(countLine.textContent, '3 publishers', 'initial load announces count immediately');
-	assert.equal(list.querySelectorAll('.clm-ops-card').length, 3);
+	assert.equal(list.querySelectorAll('.clm-ops-card:not([hidden])').length, 3);
 
 	// From here the debounce runs on a mocked clock, so no assertion depends on a real sleep.
 	t.mock.timers.enable({ apis: ['setTimeout'] });
 
 	// Typing repaints the list at once but the count line waits for a pause.
 	type('J');
-	assert.equal(list.querySelectorAll('.clm-ops-card').length, 1, 'list repaints immediately on first keystroke');
+	assert.equal(list.querySelectorAll('.clm-ops-card:not([hidden])').length, 1, 'list repaints immediately on first keystroke');
 	assert.equal(countLine.textContent, '3 publishers', 'countLine waits for typing pause');
 
 	t.mock.timers.tick(100);
@@ -235,7 +235,7 @@ test('Publisher directory count line is a polite live region: debounced while ty
 
 	// Nobody matches: the count line says only the count; the guidance is shown once, in the list.
 	type('zzzz-no-match');
-	assert.equal(list.querySelectorAll('.clm-ops-card').length, 0, 'list empties immediately');
+	assert.equal(list.querySelectorAll('.clm-ops-card:not([hidden])').length, 0, 'list empties immediately');
 	assert.equal(list.querySelector('p.clm-ops-message').textContent, guidance);
 	assert.equal(countLine.textContent, '1 publisher', 'countLine debounces zero-match announcement');
 	t.mock.timers.tick(275);
@@ -258,6 +258,63 @@ test('Publisher directory count line is a polite live region: debounced while ty
 	assert.equal(countLine.isConnected, false);
 	t.mock.timers.tick(1000);
 	assert.equal(countLine.textContent, '2 publishers', 'detached countLine is not updated by pending timer');
+});
+
+test('Publisher directory toggles card visibility in place across keystrokes and group changes for 150 publishers', async (t) => {
+	const dom = installDom(t);
+	const container = dom.window.document.getElementById('root');
+	const groups = [
+		{ id: 1, label: 'Group 1' },
+		{ id: 2, label: 'Group 2' },
+		{ id: 3, label: 'Group 3' },
+	];
+	const participants = Array.from({ length: 150 }, (_, i) => ({
+		id: i + 1,
+		firstName: 'Publisher',
+		lastName: `Member ${String(i + 1).padStart(3, '0')}`,
+		displayName: `Publisher Member ${String(i + 1).padStart(3, '0')}`,
+		groupId: (i % 3) + 1,
+	}));
+
+	await renderOpsSection('directory', container, {
+		scopes: ['participants:read', 'participants:write'],
+		request: async () => ({ groups, participants }),
+	});
+
+	const list = container.querySelector('.clm-ops-list');
+	const searchInput = container.querySelector('input[aria-label="Search publishers"]');
+	const groupFilter = container.querySelector('select[aria-label="Filter by group"]');
+	const initialCards = Array.from(list.querySelectorAll('.clm-ops-card'));
+	const initialEditButtons = initialCards.map((card) => card.querySelector('button'));
+	const addButton = Array.from(list.querySelectorAll('button')).find((btn) => btn.textContent === 'Add publisher');
+	assert.equal(initialCards.length, 150);
+	assert.ok(addButton, 'Add publisher button should render once');
+
+	const queries = ['m', 'me', 'mem', 'member 1', 'member 14', 'member 149', 'zzzz', ''];
+	const started = performance.now();
+	for (const query of queries) {
+		searchInput.value = query;
+		searchInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+	}
+	const elapsedMs = performance.now() - started;
+
+	// Group filter change also toggles visibility in place.
+	groupFilter.value = '2';
+	groupFilter.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+	assert.equal(list.querySelectorAll('.clm-ops-card:not([hidden])').length, 50);
+
+	groupFilter.value = '0';
+	groupFilter.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+	assert.equal(list.querySelectorAll('.clm-ops-card:not([hidden])').length, 150);
+
+	const finalCards = Array.from(list.querySelectorAll('.clm-ops-card'));
+	for (let i = 0; i < initialCards.length; i += 1) {
+		assert.equal(finalCards[i], initialCards[i], `directory card ${i} must keep strict DOM identity`);
+		assert.equal(finalCards[i].querySelector('button'), initialEditButtons[i], `Edit button ${i} must keep strict DOM identity`);
+	}
+	const finalAddButton = Array.from(list.querySelectorAll('button')).find((btn) => btn.textContent === 'Add publisher');
+	assert.equal(finalAddButton, addButton, 'Add publisher button must keep strict DOM identity');
+	assert.ok(elapsedMs < 1000, `8 keystrokes across 150 directory publishers should stay fast (took ${elapsedMs.toFixed(1)} ms)`);
 });
 
 /** Connect phones is a row of More. */

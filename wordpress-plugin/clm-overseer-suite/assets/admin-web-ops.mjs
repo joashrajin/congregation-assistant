@@ -1626,6 +1626,7 @@ async function renderFieldService(container, ctx, h) {
   let dirtyPromptOpen = false;
   let activeSave = null;
   let inFlight = null;
+  let mounted = null;
   const beforeUnload = createBeforeUnloadController(shell.body);
   const stickyBar = createStickySaveBar(shell.body, {
     saveLabel: leader ? 'Send reports' : 'Save reports',
@@ -1765,7 +1766,6 @@ async function renderFieldService(container, ctx, h) {
   }
 
   function clearSearch(focusInput) {
-    captureAdminEdits();
     state.searchQuery = '';
     if (searchInput) searchInput.value = '';
     syncClearSearchButton();
@@ -1776,7 +1776,6 @@ async function renderFieldService(container, ctx, h) {
   }
 
   function resetAllFilters(focusInput) {
-    captureAdminEdits();
     state.searchQuery = '';
     state.groupId = 0;
     state.statusFilter = 'all';
@@ -1790,7 +1789,6 @@ async function renderFieldService(container, ctx, h) {
 
   if (searchInput) {
     searchInput.addEventListener('input', function () {
-      captureAdminEdits();
       state.searchQuery = searchInput.value;
       syncClearSearchButton();
       drawFiltered(true, { debounceCount: true, skipFiltersRebuild: true });
@@ -1853,7 +1851,6 @@ async function renderFieldService(container, ctx, h) {
       });
       groupSelect.value = String(state.groupId);
       groupSelect.addEventListener('change', function () {
-        captureAdminEdits();
         state.groupId = Number(groupSelect.value) || 0;
         drawFiltered(true);
       });
@@ -1878,7 +1875,6 @@ async function renderFieldService(container, ctx, h) {
       btn.setAttribute('aria-pressed', state.statusFilter === choice.id ? 'true' : 'false');
       btn.addEventListener('click', function () {
         if (state.statusFilter === choice.id) return;
-        captureAdminEdits();
         state.statusFilter = choice.id;
         drawFiltered(true);
       });
@@ -1967,24 +1963,109 @@ async function renderFieldService(container, ctx, h) {
       renderAdminFiltersAndSummary();
     }
     const period = periodKey(state);
-    const rawReports = Array.isArray(loadedData.reports) ? loadedData.reports : [];
+    if (!mounted || mounted.period !== period) {
+      const painted = paintReports(
+        list,
+        loadedData,
+        state,
+        canWrite,
+        ctx,
+        h,
+        shell,
+        load,
+        typed,
+        period,
+        carried,
+        {
+          onDirtyChange: syncDirtyState,
+          onSavingChange: function (isSaving, request) {
+            saving = isSaving;
+            inFlight = isSaving ? request : null;
+            syncDirtyState();
+          },
+          shownPeriodKey: function () {
+            return periodKey(state);
+          },
+          remindedAt: remindedAt,
+          // The sent cards say what was saved once they are loaded again.
+          onKeepTyped: function (sentIds) {
+            shown.editors.forEach(function (editor) {
+              if (!editor.enabled || sentIds.indexOf(editor.report.participantId) !== -1) return;
+              const key = typedReportKey(shown.period, editor.report);
+              const values = editor.read();
+              if (reportUnchanged(editor.report, values)) carried.delete(key);
+              else carried.set(key, { report: editor.report, values: values });
+            });
+          },
+          onReportChanged: loadChangedReports,
+          hasDirty: function () {
+            return countDirty(false) > 0;
+          },
+          onStatusUpdate: function (participantId, nextStatus) {
+            if (!loadedData || !Array.isArray(loadedData.reports)) return;
+            loadedData.reports.forEach(function (raw) {
+              if (raw && String(raw.participantId) === String(participantId)) {
+                if (nextStatus) raw.remindStatus = nextStatus;
+                else delete raw.remindStatus;
+                if (nextStatus === 'ready') raw.canRemind = true;
+                else delete raw.canRemind;
+              }
+            });
+          },
+          onAlreadyReported: function (targetReport) {
+            if (countDirty(false) === 0 && !saving) {
+              load();
+            } else {
+              showRefreshNotice(targetReport.displayName + "'s report is already in. Your unsaved edits on other rows are kept.");
+            }
+          },
+          onClearSearch: function () {
+            clearSearch(true);
+          },
+          onResetFilters: function () {
+            resetAllFilters(true);
+          },
+        }
+      );
+      mounted = {
+        period: period,
+        editors: painted.editors,
+        save: painted.save,
+        updateFilterView: painted.updateFilterView,
+      };
+      shown = {
+        editors: painted.editors,
+        period: period,
+      };
+      activeSave = painted.save;
+      if (carried) keepEdited(carried, period, shown.editors, preserveHiddenCarried === true);
+    }
+
     const query = !leader ? String(state.searchQuery || '').trim().toLowerCase() : '';
-    const inGroup = leader
-      ? rawReports
-      : (state.groupId > 0
-        ? rawReports.filter(function (raw) { return Number(raw.groupId) === state.groupId; })
-        : rawReports);
-    const filtered = leader
-      ? rawReports
-      : inGroup.filter(function (raw) {
-        if (state.statusFilter === 'missing' && !((raw.id === null || raw.id === undefined) && raw.participantActive !== false)) return false;
-        if (state.statusFilter === 'reported' && !(raw.id !== null && raw.id !== undefined)) return false;
-        if (query && normalizeReport(raw).displayName.toLowerCase().indexOf(query) === -1) return false;
-        return true;
-      });
-    if (!leader && rawReports.length > 0) {
-      const total = inGroup.length;
-      const countText = 'Showing ' + filtered.length + ' of ' + total + ' ' + (total === 1 ? 'publisher' : 'publishers');
+    const groups = Array.isArray(loadedData.groups) ? loadedData.groups : [];
+    const showGroupBadges = !leader && groups.length > 1 && state.groupId === 0;
+    let inGroupCount = 0;
+    let visibleCount = 0;
+    mounted.editors.forEach(function (editor) {
+      const report = editor.report;
+      const inGroup = leader || state.groupId === 0 || report.groupId === state.groupId;
+      if (inGroup) inGroupCount += 1;
+      let visible = inGroup;
+      if (visible && !leader) {
+        if (state.statusFilter === 'missing' && !(report.id === null && report.participantActive)) visible = false;
+        else if (state.statusFilter === 'reported' && report.id === null) visible = false;
+        else if (query && editor.displayNameLower.indexOf(query) === -1) visible = false;
+      }
+      const shouldHide = !visible;
+      if (editor.node.hidden !== shouldHide) editor.node.hidden = shouldHide;
+      if (editor.groupBadge && editor.groupBadge.hidden !== !showGroupBadges) {
+        editor.groupBadge.hidden = !showGroupBadges;
+      }
+      if (visible) visibleCount += 1;
+    });
+
+    if (!leader && mounted.editors.length > 0) {
+      const countText = 'Showing ' + visibleCount + ' of ' + inGroupCount + ' ' + (inGroupCount === 1 ? 'publisher' : 'publishers');
       countLine.hidden = false;
       if (opts.debounceCount) countAnnouncer.schedule(countText);
       else countAnnouncer.write(countText);
@@ -1992,77 +2073,7 @@ async function renderFieldService(container, ctx, h) {
       countLine.hidden = true;
       countAnnouncer.cancel();
     }
-    const groups = Array.isArray(loadedData.groups) ? loadedData.groups : [];
-    const showGroupBadges = !leader && groups.length > 1 && state.groupId === 0;
-    const painted = paintReports(
-      list,
-      { ...loadedData, reports: filtered, showGroupBadges: showGroupBadges },
-      state,
-      canWrite,
-      ctx,
-      h,
-      shell,
-      load,
-      typed,
-      period,
-      carried,
-      {
-        onDirtyChange: syncDirtyState,
-        onSavingChange: function (isSaving, request) {
-          saving = isSaving;
-          inFlight = isSaving ? request : null;
-          syncDirtyState();
-        },
-        shownPeriodKey: function () {
-          return periodKey(state);
-        },
-        remindedAt: remindedAt,
-        // The sent cards say what was saved once they are loaded again.
-        onKeepTyped: function (sentIds) {
-          shown.editors.forEach(function (editor) {
-            if (!editor.enabled || sentIds.indexOf(editor.report.participantId) !== -1) return;
-            const key = typedReportKey(shown.period, editor.report);
-            const values = editor.read();
-            if (reportUnchanged(editor.report, values)) carried.delete(key);
-            else carried.set(key, { report: editor.report, values: values });
-          });
-        },
-        onReportChanged: loadChangedReports,
-        hasDirty: function () {
-          return countDirty(false) > 0;
-        },
-        onStatusUpdate: function (participantId, nextStatus) {
-          if (!loadedData || !Array.isArray(loadedData.reports)) return;
-          loadedData.reports.forEach(function (raw) {
-            if (raw && String(raw.participantId) === String(participantId)) {
-              if (nextStatus) raw.remindStatus = nextStatus;
-              else delete raw.remindStatus;
-              if (nextStatus === 'ready') raw.canRemind = true;
-              else delete raw.canRemind;
-            }
-          });
-        },
-        onAlreadyReported: function (targetReport) {
-          if (countDirty(false) === 0 && !saving) {
-            load();
-          } else {
-            showRefreshNotice(targetReport.displayName + "'s report is already in. Your unsaved edits on other rows are kept.");
-          }
-        },
-        onClearSearch: function () {
-          clearSearch(true);
-        },
-        onResetFilters: function () {
-          resetAllFilters(true);
-        },
-      }
-    );
-    shown = {
-      editors: painted.editors,
-      period: period,
-    };
-    activeSave = painted.save;
-    if (carried) keepEdited(carried, period, shown.editors, preserveHiddenCarried === true);
+    mounted.updateFilterView(visibleCount, state);
     syncDirtyState();
   }
 
@@ -2080,6 +2091,7 @@ async function renderFieldService(container, ctx, h) {
     const previous = preserve && loadedData !== null ? {
       loadedData: loadedData,
       shown: shown,
+      mounted: mounted,
       filtersHidden: filtersBar.hidden,
       countHidden: countLine.hidden,
       summaryHidden: summaryWrap.hidden,
@@ -2090,6 +2102,7 @@ async function renderFieldService(container, ctx, h) {
     clearRefreshNotice();
     if (typed) rememberTyped(typed, shown);
     shown = { editors: [], period: '' };
+    mounted = null;
     activeSave = null;
     loadedData = null;
     syncDirtyState();
@@ -2122,6 +2135,7 @@ async function renderFieldService(container, ctx, h) {
       if (previous && isOpsNetworkFailure(err)) {
         loadedData = previous.loadedData;
         shown = previous.shown;
+        mounted = previous.mounted;
         filtersBar.hidden = previous.filtersHidden;
         countLine.hidden = previous.countHidden;
         summaryWrap.hidden = previous.summaryHidden;
@@ -2990,65 +3004,63 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
     return Number(b.participantActive) - Number(a.participantActive);
   });
   if (reports.length === 0) {
-    const trimmedQuery = !leader ? String(state.searchQuery || '').trim() : '';
-    const hasOtherFilters = !leader && (state.statusFilter !== 'all' || state.groupId > 0);
-    if (trimmedQuery !== '') {
-      list.appendChild(h.text(
-        'p',
-        'clm-ops-message',
-        hasOtherFilters
-          ? 'No publishers match "' + trimmedQuery + '" with the active filters.'
-          : 'No publishers match "' + trimmedQuery + '".'
-      ));
-      const actions = document.createElement('div');
-      actions.className = 'clm-fs-empty-actions';
-      if (hooks && typeof hooks.onClearSearch === 'function') {
-        const clearBtn = document.createElement('button');
-        clearBtn.type = 'button';
-        clearBtn.textContent = 'Clear search';
-        clearBtn.dataset.clmFsEmptyClear = '1';
-        clearBtn.addEventListener('click', function () {
-          hooks.onClearSearch();
-        });
-        actions.appendChild(clearBtn);
-      }
-      if (hasOtherFilters && hooks && typeof hooks.onResetFilters === 'function') {
-        const resetBtn = document.createElement('button');
-        resetBtn.type = 'button';
-        resetBtn.textContent = 'Reset filters';
-        resetBtn.dataset.clmFsEmptyReset = '1';
-        resetBtn.addEventListener('click', function () {
-          hooks.onResetFilters();
-        });
-        actions.appendChild(resetBtn);
-      }
-      if (actions.childNodes.length > 0) {
-        list.appendChild(actions);
-      }
-    } else {
-      list.appendChild(h.text(
-        'p',
-        'clm-ops-message',
-        !leader && state.statusFilter === 'missing'
-          ? 'No missing active-publisher reports for ' + periodText(state.year, state.month) + '.'
-          : !leader && state.statusFilter === 'reported'
-            ? 'No submitted reports match this filter for ' + periodText(state.year, state.month) + '.'
-            : 'No publishers were found in your groups for ' + periodText(state.year, state.month) + '.'
-      ));
-    }
+    list.appendChild(h.text(
+      'p',
+      'clm-ops-message',
+      'No publishers were found in your groups for ' + periodText(state.year, state.month) + '.'
+    ));
     // No one left to put typed reports back on: forget this month's.
     if (typed) restoreTyped(typed, period, []);
     // A filter showing nobody must still be able to save what was typed on hidden cards.
-    return { editors: [], save: canWrite && carried && carried.size > 0 ? doSave : null };
+    return {
+      editors: [],
+      save: canWrite && carried && carried.size > 0 ? doSave : null,
+      updateFilterView: function () {},
+    };
   }
 
   const groups = Array.isArray(data && data.groups) ? data.groups : [];
-  const showGroupBadges = Boolean(data && data.showGroupBadges);
+  const hasGroupBadges = !leader && groups.length > 1;
   const remindedAt = hooks && hooks.remindedAt instanceof Map ? hooks.remindedAt : new Map();
   const onStatusUpdate = hooks && typeof hooks.onStatusUpdate === 'function' ? hooks.onStatusUpdate : function () {};
   const onAlreadyReported = hooks && typeof hooks.onAlreadyReported === 'function' ? hooks.onAlreadyReported : function () {};
+  const fragment = document.createDocumentFragment();
+  const emptyMessage = h.text('p', 'clm-ops-message', '');
+  emptyMessage.hidden = true;
+  fragment.appendChild(emptyMessage);
+  const emptyActions = document.createElement('div');
+  emptyActions.className = 'clm-fs-empty-actions';
+  emptyActions.hidden = true;
+  let emptyClearBtn = null;
+  if (hooks && typeof hooks.onClearSearch === 'function') {
+    emptyClearBtn = document.createElement('button');
+    emptyClearBtn.type = 'button';
+    emptyClearBtn.textContent = 'Clear search';
+    emptyClearBtn.dataset.clmFsEmptyClear = '1';
+    emptyClearBtn.hidden = true;
+    emptyClearBtn.addEventListener('click', function () {
+      hooks.onClearSearch();
+    });
+    emptyActions.appendChild(emptyClearBtn);
+  }
+  let emptyResetBtn = null;
+  if (hooks && typeof hooks.onResetFilters === 'function') {
+    emptyResetBtn = document.createElement('button');
+    emptyResetBtn.type = 'button';
+    emptyResetBtn.textContent = 'Reset filters';
+    emptyResetBtn.dataset.clmFsEmptyReset = '1';
+    emptyResetBtn.hidden = true;
+    emptyResetBtn.addEventListener('click', function () {
+      hooks.onResetFilters();
+    });
+    emptyActions.appendChild(emptyResetBtn);
+  }
+  if (emptyActions.childNodes.length > 0) {
+    fragment.appendChild(emptyActions);
+  }
+
   editors = reports.map(function (report) {
-    const badgeLabel = showGroupBadges ? groupLabel(groups, report.groupId) : '';
+    const badgeLabel = hasGroupBadges ? groupLabel(groups, report.groupId) : '';
     const remindKey = String(state.year) + '-' + String(state.month) + ':' + report.participantId;
     let initialRemindStatus = null;
     if (canWrite && report.canEdit && report.remindStatus) {
@@ -3060,7 +3072,7 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
         initialRemindStatus = 'ready';
       }
     }
-    return renderReportCard(h, report, canWrite && report.canEdit, leader, badgeLabel, onDirtyChange, {
+    const editor = renderReportCard(h, report, canWrite && report.canEdit, leader, badgeLabel, onDirtyChange, {
       remindStatus: initialRemindStatus,
       onRemind: async function (targetReport) {
         if (!fieldServiceAllowed(ctx, SCOPE_FIELD_SERVICE_WRITE, 'canWrite')) {
@@ -3111,43 +3123,79 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
         }
       },
     });
-  });
-  editors.forEach(function (editor) {
-    list.appendChild(editor.node);
+    fragment.appendChild(editor.node);
+    return editor;
   });
   if (typed) restoreTyped(typed, period, editors);
 
+  let footerPanel = null;
+  let saveFn = null;
   if (!canWrite) {
-    list.appendChild(readOnlyPanel(
+    footerPanel = readOnlyPanel(
       h,
       'Read-only',
       'This device may view field-service reports but not change them.'
-    ));
-    return { editors: editors, save: null };
-  }
-
-  if (!reports.some(function (report) { return report.canEdit; })) {
+    );
+    fragment.appendChild(footerPanel);
+  } else if (!reports.some(function (report) { return report.canEdit; })) {
     // On a group overseer's card: every report is saved, or the month is not open for
     // reports (only last month and this month are; WordPress says so with canEdit).
     const missing = reports.some(function (report) { return report.id === null; });
     if (!missing) {
-      list.appendChild(readOnlyPanel(
+      footerPanel = readOnlyPanel(
         h,
         'All reports sent',
         'Every publisher listed has a report for ' + periodText(state.year, state.month) + '.'
-      ));
+      );
     } else {
       const foot = groupLeaderMonthFoot(state, new Date());
-      list.appendChild(readOnlyPanel(h, foot.title, foot.message));
+      footerPanel = readOnlyPanel(h, foot.title, foot.message);
     }
-    return { editors: editors, save: null };
+    fragment.appendChild(footerPanel);
+  } else {
+    saveButton = confirmButton(leader ? 'Send reports' : 'Save reports', leader ? 'Confirm send' : 'Confirm save', function () {
+      doSave(saveButton, { skipReload: false });
+    });
+    saveButton.classList.add('clm-ops-primary');
+    fragment.appendChild(saveButton);
+    saveFn = doSave;
   }
 
-  saveButton = confirmButton(leader ? 'Send reports' : 'Save reports', leader ? 'Confirm send' : 'Confirm save', function () {
-    doSave(saveButton, { skipReload: false });
-  });
-  saveButton.classList.add('clm-ops-primary');
-  list.appendChild(saveButton);
+  list.appendChild(fragment);
+
+  function updateFilterView(visibleCount, currentState) {
+    const isEmpty = visibleCount === 0;
+    if (isEmpty) {
+      const trimmedQuery = !leader ? String(currentState.searchQuery || '').trim() : '';
+      const hasOtherFilters = !leader && (currentState.statusFilter !== 'all' || currentState.groupId > 0);
+      if (trimmedQuery !== '') {
+        emptyMessage.textContent = hasOtherFilters
+          ? 'No publishers match "' + trimmedQuery + '" with the active filters.'
+          : 'No publishers match "' + trimmedQuery + '".';
+        if (emptyClearBtn) emptyClearBtn.hidden = false;
+        if (emptyResetBtn) emptyResetBtn.hidden = !hasOtherFilters;
+        emptyActions.hidden = (!emptyClearBtn || emptyClearBtn.hidden) && (!emptyResetBtn || emptyResetBtn.hidden);
+      } else {
+        emptyMessage.textContent = !leader && currentState.statusFilter === 'missing'
+          ? 'No missing active-publisher reports for ' + periodText(currentState.year, currentState.month) + '.'
+          : !leader && currentState.statusFilter === 'reported'
+            ? 'No submitted reports match this filter for ' + periodText(currentState.year, currentState.month) + '.'
+            : 'No publishers were found in your groups for ' + periodText(currentState.year, currentState.month) + '.';
+        if (emptyClearBtn) emptyClearBtn.hidden = true;
+        if (emptyResetBtn) emptyResetBtn.hidden = true;
+        emptyActions.hidden = true;
+      }
+      emptyMessage.hidden = false;
+    } else {
+      emptyMessage.hidden = true;
+      emptyMessage.textContent = '';
+      if (emptyClearBtn) emptyClearBtn.hidden = true;
+      if (emptyResetBtn) emptyResetBtn.hidden = true;
+      emptyActions.hidden = true;
+    }
+    if (saveButton) saveButton.hidden = isEmpty;
+    if (footerPanel) footerPanel.hidden = isEmpty;
+  }
 
   function doSave(button, opts) {
     const skipReload = Boolean(opts && opts.skipReload);
@@ -3264,7 +3312,7 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
     return request;
   }
 
-  return { editors: editors, save: doSave };
+  return { editors: editors, save: saveFn, updateFilterView: updateFilterView };
 }
 
 /**
@@ -3382,9 +3430,12 @@ function renderReportCard(h, report, enabled, leader, groupBadgeLabel, onDirtyCh
     }
   }
   node.appendChild(head);
+  let groupBadge = null;
   if (groupBadgeLabel) {
-    node.appendChild(h.text('p', 'clm-ops-badge', groupBadgeLabel));
+    groupBadge = h.text('p', 'clm-ops-badge', groupBadgeLabel);
+    node.appendChild(groupBadge);
   }
+  const displayNameLower = report.displayName.toLowerCase();
   if (report.participantActive === false) {
     node.appendChild(h.text('p', 'clm-ops-badge', 'Inactive'));
   }
@@ -3397,6 +3448,8 @@ function renderReportCard(h, report, enabled, leader, groupBadgeLabel, onDirtyCh
       node: node,
       report: report,
       enabled: false,
+      groupBadge: groupBadge,
+      displayNameLower: displayNameLower,
       read: function () {
         return {
           ministry: report.ministry,
@@ -3564,6 +3617,8 @@ function renderReportCard(h, report, enabled, leader, groupBadgeLabel, onDirtyCh
     node: node,
     report: report,
     enabled: enabled,
+    groupBadge: groupBadge,
+    displayNameLower: displayNameLower,
     read: readValues,
     // Put back what was typed before a reload (see restoreTyped).
     write: function (values) {
@@ -3766,31 +3821,21 @@ async function renderDirectory(container, ctx, h) {
   let data = { groups: [], entries: [] };
   let hasLoaded = false;
   let loads = 0;
+  let mounted = null;
 
-  function paint(options) {
+  function buildList() {
     list.innerHTML = '';
-    const query = searchInput.value.trim().toLowerCase();
-    const groupId = groupFilter.hidden ? 0 : Number(groupFilter.value) || 0;
-    const visible = data.entries.filter(function (entry) {
-      if (groupId > 0 && entry.groupId !== groupId) return false;
-      if (query && publisherName(entry).toLowerCase().indexOf(query) === -1) return false;
-      return true;
-    });
-    const countText = visible.length === 1 ? '1 publisher' : visible.length + ' publishers';
-    if (options && options.debounceCount) {
-      countAnnouncer.schedule(countText);
-    } else {
-      countAnnouncer.write(countText);
-    }
-    if (visible.length === 0) {
-      list.appendChild(h.text('p', 'clm-ops-message', 'Nobody matches. Try a different search or group filter.'));
-    }
-    visible.forEach(function (entry) {
+    const fragment = document.createDocumentFragment();
+    const emptyMessage = h.text('p', 'clm-ops-message', '');
+    emptyMessage.hidden = true;
+    fragment.appendChild(emptyMessage);
+    const items = data.entries.map(function (entry) {
+      const name = publisherName(entry);
       const card = document.createElement('div');
       card.className = 'clm-ops-card clm-ops-row';
       const info = document.createElement('div');
       info.className = 'clm-ops-row-info';
-      info.appendChild(h.text('h3', 'clm-ops-card-title', publisherName(entry)));
+      info.appendChild(h.text('h3', 'clm-ops-card-title', name));
       info.appendChild(h.text('p', 'clm-ops-card-sub', groupLabel(data.groups, entry.groupId)));
       card.appendChild(info);
       if (canWrite) {
@@ -3798,7 +3843,7 @@ async function renderDirectory(container, ctx, h) {
         editButton.type = 'button';
         editButton.textContent = 'Edit';
         // Starts with the visible word; the name tells the buttons apart for VoiceOver.
-        editButton.setAttribute('aria-label', 'Edit ' + publisherName(entry));
+        editButton.setAttribute('aria-label', 'Edit ' + name);
         editButton.addEventListener('click', function () {
           openParticipantDialog(h, ctx, shell, data.groups, entry, function () {
             load();
@@ -3806,7 +3851,12 @@ async function renderDirectory(container, ctx, h) {
         });
         card.appendChild(editButton);
       }
-      list.appendChild(card);
+      fragment.appendChild(card);
+      return {
+        groupId: entry.groupId,
+        nameLower: name.toLowerCase(),
+        node: card,
+      };
     });
     if (canWrite) {
       const addButton = document.createElement('button');
@@ -3819,15 +3869,49 @@ async function renderDirectory(container, ctx, h) {
           load();
         });
       });
-      list.appendChild(addButton);
+      fragment.appendChild(addButton);
+    }
+    list.appendChild(fragment);
+    mounted = {
+      items: items,
+      emptyMessage: emptyMessage,
+    };
+  }
+
+  function applyFilter(options) {
+    if (!mounted) return;
+    const query = searchInput.value.trim().toLowerCase();
+    const groupId = groupFilter.hidden ? 0 : Number(groupFilter.value) || 0;
+    let visibleCount = 0;
+    mounted.items.forEach(function (item) {
+      const visible = (groupId === 0 || item.groupId === groupId)
+        && (!query || item.nameLower.indexOf(query) !== -1);
+      const shouldHide = !visible;
+      if (item.node.hidden !== shouldHide) item.node.hidden = shouldHide;
+      if (visible) visibleCount += 1;
+    });
+    const countText = visibleCount === 1 ? '1 publisher' : visibleCount + ' publishers';
+    if (options && options.debounceCount) {
+      countAnnouncer.schedule(countText);
+    } else {
+      countAnnouncer.write(countText);
+    }
+    if (visibleCount === 0) {
+      mounted.emptyMessage.textContent = 'Nobody matches. Try a different search or group filter.';
+      mounted.emptyMessage.hidden = false;
+    } else {
+      mounted.emptyMessage.hidden = true;
+      mounted.emptyMessage.textContent = '';
     }
   }
 
   async function load(reloadOptions) {
     const preserve = Boolean(reloadOptions && reloadOptions.preserveOnNetworkError);
     const previousNodes = preserve && hasLoaded ? paintedNodes(list) : null;
+    const previousMounted = preserve && hasLoaded ? mounted : null;
     const selectedGroupId = groupFilter.hidden ? '0' : (groupFilter.value || '0');
     const current = ++loads;
+    mounted = null;
     shell.clearError();
     list.innerHTML = '';
     list.appendChild(loadingRow(h, 'Loading directory…'));
@@ -3837,6 +3921,7 @@ async function renderDirectory(container, ctx, h) {
     } catch (err) {
       if (current !== loads) return;
       if (previousNodes && isOpsNetworkFailure(err)) {
+        mounted = previousMounted;
         list.replaceChildren.apply(list, previousNodes);
         shell.clearError();
         return;
@@ -3870,14 +3955,15 @@ async function renderDirectory(container, ctx, h) {
     } else {
       groupFilter.hidden = true;
     }
-    paint();
+    buildList();
+    applyFilter();
   }
 
   searchInput.addEventListener('input', function () {
-    if (!awaitsLoad(list)) paint({ debounceCount: true });
+    if (mounted) applyFilter({ debounceCount: true });
   });
   groupFilter.addEventListener('change', function () {
-    if (!awaitsLoad(list)) paint();
+    if (mounted) applyFilter();
   });
   if (refreshButton) {
     refreshButton.addEventListener('click', function () {
