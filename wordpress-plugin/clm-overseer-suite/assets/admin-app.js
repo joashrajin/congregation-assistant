@@ -17110,7 +17110,7 @@
 			if (!marker || !point) return;
 			const position = geometryXY(point, bounds);
 			marker.setAttribute('transform', `translate(${position.x.toFixed(2)} ${position.y.toFixed(2)})`);
-			marker.setAttribute('aria-label', `${activeLabel()} movable point ${pointIndex + 1}: latitude ${point.lat}, longitude ${point.lng}. Press Enter for numeric controls.`);
+			marker.setAttribute('aria-label', `${activeLabel()} point ${pointIndex + 1}: latitude ${point.lat}, longitude ${point.lng}. Press Enter for numeric controls.`);
 		}
 
 		function beginPointDrag(event, index, marker, bounds) {
@@ -17205,9 +17205,9 @@
 				const position = geometryXY(point, bounds);
 				const marker = svgNode('g', {
 					class: 'clm-geometry-marker', transform: `translate(${position.x} ${position.y})`,
-					tabindex: 0, focusable: 'true', role: 'group', 'data-geometry-point': index,
+					tabindex: 0, focusable: 'true', role: 'button', 'aria-roledescription': 'movable point', 'data-geometry-point': index,
 					'aria-keyshortcuts': 'Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight Delete Backspace',
-					'aria-label': `${activeLabel()} movable point ${index + 1}: latitude ${point.lat}, longitude ${point.lng}. Press Enter for numeric controls.`
+					'aria-label': `${activeLabel()} point ${index + 1}: latitude ${point.lat}, longitude ${point.lng}. Press Enter for numeric controls.`
 				}, [
 					svgNode('circle', { class: 'clm-geometry-marker-hit', cx: 0, cy: 0, r: 9, 'aria-hidden': 'true' }),
 					svgNode('circle', { class: 'clm-geometry-marker-visual', cx: 0, cy: 0, r: 9, 'aria-hidden': 'true' })
