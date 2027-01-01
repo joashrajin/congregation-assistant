@@ -13145,7 +13145,7 @@ export function shepherdingOverviewView(doc, { overview, filters, onAddCall, onS
 				badges.append(overviewNode(doc, "span", "clm-badge clm-badge--review", "Due"));
 				card.append(badges);
 			}
-			card.append(overviewNode(doc, "h3", "clm-assignment-title", person.displayName));
+			card.append(overviewNode(doc, "h2", "clm-assignment-title", person.displayName));
 			if (person.groupName) card.append(overviewNode(doc, "p", "clm-help", person.groupName));
 			card.append(overviewNode(doc, "p", "", shepherdingLastVisitText(person)));
 			if (person.skippedUntil) card.append(overviewNode(doc, "p", "", `Skipped until ${shortSiteDate(person.skippedUntil)}`));

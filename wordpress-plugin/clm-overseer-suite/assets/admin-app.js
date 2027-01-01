@@ -18057,7 +18057,7 @@
 			div({ class: 'clm-territory-summary-header' }, [
 				div({ class: 'clm-territory-summary-title' }, [
 					node('span', { class: `clm-territory-summary-dot is-${tone}`, 'aria-hidden': 'true' }),
-					node('h3', { id, text: title })
+					node('h2', { id, text: title })
 				]),
 				territoryManagementLink('View all →', viewAllLabel)
 			]),

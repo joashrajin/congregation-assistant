@@ -194,7 +194,7 @@ async function openShepherding(t, handler, { olderCore = false, scopes = ['sched
 	const idle = () => [...doc.querySelectorAll('#clm-admin-nav button')].every((button) => !button.disabled);
 	await shell.showTab('shepherding');
 	await waitFor(() => idle() && content.querySelector('.clm-app-card') !== null, 'shepherding drawn');
-	const card = (title) => [...content.querySelectorAll('.clm-app-card:not([hidden])')].find((node) => node.querySelector('h3')?.textContent === title);
+	const card = (title) => [...content.querySelectorAll('.clm-app-card:not([hidden])')].find((node) => node.querySelector('.clm-assignment-title')?.textContent === title);
 	return {
 		calls,
 		content,
@@ -836,7 +836,7 @@ test('skipping in the administrator shell: asked first, drawn from the answer, u
 	]);
 	assert.equal(reads(), 1, 'the answer is the new list');
 	assert.equal(harness.card('Sam Publisher'), undefined);
-	assert.equal(doc.activeElement?.closest('.clm-app-card')?.querySelector('h3')?.textContent, 'Dora Publisher', 'the focus stays in the list');
+	assert.equal(doc.activeElement?.closest('.clm-app-card')?.querySelector('h2')?.textContent, 'Dora Publisher', 'the focus stays in the list');
 
 	harness.pageButton('Everyone').click();
 	assert.ok(harness.card('Sam Publisher').textContent.includes(skip.skippedText));
@@ -898,7 +898,7 @@ test('last visits search in the administrator shell toggles cards in place and r
 	harness.dialogButton(skip.buttonText).click();
 	await waitFor(() => harness.content.textContent.includes(skip.countText) && harness.idle(), 'the skipped list');
 	assert.equal(harness.card('Sam Publisher'), undefined);
-	assert.equal(doc.activeElement?.closest('.clm-app-card')?.querySelector('h3')?.textContent, 'Dora Publisher', 'focus moves to the next visible card in the filtered list');
+	assert.equal(doc.activeElement?.closest('.clm-app-card')?.querySelector('h2')?.textContent, 'Dora Publisher', 'focus moves to the next visible card in the filtered list');
 
 	// Search with no matches toggles to empty state without replacing list children.
 	const afterSkipReplaceCalls = replaceCalls;

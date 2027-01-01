@@ -10445,7 +10445,7 @@ if (root) {
 			const card = element("article", "clm-app-card");
 			card.append(
 				shepherdingStatusBadges(call.status),
-				element("h3", "clm-assignment-title", call.householdName),
+				element("h2", "clm-assignment-title", call.householdName),
 				element("p", "", shepherdingDateText(call.visitDate)),
 				element("p", "", shepherdingVisitorsLine(call.visitors))
 			);
@@ -10454,6 +10454,7 @@ if (root) {
 			if (call.visitDate && (call.status === "planned" || call.status === "postponed")) {
 				const doneBtn = element("button", "clm-button clm-button--primary", "Mark done");
 				doneBtn.type = "button";
+				doneBtn.setAttribute("aria-label", accessibleLabel("Mark done", call.householdName));
 				doneBtn.dataset.clmShepherdingDone = String(call.id);
 				doneBtn.dataset.clmShepherdingCall = String(call.id);
 				doneBtn.dataset.clmShepherdingAction = "done";
@@ -10508,6 +10509,7 @@ if (root) {
 			}
 			const editBtn = element("button", "clm-button", "Edit");
 			editBtn.type = "button";
+			editBtn.setAttribute("aria-label", accessibleLabel("Edit", call.householdName));
 			editBtn.dataset.clmShepherdingCall = String(call.id);
 			editBtn.dataset.clmShepherdingAction = "edit";
 			editBtn.addEventListener("click", () => openShepherdingCallDialog(call, editBtn));
@@ -10515,6 +10517,7 @@ if (root) {
 			if (bundle.canDelete === true) {
 				const deleteBtn = element("button", "clm-app-button--danger", "Delete");
 				deleteBtn.type = "button";
+				deleteBtn.setAttribute("aria-label", accessibleLabel("Delete", call.householdName));
 				deleteBtn.dataset.clmShepherdingCall = String(call.id);
 				deleteBtn.dataset.clmShepherdingAction = "delete";
 				deleteBtn.addEventListener("click", () => deleteParticipantShepherdingCall(call, deleteBtn));
