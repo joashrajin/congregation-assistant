@@ -3520,11 +3520,6 @@ export async function mountAdminShell(handover) {
 		return banner;
 	}
 
-	/** What a section says in its place when it could not be read without a connection. */
-	function needsConnectionNote() {
-		return element("p", "clm-empty-state", "This needs a connection.");
-	}
-
 	function closeDialog({ restoreFocus = true } = {}) {
 		const controller = state.dialogController;
 		if (controller) {
@@ -12251,7 +12246,24 @@ export async function mountAdminShell(handover) {
 				await handleScopeError(error);
 				return false;
 			}
-			sectionMessage("requests", error instanceof Error ? error.message : "Requests could not be loaded.", "error", true);
+			const errMsg = error instanceof Error && error.message ? error.message : "Requests could not be loaded.";
+			if (auxiliaryApplicationsShown()) {
+				const { card } = renderAdminLoadErrorState(
+					null,
+					errMsg,
+					() => renderRequestsTab(),
+					{ doc: document, embedded: true, loadingText: "Loading publisher requests…" }
+				);
+				content.append(card);
+			} else {
+				renderAdminLoadErrorState(
+					content,
+					errMsg,
+					() => renderRequestsTab(),
+					{ doc: document, loadingText: "Loading publisher requests…" }
+				);
+			}
+			sectionMessage("requests", errMsg, "error", true);
 			return false;
 		} finally {
 			setLocalBusy(false);
@@ -12559,7 +12571,12 @@ export async function mountAdminShell(handover) {
 					state.requests = null;
 					state.requestGroups = [];
 					if (sectionShown("territory")) {
-						content.replaceChildren(element("p", "clm-empty-state", "Territory cards need a connection. Connect, then tap the refresh button at the top."));
+						renderAdminLoadErrorState(
+							content,
+							"Territory cards need a connection. Check your connection and try again.",
+							() => renderTerritoryTab(false),
+							{ doc: document, loadingText: "Loading territory cards…" }
+						);
 					}
 					sectionMessage("territory", ADMIN_UNREACHABLE_MESSAGE, "error", true);
 					return;
@@ -12576,7 +12593,16 @@ export async function mountAdminShell(handover) {
 				}
 				if (serverErrorCode(error) === "territory_servant_required") return endServantMode();
 				if (isScopeError(error)) return handleScopeError(error);
-				sectionMessage("territory", error instanceof Error ? error.message : "Territory cards could not be loaded.", "error", true);
+				const errMsg = error instanceof Error && error.message ? error.message : "Territory cards could not be loaded.";
+				if (sectionShown("territory")) {
+					renderAdminLoadErrorState(
+						content,
+						errMsg,
+						() => renderTerritoryTab(false),
+						{ doc: document, loadingText: "Loading territory cards…" }
+					);
+				}
+				sectionMessage("territory", errMsg, "error", true);
 			}
 		).finally(() => setLocalBusy(false));
 	}
@@ -12599,7 +12625,12 @@ export async function mountAdminShell(handover) {
 		const portfolio = state.portfolio;
 		content.replaceChildren();
 		if (!portfolio) {
-			content.append(element("p", "clm-empty-state", "Territory cards are unavailable."));
+			renderAdminLoadErrorState(
+				content,
+				"Territory cards are unavailable. Check your connection and try again.",
+				() => renderTerritoryTab(false),
+				{ doc: document, loadingText: "Loading territory cards…" }
+			);
 			return;
 		}
 		const servant = servantMode() ? state.servant : null;
@@ -14332,11 +14363,21 @@ export async function mountAdminShell(handover) {
 			return true;
 		} catch (error) {
 			// Read in place, the board stays, unless this account may not see it any more.
-			if (latest() && sectionShown("messages") && (!inPlace || isScopeError(error))) {
-				content.replaceChildren(...(isNetworkFailure(error) ? [needsConnectionNote()] : []));
+			if (isScopeError(error)) {
+				if (latest() && sectionShown("messages")) content.replaceChildren();
+				await handleScopeError(error);
+			} else if (latest()) {
+				const errMsg = error instanceof Error && error.message ? error.message : "Notices are unavailable.";
+				if (sectionShown("messages") && !inPlace) {
+					renderAdminLoadErrorState(
+						content,
+						isNetworkFailure(error) ? "This needs a connection." : errMsg,
+						() => renderMessagesTab(),
+						{ doc: document, loadingText: "Loading notices…" }
+					);
+				}
+				sectionMessage("messages", errMsg, "error", true);
 			}
-			if (isScopeError(error)) await handleScopeError(error);
-			else if (latest()) sectionMessage("messages", error instanceof Error ? error.message : "Notices are unavailable.", "error", true);
 			return false;
 		} finally {
 			// A draw that was overtaken leaves the buttons to the one that took over.
@@ -14371,13 +14412,13 @@ export async function mountAdminShell(handover) {
 		// Called again after a change: an alert may have opened the Inbox meanwhile.
 		if (!sectionShown("hall")) return;
 		setLocalBusy(true);
-		content.replaceChildren();
 		try {
 			state.hallPlan = parseHallDuties(await client.request("GET", "hall-duties"));
 			// The Overview and More have it too, over an answer still on its way to them.
 			state.overviewHallPlan = state.hallPlan;
 			state.overviewHallGeneration += 1;
 			if (!sectionShown("hall")) return;
+			content.replaceChildren();
 			const plan = state.hallPlan;
 			content.append(element("h2", "clm-section-title", "Hall cleaning"));
 			content.append(element("p", "clm-help", plan.congregations !== null && plan.congregations.length > 0
@@ -14416,9 +14457,21 @@ export async function mountAdminShell(handover) {
 				content.append(article);
 			}
 		} catch (error) {
-			if (sectionShown("hall")) content.replaceChildren(...(isNetworkFailure(error) ? [needsConnectionNote()] : []));
-			if (isScopeError(error)) await handleScopeError(error);
-			else sectionMessage("hall", error instanceof Error ? error.message : "Hall cleaning is unavailable.", "error", true);
+			if (isScopeError(error)) {
+				if (sectionShown("hall")) content.replaceChildren();
+				await handleScopeError(error);
+			} else {
+				const errMsg = error instanceof Error && error.message ? error.message : "Hall cleaning is unavailable.";
+				if (sectionShown("hall")) {
+					renderAdminLoadErrorState(
+						content,
+						isNetworkFailure(error) ? "This needs a connection." : errMsg,
+						() => renderHallTab(),
+						{ doc: document, loadingText: "Loading hall cleaning…" }
+					);
+				}
+				sectionMessage("hall", errMsg, "error", true);
+			}
 		} finally {
 			setLocalBusy(false);
 			// Also after a week is changed, which draws the section again.
@@ -16390,9 +16443,21 @@ export async function mountAdminShell(handover) {
 			sectionMessage("field-service-meetings", "Meetings for field service updated.", "success", false, { passive: true });
 		} catch (error) {
 			if (endFieldServiceMeetingsAccess(serverErrorCode(error))) return;
-			if (sectionShown("field-service-meetings")) content.replaceChildren();
-			if (isScopeError(error)) await handleScopeError(error);
-			else sectionMessage("field-service-meetings", error instanceof Error ? error.message : "Couldn\u2019t load the meetings.", "error", true);
+			if (isScopeError(error)) {
+				if (sectionShown("field-service-meetings")) content.replaceChildren();
+				await handleScopeError(error);
+			} else {
+				const errMsg = error instanceof Error && error.message ? error.message : "Couldn\u2019t load the meetings.";
+				if (sectionShown("field-service-meetings")) {
+					renderAdminLoadErrorState(
+						content,
+						errMsg,
+						() => renderFieldServiceMeetingsTab(false),
+						{ doc: document, loadingText: "Loading meetings for field service…" }
+					);
+				}
+				sectionMessage("field-service-meetings", errMsg, "error", true);
+			}
 		} finally {
 			setLocalBusy(false);
 		}

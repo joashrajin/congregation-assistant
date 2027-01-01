@@ -520,6 +520,46 @@ function loadingRow(h, message) {
   return row;
 }
 
+/**
+ * Render an inline load-error message with a single-flight Try again button.
+ * Reuses the shared .clm-load-error-retry button styles without adding imports.
+ */
+function renderOpsLoadError(h, container, message, onRetry) {
+  const wrap = document.createElement('div');
+  wrap.className = 'clm-load-error-card clm-load-error-card--embedded';
+  wrap.appendChild(h.text('p', 'clm-ops-message', message));
+  const retryButton = document.createElement('button');
+  retryButton.type = 'button';
+  retryButton.className = 'clm-button clm-button--primary clm-load-error-retry';
+  retryButton.textContent = 'Try again';
+  retryButton.dataset.clmRetry = '1';
+  retryButton.setAttribute('aria-disabled', 'false');
+  retryButton.setAttribute('aria-busy', 'false');
+  let retrying = false;
+  retryButton.addEventListener('click', function () {
+    if (retrying || retryButton.disabled || retryButton.getAttribute('aria-disabled') === 'true') return;
+    retrying = true;
+    retryButton.setAttribute('aria-disabled', 'true');
+    retryButton.setAttribute('aria-busy', 'true');
+    retryButton.textContent = 'Trying again\u2026';
+    let result;
+    try {
+      result = typeof onRetry === 'function' ? onRetry() : undefined;
+    } catch (err) {
+      result = Promise.reject(err);
+    }
+    Promise.resolve(result).catch(function () {}).finally(function () {
+      retrying = false;
+      retryButton.setAttribute('aria-disabled', 'false');
+      retryButton.setAttribute('aria-busy', 'false');
+      retryButton.textContent = 'Try again';
+    });
+  });
+  wrap.appendChild(retryButton);
+  container.replaceChildren(wrap);
+  return { wrap: wrap, retryButton: retryButton };
+}
+
 /** What a list shows now, to put back after a reload that fails offline; null while it only says it is loading. */
 function paintedNodes(list) {
   if (typeof list.querySelector === 'function' && list.querySelector('[data-clm-loading]')) return null;
@@ -2049,9 +2089,10 @@ async function renderFieldService(container, ctx, h) {
         syncDirtyState();
         return;
       }
-      list.innerHTML = '';
       shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Reports unavailable. Refresh to try again.'));
+      renderOpsLoadError(h, list, 'Reports unavailable. Refresh to try again.', function () {
+        return load();
+      });
       return;
     }
     if (current !== loads) return;
@@ -3751,9 +3792,10 @@ async function renderDirectory(container, ctx, h) {
         return;
       }
       countAnnouncer.cancel();
-      list.innerHTML = '';
       shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Directory unavailable. Refresh to try again.'));
+      renderOpsLoadError(h, list, 'Directory unavailable. Refresh to try again.', function () {
+        return load();
+      });
       return;
     }
     if (current !== loads) return;
@@ -5358,9 +5400,10 @@ async function renderFamilies(container, ctx, h) {
         return;
       }
       const lost = focusedControl();
-      list.replaceChildren();
       shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Families unavailable. Refresh to try again.'));
+      renderOpsLoadError(h, list, 'Families unavailable. Refresh to try again.', function () {
+        return load();
+      });
       focusControl(lost);
       return;
     }
@@ -5667,9 +5710,10 @@ async function renderEmergency(container, ctx, h) {
         shell.clearError();
         return;
       }
-      list.replaceChildren();
       shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Deletion requests unavailable. Refresh to try again.'));
+      renderOpsLoadError(h, list, 'Deletion requests unavailable. Refresh to try again.', function () {
+        return loadRequests();
+      });
     }
   }
 
@@ -5689,9 +5733,10 @@ async function renderEmergency(container, ctx, h) {
         shell.clearError();
         return;
       }
-      list.replaceChildren();
       shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Emergency info unavailable. Refresh to try again.'));
+      renderOpsLoadError(h, list, 'Emergency info unavailable. Refresh to try again.', function () {
+        return load();
+      });
       return;
     }
     if (current !== loads) return;
@@ -5841,9 +5886,10 @@ async function renderRoster(container, ctx, h) {
         shell.clearError();
         return;
       }
-      list.innerHTML = '';
       shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Roster unavailable. Refresh to try again.'));
+      renderOpsLoadError(h, list, 'Roster unavailable. Refresh to try again.', function () {
+        return load();
+      });
       return;
     }
     if (current !== loads) return;
@@ -5960,10 +6006,13 @@ async function renderMyAssignments(container, ctx, h) {
           'Not linked',
           'This device is not linked to an active participant. Link the account in WordPress, then pair again.'
         ));
+        list.appendChild(h.text('p', 'clm-ops-message', 'Your assignments aren\u2019t available yet. Refresh to try again.'));
       } else {
         shell.showError(err);
+        renderOpsLoadError(h, list, 'Your assignments aren\u2019t available yet. Refresh to try again.', function () {
+          return load();
+        });
       }
-      list.appendChild(h.text('p', 'clm-ops-message', 'Your assignments aren\u2019t available yet. Refresh to try again.'));
       return;
     }
     if (current !== loads) return;
@@ -6453,9 +6502,10 @@ async function renderAttendanceRecord(view, ctx, h, shell, canWrite, onSaved, re
         if (!view.hidden) shell.clearError();
         return;
       }
-      list.innerHTML = '';
       if (!view.hidden) shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Attendance unavailable. Refresh to try again.'));
+      renderOpsLoadError(h, list, 'Attendance unavailable. Refresh to try again.', function () {
+        return load();
+      });
       return;
     }
     if (current !== loads) return;
@@ -7433,8 +7483,9 @@ function createGraphPanel(h, shell, options) {
       }
       state.data = null;
       state.error = err;
-      body.innerHTML = '';
-      body.appendChild(h.text('p', 'clm-ops-message', options.unavailableText));
+      renderOpsLoadError(h, body, options.unavailableText, function () {
+        return load();
+      });
       if (isOnScreen(node)) shell.showError(err);
     }).then(function () {
       if (generation !== state.generation) return;
@@ -9018,11 +9069,12 @@ async function renderTalkDetails(container, ctx, h) {
         shell.clearError();
         return false;
       }
-      list.innerHTML = '';
       draftHost.innerHTML = '';
       draftHost.hidden = true;
       shell.showError(err);
-      list.appendChild(h.text('p', 'clm-ops-message', 'Public talks unavailable. Refresh to try again.'));
+      renderOpsLoadError(h, list, 'Public talks unavailable. Refresh to try again.', function () {
+        return load();
+      });
       return false;
     }
     if (generation !== loads) return false;
