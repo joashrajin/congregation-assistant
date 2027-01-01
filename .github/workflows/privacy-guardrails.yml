@@ -1,0 +1,56 @@
+name: Privacy guardrails
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: privacy-guardrails-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  privacy-guardrails:
+    name: Privacy guardrails
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Run privacy guardrail unit tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
+      - name: Scan changes and commit emails
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          if [ "$EVENT_NAME" = 'pull_request' ]; then
+            base_sha="$(git merge-base "$PR_BASE_SHA" "$PR_HEAD_SHA" 2>/dev/null || printf '%s' "$PR_BASE_SHA")"
+            python3 scripts/check_privacy_guardrails.py --commit-range "${base_sha}..${PR_HEAD_SHA}"
+          elif [ "$EVENT_NAME" = 'push' ]; then
+            if [ -n "$PUSH_BEFORE_SHA" ] \
+              && [ "$PUSH_BEFORE_SHA" != '0000000000000000000000000000000000000000' ] \
+              && git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
+              python3 scripts/check_privacy_guardrails.py --commit-range "${PUSH_BEFORE_SHA}..${COMMIT_SHA}"
+            elif git rev-parse --verify "${COMMIT_SHA}~1" >/dev/null 2>&1; then
+              python3 scripts/check_privacy_guardrails.py --commit-range "${COMMIT_SHA}~1..${COMMIT_SHA}"
+            else
+              python3 scripts/check_privacy_guardrails.py --working-tree --check-commit "$COMMIT_SHA"
+            fi
+          else
+            python3 scripts/check_privacy_guardrails.py --working-tree --check-commit HEAD
+          fi
