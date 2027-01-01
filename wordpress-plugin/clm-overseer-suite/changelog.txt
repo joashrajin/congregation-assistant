@@ -4,6 +4,10 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* Screen readers now announce the group label and member name in the web app's radio and checkbox dialogs, including visiting brothers, replacement candidates, territory approval, group visit generation, adding a publisher, and editing family members.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.

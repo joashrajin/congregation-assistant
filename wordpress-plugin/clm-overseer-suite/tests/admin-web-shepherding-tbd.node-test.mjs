@@ -365,6 +365,12 @@ test('with a core from before plugin 0.1.232 the shell asks for dated calls only
 	assert.doesNotMatch(harness.dialog().textContent, /out of date/);
 	assert.deepEqual(shown('clm-household-list'), ['Dora Publisher — Group 1', 'Eve Publisher — Group 2', 'Sam Publisher — Group 1']);
 	assert.deepEqual(shown('clm-visitor-list'), ['Alan Elder (elder)', 'Ben Servant (ministerial servant)', 'Carl Elder (elder)']);
+	const legacyVisitorGroup = harness.dialog().querySelector('.clm-visitor-list').closest('fieldset');
+	assert.ok(legacyVisitorGroup, 'legacy visiting brothers picker uses a fieldset');
+	assert.equal(legacyVisitorGroup.className, 'clm-app-fieldset');
+	assert.equal(legacyVisitorGroup.firstElementChild?.tagName, 'LEGEND');
+	assert.equal(legacyVisitorGroup.firstElementChild?.textContent, 'Visiting brothers (2, at least one elder)');
+	assert.match(legacyVisitorGroup.style.minWidth, /^0(px)?$/);
 	const search = harness.dialog().querySelector('.clm-app-fieldset input[type="search"]');
 	harness.set(search, 'éve');
 	assert.deepEqual(shown('clm-household-list'), ['Eve Publisher — Group 2'], 'the filter ignores accents');

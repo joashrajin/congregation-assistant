@@ -3888,7 +3888,9 @@ function openParticipantDialog(h, ctx, shell, groups, entry, onSaved) {
   let brotherInput = null;
   let sisterInput = null;
   if (!entry) {
-    dialog.appendChild(h.text('h4', 'clm-ops-dialog-sub', 'Brother or sister'));
+    const genderGroup = makeOpsFieldset(h, 'Brother or sister', {
+      legendClassName: 'clm-ops-dialog-sub',
+    });
     const choices = [
       ['M', 'Brother \u2014 can be given every kind of part'],
       ['F', 'Sister \u2014 not given parts for brothers only'],
@@ -3901,9 +3903,10 @@ function openParticipantDialog(h, ctx, shell, groups, entry, onSaved) {
       radio.value = choice[0];
       wrap.appendChild(radio);
       wrap.appendChild(h.text('span', 'clm-ops-check-label', choice[1]));
-      dialog.appendChild(wrap);
+      genderGroup.appendChild(wrap);
       return radio;
     });
+    dialog.appendChild(genderGroup);
     brotherInput = choices[0];
     sisterInput = choices[1];
   }
@@ -4221,10 +4224,13 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
   const notesField = emergencyFieldInput(h, 'Notes (optional)', isEdit ? (existingDetail.notes || '') : '', { multiline: true, rows: 2, maxLength: EMERGENCY_FAMILY_NOTES_MAX });
   dialog.appendChild(notesField.wrap);
 
-  dialog.appendChild(h.text('h4', 'clm-ops-dialog-sub', 'Family members'));
+  const membersFieldset = makeOpsFieldset(h, 'Family members', {
+    legendClassName: 'clm-ops-dialog-sub',
+  });
   const membersWrap = document.createElement('div');
   membersWrap.appendChild(loadingRow(h, 'Loading publishers\u2026'));
-  dialog.appendChild(membersWrap);
+  membersFieldset.appendChild(membersWrap);
+  dialog.appendChild(membersFieldset);
 
   const memberState = new Map();
   // Members of this family who have left or are no longer active (current is false).
@@ -4269,13 +4275,18 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
       cb.type = 'checkbox';
       cb.checked = current.checked;
       checkWrap.appendChild(cb);
-      let labelName = String(p.lastName || '') + (p.firstName ? ', ' + String(p.firstName) : '');
+      const memberName = String(p.lastName || '') + (p.firstName ? ', ' + String(p.firstName) : '');
+      let labelName = memberName;
       if (notCurrent.has(pid)) labelName += ' (no longer current)';
       else if (p.active === false) labelName += ' (Inactive)';
       checkWrap.appendChild(h.text('span', 'clm-ops-check-label', labelName));
       row.appendChild(checkWrap);
 
-      const detailBox = document.createElement('div');
+      const detailBox = makeOpsFieldset(h, memberName.trim() || 'Member', {
+        className: 'clm-emergency-fieldset',
+        inlineReset: false,
+      });
+      detailBox.style.cssText = 'margin:0;min-width:0';
       detailBox.hidden = !current.checked;
 
       const relField = emergencyFieldInput(h, 'Relationship', current.relationship || 'member', { maxLength: EMERGENCY_RELATIONSHIP_MAX });
@@ -9122,6 +9133,25 @@ function makeOpsField(h, labelText, control) {
   wrap.appendChild(h.text('span', 'clm-ops-field-label', labelText));
   wrap.appendChild(control);
   return wrap;
+}
+
+function makeOpsFieldset(h, legendText, options) {
+  const opts = options || {};
+  const className = opts.className || 'clm-app-fieldset';
+  const legendClassName = opts.legendClassName || '';
+  const inlineReset = opts.inlineReset !== undefined ? opts.inlineReset : className === 'clm-app-fieldset';
+  const fieldset = document.createElement('fieldset');
+  fieldset.className = className;
+  const legend = h.text('legend', legendClassName, legendText);
+  if (inlineReset) {
+    // Also set here, not only in the stylesheet: a page that was open before an
+    // update loads this module beside the stylesheet it already had, which has
+    // no rule for the group and would draw the browser's own border around it.
+    fieldset.style.cssText = 'border:0;margin:0;padding:0;min-width:0';
+    legend.style.cssText = 'padding:0;margin:0 0 0.35rem;font:inherit';
+  }
+  fieldset.appendChild(legend);
+  return fieldset;
 }
 
 /**

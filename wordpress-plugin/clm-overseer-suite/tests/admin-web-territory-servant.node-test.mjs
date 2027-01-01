@@ -724,3 +724,50 @@ test('pending territory requests show non-default card types and stay clean for 
 	assert.ok(headings.includes('Territory 2 · Westbrook'));
 	assert.ok(!headings.some((title) => title.includes('House-to-house')));
 });
+
+test('non-servant territory approve dialog groups assignee type radios in a native fieldset and legend', async (t) => {
+	const shell = await mountShell(t, {
+		servant: null,
+		scopes: ['schedule:read', 'territories:cards:read', 'territories:request', 'territories:manage'],
+		wpRole: 'clm_service_overseer',
+		servantAnswer: () => json({ code: 'clm_territory_servant_required', message: 'Not a territory servant.' }, 403),
+		answer: (route) => {
+			if (route === 'territory-cards') return json(fixture.servant.portfolio);
+			if (route === 'territory-requests') {
+				return json({
+					groups: [{ id: 1, label: 'Group 1' }],
+					requests: [
+						{
+							id: 'req-9',
+							territoryId: 'terr-2',
+							territoryNumber: 2,
+							territoryLocality: 'Westbrook',
+							groupId: 1,
+							status: 'open',
+							note: null,
+							createdAt: '2029-12-31 10:00:00',
+							updatedAt: '2029-12-31 10:00:00',
+							resolvedAt: null,
+						},
+					],
+				});
+			}
+			return null;
+		},
+	});
+	shell.openTab('Maps');
+	await waitFor(() => shell.button(shell.content, 'Approve') !== undefined, 'territory approve button');
+	shell.button(shell.content, 'Approve').click();
+	const dialog = shell.panel.querySelector('.clm-admin-dialog');
+	assert.ok(dialog, 'approve dialog opened');
+	const radios = [...dialog.querySelectorAll('input[name="clm-assignee-type"]')];
+	assert.equal(radios.length, 2);
+	const fieldset = radios[0].closest('fieldset');
+	assert.ok(fieldset, 'assignee type radios sit inside a fieldset');
+	assert.equal(fieldset.className, 'clm-app-fieldset');
+	assert.equal(fieldset.firstElementChild?.tagName, 'LEGEND');
+	assert.equal(fieldset.firstElementChild?.textContent, 'Assign territory to');
+	assert.equal(radios[1].closest('fieldset'), fieldset);
+	assert.match(fieldset.style.minWidth, /^0(px)?$/);
+});
+

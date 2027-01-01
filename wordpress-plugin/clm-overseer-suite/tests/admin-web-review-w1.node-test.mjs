@@ -285,7 +285,14 @@ async function swapChairman(harness) {
 	editSwitch.dispatchEvent(new harness.dom.window.Event('change', { bubbles: true }));
 	harness.contentButton('Change chairman assignment').click();
 	await waitFor(() => harness.doc.querySelectorAll('input[name="clm-swap-candidate"]').length === 2, 'chairman candidates');
-	[...harness.doc.querySelectorAll('input[name="clm-swap-candidate"]')].find((radio) => radio.value === 'participant-blake').click();
+	const swapRadios = [...harness.doc.querySelectorAll('input[name="clm-swap-candidate"]')];
+	const swapFieldset = swapRadios[0].closest('fieldset');
+	assert.ok(swapFieldset, 'swap candidate radios sit inside a fieldset');
+	assert.equal(swapFieldset.className, 'clm-app-fieldset');
+	assert.equal(swapFieldset.firstElementChild?.tagName, 'LEGEND');
+	assert.equal(swapFieldset.firstElementChild?.textContent, 'Replacement candidate');
+	assert.match(swapFieldset.style.minWidth, /^0(px)?$/);
+	swapRadios.find((radio) => radio.value === 'participant-blake').click();
 	harness.dialogButton('Review change').click();
 	await waitFor(() => harness.dialogButton('Save change') !== undefined, 'the review step');
 	harness.dialogButton('Save change').click();

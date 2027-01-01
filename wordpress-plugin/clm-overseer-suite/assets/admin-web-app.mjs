@@ -9414,6 +9414,7 @@ export async function mountAdminShell(handover) {
 			controls.append(metaRow);
 			overlay.append(controls);
 
+			const candidateGroup = fieldsetGroup("Replacement candidate");
 			const list = element("div", "clm-assignment-list");
 			const selectionSummary = element("div", "clm-swap-selection", "");
 			selectionSummary.hidden = true;
@@ -9535,7 +9536,8 @@ export async function mountAdminShell(handover) {
 			}
 
 			renderCandidates();
-			overlay.append(list);
+			candidateGroup.append(list);
+			overlay.append(candidateGroup);
 			overlay.append(selectionSummary);
 			if (allowClear) {
 				const clear = element("button", "clm-app-button--danger", "Clear assignment");
@@ -13260,6 +13262,7 @@ export async function mountAdminShell(handover) {
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", `Approve ${requestTitle(request)}?`));
 			overlay.append(element("p", "clm-help", "The service year defaults to the congregation\u2019s current one."));
+			const assigneeGroup = fieldsetGroup("Assign territory to");
 			const groupChoice = document.createElement("label");
 			const groupRadio = document.createElement("input");
 			groupRadio.type = "radio";
@@ -13273,7 +13276,8 @@ export async function mountAdminShell(handover) {
 			overseerRadio.name = "clm-assignee-type";
 			overseerRadio.addEventListener("change", () => { assigneeType = "circuit_overseer"; });
 			overseerChoice.append(overseerRadio, document.createTextNode("Circuit overseer \u2014 record a visiting circuit overseer by name"));
-			overlay.append(groupChoice, overseerChoice);
+			assigneeGroup.append(groupChoice, overseerChoice);
+			overlay.append(assigneeGroup);
 			const nameLabel = element("label", "", "Circuit overseer name");
 			const name = document.createElement("input");
 			name.type = "text";
@@ -14600,6 +14604,24 @@ export async function mountAdminShell(handover) {
 		const wrap = element("label", "clm-app-field");
 		wrap.append(element("span", "", labelText), control);
 		return wrap;
+	}
+
+	function fieldsetGroup(legendText, { className = "clm-app-fieldset", legendClassName = "", inlineReset = true } = {}) {
+		const buildFieldset = coreFn("formFieldset");
+		if (buildFieldset) {
+			return buildFieldset(document, legendText, { className, legendClassName, inlineReset });
+		}
+		const fieldset = element("fieldset", className);
+		const legend = element("legend", legendClassName, legendText);
+		if (inlineReset) {
+			// Also set here, not only in the stylesheet: a page that was open before an
+			// update loads this file new beside the stylesheet it already had, which has
+			// no rule for the group and would draw the browser's own border around it.
+			fieldset.style.cssText = "border:0;margin:0;padding:0;min-width:0";
+			legend.style.cssText = "padding:0;margin:0 0 0.35rem;font:inherit";
+		}
+		fieldset.append(legend);
+		return fieldset;
 	}
 
 	function buildSelectControl(choices, selectedValue, emptyOption = null) {
@@ -16696,14 +16718,7 @@ export async function mountAdminShell(handover) {
 	}
 
 	function legacyShepherdingHouseholdPicker(doc, { sections, selectedIds, onChange }) {
-		const householdField = element("fieldset", "clm-app-fieldset");
-		const householdLegend = element("legend", "", "Publishers / families visited (sorted by surname)");
-		// Also set here, not only in the stylesheet: a page that was open before an
-		// update loads this file new beside the stylesheet it already had, which has
-		// no rule for the group and would draw the browser's own border around it.
-		householdField.style.cssText = "border:0;margin:0;padding:0;min-width:0";
-		householdLegend.style.cssText = "padding:0;margin:0 0 0.35rem;font:inherit";
-		householdField.append(householdLegend);
+		const householdField = fieldsetGroup("Publishers / families visited (sorted by surname)");
 		const householdSearch = doc.createElement("input");
 		householdSearch.type = "search";
 		householdSearch.placeholder = "Type a name or family";
@@ -16776,8 +16791,7 @@ export async function mountAdminShell(handover) {
 	}
 
 	function legacyShepherdingVisitorPicker(doc, { visitors, storedVisitors, selectedIds, onChange }) {
-		const visitorsField = element("div", "clm-app-field");
-		visitorsField.append(element("span", "", "Visiting brothers (2, at least one elder)"));
+		const visitorsField = fieldsetGroup("Visiting brothers (2, at least one elder)");
 		const visitorList = element("div", "clm-visitor-list");
 		// Someone the call has who can no longer be chosen (no longer an elder or ministerial
 		// servant, or gone) is listed first, ticked, under the name the call has, so he can
@@ -16900,6 +16914,7 @@ export async function mountAdminShell(handover) {
 					visitors: bundle.visitors,
 					storedVisitors: current?.visitors || [],
 					selectedIds: draft.visitorIds,
+					inlineReset: true,
 					onChange: (ids) => { draft.visitorIds = ids; },
 				});
 
@@ -17159,6 +17174,7 @@ export async function mountAdminShell(handover) {
 				});
 				skipLabel.append(skipCb, element("span", "", "Skip congregation events"));
 
+				const groupField = fieldsetGroup("Service groups");
 				const groupList = element("div", "clm-rotation-list");
 				bundle.groups.forEach((g) => {
 					const row = element("div", "clm-rotation-row");
@@ -17178,6 +17194,7 @@ export async function mountAdminShell(handover) {
 					row.append(lbl);
 					groupList.append(row);
 				});
+				groupField.append(groupList);
 
 				const previewBtn = element("button", "clm-button", "Preview schedule");
 				previewBtn.type = "button";
@@ -17217,8 +17234,7 @@ export async function mountAdminShell(handover) {
 					labeledControl("Interval", intervalSelect),
 					labeledControl("Visits to schedule (1–24)", countInput),
 					skipLabel,
-					element("p", "clm-help", "Groups to visit"),
-					groupList,
+					groupField,
 					previewBtn
 				);
 
