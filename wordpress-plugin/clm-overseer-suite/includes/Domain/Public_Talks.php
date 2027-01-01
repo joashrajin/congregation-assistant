@@ -1208,8 +1208,7 @@ final class Public_Talks {
 										}
 										$notes               = (string) ( $prospective_private['notes'] ?? '' );
 										$prospective_private = self::speaker_replacement_private_values( $current_private, $prospective_private );
-										if ( $kind_changed ) {
-											// They are about that Sunday, and not about a speaker.
+										if ( $kind_changed || self::notes_outlive_speaker_change( $current, $prospective, $input ) ) {
 											$prospective_private['notes'] = $notes;
 										}
 										// Media and hospitality entered in this same save describe the new speaker.
@@ -1946,6 +1945,22 @@ final class Public_Talks {
 			}
 		}
 		return $prospective;
+	}
+
+	/**
+	 * Whether the overseer's own notes stay when the speaker's identity changes.
+	 * Notes that were sent are what the form showed. Without them, a visiting
+	 * speaker's typed name, congregation or email can be a correction, which
+	 * must not erase notes the sender could not see. Another brother of this
+	 * congregation, or a change between local and visiting, is a new speaker.
+	 *
+	 * @param array<string,mixed> $current     Current locked talk state.
+	 * @param array<string,mixed> $prospective Complete prospective talk state.
+	 * @param array<string,mixed> $input       Validated API input.
+	 */
+	private static function notes_outlive_speaker_change( array $current, array $prospective, array $input ): bool {
+		return array_key_exists( 'notes', $input )
+			|| ( 1 !== (int) ( $current['is_local'] ?? 0 ) && 1 !== (int) ( $prospective['is_local'] ?? 0 ) );
 	}
 
 	/**

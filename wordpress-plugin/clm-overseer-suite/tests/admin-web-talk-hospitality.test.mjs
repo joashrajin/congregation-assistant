@@ -374,6 +374,48 @@ describe('Who offered hospitality', () => {
 		expect(sent[1].body).not.toHaveProperty('hospitalityGroupIds');
 	});
 
+	it('a corrected visiting speaker keeps his host, and the save says so', async () => {
+		const open = async (extra) => {
+			document.body.replaceChildren();
+			const container = document.createElement('div');
+			document.body.appendChild(container);
+			const sent = [];
+			const showMessage = vi.fn();
+			const request = vi.fn(async (method, path, options) => {
+				if (method === 'GET') {
+					return {
+						today: '2030-04-01', from: '2030-04-01', to: '2030-07-01', canManagePublicTalks: true,
+						publicTalks: [talk('talk-1', '2030-05-05', { canOffer: false, arranged: true, mine: false, hostName: 'Hanna Host' }, { speakerCongregation: 'Hollybank', ...extra })],
+					};
+				}
+				sent.push(options.body);
+				return { talk: {} };
+			});
+			await renderOpsSection('talk-details', container, { scopes: ['schedule:read', 'public-talks:candidates', 'public-talks:swap'], profile: {}, request, helpers: { showMessage } });
+			[...container.querySelectorAll('button')].find((button) => button.textContent === 'Edit talk details').click();
+			const input = (label) => [...document.querySelectorAll('.clm-ops-dialog label')].find((node) => node.textContent === label).querySelector('input');
+			const save = async () => {
+				[...document.querySelectorAll('.clm-ops-dialog button')].find((button) => button.textContent === 'Save changes').click();
+				[...document.querySelectorAll('.clm-ops-dialog button')].find((button) => button.textContent === 'Confirm').click();
+				await vi.waitFor(() => expect(sent).toHaveLength(1));
+				return sent[0];
+			};
+			return { showMessage, input, save };
+		};
+
+		const named = await open({ hospitalityHostId: 'host-1' });
+		named.input('Visiting speaker').value = 'Victor Visitor';
+		expect(await named.save()).toMatchObject({ speaker: { name: 'Victor Visitor', congregation: 'Hollybank' }, hospitalityHostId: 'host-1' });
+		await vi.waitFor(() => expect(named.showMessage).toHaveBeenCalledWith('Public talk saved. Hanna Host still hosts the speaker.', 'success', false, undefined));
+
+		// The same speaker keeps his host without the key, and so does a talk whose host WordPress did not send.
+		const same = await open({ hospitalityHostId: 'host-1' });
+		expect(await same.save()).not.toHaveProperty('hospitalityHostId');
+		const older = await open({});
+		older.input('Congregation').value = 'Hollybank North';
+		expect(await older.save()).not.toHaveProperty('hospitalityHostId');
+	});
+
 	it('the summary says which groups may offer, next to each host or open offer', async () => {
 		const states = groupsFixture.views.manager.states;
 		const publicTalks = [

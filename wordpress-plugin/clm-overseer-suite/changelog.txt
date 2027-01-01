@@ -4,6 +4,11 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.341 =
+
+* A public talk's private notes are no longer erased when a visiting speaker's name, congregation or email is corrected, in WordPress or from a phone.
+* In the web app, correcting a visiting speaker's name or congregation no longer removes the publisher who hosts them.
+
 = 0.1.340 =
 
 * **A report that was just sent is no longer replaced from an open page.** When a publisher sends a report while **Monthly Reports** is open in WordPress, or **Field service** in the web app, saving that page used to put the older figures over it. Now nothing is saved, the page shows the new report and says whose it is, and what you typed for the others stays.

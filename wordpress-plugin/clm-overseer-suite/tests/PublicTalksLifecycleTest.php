@@ -520,6 +520,24 @@ final class PublicTalksLifecycleTest extends TestCase {
 		self::assertNotContains($release, $wpdb->deletes, 'The same speaker on a new date keeps the offer; the host can withdraw.');
 	}
 
+	public function test_a_corrected_visiting_speaker_keeps_the_private_notes(): void {
+		$notes = static fn( PublicTalksLifecycleWpdb $wpdb ): string => Security::decrypt_json((string) $wpdb->talkRow['speaker_payload_encrypted'], 'talk.speaker', 'talk-1', null)['notes'];
+
+		// The form in WordPress always sends the notes it shows.
+		$wpdb = $this->installUpdateDatabase($this->confirmedTalkRow());
+		Public_Talks::update('talk-1', array('speakerName' => 'Alicia Speaker', 'speakerCongregation' => 'North Congregation', 'notes' => 'Private speaker note.'));
+		self::assertSame('Private speaker note.', $notes($wpdb), 'What the form shows is what is saved.');
+
+		// A phone does not show the notes, so it sends none.
+		$wpdb = $this->installUpdateDatabase($this->confirmedTalkRow());
+		Public_Talks::update('talk-1', array('isLocal' => false, 'speakerName' => 'Alice Speaker', 'speakerCongregation' => 'Northern Congregation'));
+		self::assertSame('Private speaker note.', $notes($wpdb), 'A phone does not erase notes that it cannot show.');
+
+		$wpdb = $this->installUpdateDatabase($this->confirmedTalkRow());
+		Public_Talks::update('talk-1', array('speakerName' => 'Bob Visitor', 'notes' => ''));
+		self::assertSame('', $notes($wpdb), 'Notes that were emptied are gone.');
+	}
+
 	public function test_speaker_replacement_resets_reminders_and_all_confirmation_identity_state(): void {
 		$reset = new ReflectionMethod(Public_Talks::class, 'speaker_replacement_reset_values');
 

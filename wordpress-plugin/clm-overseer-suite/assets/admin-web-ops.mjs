@@ -9975,6 +9975,10 @@ export function normalizeTalk(sent) {
       ? String(raw.speakerCongregation) : null,
     hasMedia: raw.hasMedia === true,
     speakerStays: raw.speakerStays === true,
+    // Who hosts the speaker, for a device that manages talks: null for nobody, undefined when WordPress did not say.
+    hospitalityHostId: raw.hospitalityHostId === undefined
+      ? undefined
+      : (raw.hospitalityHostId === null || raw.hospitalityHostId === '' ? null : String(raw.hospitalityHostId)),
     livestream: livestream,
     // Which of its names wait to be published: speaker, which stands for the talk itself, chairman, watchtowerReader, host;
     // of a livestream openingPrayer and closingPrayer.
@@ -11418,11 +11422,17 @@ function openTalkEditDialog(h, ctx, shell, talk, onSaved, groupChoices) {
       const groupIds = visitingState.value ? fields.hospitalityGroups.ids() : [];
       if (!sameIds(groupIds, openingGroupIds)) body.hospitalityGroupIds = groupIds;
     }
+    // WordPress releases the host with the speaker, also when only his name or congregation is
+    // corrected, so the same host is sent again, as Android and WordPress do.
+    const hostKept = originalVisiting && Boolean(talk.hospitalityHostId) && visitingSpeakerChanged(talk, validation.speaker);
+    if (hostKept) body.hospitalityHostId = talk.hospitalityHostId;
     ctx.request('PUT', '/public-talks/' + encodeURIComponent(talk.id) + '/details', {
       body: body,
     }).then(function () {
       actions.close();
-      h.showMessage('Public talk saved.', 'success');
+      // The dialog does not show the host, so say who stays: he may not suit another speaker.
+      const host = hostKept && !talk.weekendCancelled && !talk.displacedByVisit && talk.hospitality && talk.hospitality.hostName;
+      h.showMessage('Public talk saved.' + (host ? ' ' + host + ' still hosts the speaker.' : ''), 'success');
       onSaved();
     }).catch(function (err) {
       box.setSaving(false);
@@ -11431,6 +11441,13 @@ function openTalkEditDialog(h, ctx, shell, talk, onSaved, groupChoices) {
   }
 
   actions.mount(talk.isLocal ? fields.titleInput : fields.nameInput);
+}
+
+/** Whether an edit names the visiting speaker or his congregation differently. */
+function visitingSpeakerChanged(talk, speaker) {
+  return Boolean(speaker) && (
+    speaker.name !== talk.speakerName.trim() || speaker.congregation !== (talk.speakerCongregation || '').trim()
+  );
 }
 
 function optionalTalkNumber(value, label) {

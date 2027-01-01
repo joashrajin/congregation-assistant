@@ -13895,7 +13895,8 @@
 			}
 			// The livestream had no speaker whose media and hospitality could go.
 			if (!wasLivestream && !speakerCoreMatchesOriginal()) {
-				messages.push('Speaker changed. Media and hospitality were cleared for the new speaker; set them again if they apply.');
+				messages.push('Speaker changed. Media and hospitality were cleared for the new speaker; set them again if they apply.'
+					+ (row.notes ? ' The notes stay: check that they still fit.' : ''));
 			}
 			if (!messages.length) {
 				scheduleResetNotice.textContent = '';

@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.340
+Stable tag: 0.1.341
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -623,6 +623,11 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.341 =
+
+* A public talk's private notes are no longer erased when a visiting speaker's name, congregation or email is corrected, in WordPress or from a phone.
+* In the web app, correcting a visiting speaker's name or congregation no longer removes the publisher who hosts them.
+
 = 0.1.340 =
 
 * **A report that was just sent is no longer replaced from an open page.** When a publisher sends a report while **Monthly Reports** is open in WordPress, or **Field service** in the web app, saving that page used to put the older figures over it. Now nothing is saved, the page shows the new report and says whose it is, and what you typed for the others stays.
@@ -715,14 +720,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * **Files of a notice** are shown without their names. Open a notice, and a picture shows itself, and of a PDF you see the first page, also in the lists of notices that wait for approval. A tap opens the whole file, as before. A closed notice without a text says "Picture", "PDF document" or "2 pictures". On an iPhone or iPad this needs only the plugin; in other browsers a PDF stays a line to tap. Files over 2 MB stay a line too, so that nobody downloads them without asking for it. The names are still there for who adds or removes a file, and on the file itself when it is opened. The audit log calls it "File of a notice shown or opened", and has it once a day for each file and account. Publishers have no account, so those on the same network share one entry.
 * A library that helps to make the PDFs (html5-php) is updated to 2.13.1, which closes a security hole in it. The plugin did not use the part that had it.
 * Goes with Android app 0.96.0. The database does not change.
-
-= 0.1.331 =
-
-* **Do not use for meeting parts** now also sets the auto-assignment frequency to 0%. In the publisher's form it changes as soon as you tick it, and it stays at 0% while the tick is on. The bulk change and the CSV import do the same.
-* **Everyone who already has it** goes to 0% with this update.
-* **Auto-fill leaves them out of the support roster too**, because the frequency counts there as well. You can still choose them for a support duty yourself.
-* **When you clear it,** the frequency goes back to Normal (100%), unless you choose another one in the form.
-* **Participants list:** people who have departed are no longer in the list, nor under **Dates & availability**. The line above the list says how many are left out. To see or restore them, choose **Departed** under Status; the list stays on it while you edit or delete somebody.
-* **Groups page:** people who have departed are no longer listed or counted under a group, except a group overseer or assistant who still has to be replaced.
-* **Talk by chairman:** when the Meeting Workbook says "Talk by chairman" for a part of Apply Yourself to the Field Ministry, the import now names the part "Talk by chairman", without an assistant, and gives it to the chairman of the week. The name follows the chairman, as it does for the opening and concluding comments. For a week you imported earlier, open **Edit part details** on the schedule board and choose the part type **Talk by chairman**; that sets the title and the assistant too.
-* Upgrades the database to schema 1.0.91. The Android app does not change.

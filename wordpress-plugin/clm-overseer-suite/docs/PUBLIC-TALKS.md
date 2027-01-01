@@ -44,6 +44,12 @@ congregation stay readable so they can be scheduled. Outlines link through
 `public_talk_visiting_outlines`. Auto-fill does not place visiting speakers;
 they are arranged by hand.
 
+A talk's private notes stay when a visiting speaker's name, congregation or email
+is changed: what the form in WordPress shows in **Notes** is what is saved,
+and a phone, which does not show them, leaves them. Media and hospitality entered
+for the speaker before are cleared. The web app sends the hospitality host again
+with a corrected name or congregation and says who still hosts.
+
 ## Local talks and away talks
 
 The local weekend schedule remains `public_talks`. New columns:

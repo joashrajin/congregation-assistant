@@ -1571,7 +1571,9 @@ scope is added. The shared fixture is `contracts/fixtures/mobile-hall-duties-v2.
 alone, or `{name, congregation}` to set a visiting speaker, replacing a local
 one), `hasMedia`, `speakerStays` and `expectedVersion`, and optionally
 `hospitalityGroupIds` (since plugin 0.1.192; without it the groups stay as
-they are). It reuses `public-talks:swap` and rechecks the user's live
+they are). The overseer's private notes stay when a visiting speaker's name or
+congregation changes (since plugin 0.1.341), because it can be a correction
+and a phone does not show them. It reuses `public-talks:swap` and rechecks the user's live
 public-talk capability, like the slot change. Visiting speakers are entered
 by hand: there is no email field, and nothing is sent to them. A phone that
 manages public talks also gets each talk's `speakerCongregation` (visiting
