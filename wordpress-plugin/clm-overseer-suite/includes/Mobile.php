@@ -4034,7 +4034,9 @@ final class Mobile {
 		try {
 			$reuse_detected = Db::transaction(
 				static function () use ( $wpdb, $device, $old_hash, $presented, $recovering, $access, $refresh, $now, $access_end, $refresh_end ): bool {
+					Db::clear_error();
 					$current = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %s FOR UPDATE', Tables::name( 'mobile_devices' ), $device['id'] ), ARRAY_A );
+					self::require_auth_read();
 					if ( ! is_array( $current ) || ! empty( $current['revoked_at'] ) || (string) $current['refresh_expires_at'] < $now ) {
 						throw new Domain_Error( 'Mobile authentication failed.', 401, 'mobile_auth_failed' );
 					}
@@ -4045,6 +4047,19 @@ final class Mobile {
 						return true;
 					}
 					if ( ! hash_equals( $old_hash, (string) $current['refresh_token_hash'] ) ) {
+						// A phone that waited too long for its first renewal sends it
+						// again, and the first one was stored just now. Nobody has
+						// used that login yet, so the next try is an ordinary recovery.
+						// Not "not rotated": the apps read that as proof that their
+						// token is still the current one.
+						if ( self::refresh_recovery_open( $current, $presented, $now ) ) {
+							throw new Domain_Error(
+								'Another renewal of this login was just stored. Wait a moment, then try again.',
+								503,
+								'mobile_auth_unavailable'
+							);
+						}
+						Db::clear_error();
 						$retired_expiry = $wpdb->get_var(
 							$wpdb->prepare(
 								'SELECT expires_at FROM %i WHERE token_hash = %s AND device_id = %s',
@@ -4053,6 +4068,7 @@ final class Mobile {
 								$device['id']
 							)
 						);
+						self::require_auth_read();
 						if ( ! is_string( $retired_expiry ) || '' === $retired_expiry ) {
 							throw new Domain_Error( 'Mobile authentication failed.', 401, 'mobile_auth_failed' );
 						}
@@ -4062,18 +4078,21 @@ final class Mobile {
 						self::revoke_refresh_reuse( $current, $now );
 						return true;
 					}
-					Db::assert_write(
-						$wpdb->insert(
-							Tables::name( 'mobile_refresh_tokens' ),
-							array(
-								'token_hash' => $old_hash,
-								'device_id'  => $device['id'],
-								'expires_at' => gmdate( 'Y-m-d H:i:s', time() + self::RETIRED_REFRESH_RETENTION ),
-								'retired_at' => $now,
-							)
-						),
-						'The prior mobile refresh credential could not be retired.'
+					$retired = $wpdb->insert(
+						Tables::name( 'mobile_refresh_tokens' ),
+						array(
+							'token_hash' => $old_hash,
+							'device_id'  => $device['id'],
+							'expires_at' => gmdate( 'Y-m-d H:i:s', time() + self::RETIRED_REFRESH_RETENTION ),
+							'retired_at' => $now,
+						)
 					);
+					// The token is still the current one, so a row that is there
+					// already comes from a renewal that a dropped connection cut in
+					// half. It must not stop every renewal after it.
+					if ( false !== $retired || ! Db::last_error_is_duplicate() ) {
+						Db::assert_write( $retired, 'The prior mobile refresh credential could not be retired.' );
+					}
 					// Until the new login is first used, the token this renewal was
 					// made with may renew once more (see authenticate()). Like the
 					// login, that has no time limit: a phone that lost the answer and
@@ -11876,7 +11895,11 @@ final class Mobile {
 			}
 			self::audit_failure( 'mobile.auth.failed', 'mobile_request', $key, $error->status(), $error->error_code(), $request );
 			return new \WP_Error( 'clm_' . $error->error_code(), $error->getMessage(), array( 'status' => $error->status() ) );
-		} catch ( \Throwable ) {
+		} catch ( \Throwable $error ) {
+			// The check itself failed, for example because the database did not
+			// answer. That says nothing about the phone, and the apps erase
+			// their login on a 401 mobile_auth_failed to a renewal, so this is
+			// a 503 of its own. The request is refused all the same.
 			if ( $release_reservation_on_failure && is_string( $reservation ) ) {
 				self::release_failure_reservation( $key, $reservation, self::AUTH_FAILURE_LIMIT );
 			}
@@ -11884,8 +11907,8 @@ final class Mobile {
 				self::audit_failure( 'mobile.auth.throttled', 'mobile_request', $key, 429, 'rate_limited', $request );
 				return new \WP_Error( 'clm_rate_limited', __( 'Too many mobile authentication attempts. Wait before trying again.', 'clm-overseer-suite' ), array( 'status' => 429 ) );
 			}
-			self::audit_failure( 'mobile.auth.failed', 'mobile_request', $key, 401, 'mobile_auth_failed', $request );
-			return new \WP_Error( 'clm_mobile_auth_failed', __( 'Mobile authentication failed.', 'clm-overseer-suite' ), array( 'status' => 401 ) );
+			do_action( 'clm_overseer_internal_error', 'mobile_auth_unavailable', Internal_Error_Log::source( $error ) );
+			return new \WP_Error( 'clm_mobile_auth_unavailable', __( 'The website could not check this device right now. Wait a moment, then try again.', 'clm-overseer-suite' ), array( 'status' => 503 ) );
 		}
 	}
 
@@ -12057,15 +12080,17 @@ final class Mobile {
 		if ( ! preg_match( '/^\d{10}$/', $timestamp ) || abs( time() - (int) $timestamp ) > self::REQUEST_SKEW || ! preg_match( '/^[A-Za-z0-9_-]{22,86}$/', $nonce ) || ! preg_match( '/^[A-Za-z0-9_-]{80,120}$/', $signature ) ) {
 			throw new Domain_Error( 'Mobile authentication failed.', 401, 'mobile_auth_failed' );
 		}
-		$purpose     = $refresh ? 'mobile.refresh' : 'mobile.access';
-		$token_hash  = Crypto::token_hash( $token, $purpose );
-		$sql         = $refresh
+		$purpose    = $refresh ? 'mobile.refresh' : 'mobile.access';
+		$token_hash = Crypto::token_hash( $token, $purpose );
+		$sql        = $refresh
 			? $wpdb->prepare( 'SELECT * FROM %i WHERE id = %s', Tables::name( 'mobile_devices' ), $device_id )
 			: $wpdb->prepare( 'SELECT * FROM %i WHERE id = %s AND access_token_hash = %s', Tables::name( 'mobile_devices' ), $device_id, $token_hash );
-		$row         = $wpdb->get_row(
+		Db::clear_error();
+		$row = $wpdb->get_row(
 			$sql, // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Both fixed query branches are prepared directly above.
 			ARRAY_A
 		);
+		self::require_auth_read();
 		$now         = Input::now();
 		$token_state = 'current';
 		$expires_at  = is_array( $row ) ? (string) $row[ $refresh ? 'refresh_expires_at' : 'access_expires_at' ] : '';
@@ -12080,6 +12105,7 @@ final class Mobile {
 				$token_state = 'recovery';
 				$expires_at  = (string) $row['refresh_recovery_until'];
 			} else {
+				Db::clear_error();
 				$retired_expiry = $wpdb->get_var(
 					$wpdb->prepare(
 						'SELECT expires_at FROM %i WHERE token_hash = %s AND device_id = %s',
@@ -12088,8 +12114,9 @@ final class Mobile {
 						$device_id
 					)
 				);
-				$token_state    = is_string( $retired_expiry ) && '' !== $retired_expiry ? 'retired' : 'invalid';
-				$expires_at     = is_string( $retired_expiry ) ? $retired_expiry : '';
+				self::require_auth_read();
+				$token_state = is_string( $retired_expiry ) && '' !== $retired_expiry ? 'retired' : 'invalid';
+				$expires_at  = is_string( $retired_expiry ) ? $retired_expiry : '';
 			}
 		}
 		if ( ! is_array( $row ) || 'invalid' === $token_state ) {
@@ -12099,7 +12126,13 @@ final class Mobile {
 		if ( 'web' === (string) $row['platform'] ) {
 			self::assert_web_request_same_origin( $request, false, false );
 		}
-		$canonical       = self::canonical_request( $request->get_method(), $request->get_route(), $request->get_query_params(), $request->get_body(), $timestamp, $nonce, $token );
+		try {
+			$canonical = self::canonical_request( $request->get_method(), $request->get_route(), $request->get_query_params(), $request->get_body(), $timestamp, $nonce, $token );
+		} catch ( \JsonException ) {
+			// Text that is not UTF-8 cannot have been signed: a refusal, not a
+			// server problem, and the same answer as for an unknown token.
+			throw new Domain_Error( 'Mobile authentication failed.', 401, 'mobile_auth_failed' );
+		}
 		$signature_bytes = self::base64url_decode( $signature );
 		$key             = openssl_pkey_get_public( self::pem( (string) $row['public_key_der'] ) );
 		if ( false === $key || 1 !== openssl_verify( $canonical, $signature_bytes, $key, OPENSSL_ALGO_SHA256 ) ) {
@@ -12116,8 +12149,9 @@ final class Mobile {
 			'refresh' => self::AUTHENTICATED_REFRESH_LIMIT,
 			default   => self::AUTHENTICATED_WRITE_LIMIT,
 		};
-		$request_key = self::authenticated_device_request_key( (string) $row['id'], $request_class );
-		if ( ! is_string( self::reserve_rolling_budget( $request_key, $request_limit ) ) ) {
+		$request_key         = self::authenticated_device_request_key( (string) $row['id'], $request_class );
+		$request_reservation = self::reserve_rolling_budget( $request_key, $request_limit );
+		if ( ! is_string( $request_reservation ) ) {
 			throw new Domain_Error( 'Too many requests from this connected device. Wait before trying again.', 429, 'rate_limited' );
 		}
 		$device_failure_key = null;
@@ -12129,6 +12163,15 @@ final class Mobile {
 				throw new Domain_Error( 'Too many failed requests from this connected device. Wait before trying again.', 429, 'rate_limited' );
 			}
 		}
+		// A check that the database could not finish says nothing about the
+		// phone, so it must not use up what the phone may do once it is well.
+		$give_back  = static function () use ( $request_key, $request_reservation, $request_limit, $device_failure_key, $device_reservation ): void {
+			self::release_failure_reservation( $request_key, $request_reservation, $request_limit );
+			if ( is_string( $device_failure_key ) && is_string( $device_reservation ) ) {
+				self::release_failure_reservation( $device_failure_key, $device_reservation, self::AUTH_FAILURE_LIMIT );
+			}
+		};
+		$connection = Db::connection();
 		try {
 			Db::clear_error();
 			$inserted = $wpdb->insert(
@@ -12144,12 +12187,18 @@ final class Mobile {
 				)
 			);
 		} catch ( \Throwable $error ) {
-			if ( is_string( $device_failure_key ) && is_string( $device_reservation ) ) {
-				self::release_failure_reservation( $device_failure_key, $device_reservation, self::AUTH_FAILURE_LIMIT );
-			}
+			$give_back();
 			throw $error;
 		}
 		if ( false === $inserted ) {
+			// Read the cause first: releasing the reservation runs queries too.
+			// After a dropped connection wpdb sends the row again, and then the
+			// one that is there already can be this request's own.
+			$replayed = Db::last_error_is_duplicate() && ! Db::connection_was_replaced( $connection );
+			if ( ! $replayed ) {
+				$give_back();
+				throw new \RuntimeException( 'The one-use request number could not be stored.' );
+			}
 			if ( is_string( $device_failure_key ) && is_string( $device_reservation ) ) {
 				self::release_failure_reservation( $device_failure_key, $device_reservation, self::AUTH_FAILURE_LIMIT );
 			}
@@ -12192,10 +12241,26 @@ final class Mobile {
 		}
 		try {
 			self::assert_device_target_active( $row, $matched_scope );
-			Db::assert_write( $wpdb->update( Tables::name( 'mobile_devices' ), $activity, array( 'id' => $device_id ) ), 'The mobile device activity timestamp could not be saved.' );
+			// Only for the login that was read above. A renewal may have replaced
+			// it since; the window in which a phone that lost the answer to that
+			// renewal may ask again must then stay open.
+			Db::assert_write(
+				$wpdb->update(
+					Tables::name( 'mobile_devices' ),
+					$activity,
+					array(
+						'id'                 => $device_id,
+						'refresh_token_hash' => (string) $row['refresh_token_hash'],
+					)
+				),
+				'The mobile device activity timestamp could not be saved.'
+			);
 		} catch ( \Throwable $error ) {
 			if ( 'admin' === (string) $row['mode'] ) {
 				wp_set_current_user( $previous_user_id );
+			}
+			if ( ! $error instanceof Domain_Error ) {
+				$give_back();
 			}
 			throw $error;
 		}
@@ -12252,13 +12317,65 @@ final class Mobile {
 	}
 
 	/**
-	 * Revalidate a participant or WordPress administrator binding.
+	 * Stop a login check whose last read failed.
+	 *
+	 * An empty result of a failed read looks like a login that was removed.
+	 *
+	 * @throws \RuntimeException When the last database read failed.
+	 */
+	private static function require_auth_read(): void {
+		if ( Db::has_error() || Db::is_unavailable() ) {
+			throw new \RuntimeException( 'The mobile login could not be read safely.' );
+		}
+	}
+
+	/**
+	 * Revalidate a participant or WordPress administrator binding, and refuse
+	 * only on what the database really says.
+	 *
+	 * An administrator's check runs many reads, in WordPress itself too, and a
+	 * failed one reads as an account without rights. So a refusal counts only
+	 * when no read failed, and when a second look without anything remembered
+	 * from before says the same. Errors of other plugins' own queries, which
+	 * their hooks can add to the check, do not count.
 	 *
 	 * @param array<string,mixed> $row Stored device row.
+	 * @throws Domain_Error      When the person or account may no longer use the device.
+	 * @throws \RuntimeException When that could not be read.
 	 */
 	private static function assert_device_target_active( array $row, string $scope ): void {
 		global $wpdb;
+		$looks  = 'participant' === $row['mode'] ? 1 : 2;
+		$tables = array( $wpdb->prefix . 'clm_' );
+		foreach ( array( 'users', 'usermeta', 'options' ) as $table ) {
+			$tables[] = (string) ( $wpdb->$table ?? '' );
+		}
+		$errors_before = Db::error_count( $tables );
+		for ( $look = 1; $look <= $looks; ++$look ) {
+			try {
+				self::check_device_target( $row, $scope );
+				return;
+			} catch ( Domain_Error $refusal ) {
+				if ( Db::is_unavailable() || Db::error_count( $tables ) !== $errors_before ) {
+					throw new \RuntimeException( 'The mobile device account could not be read safely.' );
+				}
+				if ( $look === $looks ) {
+					throw $refusal;
+				}
+				Access::forget_cached_account( (int) $row['wp_user_id'] );
+			}
+		}
+	}
+
+	/**
+	 * Check a participant or WordPress administrator binding once.
+	 *
+	 * @param array<string,mixed> $row Stored device row.
+	 */
+	private static function check_device_target( array $row, string $scope ): void {
+		global $wpdb;
 		if ( 'participant' === $row['mode'] ) {
+			Db::clear_error();
 			$active = $wpdb->get_var(
 				$wpdb->prepare(
 					'SELECT p.id FROM %i p INNER JOIN %i g ON g.id = p.group_id WHERE p.id = %s AND p.active = 1 AND (p.leave_date IS NULL OR p.leave_date >= %s) AND g.active = 1 AND g.deleted_at IS NULL',
@@ -12268,6 +12385,7 @@ final class Mobile {
 					current_datetime()->format( 'Y-m-d' )
 				)
 			);
+			self::require_auth_read();
 			if ( (string) $row['participant_id'] !== (string) $active ) {
 				throw new Domain_Error( 'Mobile authentication failed.', 401, 'mobile_auth_failed' );
 			}

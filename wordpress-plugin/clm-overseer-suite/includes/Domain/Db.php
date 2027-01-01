@@ -122,6 +122,84 @@ final class Db {
 	}
 
 	/**
+	 * How many database errors WordPress has seen so far in this request.
+	 *
+	 * Each query clears wpdb's own error, so has_error() says nothing about the
+	 * queries before the last one. WordPress also adds every error to its
+	 * $EZSQL_ERROR list, shown or not. Comparing the count before and after a
+	 * check that runs several queries tells whether one of them failed.
+	 *
+	 * @param array<int,string> $tables Count only errors of queries that name one
+	 *                                  of these tables or table prefixes; an error
+	 *                                  whose query is not known counts too. Empty
+	 *                                  for all.
+	 * @phpstan-impure The list grows with every failed query.
+	 */
+	public static function error_count( array $tables = array() ): int {
+		$errors = $GLOBALS['EZSQL_ERROR'] ?? null;
+		if ( ! is_array( $errors ) ) {
+			return 0;
+		}
+		if ( array() === $tables ) {
+			return count( $errors );
+		}
+		$count = 0;
+		foreach ( $errors as $error ) {
+			$query = is_array( $error ) && is_string( $error['query'] ?? null ) ? $error['query'] : '';
+			if ( '' === trim( $query ) ) {
+				++$count;
+				continue;
+			}
+			foreach ( $tables as $table ) {
+				if ( '' !== $table && str_contains( $query, $table ) ) {
+					++$count;
+					break;
+				}
+			}
+		}
+		return $count;
+	}
+
+	/**
+	 * Whether WordPress has given up on the database for this request.
+	 *
+	 * After a reconnect that could not select the database, wpdb answers every
+	 * query with false and sets no error, which reads as "nothing found".
+	 *
+	 * @phpstan-impure A reconnect can change it at any query.
+	 */
+	public static function is_unavailable(): bool {
+		global $wpdb;
+		return false === ( $wpdb->ready ?? null );
+	}
+
+	/**
+	 * The open database connection, to notice that wpdb replaced it.
+	 *
+	 * When a connection drops, wpdb opens a new one and sends the same query
+	 * again without telling. The open transaction is gone by then, and a query
+	 * that had already been done is done twice. Each connection is an object of
+	 * its own; see connection_was_replaced().
+	 *
+	 * @phpstan-impure A reconnect can change it at any query.
+	 */
+	public static function connection(): ?object {
+		global $wpdb;
+		$handle = $wpdb->dbh ?? null;
+		return is_object( $handle ) ? $handle : null;
+	}
+
+	/**
+	 * Whether wpdb has opened a new connection since connection() gave this one.
+	 *
+	 * @param object|null $before What connection() gave, null when it was not known.
+	 * @phpstan-impure A reconnect can change it at any query.
+	 */
+	public static function connection_was_replaced( ?object $before ): bool {
+		return null !== $before && self::connection() !== $before;
+	}
+
+	/**
 	 * Build a bounded MySQL advisory-lock name for the selected database and site.
 	 *
 	 * MySQL named locks are server-wide, not database-local. Including the actual
@@ -255,6 +333,7 @@ final class Db {
 		if ( false === $started ) {
 			throw new \RuntimeException( 'Transaction could not be started.' );
 		}
+		$connection = self::connection();
 		if ( 0 === $level ) {
 			self::$transaction_poison     = null;
 			self::$after_commit_callbacks = array();
@@ -277,6 +356,12 @@ final class Db {
 				// failure may mean COMMIT succeeded server-side.
 				$commit_outcome_uncertain = true;
 				$committed                = $wpdb->query( 'COMMIT' );
+				if ( false !== $committed && self::connection_was_replaced( $connection ) ) {
+					// The connection was replaced on the way. The server dropped
+					// the transaction with the old one, so this COMMIT had
+					// nothing to store.
+					$committed = false;
+				}
 				if ( false !== $committed ) {
 					$commit_outcome_uncertain = false;
 					self::$transaction_poison = null;
@@ -303,6 +388,9 @@ final class Db {
 			self::$transaction_depth = $level;
 			if ( 0 === $level ) {
 				self::$after_commit_callbacks = array();
+				// Asked before ROLLBACK, which can open a new connection itself;
+				// that one is harmless, the server undid everything by then.
+				$stored_outside = self::connection_was_replaced( $connection );
 				try {
 					$rolled_back = $wpdb->query( 'ROLLBACK' );
 				} catch ( \Throwable $rollback_error ) {
@@ -321,6 +409,12 @@ final class Db {
 				if ( false === $rolled_back ) {
 					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The original Throwable is chained as diagnostic state, never rendered.
 					throw new Transaction_State_Uncertain( 'Transaction rollback failed.', 0, $error );
+				}
+				if ( $stored_outside ) {
+					// What ran after the connection was replaced had no
+					// transaction around it, so ROLLBACK could not undo it.
+					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The original Throwable is chained as diagnostic state, never rendered.
+					throw new Transaction_State_Uncertain( 'The database connection was replaced during the transaction.', 0, $error );
 				}
 			} else {
 				self::$after_commit_callbacks = array_slice( self::$after_commit_callbacks, 0, $after_commit_mark );
@@ -396,6 +490,18 @@ final class Db {
 		}
 		$number = (int) $handle->errno;
 		return 0 === $number ? 'wpdb_refused' : 'mysql_' . $number;
+	}
+
+	/**
+	 * Whether the last query failed because the row was there already.
+	 *
+	 * The MySQL error number decides when there is one, because a server can be
+	 * set to answer in another language. Call it straight after the query.
+	 */
+	public static function last_error_is_duplicate(): bool {
+		global $wpdb;
+		return 'mysql_1062' === self::failure_category()
+			|| self::is_duplicate_error( (string) ( $wpdb->last_error ?? '' ) );
 	}
 
 	/**

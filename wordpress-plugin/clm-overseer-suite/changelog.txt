@@ -4,6 +4,13 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.349 =
+
+* **Connected phones:** a phone or web app no longer loses its connection when the website's database has a short problem just while it checks the login. The app keeps the login and tries again. Before, WordPress could answer as if the login had ended, and the app then asked for a new code. Works with the apps people have now.
+* The same when a phone asks twice because the first answer takes too long: it keeps its connection.
+* A phone that was disconnected, and a person who left or lost their access, are refused as before.
+* The database does not change.
+
 = 0.1.348 =
 
 * **Field Service Meetings:** when you change the day of a meeting whose groups take turns, from a page you opened before the last meeting, the group that went is no longer put first again. This happened on servers with some versions of PHP, such as 8.3.6.

@@ -396,7 +396,10 @@ final class Access {
 
 		$table        = Installer::table( 'overseer_groups' );
 		$groups_table = Installer::table( 'groups' );
-		$rows         = $wpdb->get_col(
+
+		$wpdb->last_error = '';
+
+		$rows   = $wpdb->get_col(
 			$wpdb->prepare(
 				'SELECT og.group_id
 				 FROM %i og
@@ -408,7 +411,7 @@ final class Access {
 				$user_id
 			)
 		);
-		$groups       = array_values(
+		$groups = array_values(
 			array_unique(
 				array_filter(
 					array_map( 'absint', is_array( $rows ) ? $rows : array() ),
@@ -416,6 +419,12 @@ final class Access {
 				)
 			)
 		);
+		if ( array() === $groups && '' !== trim( (string) $wpdb->last_error ) ) {
+			// No access on a failed read, but don't remember that answer either:
+			// the next question in this request reads again, and the mirror
+			// keeps the groups it had.
+			return $groups;
+		}
 
 		self::$group_cache[ $user_id ] = $groups;
 		// Compatibility mirror only. Authorization never reads this value.
@@ -621,6 +630,27 @@ final class Access {
 	public static function refresh_user_groups( int $user_id ): array {
 		unset( self::$group_cache[ $user_id ] );
 		return self::user_groups( $user_id );
+	}
+
+	/**
+	 * Drop what this request remembers about one account, and WordPress's cached
+	 * copy of it, so that the next permission check reads the database again.
+	 *
+	 * A failed read elsewhere can leave an account without its roles in a
+	 * persistent object cache. The account must be set as the current user
+	 * again afterwards.
+	 *
+	 * @param int $user_id WordPress user ID.
+	 */
+	public static function forget_cached_account( int $user_id ): void {
+		unset( self::$group_cache[ $user_id ] );
+		Special_Assignments::clear_cache();
+		clean_user_cache( $user_id );
+		wp_cache_delete( $user_id, 'user_meta' );
+		if ( get_current_user_id() === $user_id ) {
+			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- wp_set_current_user() keeps the object it has for the same ID, with the capabilities read before.
+			$GLOBALS['current_user'] = null;
+		}
 	}
 
 	/**
