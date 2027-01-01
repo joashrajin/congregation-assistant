@@ -29,6 +29,9 @@ final class Picture_Metadata {
 	/** Chunks of a WebP that are needed to show it. */
 	private const WEBP_KEPT = array( 'VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ANIM', 'ANMF', 'ICCP' );
 
+	/** Exif data with one entry: which side is up, whose number comes next. */
+	private const SIDE_UP = "Exif\0\0MM\0\x2A\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0";
+
 	/**
 	 * The same picture without what it says besides its image. Another file comes back as it is.
 	 *
@@ -128,10 +131,37 @@ final class Picture_Metadata {
 			}
 			$side = self::number( $short, $tiff, $entry + 8 );
 			return $side >= 2 && $side <= 8
-				? "Exif\0\0MM\0\x2A\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0" . chr( $side ) . "\0\0\0\0\0\0"
+				? self::SIDE_UP . chr( $side ) . "\0\0\0\0\0\0"
 				: '';
 		}
 		return '';
+	}
+
+	/**
+	 * How wide and high a picture is when it is drawn, the right way up.
+	 *
+	 * @param string $mime  Validated canonical MIME type.
+	 * @param string $bytes Its content, after blank().
+	 * @return array{width?:int,height?:int} Empty for a PDF, and when it does not say.
+	 */
+	public static function shown_size( string $mime, string $bytes ): array {
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A broken picture says so here, and has no size then.
+		$size = str_starts_with( $mime, 'image/' ) ? @getimagesizefromstring( $bytes ) : false;
+		if ( ! is_array( $size ) || $size[0] < 1 || $size[1] < 1 ) {
+			return array();
+		}
+		// As side_up() writes it. Sides 5 to 8 are the image on its side.
+		$at   = strpos( substr( $bytes, 0, 65536 ), self::SIDE_UP );
+		$side = false === $at ? 1 : ord( $bytes[ $at + strlen( self::SIDE_UP ) ] ?? '' );
+		return $side >= 5 && $side <= 8
+			? array(
+				'width'  => $size[1],
+				'height' => $size[0],
+			)
+			: array(
+				'width'  => $size[0],
+				'height' => $size[1],
+			);
 	}
 
 	/**

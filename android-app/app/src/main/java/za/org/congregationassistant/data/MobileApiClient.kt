@@ -14,9 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -115,6 +113,8 @@ internal data class MobileHttpRequest(
     val accept: String = BINARY_ACCEPT_JPEG,
     /** Longest binary body that is read; a longer one is refused while it streams. */
     val maxResponseBytes: Int = MAX_TERRITORY_MAP_CARD_BYTES,
+    /** Goes before the binary and JSON requests that still wait for their turn (see [RequestPermits]). */
+    val first: Boolean = false,
 ) {
     /** How long a binary read waits for the next byte before it gives up. */
     val readTimeoutMillis: Int
@@ -1322,15 +1322,22 @@ internal class MobileApiClient(
 
     /**
      * A notice's file, whole and of the type the notice says. The caller owns the returned bytes.
-     * [forApproval]: the notice waits for approval, or was not approved.
+     * [forApproval]: the notice waits for approval, or was not approved. [first]: it goes before the
+     * requests that still wait for their turn.
      */
-    suspend fun noticeFile(noticeId: String, file: NoticeAttachment, forApproval: Boolean = false): NoticeFileDownload {
+    suspend fun noticeFile(
+        noticeId: String,
+        file: NoticeAttachment,
+        forApproval: Boolean = false,
+        first: Boolean = false,
+    ): NoticeFileDownload {
         val response = authenticatedBinary(
             method = "GET",
             route = if (forApproval) noticeProposalRoute(noticeId, "attachments/${noticeFileId(file.id)}") else noticeFileRoute(noticeId, file.id),
             expectedStatus = 200,
             accept = file.mimeType,
             maxBytes = MAX_NOTICE_FILE_BYTES.toInt(),
+            first = first,
         )
         val mediaType = response.contentType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
         if (mediaType != file.mimeType || response.body.size.toLong() != file.byteSize) {
@@ -4162,11 +4169,12 @@ internal class MobileApiClient(
         expectedStatus: Int,
         accept: String = BINARY_ACCEPT_JPEG,
         maxBytes: Int = MAX_TERRITORY_MAP_CARD_BYTES,
+        first: Boolean = false,
     ): MobileBinaryHttpResponse {
         val delivered = AtomicReference<MobileBinaryHttpResponse?>(null)
         try {
             return withContext(Dispatchers.IO) {
-                authenticatedBinaryOnWorker(method, route, query, body, expectedStatus, accept, maxBytes).also(delivered::set)
+                authenticatedBinaryOnWorker(method, route, query, body, expectedStatus, accept, maxBytes, first).also(delivered::set)
             }
         } catch (error: CancellationException) {
             // The response arrived but the caller was cancelled before receiving it.
@@ -4183,6 +4191,7 @@ internal class MobileApiClient(
         expectedStatus: Int,
         accept: String,
         maxBytes: Int,
+        first: Boolean,
     ): MobileBinaryHttpResponse {
         val original = loadAuthenticatedOwnership()
         var active = if (accessNeedsRefresh(original.session)) {
@@ -4199,6 +4208,7 @@ internal class MobileApiClient(
             body,
             accept,
             maxBytes,
+            first,
         )
         if (response.status == 401 && response.toException().code == MOBILE_AUTH_FAILED_CODE) {
             response.body.fill(0)
@@ -4212,6 +4222,7 @@ internal class MobileApiClient(
                 body,
                 accept,
                 maxBytes,
+                first,
             )
         }
         try {
@@ -4540,6 +4551,7 @@ internal class MobileApiClient(
         body: ByteArray,
         accept: String = BINARY_ACCEPT_JPEG,
         maxBytes: Int = MAX_TERRITORY_MAP_CARD_BYTES,
+        first: Boolean = false,
     ): MobileBinaryHttpResponse = signedRequest(
         session = session,
         token = token,
@@ -4549,6 +4561,7 @@ internal class MobileApiClient(
         body = body,
         accept = accept,
         maxResponseBytes = maxBytes,
+        first = first,
         dispatch = ::requestBinary,
     )
 
@@ -4561,6 +4574,7 @@ internal class MobileApiClient(
         body: ByteArray,
         accept: String = BINARY_ACCEPT_JPEG,
         maxResponseBytes: Int = MAX_TERRITORY_MAP_CARD_BYTES,
+        first: Boolean = false,
         dispatch: suspend (MobileHttpRequest) -> T,
     ): T {
         val timestamp = (nowMillis() / 1000L).toString()
@@ -4602,6 +4616,7 @@ internal class MobileApiClient(
                 ),
                 accept = accept,
                 maxResponseBytes = maxResponseBytes,
+                first = first,
             ),
         )
     }
@@ -4620,6 +4635,7 @@ internal class MobileApiClient(
         resendingEdgeRefusals(
             isEdgeRefusal = MobileBinaryHttpResponse::isEdgeRefusal,
             discard = { it.body.fill(0) },
+            first = request.first,
         ) {
             binaryTransport?.invoke(request) ?: executeBinary(
                 url = request.url,
@@ -4646,11 +4662,12 @@ internal class MobileApiClient(
     private suspend fun <T> resendingEdgeRefusals(
         isEdgeRefusal: (T) -> Boolean,
         discard: (T) -> Unit = {},
+        first: Boolean = false,
         send: suspend () -> T,
     ): T {
         var attempt = 0
         while (true) {
-            val response = requestPermits.withPermit { send() }
+            val response = requestPermits.withPermit(first) { send() }
             if (!isEdgeRefusal(response) || attempt >= EDGE_REFUSAL_RESENDS) return response
             discard(response)
             attempt += 1
@@ -4985,7 +5002,7 @@ internal class MobileApiClient(
         /** How many times a request the hosting provider refused is sent again. */
         internal const val EDGE_REFUSAL_RESENDS = 3
         // Process-wide, like refreshMutex: every client in the app shares the limit.
-        private val requestPermits = Semaphore(MAX_PARALLEL_REQUESTS)
+        private val requestPermits = RequestPermits(MAX_PARALLEL_REQUESTS)
 
         /** A random 0.5–2.5 s pause, so phones that collided do not collide again. */
         private fun edgeRefusalDelayMillis(): Long = kotlin.random.Random.nextLong(500L, 2_501L)

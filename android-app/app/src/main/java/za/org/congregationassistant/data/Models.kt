@@ -2324,6 +2324,9 @@ data class NoticeAttachment(
     val mimeType: String,
     val byteSize: Long,
     val createdAt: String = "",
+    /** How wide and high a picture is when it is drawn, the right way up; 0 when WordPress doesn't say. */
+    val width: Int = 0,
+    val height: Int = 0,
 ) {
     val isPdf: Boolean get() = mimeType == "application/pdf"
 }
