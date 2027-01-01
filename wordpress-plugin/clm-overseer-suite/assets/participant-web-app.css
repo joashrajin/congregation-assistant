@@ -5639,34 +5639,30 @@ html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm
   margin-top: 0.35rem;
 }
 
-/* Invalid form controls linked to an alert via aria-invalid="true" and aria-describedby.
- * Uses border width and inset ring / dashed group border so the state does not rely on colour alone. */
-.clm-app-shell [aria-invalid="true"],
-.clm-ops-dialog [aria-invalid="true"],
-.clm-admin-dialog [aria-invalid="true"],
+/*
+ * The box an error is about (createValidationState in ./core). A thicker edge, and a dashed
+ * line around a group or a tick box, so that it does not rest on colour alone; drawn inside
+ * the box or outside the group, so that nothing moves when it comes or goes.
+ * !important: the dialogs' own field rules are stronger.
+ */
 [aria-invalid="true"] {
-  border-color: var(--clm-app-error);
-  border-width: 3px;
-  box-shadow: inset 0 0 0 1px var(--clm-app-error);
+  border-color: var(--clm-app-error) !important;
+  box-shadow: inset 0 0 0 2px var(--clm-app-error);
 }
 
-fieldset[aria-invalid="true"],
-[role="group"][aria-invalid="true"],
-.clm-app-field[aria-invalid="true"],
-.clm-rotation-list[aria-invalid="true"] {
-  padding: 0.6rem 0.75rem;
-  border: 2px dashed var(--clm-app-error);
-  border-left: 0.35rem solid var(--clm-app-error);
-  border-radius: 0.55rem;
+:is(fieldset, [role="group"], .clm-app-field, [type="checkbox"])[aria-invalid="true"] {
   box-shadow: none;
 }
 
+:is(fieldset, [role="group"], .clm-app-field, [type="checkbox"])[aria-invalid="true"]:not(:focus-visible) {
+  outline: 2px dashed var(--clm-app-error);
+  outline-offset: 0.25rem;
+}
+
+/* Forced colours drop the shadow. The ring of the focused box stays. */
 @media (forced-colors: active) {
-  [aria-invalid="true"] {
-    border-color: Mark;
+  [aria-invalid="true"]:not(:focus-visible) {
     outline: 2px dashed CanvasText;
     outline-offset: 2px;
   }
 }
-
-

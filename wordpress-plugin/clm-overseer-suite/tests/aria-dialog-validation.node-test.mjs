@@ -170,6 +170,7 @@ async function bootParticipantShell(t, routes) {
 			const route = parsed.pathname.replace(/^.*\/clm-mobile\/v1\//, '');
 			const method = (options.method || 'GET').toUpperCase();
 			const key = `${method} ${route}`;
+			if (typeof routes[key] === 'function') return routes[key]();
 			if (routes[key]) return json(routes[key]);
 			if (routes[route]) return json(routes[route]);
 			return json({ code: 'not_found', message: `Unexpected ${key}` }, 404);
@@ -283,6 +284,7 @@ test('Participant Web App links dialog alerts and inline report alerts via aria-
 			answered: [],
 		},
 		'GET reports': reportsOverview,
+		'PUT reports': () => json({ code: 'rate_limited', message: 'Too many requests. Wait a minute.' }, 429),
 		'GET self-emergency-info': structuredClone(emergencyFixture.response),
 		'GET shepherding-calls': shepFixture.bundle,
 	});
@@ -291,6 +293,8 @@ test('Participant Web App links dialog alerts and inline report alerts via aria-
 	doc.querySelector('[data-clm-view="report"]').click();
 	await waitFor(() => doc.querySelector('.clm-report-form'), 'field service report form');
 	const reportForm = doc.querySelector('.clm-report-form');
+	// Without this the browser stops the form itself and nothing below is ever said.
+	assert.equal(reportForm.noValidate, true);
 	const reportAlert = reportForm.querySelector('[role="alert"]');
 	assert.ok(reportAlert.id.endsWith('-error'), 'report inline alert has stable id');
 
@@ -308,6 +312,23 @@ test('Participant Web App links dialog alerts and inline report alerts via aria-
 	creditInput.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }));
 	assert.equal(creditInput.hasAttribute('aria-invalid'), false);
 	assert.equal(creditInput.getAttribute('aria-describedby'), originalDescribedBy);
+
+	// Something typed that is no number: the browser gives an empty box, which is not sent as nothing.
+	const studiesInput = reportForm.querySelector('input[id$="-studies"]');
+	Object.defineProperty(studiesInput, 'validity', { configurable: true, value: { badInput: true } });
+	reportForm.dispatchEvent(new doc.defaultView.Event('submit', { bubbles: true, cancelable: true }));
+	assert.equal(studiesInput.getAttribute('aria-invalid'), 'true');
+	delete studiesInput.validity;
+
+	// WordPress refuses for a reason no box has: said once, outside the form, and no box is marked.
+	const hoursInput = reportForm.querySelector('input[id$="-hours"]');
+	hoursInput.value = '.5';
+	reportForm.dispatchEvent(new doc.defaultView.Event('submit', { bubbles: true, cancelable: true }));
+	await waitFor(() => doc.body.textContent.includes('Too many requests'), 'the refusal');
+	assert.equal(reportForm.querySelector('[aria-invalid]'), null);
+	assert.equal(reportAlert.hidden, true);
+	assert.equal(reportAlert.textContent, '');
+	await waitFor(() => doc.querySelector('.clm-participant-shell').getAttribute('aria-busy') !== 'true', 'the report answer');
 
 	// 2. Self Emergency Info dialog
 	doc.querySelector('[data-clm-view="more"]').click();
@@ -351,6 +372,25 @@ test('Participant Web App links dialog alerts and inline report alerts via aria-
 	firstHouseholdCb.dispatchEvent(new doc.defaultView.Event('change', { bubbles: true }));
 	assert.equal(householdFieldset.hasAttribute('aria-invalid'), false);
 	assert.equal(householdFieldset.hasAttribute('aria-describedby'), false);
+
+	// A missing date is put right by choosing one, or by "Date TBD".
+	const dateInput = shepDialog.querySelector('input[type="date"]');
+	const change = (node, type) => node.dispatchEvent(new doc.defaultView.Event(type, { bubbles: true }));
+	dateInput.value = '';
+	change(dateInput, 'input');
+	saveCallBtn.click();
+	assert.equal(dateInput.getAttribute('aria-invalid'), 'true');
+	const tbd = dateInput.closest('.clm-app-field:not(label)').querySelector('input[type="checkbox"]');
+	tbd.checked = true;
+	change(tbd, 'change');
+	assert.equal(dateInput.hasAttribute('aria-invalid'), false);
+
+	// Closing it takes the mark away with it.
+	saveCallBtn.click();
+	const marked = shepDialog.querySelector('[aria-invalid]');
+	assert.ok(marked);
+	[...shepDialog.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Close').click();
+	assert.equal(marked.hasAttribute('aria-invalid'), false);
 });
 
 test('Administrator Web App links openTerritoryApproveDialog and openGenerateGroupVisitsDialog alerts via ARIA', async (t) => {
@@ -593,6 +633,9 @@ test('CSS and module boundary guardrails hold for aria-invalid and lazy-loaded o
 	const css = readFileSync(new URL('../assets/participant-web-app.css', import.meta.url), 'utf8');
 	assert.match(css, /\[aria-invalid="true"\]/, 'CSS defines [aria-invalid="true"] styling');
 	assert.doesNotMatch(css, /:has\([^)]*aria-invalid/, 'CSS avoids :has() for aria-invalid');
+	for (const [rule] of css.matchAll(/[^{}]*\[aria-invalid="true"\][^{}]*\{[^}]*\}/g)) {
+		assert.doesNotMatch(rule, /border(-left)?:|border-width|padding|margin/, 'a mark moves nothing around it');
+	}
 
 	const opsSrc = readFileSync(new URL('../assets/admin-web-ops.mjs', import.meta.url), 'utf8');
 	assert.doesNotMatch(opsSrc, /import\s+.*from\s+['"]\.\/participant-web-core-v1\.mjs['"]/, 'admin-web-ops.mjs has no static import from core');

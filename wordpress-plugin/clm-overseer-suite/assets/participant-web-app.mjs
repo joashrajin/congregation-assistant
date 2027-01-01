@@ -3618,14 +3618,12 @@ if (root) {
 		problem.setAttribute("tabindex", "-1");
 		problem.hidden = true;
 		const validation = createDialogValidationState(problem, "clm-participant-dialog-alert");
-		const say = (text, kind = "error", control = null) => {
-			const resolvedKind = kind && typeof kind === "object" ? "error" : kind;
-			const resolvedControl = kind && typeof kind === "object" ? kind : control;
+		const say = (text, kind = "error", control = null, related = []) => {
 			problem.textContent = text || "";
-			problem.className = `clm-app-notice clm-app-notice--${resolvedKind}`;
-			problem.setAttribute("role", resolvedKind === "error" ? "alert" : "status");
+			problem.className = `clm-app-notice clm-app-notice--${kind}`;
+			problem.setAttribute("role", kind === "error" ? "alert" : "status");
 			problem.hidden = !text;
-			validation.sync(text, resolvedKind, resolvedControl);
+			validation.sync(text, kind, control, related);
 			if (text) problem.focus?.();
 		};
 		const cancel = element("button", "clm-button", "Close");
@@ -7972,6 +7970,8 @@ if (root) {
 			return section;
 		}
 		const form = element("form", "clm-app-form clm-report-form");
+		// What is wrong is said in the form, beside the box it is about, and not by the browser.
+		form.noValidate = true;
 		const id = (name) => `clm-report-${person.participantId}-${entry.year}-${entry.month}-${name}`;
 		const checkboxRow = (control, text) => {
 			const row = element("label", "clm-report-check");
@@ -8037,7 +8037,11 @@ if (root) {
 			label,
 			hours,
 			credit,
-			onFilled: () => sync(),
+			onFilled: () => {
+				sync();
+				// Filled in by the log, and not typed: the boxes tell nobody that they changed.
+				if ([hours, credit].some((box) => box.getAttribute("aria-invalid") === "true")) setReportError("");
+			},
 			request: (method, path, { query = {}, body = null }) => authenticatedJson(method, path, query, body, currentProfile.deviceId),
 			onError: async (error, fallback, block) => {
 				if (await endViewsIfConnectionEnded(error, fallback)) return;
@@ -8068,11 +8072,18 @@ if (root) {
 		reportError.setAttribute("tabindex", "-1");
 		reportError.hidden = true;
 		const reportValidation = createDialogValidationState(reportError, "clm-report-alert");
-		const setReportError = (text, control = null, { focus = true } = {}) => {
+		const setReportError = (text, control = null, related = []) => {
 			reportError.textContent = text || "";
 			reportError.hidden = !text;
-			reportValidation.sync(text, "error", control);
-			if (text && focus) reportError.focus?.();
+			reportValidation.sync(text, "error", control, related);
+			if (text) reportError.focus?.();
+		};
+		// An empty box is fine, except when the browser emptied it because what was typed is no number.
+		const wrongNumber = (box, most, decimals) => {
+			if (box.validity?.badInput) return true;
+			const value = Number(box.value);
+			const inUnits = value * 10 ** decimals;
+			return !(value >= 0 && value <= most) || Math.abs(inUnits - Math.round(inUnits)) > 1e-6;
 		};
 		const submit = element("button", "", report ? "Update report" : "Send report");
 		submit.type = "submit";
@@ -8092,29 +8103,17 @@ if (root) {
 		form.addEventListener("submit", (event) => {
 			event.preventDefault();
 			setReportError("");
-			const studiesText = studies.value.trim();
-			if (studiesText !== "") {
-				const studiesCount = Number(studiesText);
-				if (!/^\d+$/.test(studiesText) || !Number.isInteger(studiesCount) || studiesCount < 0 || studiesCount > 999) {
-					setReportError("Enter a whole number of Bible studies from 0 to 999.", studies);
-					return;
-				}
+			if (wrongNumber(studies, 999, 0)) {
+				setReportError("Enter a whole number of Bible studies from 0 to 999.", studies);
+				return;
 			}
-			const hoursText = hours.value.trim();
-			if (!hoursField.hidden && hoursText !== "") {
-				const hoursNum = Number(hoursText);
-				if (!/^\d{1,3}(\.\d{1,2})?$/.test(hoursText) || !Number.isFinite(hoursNum) || hoursNum < 0 || hoursNum > 744) {
-					setReportError("Enter hours between 0 and 744 (up to two decimal places).", hours);
-					return;
-				}
+			if (!hoursField.hidden && wrongNumber(hours, 744, 2)) {
+				setReportError("Enter hours between 0 and 744 (up to two decimal places).", hours, [auxiliary]);
+				return;
 			}
-			const creditText = credit.value.trim();
-			if (reportsCredit && creditText !== "") {
-				const creditNum = Number(creditText);
-				if (!/^\d{1,3}(\.\d{1,2})?$/.test(creditText) || !Number.isFinite(creditNum) || creditNum < 0 || creditNum > 744) {
-					setReportError("Enter credit hours between 0 and 744 (up to two decimal places).", credit);
-					return;
-				}
+			if (reportsCredit && wrongNumber(credit, 744, 2)) {
+				setReportError("Enter credit hours between 0 and 744 (up to two decimal places).", credit);
+				return;
 			}
 			if (Array.from(remarks.value.trim()).length > 1000) {
 				setReportError("Comments can be up to 1,000 characters.", remarks);
@@ -8125,12 +8124,12 @@ if (root) {
 				month: entry.month,
 				year: entry.year,
 				sharedInMinistry: shared.checked,
-				bibleStudies: studiesText === "" ? 0 : Number(studiesText),
+				bibleStudies: studies.value === "" ? 0 : Number(studies.value),
 				auxiliaryPioneer: !ongoingPioneer && auxiliary.checked,
-				hours: hoursField.hidden || hoursText === "" ? null : Number(hoursText),
+				hours: hoursField.hidden || hours.value === "" ? null : Number(hours.value),
 				remarks: remarks.value.trim(),
 			};
-			if (reportsCredit) body.creditHours = creditText === "" ? null : Number(creditText);
+			if (reportsCredit) body.creditHours = credit.value === "" ? null : Number(credit.value);
 			setBusy(true);
 			submit.disabled = true;
 			setMessage(`Sending ${person.isSelf ? "your" : `${person.displayName}’s`} report for ${label}…`);
@@ -8148,9 +8147,8 @@ if (root) {
 					// A connection that has ended takes every private view away, the group's card too.
 					if (await endViewsIfConnectionEnded(error, "The report could not be sent.")) return;
 					submit.disabled = false;
-					const errMsg = error instanceof Error ? error.message : "The report could not be sent.";
-					setReportError(errMsg, null, { focus: false });
-					setMessage(errMsg, "error", true);
+					// Said once, in the page's message: no box of the form is to blame for it.
+					setMessage(error instanceof Error ? error.message : "The report could not be sent.", "error", true);
 				})
 				.finally(() => setBusy(false));
 		});
@@ -8634,6 +8632,7 @@ if (root) {
 						if (isCurrent()) withdrawConnectedToast(text);
 					},
 					mountAccessibleModal,
+					createValidationState: (alertEl) => createDialogValidationState(alertEl, "clm-ops-dialog-alert"),
 					...extraHelpers,
 				},
 			});
@@ -10280,7 +10279,7 @@ if (root) {
 			notesField.append(notesInput);
 
 			const shepherdingControls = {
-				visitDate: () => (dateInput.disabled ? dateField : dateInput),
+				visitDate: () => (dateInput.disabled ? tbdCb : dateInput),
 				householdIds: () => householdField,
 				visitorIds: () => visitorsField,
 				status: () => statusSelect,
@@ -10293,8 +10292,10 @@ if (root) {
 				if (saveBtn.disabled) return;
 				const check = buildShepherdingCallSavePayload(draft, original, bundle);
 				if (check.error) {
-					const failingControl = check.field && shepherdingControls[check.field] ? shepherdingControls[check.field]() : null;
-					say(check.error, "error", failingControl);
+					say(check.error, "error", shepherdingControls[check.field]?.() ?? null, [
+						...(check.field === "visitDate" ? [dateField] : []),
+						...(check.related || []).map((key) => shepherdingControls[key]()),
+					]);
 					return;
 				}
 				if (!check.payload) {

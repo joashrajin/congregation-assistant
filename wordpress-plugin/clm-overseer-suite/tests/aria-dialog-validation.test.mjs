@@ -95,6 +95,51 @@ describe("createValidationState and ensureAlertId", () => {
 	});
 });
 
+describe("what takes a mark away, and what does not", () => {
+	const marked = (node) => node.getAttribute("aria-invalid") === "true";
+	const send = (node, type) => node.dispatchEvent(new Event(type, { bubbles: true }));
+
+	it("keeps the mark of a group while somebody searches in it, and drops it at a choice", () => {
+		const validation = createValidationState(document.createElement("p"));
+		const group = document.createElement("fieldset");
+		group.innerHTML = '<input type="search"><input type="checkbox">';
+		validation.mark(group);
+		send(group.children[0], "input");
+		expect(marked(group)).toBe(true);
+		send(group.children[1], "change");
+		expect(marked(group)).toBe(false);
+	});
+
+	it("drops the mark when a related control puts it right, and listens no longer after that", () => {
+		const alertEl = document.createElement("p");
+		const validation = createValidationState(alertEl);
+		const date = document.createElement("input");
+		const toBeDecided = document.createElement("input");
+		toBeDecided.type = "checkbox";
+		validation.sync("Choose the date.", "error", date, [toBeDecided, null]);
+		send(toBeDecided, "change");
+		expect(marked(date)).toBe(false);
+
+		const other = document.createElement("input");
+		validation.sync("Enter a name.", "error", other);
+		send(toBeDecided, "change");
+		send(date, "input");
+		expect(marked(other)).toBe(true);
+		// A refusal that is no field's fault takes the mark of the last one away and blames nobody.
+		validation.sync("WordPress could not be reached.", "error");
+		expect(document.querySelectorAll("[aria-invalid]").length).toBe(0);
+		expect(marked(other)).toBe(false);
+	});
+
+	it("names the other fields that can put a shepherding call right", () => {
+		const bundle = { from: "2029-01-10", to: "2030-07-09", visitors: [{ id: "v-1", appointment: "elder" }, { id: "v-2", appointment: "elder" }] };
+		const draft = { dateTbd: false, visitDate: "2030-01-10", householdIds: ["v-1"], visitorIds: ["v-1", "v-2"], status: "planned", notes: "" };
+		expect(buildShepherdingCallSavePayload(draft, null, bundle)).toMatchObject({ field: "visitorIds", related: ["householdIds"] });
+		expect(buildShepherdingCallSavePayload({ ...draft, householdIds: ["h-1"], dateTbd: true, status: "completed" }, null, bundle))
+			.toMatchObject({ field: "visitDate", related: ["status"] });
+	});
+});
+
 describe("Notice Proposal validation passes failing control to dialog.say", () => {
 	it("passes title, body, and group controls when validation fails", async () => {
 		const calls = [];
@@ -236,7 +281,7 @@ describe("admin-web-ops openParticipantDialog ARIA validation", () => {
 				groups: [{ id: 3, label: "Group Alpha" }],
 				participants: [],
 			})),
-			helpers: {},
+			helpers: { createValidationState: (alertEl) => createValidationState(alertEl, { prefix: "clm-ops-dialog-alert" }) },
 		};
 		await renderOpsSection("directory", container, ctx);
 		const addBtn = [...container.querySelectorAll("button")].find((b) => b.textContent.trim() === "Add publisher");
@@ -289,5 +334,30 @@ describe("admin-web-ops openParticipantDialog ARIA validation", () => {
 		radios[1].dispatchEvent(new Event("change", { bubbles: true }));
 		expect(genderGroup.hasAttribute("aria-invalid")).toBe(false);
 		expect(genderGroup.hasAttribute("aria-describedby")).toBe(false);
+
+		// What WordPress refuses for another reason is said, and no field is blamed.
+		ctx.request.mockRejectedValueOnce(Object.assign(new Error("Too many requests."), { status: 429 }));
+		submitBtn.click();
+		submitBtn.click();
+		await vi.waitFor(() => expect(errBox.hidden).toBe(false));
+		expect(dialog.querySelector("[aria-invalid]")).toBeNull();
+	});
+
+	it("still says what is wrong on a page that has no createValidationState to give", async () => {
+		const container = document.createElement("div");
+		document.body.appendChild(container);
+		await renderOpsSection("directory", container, {
+			scopes: ["participants:read", "participants:write"],
+			profile: {},
+			request: async () => ({ groups: [{ id: 3, label: "Group Alpha" }], participants: [] }),
+			helpers: {},
+		});
+		[...container.querySelectorAll("button")].find((b) => b.textContent.trim() === "Add publisher").click();
+		const dialog = document.querySelector(".clm-ops-dialog");
+		const submitBtn = [...dialog.querySelectorAll("button")].find((b) => b.textContent.trim() === "Add publisher");
+		submitBtn.click();
+		submitBtn.click();
+		expect(dialog.querySelector('[role="alert"]').textContent).toBe("Enter a first name.");
+		expect(dialog.querySelector("[aria-invalid]")).toBeNull();
 	});
 });

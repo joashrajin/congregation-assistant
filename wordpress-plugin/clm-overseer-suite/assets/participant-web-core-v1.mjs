@@ -9869,7 +9869,7 @@ export function buildShepherdingCallSavePayload(draft, original = null, bundle =
 	// were required (one to six brothers) can still be moved to another date or to Date TBD.
 	if (visitorListChanged && visitorIds.length !== SHEPHERDING_VISITORS) return { error: "Choose two visiting brothers.", field: "visitorIds", payload: null };
 	if (householdIds.some((id) => visitorIds.includes(id))) {
-		return { error: "A publisher being visited can’t also be one of the brothers going.", field: "visitorIds", payload: null };
+		return { error: "A publisher being visited can’t also be one of the brothers going.", field: "visitorIds", related: ["householdIds"], payload: null };
 	}
 	const appointments = new Map();
 	for (const v of original?.visitors || []) appointments.set(v.participantId, v.appointment);
@@ -9884,7 +9884,7 @@ export function buildShepherdingCallSavePayload(draft, original = null, bundle =
 	}
 	const status = SHEPHERDING_STATUSES.includes(draft.status) ? draft.status : "planned";
 	if (visitDate === null && !shepherdingStatusAllowsTbd(status)) {
-		return { error: SHEPHERDING_DATE_REQUIRED_MESSAGE, field: "visitDate", payload: null };
+		return { error: SHEPHERDING_DATE_REQUIRED_MESSAGE, field: "visitDate", related: ["status"], payload: null };
 	}
 	if (!original) {
 		return {
@@ -13322,6 +13322,10 @@ function removeDescribedByToken(control, token) {
  * aria-invalid="true" and aria-describedby. Preserves existing aria-describedby
  * tokens and clears automatically when replaced, cleared, or edited.
  *
+ * [related] are other controls that can put the same mistake right ("Date TBD" for a
+ * missing date): a change there takes the mark away too. Typing in a search box inside
+ * a marked group corrects nothing, so the mark stays.
+ *
  * @param {HTMLElement|null} alertEl Alert element (role="alert").
  * @param {{ prefix?: string }} [options]
  */
@@ -13343,7 +13347,7 @@ export function createValidationState(alertEl, { prefix = "clm-dialog-alert" } =
 		}
 	};
 
-	const mark = (control) => {
+	const mark = (control, related = []) => {
 		clear();
 		if (!control || typeof control.setAttribute !== "function") return;
 		const id = ensureAlertId(alertEl, prefix);
@@ -13351,18 +13355,25 @@ export function createValidationState(alertEl, { prefix = "clm-dialog-alert" } =
 		if (id) addDescribedByToken(control, id);
 		activeControl = control;
 		if (typeof control.addEventListener === "function") {
-			const onEdit = () => clear();
-			control.addEventListener("input", onEdit);
-			control.addEventListener("change", onEdit);
+			const onEdit = (event) => {
+				if (event?.target?.type !== "search") clear();
+			};
+			const watched = [control, ...related.filter(Boolean)];
+			for (const node of watched) {
+				node.addEventListener("input", onEdit);
+				node.addEventListener("change", onEdit);
+			}
 			cleanupListeners = () => {
-				control.removeEventListener("input", onEdit);
-				control.removeEventListener("change", onEdit);
+				for (const node of watched) {
+					node.removeEventListener("input", onEdit);
+					node.removeEventListener("change", onEdit);
+				}
 			};
 		}
 	};
 
-	const sync = (text, kind = "error", control = null) => {
-		if (text && kind === "error" && control) mark(control);
+	const sync = (text, kind = "error", control = null, related = []) => {
+		if (text && kind === "error" && control) mark(control, related);
 		else clear();
 	};
 

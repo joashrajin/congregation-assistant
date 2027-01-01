@@ -396,6 +396,12 @@ function makeHelpers(ctx) {
     }
     return raw !== undefined && raw !== null ? String(raw) : '';
   }
+  // Marks the field a dialog's error is about (see createValidationState in ./core). A page opened
+  // before an update has none to give: the error is said all the same.
+  function validationState(alertEl) {
+    if (typeof external.createValidationState === 'function') return external.createValidationState(alertEl);
+    return { sync: function () {}, clear: function () {} };
+  }
   return {
     text: function (tag, className, text) {
       return element(tag, className, text);
@@ -404,6 +410,7 @@ function makeHelpers(ctx) {
     showMessage: showMessage,
     withdrawMessage: withdrawMessage,
     formatWordPressUtcTime: formatWordPressUtcTime,
+    validationState: validationState,
   };
 }
 
@@ -3897,7 +3904,7 @@ function openParticipantDialog(h, ctx, shell, groups, entry, onSaved) {
   let genderGroup = null;
   if (!entry) {
     const genderHeading = h.text('h4', 'clm-ops-dialog-sub', 'Brother or sister');
-    genderHeading.id = 'clm-ops-gender-heading-' + (++opsAlertIdSeq);
+    genderHeading.id = 'clm-ops-gender-heading';
     dialog.appendChild(genderHeading);
     genderGroup = document.createElement('div');
     genderGroup.className = 'clm-ops-radio-group';
@@ -4478,11 +4485,11 @@ function openFamilyEditor(h, ctx, basePath, groups, loadParticipants, existingDe
     const name = nameField.control.value.trim();
     const groupId = Number(groupSelect.value) || 0;
     if (name === '') {
-      box.showError('Enter a family name.');
+      box.showError('Enter a family name.', nameField.control);
       return;
     }
     if (!(groupId > 0)) {
-      box.showError('Choose a group.');
+      box.showError('Choose a group.', groupSelect);
       return;
     }
     const members = [];
@@ -9156,67 +9163,6 @@ function opsTodayIso(fallback) {
   return String(now.getFullYear()) + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
 }
 
-let opsAlertIdSeq = 0;
-
-function addOpsDescribedByToken(control, token) {
-  if (!control || !token || typeof control.getAttribute !== 'function') return;
-  const tokens = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
-  if (!tokens.includes(token)) {
-    tokens.push(token);
-    control.setAttribute('aria-describedby', tokens.join(' '));
-  }
-}
-
-function removeOpsDescribedByToken(control, token) {
-  if (!control || !token || typeof control.getAttribute !== 'function') return;
-  const tokens = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter(function (t) {
-    return t && t !== token;
-  });
-  if (tokens.length > 0) control.setAttribute('aria-describedby', tokens.join(' '));
-  else control.removeAttribute('aria-describedby');
-}
-
-function createOpsValidationState(errBox) {
-  if (errBox && !errBox.id) {
-    opsAlertIdSeq += 1;
-    errBox.id = 'clm-ops-dialog-alert-' + opsAlertIdSeq;
-  }
-  let activeControl = null;
-  let cleanupListeners = null;
-  function clear() {
-    if (cleanupListeners) {
-      cleanupListeners();
-      cleanupListeners = null;
-    }
-    if (activeControl) {
-      activeControl.removeAttribute('aria-invalid');
-      if (errBox && errBox.id) removeOpsDescribedByToken(activeControl, errBox.id);
-      activeControl = null;
-    }
-  }
-  function mark(control) {
-    clear();
-    if (!control || typeof control.setAttribute !== 'function') return;
-    if (errBox && !errBox.id) {
-      opsAlertIdSeq += 1;
-      errBox.id = 'clm-ops-dialog-alert-' + opsAlertIdSeq;
-    }
-    control.setAttribute('aria-invalid', 'true');
-    if (errBox && errBox.id) addOpsDescribedByToken(control, errBox.id);
-    activeControl = control;
-    if (typeof control.addEventListener === 'function') {
-      const onEdit = function () { clear(); };
-      control.addEventListener('input', onEdit);
-      control.addEventListener('change', onEdit);
-      cleanupListeners = function () {
-        control.removeEventListener('input', onEdit);
-        control.removeEventListener('change', onEdit);
-      };
-    }
-  }
-  return { mark: mark, clear: clear };
-}
-
 function openOpsModalShell(h, titleText, options) {
   const opts = options || {};
   const overlay = document.createElement('div');
@@ -9236,13 +9182,12 @@ function openOpsModalShell(h, titleText, options) {
   errBox.className = 'clm-ops-error';
   errBox.setAttribute('role', 'alert');
   errBox.hidden = true;
-  const validation = createOpsValidationState(errBox);
+  const validation = h.validationState(errBox);
   overlay.addEventListener('clm-ops-dialog-dismiss', validation.clear);
-  function showError(msg, control) {
+  function showError(msg, control, related) {
     errBox.textContent = msg || '';
     errBox.hidden = !msg;
-    if (msg && control) validation.mark(control);
-    else validation.clear();
+    validation.sync(msg || '', 'error', control, related);
   }
   let saving = false;
   let focusedButton = null;
@@ -9596,17 +9541,17 @@ function openAwayTalkDialog(h, ctx, programme, original, todayIso, onSaved) {
   function submit() {
     box.showError('');
     if (!dateInput.value || !speakerSelect.value || !destInput.value.trim()) {
-      box.showError('Enter the date, speaker, and congregation.');
+      box.showError('Enter the date, speaker, and congregation.', !dateInput.value ? dateInput : (!speakerSelect.value ? speakerSelect : destInput));
       return;
     }
     const mode = outlineSelect.value;
     if (mode === '') {
-      box.showError('Choose an outline, a custom title, or To be announced.');
+      box.showError('Choose an outline, a custom title, or To be announced.', outlineSelect);
       return;
     }
     const isCustom = mode === AWAY_OUTLINE_CUSTOM;
     if (isCustom && !customTitleInput.value.trim()) {
-      box.showError('Enter the talk title.');
+      box.showError('Enter the talk title.', customTitleInput, [outlineSelect]);
       return;
     }
     const outlineId = isCustom || mode === AWAY_OUTLINE_LATER ? null : mode;
@@ -10235,15 +10180,15 @@ function openAutofillDialog(h, ctx, todayIso, waits, onApplied) {
     const weeks = Number(weeksInput.value);
     const repeatWeeks = Number(repeatInput.value);
     if (!fromInput.value || fromInput.value < todayIso) {
-      box.showError('Auto-fill starts today or later.');
+      box.showError('Auto-fill starts today or later.', fromInput);
       return;
     }
     if (!Number.isInteger(weeks) || weeks < 1 || weeks > 26) {
-      box.showError('Choose between 1 and 26 weeks.');
+      box.showError('Choose between 1 and 26 weeks.', weeksInput);
       return;
     }
     if (!Number.isInteger(repeatWeeks) || repeatWeeks < 4 || repeatWeeks > 104) {
-      box.showError('Repeat gap must be between 4 and 104 weeks.');
+      box.showError('Repeat gap must be between 4 and 104 weeks.', repeatInput);
       return;
     }
     previewBtn.disabled = true;
@@ -10415,7 +10360,7 @@ function openTalkImportDialog(h, ctx, onImported) {
   previewBtn.addEventListener('click', async function () {
     box.showError('');
     if (!csvInput.value.trim()) {
-      box.showError('Paste CSV rows to preview.');
+      box.showError('Paste CSV rows to preview.', csvInput);
       return;
     }
     checked = null;
@@ -12257,11 +12202,11 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
     box.showError('');
     const date = dateInput.value;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      box.showError(programme.isLivestream() ? 'Choose the branch programme\u2019s date.' : 'Choose the talk\u2019s date.');
+      box.showError(programme.isLivestream() ? 'Choose the branch programme\u2019s date.' : 'Choose the talk\u2019s date.', dateInput);
       return;
     }
     if (date < today) {
-      box.showError('Choose today or a later date.');
+      box.showError('Choose today or a later date.', dateInput);
       return;
     }
     if (programme.isLivestream()) {
@@ -12284,7 +12229,7 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
     const chairmanId = chairmanSelect.value || null;
     const readerId = readerSelect.value || null;
     if (!visiting.input.checked && !speakerId) {
-      box.showError('Choose the local speaker, or turn on Visiting speaker.');
+      box.showError('Choose the local speaker, or turn on Visiting speaker.', speakerSelect, [visiting.input]);
       return;
     }
     const people = [speakerId, chairmanId, readerId].filter(function (id) { return !!id; });

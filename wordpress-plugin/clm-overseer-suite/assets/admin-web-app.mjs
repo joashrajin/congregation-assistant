@@ -3829,11 +3829,7 @@ export async function mountAdminShell(handover) {
 	// Counts what was said, so that a background read that ends later does not take it down.
 	let messagesSaid = 0;
 
-	function message(text, kind = "info", focus = false, options = {}) {
-		const opts = options && typeof options === "object" && typeof options.setAttribute !== "function"
-			? options
-			: { control: options || null };
-		const { passive = false, quiet = false, inDialog: preferDialog = false, control = null } = opts;
+	function message(text, kind = "info", focus = false, { passive = false, quiet = false, inDialog: preferDialog = false, control = null, related = [] } = {}) {
 		if (state.connectionEnded) return;
 		if (!passive) messagesSaid += 1;
 		const problem = state.dialogError;
@@ -3845,7 +3841,7 @@ export async function mountAdminShell(handover) {
 			problem.className = `clm-app-notice clm-app-notice--${inDialog ? dialogKind : "error"}`;
 			problem.setAttribute("role", inDialog && dialogKind !== "error" ? "status" : "alert");
 			problem.hidden = !inDialog;
-			state.dialogValidation?.sync(inDialog ? text : "", dialogKind, inDialog ? control : null);
+			state.dialogValidation?.sync(inDialog ? text : "", dialogKind, inDialog ? control : null, related);
 			// Focusing it also scrolls a long dialog to it.
 			if (inDialog && focus) problem.focus();
 		}
@@ -7549,6 +7545,7 @@ export async function mountAdminShell(handover) {
 						if (current()) withdrawToast(text);
 					},
 					mountAccessibleModal: mountAdminAccessibleModal,
+					createValidationState: (alertEl) => createDialogValidationState(alertEl, "clm-ops-dialog-alert"),
 					deliverPdf,
 					createPdfShareController: createAdminPdfShareController,
 				},
@@ -10049,7 +10046,13 @@ export async function mountAdminShell(handover) {
 				if (method !== "GET" && !(await scopeAllowsWrite(path))) throw new Error("This device is not allowed to perform that action.");
 				return client.request(method, path, options || {});
 			},
-			helpers: { element, showMessage: message, withdrawMessage: withdrawToast, mountAccessibleModal: mountAdminAccessibleModal },
+			helpers: {
+				element,
+				showMessage: message,
+				withdrawMessage: withdrawToast,
+				mountAccessibleModal: mountAdminAccessibleModal,
+				createValidationState: (alertEl) => createDialogValidationState(alertEl, "clm-ops-dialog-alert"),
+			},
 		}, weekend, async () => {
 			const reloaded = await showScheduleAgain();
 			if (reloaded === null) return;
@@ -13251,7 +13254,7 @@ export async function mountAdminShell(handover) {
 			confirm.addEventListener("click", () => {
 				const normalized = date.value.trim();
 				if (!ISO_DATE_PATTERN.test(normalized) || !isValidIsoDate(normalized)) {
-					message("Enter the completion date as YYYY-MM-DD.", "error", true);
+					message("Enter the completion date as YYYY-MM-DD.", "error", true, { control: date });
 					return;
 				}
 				closeDialog();
@@ -13311,7 +13314,7 @@ export async function mountAdminShell(handover) {
 					return;
 				}
 				if (assigneeType === "circuit_overseer" && name.value.trim() === "") {
-					message("Enter the circuit overseer\u2019s name.", "error", true, { control: name });
+					message("Enter the circuit overseer\u2019s name.", "error", true, { control: name, related: [groupRadio] });
 					return;
 				}
 				closeDialog();
@@ -16934,13 +16937,19 @@ export async function mountAdminShell(handover) {
 					const check = buildPayload ? buildPayload(draft, current, bundle) : { error: "Shepherding helper unavailable." };
 					if (check.error) {
 						const shepherdingControls = {
-							visitDate: dateInput.disabled ? dateField : dateInput,
+							visitDate: dateInput.disabled ? tbdCb : dateInput,
 							householdIds: householdField,
 							visitorIds: visitorsField,
 							status: statusSelect,
 							notes: notesInput,
 						};
-						message(check.error, "error", true, { control: check.field ? shepherdingControls[check.field] || null : null });
+						message(check.error, "error", true, {
+							control: shepherdingControls[check.field] || null,
+							related: [
+								...(check.field === "visitDate" ? [dateField] : []),
+								...(check.related || []).map((key) => shepherdingControls[key]),
+							],
+						});
 						return;
 					}
 					if (!check.payload) {
@@ -19167,6 +19176,7 @@ export async function mountAdminShell(handover) {
 					showMessage: message,
 					withdrawMessage: withdrawToast,
 					mountAccessibleModal: mountAdminAccessibleModal,
+					createValidationState: (alertEl) => createDialogValidationState(alertEl, "clm-ops-dialog-alert"),
 					deliverPdf,
 					createPdfShareController: createAdminPdfShareController,
 					formatWordPressUtcTime: newerCoreFunction("formatWordPressUtcTime"),
