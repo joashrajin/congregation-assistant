@@ -1,16 +1,30 @@
 package za.org.congregationassistant.ui.screens
 
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TerritoryDialogShellTest {
     @Test
-    fun `filterIsoDateInput keeps only digits and hyphens up to ten characters`() {
-        assertEquals("2030-01-15", filterIsoDateInput("2030-01-15"))
-        assertEquals("2030-01-15", filterIsoDateInput("2030-01-1599"))
-        assertEquals("203001-15", filterIsoDateInput(" 2030/01-15abc! "))
-        assertEquals("2030-01-15", filterIsoDateInput("a2b0c3d0-01-15"))
-        assertEquals("", filterIsoDateInput("abc/def"))
+    fun `territoryDateBounds clamps to congregation today and notBefore`() {
+        val fallback = LocalDate.parse("2030-06-15")
+        assertEquals(
+            LocalDate.parse("2020-01-15")..LocalDate.parse("2030-01-15"),
+            territoryDateBounds(today = "2030-01-15", fallbackToday = fallback),
+        )
+        assertEquals(
+            LocalDate.parse("2029-11-02")..LocalDate.parse("2030-01-15"),
+            territoryDateBounds(today = "2030-01-15", notBefore = "2029-11-02", fallbackToday = fallback),
+        )
+        // A notBefore later than today never produces an empty or inverted calendar range.
+        assertEquals(
+            LocalDate.parse("2030-01-15")..LocalDate.parse("2030-01-15"),
+            territoryDateBounds(today = "2030-01-15", notBefore = "2030-02-01", fallbackToday = fallback),
+        )
+        assertEquals(
+            LocalDate.parse("2020-06-15")..fallback,
+            territoryDateBounds(today = null, notBefore = "invalid", fallbackToday = fallback),
+        )
     }
 
     @Test

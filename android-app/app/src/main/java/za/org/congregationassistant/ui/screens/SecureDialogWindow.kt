@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,14 +25,17 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SelectableDates
@@ -47,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -67,6 +73,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import za.org.congregationassistant.isObscuredTouch
+import za.org.congregationassistant.ui.theme.AppIcons
 import za.org.congregationassistant.ui.theme.Dimens
 
 internal const val DIALOG_OBSCURED_TOUCH_MESSAGE =
@@ -264,6 +271,9 @@ internal fun SecureDatePickerField(
     selectable: (LocalDate) -> Boolean = { true },
     /** What the calendar does with [date] once it can no longer be picked. */
     outOfWindow: OutOfWindowDate = OutOfWindowDate.Unselected,
+    /** Optional callback to clear a selected date; when provided and [date] is non-null, a secondary Clear button is shown. */
+    onClear: (() -> Unit)? = null,
+    clearButtonTestTag: String? = null,
     onPick: (LocalDate) -> Unit,
 ) {
     var picking by rememberSaveable { mutableStateOf(false) }
@@ -273,28 +283,52 @@ internal fun SecureDatePickerField(
             style = MaterialTheme.typography.titleSmall,
             modifier = if (labelIsHeading) Modifier.semantics { heading() } else Modifier,
         )
-        OutlinedButton(
-            onClick = { picking = true },
-            enabled = enabled,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = Dimens.minTouchTarget)
-                .then(if (buttonTestTag != null) Modifier.testTag(buttonTestTag) else Modifier),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spaceSm),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(date?.let { friendlyDate(it.toString()) } ?: placeholder)
+            OutlinedButton(
+                onClick = { picking = true },
+                enabled = enabled,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = Dimens.minTouchTarget)
+                    .then(if (buttonTestTag != null) Modifier.testTag(buttonTestTag) else Modifier),
+            ) {
+                Icon(
+                    imageVector = AppIcons.CalendarToday,
+                    contentDescription = null,
+                    modifier = Modifier.size(Dimens.badgeIconSize),
+                )
+                Spacer(modifier = Modifier.width(Dimens.spaceSm))
+                Text(date?.let { friendlyDate(it.toString()) } ?: placeholder)
+            }
+            if (date != null && onClear != null) {
+                OutlinedButton(
+                    onClick = onClear,
+                    enabled = enabled,
+                    modifier = Modifier
+                        .heightIn(min = Dimens.minTouchTarget)
+                        .then(if (clearButtonTestTag != null) Modifier.testTag(clearButtonTestTag) else Modifier),
+                ) {
+                    Text("Clear")
+                }
+            }
         }
     }
     if (picking) {
         val allowed: (LocalDate) -> Boolean = { !it.isBefore(earliest) && !it.isAfter(latest) && selectable(it) }
         val opening = datePickerOpening(date, earliest, latest, initial, defaultSelected, outOfWindow, allowed)
+        val maxYear = maxOf(earliest.year, latest.year)
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = opening.selected?.toUtcMillis(),
             initialDisplayedMonthMillis = opening.shownMonth.toUtcMillis(),
-            yearRange = earliest.year..latest.year,
+            yearRange = earliest.year..maxYear,
             selectableDates = object : SelectableDates {
                 override fun isSelectableDate(utcTimeMillis: Long): Boolean = allowed(utcTimeMillis.toUtcDate())
 
-                override fun isSelectableYear(year: Int): Boolean = year in earliest.year..latest.year
+                override fun isSelectableYear(year: Int): Boolean = year in earliest.year..maxYear
             },
         )
         DatePickerDialog(

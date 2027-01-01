@@ -290,7 +290,7 @@ final class Mobile {
 	private const HOUSEHOLD_CONTACT_REASON = "Only the Coordinator or the Secretary can connect the app of a family's contact, because it opens the family's emergency details.";
 
 	/** Why a maker without a group's field-service reports is offered none for who leads that group. */
-	private const GROUP_LEADER_REASON = "Only the Coordinator can connect this app, because it opens the group's field service reports.";
+	private const GROUP_LEADER_REASON = "Only the Coordinator, the Secretary, the Service Overseer, or the group's overseer can connect this app, because it opens the group's field service reports.";
 
 	/** Account links read at once to decide each listed publisher's kind; a site has one per account at most. */
 	private const MAX_ACCOUNT_LINKS = 2000;
@@ -5021,7 +5021,8 @@ final class Mobile {
 		$year            = Input::integer( $input['year'] ?? 0, 2000, 2200, 'year' );
 		$participant_ids = Input::array( $input['participantIds'] ?? array(), 250, 'participantIds' );
 		if ( null === $leader ) {
-			return Field_Service::remind( $month, $year, $participant_ids, true );
+			$own_id = empty( $device['participant_id'] ) ? null : (string) $device['participant_id'];
+			return Field_Service::remind( $month, $year, $participant_ids, true, $own_id );
 		}
 		return self::as_connected_device(
 			static function () use ( $month, $year, $participant_ids ): array {

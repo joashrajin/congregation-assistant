@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.343
+Stable tag: 0.1.344
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -623,6 +623,18 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.344 =
+
+* **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.
+* **Monthly Reports and Field service** say for each missing report whether a reminder can be sent, was sent in the last 24 hours, or can't be because the publisher has no app. It is the same in WordPress, in the web app and on Android, and stays after a reload.
+* **Field service:** a search box finds a publisher by name, in the web app and on Android.
+* **Public talks:** where a Watchtower conductor is missing, the card has a button to choose one, in the web app and on Android.
+* **All dates** in the schedule says which months are not published yet.
+* When somebody is assigned to a part in WordPress, the people who are not available are folded away under one line.
+* The administrator web app shows the Overview sooner after it starts.
+* With a keyboard or a screen reader, the focus stays where you were when a page or dialog is drawn again, and what was saved is said inside the dialog.
+* Goes with Android app 0.100.0 and earlier. The database does not change.
+
 = 0.1.343 =
 
 * Retiring or deactivating a service group no longer blocks the midweek and support months that its people have a part in. Their parts go to the group each of them is in now, as when groups are combined, so names stay visible and the month can still be assigned, cleared, auto-filled and printed. For a month that is already blocked: activate the old group and deactivate it once more.
@@ -678,14 +690,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 = 0.1.335 =
 
 * The examples in the documentation and in this change history use made-up names. Nothing works differently.
-
-= 0.1.334 =
-
-* **Cart Witnessing: groups take turns.** A repeating Cart Witnessing meeting can now go from group to group: Group 1 this week, Group 2 next week, and so on. On **Field service meetings**, add or edit the meeting, choose Cart Witnessing and then **Groups take turns** under **Who goes**, put the groups in order and choose the first turn. It works for weekly and monthly meetings, in WordPress, in the web app and in the Android app.
-* **Special weeks:** when an event cancels the weekend meeting, such as an assembly, a Cart Witnessing meeting on a Saturday or Sunday of that week is skipped by itself, and the group whose turn it was goes the next time. From Monday to Friday an event that cancels the midweek meeting counts. **Hold it anyway** keeps the date.
-* **Whose turn:** a new button on the meeting shows the next 13 dates (six for a monthly meeting) with the group that goes and the events of each week. There you can skip any other week and undo it again. The group of a skipped week goes the next time, unless you choose that it misses its turn.
-* **Another group for one date:** **Change this date** gives one date to another group. Nobody else's turn moves.
-* **Who can change it:** the Coordinator, the Service Overseer and the Secretary, because the turns are of every group. A Group Overseer sees them all. A publisher's Overview has only the dates of their own group.
-* **Field service meetings PDF:** it has the group that goes on each date, and "Not held" with the event for a week that is skipped.
-* A Cart Witnessing meeting for one group stays as it is until you change it. Android apps before 0.98.0 do not list a meeting whose groups take turns, because they would show it as one group's.
-* Goes with Android app 0.98.0. Upgrades the database to schema 1.0.93.

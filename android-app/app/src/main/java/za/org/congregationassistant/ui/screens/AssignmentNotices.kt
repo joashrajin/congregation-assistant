@@ -54,6 +54,9 @@ internal val NOTICED_PART_LABEL = noticedPartLabel()
 internal const val AWAY_DATES_CARD_TAG = "overview-away-dates"
 internal const val NOTICE_REASON_TAG = "notice-reason"
 internal const val NOTICE_SEND_TAG = "notice-send"
+internal const val WITHDRAW_NOTICE_DIALOG_TAG = "withdraw-notice-dialog"
+internal const val WITHDRAW_NOTICE_CONFIRM_TAG = "withdraw-notice-confirm"
+internal const val WITHDRAW_NOTICE_CANCEL_TAG = "withdraw-notice-cancel"
 internal const val PUBLISHER_NOTICES_TAG = "publisher-notices"
 internal fun cantDoPartTag(target: String) = "cant-do:$target"
 internal fun withdrawNoticeTag(target: String) = "withdraw-notice:$target"
@@ -64,6 +67,10 @@ internal const val CANT_DO_PART_LABEL = "Can’t do this part?"
 
 /** The button that takes the publisher's own open notice back (the withdraw route). */
 internal const val TAKE_BACK_NOTICE_LABEL = "I can do it after all"
+
+/** The title and confirm button label of the withdrawal confirmation dialog. */
+internal const val WITHDRAW_NOTICE_DIALOG_TITLE = "Withdraw this notice?"
+internal const val WITHDRAW_NOTICE_CONFIRM_LABEL = "Withdraw notice"
 
 /**
  * Who usually schedules each kind of part. WordPress shows a notice, and its
@@ -91,6 +98,10 @@ internal fun noticeDialogDate(date: LocalDate): String =
 /** "Bible Reading on Thursday 9 January.", and the chairman of a talk "Chairman on …": the part as the Overview calls it. */
 internal fun noticePartSentence(part: AssignmentOccurrence): String =
     "${overviewOwnPart(part).title} on ${noticeDialogDate(part.date)}."
+
+/** Plain-language confirmation prompt matching Participant Web before taking a notice back. */
+internal fun withdrawNoticeConfirmMessage(part: AssignmentOccurrence): String =
+    "Tell the scheduler you can do ${overviewOwnPart(part).title} on ${noticeDialogDate(part.date)} after all?"
 
 /** Whether a notice for a part can still be sent today: until its last day, more than 2 days before. */
 internal fun noticeStillPossible(until: LocalDate, today: LocalDate): Boolean = !today.isAfter(until)
@@ -288,6 +299,48 @@ internal fun AssignmentNoticeDialog(
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel") } },
+    )
+}
+
+/**
+ * Confirms before taking an open assignment notice back ("I can do it after all"), matching
+ * Participant Web and sibling Android withdrawal dialogs.
+ */
+@Composable
+internal fun WithdrawNoticeConfirmationDialog(
+    occurrence: AssignmentOccurrence,
+    saving: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        properties = secureDialogProperties(),
+        modifier = Modifier.testTag(WITHDRAW_NOTICE_DIALOG_TAG),
+        title = {
+            SecureDialogWindow()
+            Text(WITHDRAW_NOTICE_DIALOG_TITLE)
+        },
+        text = {
+            Text(
+                withdrawNoticeConfirmMessage(occurrence),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                enabled = !saving,
+                modifier = Modifier.testTag(WITHDRAW_NOTICE_CONFIRM_TAG),
+            ) { Text(WITHDRAW_NOTICE_CONFIRM_LABEL) }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !saving,
+                modifier = Modifier.testTag(WITHDRAW_NOTICE_CANCEL_TAG),
+            ) { Text("Cancel") }
+        },
     )
 }
 

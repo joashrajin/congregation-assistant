@@ -343,23 +343,29 @@ for (const stripNewCoreHelpers of [false, true]) {
 		assert.match(copyAllBtn.getAttribute("aria-label") || "", /^Copy all slips: S-89 for week of /);
 
 		// First click hits NotAllowedError -> needs-tap retry state.
+		shareBtn.focus();
+		assert.equal(dom.window.document.activeElement, shareBtn);
 		shareBtn.click();
+		shareBtn.blur();
 		await waitFor(
-			() => shareBtn.textContent === "Tap to share S-89_2030_01_10_part_4.pdf",
+			() => shareBtn.textContent === "Tap to share S-89_2030_01_10_part_4.pdf" && !shareBtn.disabled,
 			"needs-tap retry button label",
 		);
+		assert.equal(dom.window.document.activeElement, shareBtn, `focus should return to share button after needs-tap (${modeLabel})`);
 		assert.match(
 			shareBtn.getAttribute("aria-label") || "",
 			/^Tap to share S-89_2030_01_10_part_4\.pdf: S-89 for Part 4: Starting a Conversation, week of /,
 		);
 		assertButtonsLabelInName(content, `admin web schedule S-89 slips needs-tap (${modeLabel})`);
 
-		// Second click settles the pending PDF and restores default text and aria-label.
+		// Second click settles the pending PDF and restores default text, aria-label, and focus.
 		shareBtn.click();
+		shareBtn.blur();
 		await waitFor(
 			() => shareBtn.textContent === "Share PDF" && !shareBtn.disabled,
 			"settled Share PDF button label",
 		);
+		assert.equal(dom.window.document.activeElement, shareBtn, `focus should return to share button after settle (${modeLabel})`);
 		assert.match(shareBtn.getAttribute("aria-label") || "", /^Share PDF: S-89 for Part 4: Starting a Conversation, week of /);
 		assertButtonsLabelInName(content, `admin web schedule S-89 slips settled (${modeLabel})`);
 	});

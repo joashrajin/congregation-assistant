@@ -2925,6 +2925,69 @@ button.clm-ops-confirm-back:hover {
   line-height: 1.2;
 }
 
+.clm-ops-remind-no-app {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--clm-app-muted, #55606e);
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.clm-ops-remind-received-pill {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  background: var(--clm-app-success-bg, #e4f7ea);
+  color: var(--clm-app-success-text, #1a6c3a);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.clm-ops-refresh-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0 0 0.75rem;
+  padding: 0.6rem 0.85rem;
+  border-radius: 0.65rem;
+  background: var(--clm-app-surface-low, #f0f3ff);
+  border: 1px solid var(--clm-app-border, #c4c6cf);
+  font-size: 0.88rem;
+  line-height: 1.35;
+}
+
+.clm-ops-refresh-notice[hidden] {
+  display: none;
+}
+
+.clm-ops-refresh-notice-text {
+  margin: 0;
+  min-width: 0;
+}
+
+.clm-ops-refresh-notice-action {
+  flex: none;
+  border: 0;
+  background: transparent;
+  padding: 0.25rem 0.35rem;
+  color: var(--clm-app-accent, #1b365d);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clm-ops-refresh-notice-action:hover,
+.clm-ops-refresh-notice-action:focus {
+  text-decoration: underline;
+}
+
 .clm-ops-unsaved-badge {
   display: inline-flex;
   align-items: center;
@@ -4196,6 +4259,32 @@ html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm
   font-weight: 650;
 }
 
+.clm-schedule-unpublished-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  background: var(--clm-app-surface-low);
+  box-shadow: none;
+}
+
+.clm-schedule-unpublished-title {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.35;
+  font-weight: 650;
+  color: var(--clm-app-muted);
+  overflow-wrap: anywhere;
+}
+
+.clm-schedule-unpublished-body {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  font-weight: 450;
+  color: var(--clm-app-muted);
+  overflow-wrap: anywhere;
+}
+
 .clm-badge--draft {
   padding: 0.05rem 0.55rem;
   color: var(--clm-app-on-accent-container);
@@ -5415,3 +5504,99 @@ html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm
 .clm-admin-dialog .clm-notice-form :is(input:not([type="checkbox"]), select, textarea) {
   width: 100%;
 }
+
+/* Field service inline live publisher search alongside group and status filters. */
+.clm-fs-filters-bar {
+  align-items: center;
+}
+
+.clm-fs-filters-bar .clm-ops-segmented {
+  margin: 0;
+}
+
+.clm-fs-dynamic-filters {
+  display: contents;
+}
+
+.clm-fs-search-box {
+  display: flex;
+  flex: 1 1 15rem;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 0.35rem 0 0.75rem;
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.55rem;
+}
+
+.clm-fs-search-box:focus-within {
+  outline: 3px solid var(--clm-app-focus);
+  outline-offset: 2px;
+  border-color: var(--clm-app-accent);
+}
+
+.clm-fs-search-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--clm-app-muted);
+  line-height: 1;
+  user-select: none;
+}
+
+.clm-ops-section .clm-fs-search-box input.clm-fs-search-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.4rem 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.clm-ops-section .clm-fs-search-box input.clm-fs-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.clm-ops-section .clm-fs-search-box button.clm-fs-search-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  color: var(--clm-app-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.clm-ops-section .clm-fs-search-box button.clm-fs-search-clear[hidden] {
+  display: none;
+}
+
+.clm-ops-section .clm-fs-search-box button.clm-fs-search-clear:hover {
+  background: var(--clm-app-surface-low);
+}
+
+.clm-fs-count {
+  margin-top: -0.15rem;
+}
+
+.clm-fs-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.35rem;
+}
+

@@ -88,6 +88,7 @@ export const SHARED_UI_BUILDER_EXPORTS = Object.freeze([
 	'scheduleDraftWords',
 	'scheduleMonthLabel',
 	'scheduleNotPublished',
+	'scheduleNotPublishedMonthText',
 	'scheduleNotPublishedText',
 	'scheduleOfflineFollowUpGroups',
 	'scheduleOwnerMonth',
@@ -105,6 +106,7 @@ export const SHARED_UI_BUILDER_EXPORTS = Object.freeze([
 	'topNoticeSnippet',
 	'topNotices',
 	'unpublishedScheduleKinds',
+	'unpublishedScheduleMonths',
 	'witnessingShiftsStatus',
 ]);
 

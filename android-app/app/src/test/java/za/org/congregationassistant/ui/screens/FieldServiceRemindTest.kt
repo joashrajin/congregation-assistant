@@ -29,6 +29,7 @@ class FieldServiceRemindTest {
         participantActive: Boolean = true,
         canEdit: Boolean = true,
         canRemind: Boolean = true,
+        remindStatus: String? = null,
     ) = FieldServiceReport(
         id = id,
         participantId = participantId,
@@ -44,6 +45,7 @@ class FieldServiceRemindTest {
         participantActive = participantActive,
         canEdit = canEdit,
         canRemind = canRemind,
+        remindStatus = remindStatus,
     )
 
     @Test
@@ -65,6 +67,40 @@ class FieldServiceRemindTest {
         assertFalse(fieldServiceRowCanRemind(month, sampleReport(), canWrite = false))
         // An administrator may change any month, but WordPress reminds only for the one that is due.
         assertFalse(fieldServiceRowCanRemind(month, sampleReport(canRemind = false), canWrite = true))
+    }
+
+    @Test
+    fun `fieldServiceRowRemindStatus derives ready, reminded, no_app, and null from server state`() {
+        val month = sampleMonth(ownParticipantId = "leader-1")
+
+        assertEquals(
+            FieldServiceRemindStatus.READY,
+            fieldServiceRowRemindStatus(month, sampleReport(canRemind = true, remindStatus = "ready"), canWrite = true),
+        )
+        assertEquals(
+            FieldServiceRemindStatus.REMINDED,
+            fieldServiceRowRemindStatus(month, sampleReport(canRemind = false, remindStatus = "reminded"), canWrite = true),
+        )
+        assertEquals(
+            FieldServiceRemindStatus.NO_APP,
+            fieldServiceRowRemindStatus(month, sampleReport(canRemind = false, remindStatus = "no_app"), canWrite = true),
+        )
+        assertEquals(
+            FieldServiceRemindStatus.REMINDED,
+            fieldServiceRowRemindStatus(month, sampleReport(canRemind = true, remindStatus = "ready"), canWrite = true, remindedInSession = true),
+        )
+        assertEquals(
+            null,
+            fieldServiceRowRemindStatus(month, sampleReport(participantId = "leader-1", canRemind = false, remindStatus = "no_app"), canWrite = true),
+        )
+        assertEquals(
+            null,
+            fieldServiceRowRemindStatus(month, sampleReport(id = "r-1", canRemind = false, remindStatus = "no_app"), canWrite = true),
+        )
+        assertEquals(
+            null,
+            fieldServiceRowRemindStatus(month, sampleReport(canRemind = false, remindStatus = null), canWrite = true),
+        )
     }
 
     @Test

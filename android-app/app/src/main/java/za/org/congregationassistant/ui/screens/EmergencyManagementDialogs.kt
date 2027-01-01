@@ -138,7 +138,15 @@ internal fun EmergencyManageDialogsHost(
     }
 }
 
+internal const val EMERGENCY_INVITE_EXPIRY_DATE_TAG = "emergency-invite-expiry-date"
+internal const val EMERGENCY_INVITE_EXPIRY_CLEAR_TAG = "emergency-invite-expiry-clear"
 internal const val EMERGENCY_INVITE_EXPIRY_ERROR = "Enter the date as YYYY-MM-DD."
+
+private const val EMERGENCY_INVITE_EXPIRY_MAX_YEARS = 5L
+
+/** Selectable range for an optional family invite expiry date, starting from [today]. */
+internal fun emergencyInviteExpiryBounds(today: LocalDate = LocalDate.now()): ClosedRange<LocalDate> =
+    today..today.plusYears(EMERGENCY_INVITE_EXPIRY_MAX_YEARS)
 
 /** What was typed for an invite's last day: [date] is null when the field was left empty. */
 internal data class EmergencyInviteExpiryInput(val date: String?, val error: String?)
@@ -186,7 +194,6 @@ private fun EmergencyFamilyDetailDialog(
         var inviteLabel by rememberSaveable(familyId) { mutableStateOf("") }
         var inviteExpires by rememberSaveable(familyId) { mutableStateOf("") }
         var inviteMaxUses by rememberSaveable(familyId) { mutableStateOf("1") }
-        var inviteExpiresError by rememberSaveable(familyId) { mutableStateOf<String?>(null) }
         var copiedMessage by remember { mutableStateOf(false) }
 
         FormAlertDialog(
@@ -297,23 +304,23 @@ private fun EmergencyFamilyDetailDialog(
                         colors = tfColors,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
-                        value = inviteExpires,
-                        onValueChange = {
-                            inviteExpires = it.take(MAX_INVITE_EXPIRY_INPUT_CHARS)
-                            inviteExpiresError = null
-                        },
-                        label = { Text("Expires on (optional, YYYY-MM-DD)") },
-                        isError = inviteExpiresError != null,
-                        supportingText = if (inviteExpiresError != null) {
-                            { Text(inviteExpiresError.orEmpty()) }
-                        } else {
-                            null
-                        },
-                        singleLine = true,
+                    val inviteExpiryBounds = emergencyInviteExpiryBounds()
+                    val inviteExpiryDate = inviteExpires.takeIf { it.isNotBlank() }?.let {
+                        runCatching { LocalDate.parse(it) }.getOrNull()
+                    }
+                    SecureDatePickerField(
+                        label = "Expires on (optional)",
+                        date = inviteExpiryDate,
+                        earliest = inviteExpiryBounds.start,
+                        latest = inviteExpiryBounds.endInclusive,
                         enabled = !busy,
-                        colors = tfColors,
-                        modifier = Modifier.fillMaxWidth(),
+                        initial = inviteExpiryBounds.start,
+                        placeholder = "No expiry date",
+                        labelIsHeading = false,
+                        buttonTestTag = EMERGENCY_INVITE_EXPIRY_DATE_TAG,
+                        onClear = { inviteExpires = "" },
+                        clearButtonTestTag = EMERGENCY_INVITE_EXPIRY_CLEAR_TAG,
+                        onPick = { picked -> inviteExpires = picked.toString() },
                     )
                     OutlinedTextField(
                         value = inviteMaxUses,
@@ -327,16 +334,13 @@ private fun EmergencyFamilyDetailDialog(
                     )
                     Button(
                         onClick = {
-                            val expiry = parseEmergencyInviteExpiry(inviteExpires)
-                            inviteExpiresError = expiry.error
-                            if (expiry.error != null) return@Button
                             val uses = emergencyInviteMaxUses(inviteMaxUses)
                             inviteMaxUses = uses.toString()
                             copiedMessage = false
                             onCreateInvite(
                                 detail.id,
                                 inviteLabel.trim(),
-                                expiry.date,
+                                inviteExpiryDate?.toString(),
                                 uses,
                             )
                         },
@@ -408,8 +412,6 @@ private data class EmergencyMemberDraftState(
     val isPrimaryContact: Boolean = false,
     val canReportForFamily: Boolean = false,
 )
-
-private const val MAX_INVITE_EXPIRY_INPUT_CHARS = 32
 
 /** Keeps the ticked members across a screen rotation and Android ending the app. */
 private val EmergencyMemberStatesSaver =

@@ -9013,7 +9013,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             val answer = result.getOrNull() ?: return@launch
             if (answer.sent > 0 || answer.rateLimited > 0) {
-                state = state.copy(
+                state = state.withFieldServiceRemindStatus(month, year, participantId, "reminded").copy(
                     fieldServiceRemindedAt = state.fieldServiceRemindedAt + (key to System.currentTimeMillis()),
                     notice = if (answer.sent > 0) {
                         "Reminder sent to $displayName."
@@ -9024,9 +9024,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             val status = answer.statuses[participantId]
-            state = state.copy(notice = reportNotRemindedNotice(status, displayName))
+            val updatedState = when (status) {
+                "no_app" -> state.withFieldServiceRemindStatus(month, year, participantId, "no_app")
+                "self" -> state.withFieldServiceRemindStatus(month, year, participantId, null)
+                else -> state
+            }
+            state = updatedState.copy(notice = reportNotRemindedNotice(status, displayName))
             if (status == "already_reported") refreshGroupFieldService()
         }
+    }
+
+    private fun AppUiState.withFieldServiceRemindStatus(
+        month: Int,
+        year: Int,
+        participantId: String,
+        nextStatus: String?,
+    ): AppUiState {
+        val current = fieldService ?: return this
+        if (current.month != month || current.year != year) return this
+        val updatedReports = current.reports.map { report ->
+            if (report.participantId == participantId) {
+                report.copy(
+                    canRemind = nextStatus == "ready",
+                    remindStatus = nextStatus,
+                )
+            } else {
+                report
+            }
+        }
+        return copy(fieldService = current.copy(reports = updatedReports))
     }
 
     /**

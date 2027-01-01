@@ -123,6 +123,10 @@ internal const val TERRITORY_REQUEST_DIALOG_TAG = "territory-request-dialog"
 internal const val TERRITORY_COMPLETE_DIALOG_TAG = "territory-complete-dialog"
 internal const val TERRITORY_APPROVE_DIALOG_TAG = "territory-approve-dialog"
 internal const val TERRITORY_DECLINE_DIALOG_TAG = "territory-decline-dialog"
+internal const val PERSONAL_TERRITORY_REQUEST_BUTTON_TAG = "personal-territory-request-button"
+internal const val PERSONAL_TERRITORY_PENDING_CARD_TAG = "personal-territory-pending-card"
+internal const val PERSONAL_TERRITORY_PENDING_TITLE =
+    "Your request for a personal territory is waiting for an answer."
 
 private const val TERRITORY_BITMAP_MAX_PIXELS = 24_000_000L
 private const val TERRITORY_MIN_ZOOM = 1f
@@ -471,35 +475,34 @@ private fun TerritoryPortfolioContent(
                         }
                     }
                 }
-                item {
-                    OutlinedButton(
-                        onClick = onShowPersonalRequestDialog,
-                        enabled = !loading && !actionSaving,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = Dimens.buttonHeight),
-                    ) {
-                        Text("Request a personal territory")
+                val openPersonalRequests = personalTerritoryOpenRequests(personalTerritories.requests)
+                val decidedPersonalRequests = personalTerritoryDecidedRequests(personalTerritories.requests)
+                if (openPersonalRequests.isNotEmpty()) {
+                    item(key = "personal-territory-pending") {
+                        InfoPanel(
+                            title = PERSONAL_TERRITORY_PENDING_TITLE,
+                            message = personalTerritoryPendingDetails(openPersonalRequests),
+                            severity = InfoPanelSeverity.Info,
+                            modifier = Modifier.testTag(PERSONAL_TERRITORY_PENDING_CARD_TAG),
+                        )
+                    }
+                } else {
+                    item(key = "personal-territory-request") {
+                        OutlinedButton(
+                            onClick = onShowPersonalRequestDialog,
+                            enabled = !loading && !actionSaving,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = Dimens.buttonHeight)
+                                .testTag(PERSONAL_TERRITORY_REQUEST_BUTTON_TAG),
+                        ) {
+                            Text("Request a personal territory")
+                        }
                     }
                 }
-                if (personalTerritories.requests.isNotEmpty()) {
-                    items(personalTerritories.requests, key = { "personal-req-${it.id}" }) { req ->
-                        val statusLabel = when (req.status) {
-                            "open" -> "Pending"
-                            "approved" -> "Approved"
-                            else -> "Declined"
-                        }
-                        BulletRow(
-                            text = buildString {
-                                append(if (req.territoryNumber != null) "Territory ${req.territoryNumber}" else "Any free card")
-                                append(": ")
-                                append(statusLabel)
-                                if (!req.note.isNullOrBlank()) {
-                                    append(" — ")
-                                    append(req.note)
-                                }
-                            },
-                        )
+                if (decidedPersonalRequests.isNotEmpty()) {
+                    items(decidedPersonalRequests, key = { "personal-req-${it.id}" }) { req ->
+                        BulletRow(text = personalTerritoryRequestLine(req))
                     }
                 }
             }
@@ -1059,12 +1062,15 @@ internal fun TerritoryCompleteDialog(
     actionSaving: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (dateCompleted: String?) -> Unit,
+    assignedDate: String? = null,
+    today: String? = null,
     serverError: String? = null,
     onClearError: () -> Unit = {},
 ) {
     // What is typed is only found again for the same card: FieldServiceMeetingDialogs.kt says why.
     key(territoryNumber) {
-        var date by rememberSaveable(territoryNumber) { mutableStateOf(todayIsoDate()) }
+        val dateBounds = territoryDateBounds(today = today, notBefore = assignedDate)
+        var date by rememberSaveable(territoryNumber) { mutableStateOf(dateBounds.endInclusive.toString()) }
         var validationError by rememberSaveable(territoryNumber) { mutableStateOf<String?>(null) }
         val activeError = validationError ?: serverError
         val errorTitle = if (validationError != null) "Check the date" else "Could not mark complete"
@@ -1079,34 +1085,41 @@ internal fun TerritoryCompleteDialog(
             hasServerError = serverError != null,
             confirmLabel = "Mark complete",
             onConfirm = {
-                val normalized = date.trim()
-                if (!COMPLETION_DATE_PATTERN.matches(normalized)) {
-                    validationError = "Enter the completion date as YYYY-MM-DD."
+                val parsed = runCatching { LocalDate.parse(date.trim()) }.getOrNull()
+                if (parsed == null) {
+                    validationError = "Choose a completion date."
                     return@TerritoryActionDialog
                 }
                 validationError = null
                 onClearError()
-                onConfirm(normalized)
+                onConfirm(parsed.toString())
             },
             onDismiss = onDismiss,
         ) {
-            TerritoryIsoDateField(
-                value = date,
-                onValueChange = { filtered ->
-                    date = filtered
+            val selectedDate = runCatching { LocalDate.parse(date.trim()) }.getOrNull()
+            SecureDatePickerField(
+                label = "Completion date",
+                date = selectedDate,
+                earliest = dateBounds.start,
+                latest = dateBounds.endInclusive,
+                enabled = !actionSaving,
+                labelIsHeading = false,
+                buttonTestTag = TERRITORY_COMPLETE_DATE_TAG,
+                defaultSelected = dateBounds.endInclusive,
+                onPick = { picked ->
+                    date = picked.toString()
                     validationError = null
                     onClearError()
                 },
-                label = "Completion date (YYYY-MM-DD)",
-                enabled = !actionSaving,
             )
         }
     }
 }
 
-internal fun todayIsoDate(): String = LocalDate.now().toString()
+internal const val TERRITORY_COMPLETE_DATE_TAG = "territory-complete-date"
+internal const val TERRITORY_APPROVE_DATE_TAG = "territory-approve-date"
 
-private val COMPLETION_DATE_PATTERN = Regex("\\d{4}-\\d{2}-\\d{2}")
+internal fun todayIsoDate(): String = LocalDate.now().toString()
 
 @Composable
 internal fun TerritoryApproveDialog(
@@ -1128,9 +1141,10 @@ internal fun TerritoryApproveDialog(
 ) {
     // What is typed is only found again for the same request: FieldServiceMeetingDialogs.kt says why.
     key(request.id) {
+        val dateBounds = territoryDateBounds(today = today)
         var assigneeType by rememberSaveable(request.id) { mutableStateOf("group") }
         var circuitName by rememberSaveable(request.id) { mutableStateOf("") }
-        var dateAssigned by rememberSaveable(request.id) { mutableStateOf(today ?: todayIsoDate()) }
+        var dateAssigned by rememberSaveable(request.id) { mutableStateOf(dateBounds.endInclusive.toString()) }
         var chosenCard by rememberSaveable(request.id) { mutableStateOf(freeCards?.singleOrNull()?.territoryId) }
         var validationError by rememberSaveable(request.id) { mutableStateOf<String?>(null) }
         val noFreeCard = freeCards != null && freeCards.isEmpty()
@@ -1155,12 +1169,13 @@ internal fun TerritoryApproveDialog(
                     validationError = "Choose the card to give out."
                     return@TerritoryLazyActionDialog
                 }
-                if (!COMPLETION_DATE_PATTERN.matches(dateAssigned.trim())) {
-                    validationError = "Enter the assignment date as YYYY-MM-DD."
+                val parsedDate = runCatching { LocalDate.parse(dateAssigned.trim()) }.getOrNull()
+                if (parsedDate == null) {
+                    validationError = "Choose an assignment date."
                     return@TerritoryLazyActionDialog
                 }
                 today?.let { latest ->
-                    territoryServantDateProblem(dateAssigned, latest)?.let {
+                    territoryServantDateProblem(parsedDate.toString(), latest)?.let {
                         validationError = it
                         return@TerritoryLazyActionDialog
                     }
@@ -1174,7 +1189,7 @@ internal fun TerritoryApproveDialog(
                 onConfirm(
                     assigneeType,
                     circuitName.trim().ifEmpty { null },
-                    dateAssigned.trim().ifEmpty { null },
+                    parsedDate.toString(),
                     chosen.takeIf { freeCards != null },
                 )
             },
@@ -1263,15 +1278,21 @@ internal fun TerritoryApproveDialog(
                 }
             }
             item {
-                TerritoryIsoDateField(
-                    value = dateAssigned,
-                    onValueChange = { filtered ->
-                        dateAssigned = filtered
+                val selectedDate = runCatching { LocalDate.parse(dateAssigned.trim()) }.getOrNull()
+                SecureDatePickerField(
+                    label = "Date assigned",
+                    date = selectedDate,
+                    earliest = dateBounds.start,
+                    latest = dateBounds.endInclusive,
+                    enabled = !actionSaving,
+                    labelIsHeading = false,
+                    buttonTestTag = TERRITORY_APPROVE_DATE_TAG,
+                    defaultSelected = dateBounds.endInclusive,
+                    onPick = { picked ->
+                        dateAssigned = picked.toString()
                         validationError = null
                         onClearError()
                     },
-                    label = "Date assigned (YYYY-MM-DD)",
-                    enabled = !actionSaving,
                 )
             }
         }
@@ -1588,6 +1609,8 @@ private fun TerritoryDetailContent(
             TerritoryCompleteDialog(
                 territoryNumber = detail.number,
                 actionSaving = actionSaving,
+                assignedDate = detail.assignedDate,
+                today = servantCard?.today ?: personalCard?.today,
                 serverError = dialogError,
                 onClearError = onClearDialogError,
                 onDismiss = onCloseDialog,
@@ -1926,6 +1949,33 @@ internal fun constrainTerritoryPan(
         y = offset.y.coerceIn(-maxY, maxY),
     )
 }
+
+internal fun personalTerritoryOpenRequests(requests: List<TerritoryRequest>): List<TerritoryRequest> =
+    requests.filter { it.status == "open" }
+
+internal fun personalTerritoryDecidedRequests(requests: List<TerritoryRequest>): List<TerritoryRequest> =
+    requests.filter { it.status != "open" }
+
+internal fun personalTerritoryRequestLine(req: TerritoryRequest): String {
+    val statusLabel = when (req.status) {
+        "open" -> "Pending"
+        "approved" -> "Approved"
+        else -> "Declined"
+    }
+    val note = req.note?.trim().orEmpty()
+    return buildString {
+        append(if (req.territoryNumber != null) "Territory ${req.territoryNumber}" else "Any free card")
+        append(": ")
+        append(statusLabel)
+        if (note.isNotEmpty()) {
+            append(" — ")
+            append(note)
+        }
+    }
+}
+
+internal fun personalTerritoryPendingDetails(openRequests: List<TerritoryRequest>): String =
+    openRequests.joinToString("\n", transform = ::personalTerritoryRequestLine)
 
 internal fun territoryJpegMetadataIsSafe(
     reference: TerritoryMapCardReference,

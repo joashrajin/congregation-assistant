@@ -261,6 +261,79 @@ describe('Field service report PDF sharing', () => {
 		expect(ctx.requestPdf).not.toHaveBeenCalled();
 		expect(container.querySelector('.clm-ops-error').textContent).toContain('no longer allowed');
 	});
+
+	it('fallbackPdfShareController restores keyboard focus across outcomes and delegates to ctx.helpers.runWithBusyButtonFocus when provided', async () => {
+		const shareMock = vi.fn(async () => {});
+		vi.stubGlobal('navigator', { canShare: () => true, share: shareMock });
+
+		// Without ctx.helpers.runWithBusyButtonFocus (built-in fallback guards)
+		{
+			const { container, ctx } = await mount({
+				requestPdf: vi.fn(async () => {
+					const btn = buttonNamed(container, 'Share PDF');
+					btn.blur();
+					return { bytes: PDF.slice(), filename: 'clm-field-service-2026-09-all-groups.pdf' };
+				}),
+			});
+			const btn = buttonNamed(container, 'Share PDF');
+			const other = container.querySelector('select[name="reportGroup"]');
+			btn.focus();
+			expect(document.activeElement).toBe(btn);
+			btn.click();
+			await vi.waitFor(() => expect(container.textContent).toContain('handed to the share sheet'));
+			expect(btn.disabled).toBe(false);
+			expect(document.activeElement).toBe(btn);
+
+			// Does not steal focus when user moves focus elsewhere during export.
+			ctx.requestPdf.mockImplementationOnce(async () => {
+				other.focus();
+				return { bytes: PDF.slice(), filename: 'clm-field-service-2026-09-all-groups.pdf' };
+			});
+			btn.focus();
+			btn.click();
+			await vi.waitFor(() => expect(ctx.requestPdf).toHaveBeenCalledTimes(2));
+			await flush();
+			expect(document.activeElement).toBe(other);
+
+			// Does not restore focus when container is hidden during export.
+			ctx.requestPdf.mockImplementationOnce(async () => {
+				btn.blur();
+				container.hidden = true;
+				return { bytes: PDF.slice(), filename: 'clm-field-service-2026-09-all-groups.pdf' };
+			});
+			btn.focus();
+			btn.click();
+			await vi.waitFor(() => expect(ctx.requestPdf).toHaveBeenCalledTimes(3));
+			await flush();
+			expect(document.activeElement).toBe(document.body);
+		}
+
+		// With ctx.helpers.runWithBusyButtonFocus provided (delegates to it)
+		{
+			const busyCalls = [];
+			const runWithBusyButtonFocus = vi.fn(async (button, task) => {
+				busyCalls.push(button);
+				button.disabled = true;
+				try {
+					return await task();
+				} finally {
+					button.disabled = false;
+					button.focus();
+				}
+			});
+			const { container } = await mount({
+				helpers: { runWithBusyButtonFocus },
+			});
+			const btn = buttonNamed(container, 'Share PDF');
+			btn.focus();
+			btn.click();
+			await vi.waitFor(() => expect(container.textContent).toContain('handed to the share sheet'));
+			expect(runWithBusyButtonFocus).toHaveBeenCalledTimes(1);
+			expect(busyCalls[0]).toBe(btn);
+			expect(btn.disabled).toBe(false);
+			expect(document.activeElement).toBe(btn);
+		}
+	});
 });
 
 describe('deliverPdf', () => {

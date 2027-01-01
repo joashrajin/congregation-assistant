@@ -2506,3 +2506,57 @@ test('a page that still holds an older core shows the livestream as WordPress wo
 	await openScheduleTab(shell, 1);
 	assert.ok(shell.content.textContent.includes(livestreamContract.planner.title));
 });
+
+test('More > Public talks chooses a missing Watchtower conductor inline and updates the card in place', async (t) => {
+	let assigned = false;
+	const shell = await mountShell(t, {
+		scheduleAnswer: () => json({
+			...schedule,
+			canManagePublicTalks: true,
+			weekends: [{
+				date: WEEKEND_DATE,
+				circuitVisit: null,
+				conductor: assigned
+					? { ...CONDUCTOR, participantId: 'p-abe', name: 'Abe Elder', regular: false }
+					: NEEDED,
+			}],
+		}),
+		routes: {
+			'public-talks/conductor-candidates': () => json({
+				date: WEEKEND_DATE,
+				conductor: NEEDED,
+				regularName: 'Ben Regular',
+				candidates: [
+					{ id: 'p-abe', displayName: 'Abe Elder', regular: false, duty: null, onSupportRoster: false },
+					{ id: 'p-cal', displayName: 'Cal Elder', regular: false, duty: 'chairman', onSupportRoster: false },
+				],
+			}),
+			'public-talks/conductor': () => {
+				assigned = true;
+				return json({ conductor: { ...CONDUCTOR, participantId: 'p-abe', name: 'Abe Elder', regular: false } });
+			},
+		},
+	});
+	shell.openTab('More');
+	await waitFor(
+		() => [...shell.content.querySelectorAll('button')].some((button) => button.textContent.includes('Public talks')),
+		'More menu with Public talks',
+	);
+	[...shell.content.querySelectorAll('button')].find((button) => button.textContent.includes('Public talks')).click();
+	const chooseButton = () => [...shell.content.querySelectorAll('button')].find((button) => button.textContent === 'Choose Watchtower conductor');
+	await waitFor(() => Boolean(chooseButton()), 'inline Choose Watchtower conductor button');
+	assert.doesNotMatch(shell.content.textContent, /Choose a conductor on the Schedule\./);
+	chooseButton().click();
+	const dialog = () => shell.document.querySelector('.clm-admin-dialog');
+	await waitFor(() => dialog()?.querySelectorAll('input[type="radio"]').length === 2, 'conductor candidates dialog');
+	[...dialog().querySelectorAll('input[type="radio"]')].find((node) => node.value === 'p-abe').click();
+	const press = (label) => [...dialog().querySelectorAll('button')].find((button) => button.textContent === label).click();
+	press('Review change');
+	press('Save change');
+	await waitFor(() => shell.calls.requests.some((request) => request.method === 'PUT'), 'conductor save');
+	const { route, body } = shell.calls.requests.find((request) => request.method === 'PUT');
+	assert.deepEqual([route, body], ['public-talks/conductor', { date: WEEKEND_DATE, participantId: 'p-abe', expectedVersion: 'version-2' }]);
+	await waitFor(() => shell.content.textContent.includes('Watchtower conductor: Abe Elder'), 'Public talks card refreshed in place');
+	assert.equal(chooseButton(), undefined);
+	assert.doesNotMatch(shell.content.textContent, /Conductor needed/);
+});

@@ -403,6 +403,7 @@ function createAdminPdfShareController(options = {}) {
 		const statusEl = callOptions.status ?? options.status ?? null;
 		const canShare = callOptions.canShare ?? options.canShare;
 		if (typeof canShare === "function" && canShare() === false) return null;
+		if (btn && btn.disabled) return null;
 		const fetchPdf = callOptions.fetchPdf ?? options.fetchPdf;
 		const validateBytes = callOptions.validateBytes ?? options.validateBytes;
 		const resolveFilename = callOptions.resolveFilename ?? options.resolveFilename;
@@ -418,69 +419,69 @@ function createAdminPdfShareController(options = {}) {
 		const isStillCurrent = () => internalGen === generation
 			&& (typeof getGeneration !== "function" || getGeneration() === externalGen)
 			&& (typeof isCurrent !== "function" || Boolean(isCurrent()));
-		if (btn) btn.disabled = true;
-		try {
-			let file = pending;
-			let outcome;
-			if (file) {
-				outcome = await callDeliver(file, callEnv, false);
-			} else {
-				if (statusEl) statusEl.textContent = callOptions.preparingText ?? preparingText;
-				const result = await fetchPdf();
-				if (result && result.bytes) {
-					try {
-						if (typeof validateBytes === "function") validateBytes(result.bytes, result);
+		const runShare = async () => {
+			try {
+				let file = pending;
+				let outcome;
+				if (file) {
+					outcome = await callDeliver(file, callEnv, false);
+				} else {
+					if (statusEl) statusEl.textContent = callOptions.preparingText ?? preparingText;
+					const result = await fetchPdf();
+					if (result && result.bytes) {
+						try {
+							if (typeof validateBytes === "function") validateBytes(result.bytes, result);
+							if (!isStillCurrent()) {
+								if (typeof onStale === "function") onStale({ button: btn, status: statusEl });
+								return "stale";
+							}
+							const filename = typeof resolveFilename === "function" ? resolveFilename(result) : result.filename;
+							file = new File([result.bytes], filename, { type: "application/pdf" });
+						} finally {
+							if (typeof result.bytes.fill === "function") result.bytes.fill(0);
+						}
+					} else {
 						if (!isStillCurrent()) {
 							if (typeof onStale === "function") onStale({ button: btn, status: statusEl });
 							return "stale";
 						}
-						const filename = typeof resolveFilename === "function" ? resolveFilename(result) : result.filename;
-						file = new File([result.bytes], filename, { type: "application/pdf" });
-					} finally {
-						if (typeof result.bytes.fill === "function") result.bytes.fill(0);
+						file = result;
 					}
-				} else {
-					if (!isStillCurrent()) {
-						if (typeof onStale === "function") onStale({ button: btn, status: statusEl });
-						return "stale";
-					}
-					file = result;
+					outcome = await callDeliver(file, callEnv, true);
 				}
-				outcome = await callDeliver(file, callEnv, true);
-			}
-			if (!isStillCurrent()) {
-				if (typeof onStale === "function") onStale({ button: btn, status: statusEl });
-				return "stale";
-			}
-			if (outcome === "needs-tap") {
-				pending = file;
-				setButtonLabel(btn, `Tap to share ${file.name}`, callContext, true);
-				if (statusEl) statusEl.textContent = needsTapText;
-				return "needs-tap";
-			}
-			if (resetOnSettle) generation += 1;
-			pending = null;
-			setButtonLabel(btn, defaultLabel, callContext, false);
-			if (statusEl) {
-				statusEl.textContent = outcome === "downloaded"
-					? downloadedText
-					: (outcome === "cancelled" ? cancelledText : sharedText);
-			}
-			return outcome;
-		} catch (error) {
-			const stale = !isStillCurrent();
-			if (!stale) {
+				if (!isStillCurrent()) {
+					if (typeof onStale === "function") onStale({ button: btn, status: statusEl });
+					return "stale";
+				}
+				if (outcome === "needs-tap") {
+					pending = file;
+					setButtonLabel(btn, `Tap to share ${file.name}`, callContext, true);
+					if (statusEl) statusEl.textContent = needsTapText;
+					return "needs-tap";
+				}
+				if (resetOnSettle) generation += 1;
 				pending = null;
 				setButtonLabel(btn, defaultLabel, callContext, false);
-				if (statusEl) statusEl.textContent = "";
+				if (statusEl) {
+					statusEl.textContent = outcome === "downloaded"
+						? downloadedText
+						: (outcome === "cancelled" ? cancelledText : sharedText);
+				}
+				return outcome;
+			} catch (error) {
+				const stale = !isStillCurrent();
+				if (!stale) {
+					pending = null;
+					setButtonLabel(btn, defaultLabel, callContext, false);
+					if (statusEl) statusEl.textContent = "";
+				}
+				if (typeof onError === "function") {
+					await onError(error, { stale, reset: (opts = {}) => reset({ button: btn, status: statusEl, accessibleContext: callContext, ...opts }), button: btn, status: statusEl });
+				}
+				return "error";
 			}
-			if (typeof onError === "function") {
-				await onError(error, { stale, reset: (opts = {}) => reset({ button: btn, status: statusEl, accessibleContext: callContext, ...opts }), button: btn, status: statusEl });
-			}
-			return "error";
-		} finally {
-			if (btn) btn.disabled = false;
-		}
+		};
+		return btn ? adminRunWithBusyButtonFocus(btn, runShare) : runShare();
 	}
 	return {
 		pending: () => pending,
@@ -3823,7 +3824,8 @@ export async function mountAdminShell(handover) {
 		if (!passive) messagesSaid += 1;
 		const problem = state.dialogError;
 		const inDialog = problem instanceof HTMLElement && text !== "" && (kind === "error" || preferDialog);
-		if (problem instanceof HTMLElement) {
+		// What the page behind says by itself (a refresh that ended) leaves the open dialog's own message alone.
+		if (problem instanceof HTMLElement && !passive) {
 			const dialogKind = kind === "success" || kind === "warning" || kind === "info" ? kind : "error";
 			problem.textContent = inDialog ? text : "";
 			problem.className = `clm-app-notice clm-app-notice--${inDialog ? dialogKind : "error"}`;
@@ -3846,6 +3848,14 @@ export async function mountAdminShell(handover) {
 		if (!externalShowToast) {
 			showMessage(text, kind, focus && !inDialog);
 		}
+	}
+
+	/** Says that a change was saved in [overlay], where the page's toast can't be heard; as a toast once it is closed. */
+	function sayInDialog(overlay, text) {
+		const open = state.dialog === overlay;
+		// Somebody who went on to the next form keeps typing there.
+		const typing = open && overlay.contains(document.activeElement) && document.activeElement.matches("input, textarea, select");
+		message(text, "success", open && !typing, { inDialog: open });
 	}
 
 	let busyFocusedButton = null;
@@ -7013,8 +7023,7 @@ export async function mountAdminShell(handover) {
 						// Before the form is drawn again, so that it no longer offers to confirm.
 						endEmergencyRequest();
 						drawInfo(updated);
-						message("Family emergency info saved.", "success");
-						toast("Family emergency info saved.", "success");
+						sayInDialog(overlay, "Family emergency info saved.");
 					} catch (error) {
 						message((isStale(error) && notSavedText?.(null)) || errorText(error, "Family emergency info could not be saved."), "error", true);
 					} finally {
@@ -7116,8 +7125,7 @@ export async function mountAdminShell(handover) {
 						await client.request("POST", "my-public-talk-outlines", { body: { outlineIds } });
 						const refreshed = await client.request("GET", "my-public-talk-outlines");
 						drawOutlines(refreshed);
-						message("Sent. The overseer will accept or reject it.", "success");
-						toast("Outline suggestion sent.", "success");
+						sayInDialog(overlay, "Sent. The overseer will accept or reject it.");
 					} catch (error) {
 						message(error instanceof Error ? error.message : "The suggestion could not be sent.", "error", true);
 					} finally {
@@ -7323,8 +7331,7 @@ export async function mountAdminShell(handover) {
 								drawReports(updated, monthKey);
 								// By name once there is more than one person to send for.
 								const whose = updated.people.length < 2 ? "Report" : person.isSelf ? "Your report" : `${person.displayName}’s report`;
-								message(`${whose} for ${monthLabel} sent.`, "success");
-								toast(`${whose} for ${monthLabel} sent.`, "success");
+								sayInDialog(overlay, `${whose} for ${monthLabel} sent.`);
 								if (typeof onSaved === "function") onSaved(updated);
 								// It counts among the reports the Overview and More speak of.
 								readAgainAfterChange("reports");
@@ -8959,15 +8966,17 @@ export async function mountAdminShell(handover) {
 			return;
 		}
 		setLocalBusy(true);
-		// When GET /assignments is sent here (tab switch, manual refresh, or post-privacy-notice
-		// boot), start the independent overview reads concurrently in a bounded wave (assignments +
-		// up to 2 workers = 3 Overview GETs, leaving room for background inbox reads within 4).
-		const concurrentRest = sentAssignments === null && !state.needsOnlineBoot;
+		// Start independent overview reads concurrently with GET /assignments (whether pipelined or
+		// sent here) in a bounded wave (assignments + up to 2 workers = 3 Overview GETs, leaving
+		// room for background inbox reads within the 4-request edge budget).
+		const concurrentRest = !state.needsOnlineBoot;
 		let assignmentsPromise = sentAssignments;
 		let numbersPromise = null;
 		let numbersRunAtStart = state.numbersRun;
 		if (concurrentRest) {
-			assignmentsPromise = client.request("GET", "assignments", { query: assignmentsQuery(), timeoutMs: READ_TIMEOUT_MS });
+			if (!assignmentsPromise) {
+				assignmentsPromise = client.request("GET", "assignments", { query: assignmentsQuery(), timeoutMs: READ_TIMEOUT_MS });
+			}
 			numbersPromise = loadOverviewNumbers(rest, { concurrency: Math.min(2, overviewConcurrency) });
 			numbersRunAtStart = state.numbersRun;
 		}
@@ -9654,6 +9663,12 @@ export async function mountAdminShell(handover) {
 				rereadOwnWeek().then(() => redrawOverview()).catch(() => {});
 			} else if (state.activeTab === "territory") {
 				await renderTerritoryTab();
+			} else if (state.activeTab === "ops:talk-details") {
+				readAgainAfterChange("schedule");
+				if (activeOpsReload?.tabId === "ops:talk-details" && typeof activeOpsReload.reload === "function") {
+					const opsReloaded = await activeOpsReload.reload();
+					reloaded = opsReloaded !== false;
+				}
 			}
 			rereadInboxWithRequests().catch(() => {});
 			if (!servantWrite || servantMode()) {
@@ -9701,6 +9716,12 @@ export async function mountAdminShell(handover) {
 						await renderTerritoryTab();
 						// Offline, Territory keeps what it had; only a newly loaded list counts.
 						refreshed = state.portfolio !== null && state.portfolio !== shown && !state.territoryFromCache;
+					} else if (state.activeTab === "ops:talk-details") {
+						readAgainAfterChange("schedule");
+						if (activeOpsReload?.tabId === "ops:talk-details" && typeof activeOpsReload.reload === "function") {
+							const opsRefreshed = await activeOpsReload.reload();
+							refreshed = opsRefreshed !== false;
+						}
 					}
 				} catch { /* the note below says to refresh */ }
 				rereadInboxWithRequests().catch(() => {});
@@ -10573,9 +10594,36 @@ export async function mountAdminShell(handover) {
 		return card;
 	}
 
-	/** For an account that plans none of the schedules: the ones this week has nothing of, because they are not published. */
+	/** For an account that plans none of the schedules: what this week (or all loaded dates) has nothing of because it is not published. */
 	function notPublishedLine(schedule, weekStart, { weeks, publicTalks, weekends, serviceAssignments }) {
-		if (schedule.drafts !== null || schedule.unpublishedMonths === null || weekStart === null) return null;
+		if (schedule.drafts !== null || schedule.unpublishedMonths === null) return null;
+		if (weekStart === null) {
+			const missingByKind = newerCoreFunction("unpublishedScheduleMonths")?.(schedule, null);
+			const monthText = newerCoreFunction("scheduleNotPublishedMonthText");
+			if (!missingByKind || !monthText) return null;
+			// A week card already renders "Support team: Not published yet" for its own month.
+			const weekMonths = new Set(weeks.map((entry) => entry.scheduleMonth));
+			const items = [];
+			for (const kind of SCHEDULE_DRAFT_KINDS) {
+				const months = kind === "support"
+					? missingByKind[kind].filter((month) => !weekMonths.has(month))
+					: missingByKind[kind];
+				for (const month of months) {
+					const row = element("div", "clm-draft-bar");
+					row.dataset.clmNotPublished = `${kind}:${month}`;
+					row.append(
+						element("h3", "clm-schedule-unpublished-title", draftHeading([kind])),
+						element("p", "clm-schedule-unpublished-body clm-schedule-unpublished", monthText(kind, month))
+					);
+					items.push(row);
+				}
+			}
+			if (items.length === 0) return null;
+			const card = element("section", "clm-app-card clm-schedule-unpublished-card");
+			card.setAttribute("aria-label", NOT_PUBLISHED_YET);
+			card.append(element("h2", "clm-section-title", NOT_PUBLISHED_YET), ...items);
+			return card;
+		}
 		const shown = {
 			// A week's card says it of its support team itself.
 			midweek: weeks.length > 0,
@@ -11181,12 +11229,22 @@ export async function mountAdminShell(handover) {
 			if (bannersFn && filtered.specialEvents.length > 0) {
 				content.append(...bannersFn(document, filtered.specialEvents));
 			}
+			const unpublishedAllDates = week === null && schedule.drafts === null && schedule.unpublishedMonths !== null
+				? newerCoreFunction("unpublishedScheduleMonths")?.(schedule, null) ?? null
+				: null;
+			const serviceHidden = new Set(unpublishedAllDates?.service ?? []);
+			const ownerMonth = newerCoreFunction("scheduleOwnerMonth");
+			const visibleService = serviceHidden.size > 0 && ownerMonth
+				? filtered.serviceAssignments.filter((assignment) => !serviceHidden.has(ownerMonth(assignment.date, assignment.kind)))
+				: filtered.serviceAssignments;
 			if (schedule.weeks.length === 0 && schedule.serviceAssignments.length === 0 && schedule.publicTalks.length === 0 && schedule.weekends.length === 0) {
-				content.append(element("p", "clm-empty-state", "No schedules have been added for these dates."));
+				content.append(notPublishedLine(schedule, week, filtered) ?? element("p", "clm-empty-state", "No schedules have been added for these dates."));
 				return;
 			}
-			if (filtered.weeks.length === 0 && filtered.serviceAssignments.length === 0 && filtered.publicTalks.length === 0 && filtered.weekends.length === 0) {
-				content.append(notPublishedLine(schedule, week, filtered) ?? element("p", "clm-empty-state", "No schedule items for this week."));
+			if (filtered.weeks.length === 0 && visibleService.length === 0 && filtered.publicTalks.length === 0 && filtered.weekends.length === 0) {
+				content.append(notPublishedLine(schedule, week, filtered) ?? element("p", "clm-empty-state", week === null
+					? "No schedules have been added for these dates."
+					: "No schedule items for this week."));
 				return;
 			}
 			const noticeTargets = !isCached ? scheduleNoticeTargetsSet(schedule) : new Set();
@@ -11200,7 +11258,7 @@ export async function mountAdminShell(handover) {
 				...filtered.publicTalks.map((talk) => [talk.date, renderPublicTalkCard(talk, canChangeTalk, schedule.today, !isCached, noticeTargets, byTalk.get(talk.id) ?? null, filtered.weekends)]),
 			].sort(([left], [right]) => left.localeCompare(right));
 			content.append(...weekendCards.map(([, card]) => card));
-			for (const service of filtered.serviceAssignments) {
+			for (const service of visibleService) {
 				content.append(renderServiceCard(service, canChangeService, noticeTargets));
 			}
 			const notPublished = notPublishedLine(schedule, week, filtered);
@@ -15030,12 +15088,25 @@ export async function mountAdminShell(handover) {
 		return session;
 	}
 
+	function redrawFsmForm(body, drawForm, ...names) {
+		drawForm();
+		const controls = [...body.querySelectorAll("[data-clm-fsm-control]")];
+		for (const name of names) {
+			const next = controls.find((control) => control.dataset.clmFsmControl === name && !control.disabled);
+			if (next) {
+				adminFocusElement(next);
+				return;
+			}
+		}
+	}
+
 	function buildFsmTypeControl(draft, bundle, onChange) {
 		const typeSelect = buildSelectControl([
 			{ value: "midweek", label: "Midweek" },
 			{ value: "cart_witnessing", label: "Cart Witnessing" },
 			{ value: "afternoon_witnessing", label: "Afternoon Witnessing" },
 		], draft.type);
+		typeSelect.dataset.clmFsmControl = "type";
 		typeSelect.addEventListener("change", () => {
 			draft.type = typeSelect.value;
 			draft.groupId = fsmGroupAmong(fsmGroupChoices(bundle, draft.type), draft);
@@ -15285,6 +15356,8 @@ export async function mountAdminShell(handover) {
 			const body = element("div", "clm-dialog-stack");
 			overlay.append(body);
 
+			const redraw = (...names) => redrawFsmForm(body, drawForm, ...names);
+
 			const drawForm = () => {
 				body.replaceChildren();
 				firstTurnInput = null;
@@ -15293,9 +15366,10 @@ export async function mountAdminShell(handover) {
 					{ value: "weekly", label: "Weekly" },
 					{ value: "monthly", label: "Monthly" },
 				], draft.repeat);
+				repeatSelect.dataset.clmFsmControl = "repeat";
 				repeatSelect.addEventListener("change", () => {
 					changePattern(() => { draft.repeat = repeatSelect.value; });
-					drawForm();
+					redraw("repeat");
 				});
 
 				const monthWeekSelect = buildSelectControl(
@@ -15321,19 +15395,13 @@ export async function mountAdminShell(handover) {
 					groupsFirstTurn.addEventListener("input", () => { draft.groupTurnsStartDate = groupsFirstTurn.value || null; });
 					if (draft.groupsTakeTurns) firstTurnInput = groupsFirstTurn;
 					showFirstTurn();
-					groupControls = buildFsmWhoGoesControls(draft, session.bundle, groupsFirstTurn, (...names) => {
-						drawForm();
-						const next = names
-							.map((name) => body.querySelector(`[data-clm-fsm-control="${name}"]`))
-							.find((control) => control && !control.disabled);
-						if (next) adminFocusElement(next);
-					});
+					groupControls = buildFsmWhoGoesControls(draft, session.bundle, groupsFirstTurn, redraw);
 				} else {
 					groupControls = [buildFsmGroupControl(draft, session.bundle)];
 				}
 
 				body.append(
-					buildFsmTypeControl(draft, session.bundle, drawForm),
+					buildFsmTypeControl(draft, session.bundle, () => redraw("type")),
 					labeledControl("Repeats", repeatSelect),
 					...(draft.repeat === "monthly" ? [labeledControl("Week of the month", monthWeekSelect)] : []),
 					labeledControl("Day", weekdaySelect),
@@ -15352,9 +15420,10 @@ export async function mountAdminShell(handover) {
 						{ value: "single", label: "One conductor" },
 						{ value: "turns", label: "Brothers take turns" },
 					], draft.takesTurns ? "turns" : "single");
+					modeSelect.dataset.clmFsmControl = "conductor-mode";
 					modeSelect.addEventListener("change", () => {
 						draft.takesTurns = modeSelect.value === "turns";
-						drawForm();
+						redraw("conductor-mode");
 					});
 					body.append(labeledControl("Conductor", modeSelect));
 
@@ -15374,23 +15443,27 @@ export async function mountAdminShell(handover) {
 							itemRow.append(element("span", "", `${index + 1}. ${cand ? cand.displayName : pid}`));
 							const btnUp = element("button", "clm-button", "Up");
 							btnUp.type = "button";
+							btnUp.dataset.clmFsmControl = `conductor-up-${pid}`;
 							setBoundaryDisabled(btnUp, index === 0);
 							btnUp.addEventListener("click", () => {
 								[draft.conductorRotation[index - 1], draft.conductorRotation[index]] = [draft.conductorRotation[index], draft.conductorRotation[index - 1]];
-								drawForm();
+								redraw(`conductor-up-${pid}`, `conductor-down-${pid}`);
 							});
 							const btnDown = element("button", "clm-button", "Down");
 							btnDown.type = "button";
+							btnDown.dataset.clmFsmControl = `conductor-down-${pid}`;
 							setBoundaryDisabled(btnDown, index === draft.conductorRotation.length - 1);
 							btnDown.addEventListener("click", () => {
 								[draft.conductorRotation[index + 1], draft.conductorRotation[index]] = [draft.conductorRotation[index], draft.conductorRotation[index + 1]];
-								drawForm();
+								redraw(`conductor-down-${pid}`, `conductor-up-${pid}`);
 							});
 							const btnRemove = element("button", "clm-app-button--danger", "Remove");
 							btnRemove.type = "button";
+							btnRemove.dataset.clmFsmControl = `conductor-remove-${pid}`;
 							btnRemove.addEventListener("click", () => {
 								draft.conductorRotation.splice(index, 1);
-								drawForm();
+								const nextPid = draft.conductorRotation[Math.min(index, draft.conductorRotation.length - 1)];
+								redraw(...(nextPid !== undefined ? [`conductor-remove-${nextPid}`] : []), "add-conductor", "conductor-mode");
 							});
 							itemRow.append(btnUp, btnDown, btnRemove);
 							rotList.append(itemRow);
@@ -15403,13 +15476,15 @@ export async function mountAdminShell(handover) {
 								"",
 								"Add a brother…"
 							);
+							addSelect.dataset.clmFsmControl = "add-conductor";
 							addSelect.addEventListener("change", () => {
 								if (addSelect.value) {
-									draft.conductorRotation.push(addSelect.value);
-									drawForm();
+									const pid = addSelect.value;
+									draft.conductorRotation.push(pid);
+									redraw("add-conductor", `conductor-remove-${pid}`);
 								}
 							});
-							rotBox.append(addSelect);
+							rotBox.append(labeledControl("Add a brother", addSelect));
 						}
 						const startDateInput = document.createElement("input");
 						startDateInput.type = "date";
@@ -15476,6 +15551,8 @@ export async function mountAdminShell(handover) {
 			const body = element("div", "clm-dialog-stack");
 			overlay.append(body);
 
+			const redraw = (...names) => redrawFsmForm(body, drawForm, ...names);
+
 			const drawForm = () => {
 				body.replaceChildren();
 				const turnsDate = session.current?.groupTurn ? session.current : null;
@@ -15495,7 +15572,7 @@ export async function mountAdminShell(handover) {
 					dateInput.value = draft.date;
 					dateInput.addEventListener("input", () => { draft.date = dateInput.value; });
 					body.append(
-						buildFsmTypeControl(draft, session.bundle, drawForm),
+						buildFsmTypeControl(draft, session.bundle, () => redraw("type")),
 						labeledControl("Date", dateInput)
 					);
 				}
@@ -19058,6 +19135,7 @@ export async function mountAdminShell(handover) {
 				}),
 				requestPdf: (path, options) => client.requestPdf(path, options || {}),
 				drafts: talkDrafts(),
+				...(tab.ops === "talk-details" ? { chooseConductor: (weekend) => startConductorSwap(weekend) } : {}),
 				helpers: {
 					element,
 					showMessage: message,
@@ -19149,38 +19227,71 @@ export async function mountAdminShell(handover) {
 
 	/* ---------------- Mount ------------------------------------------- */
 
+	/**
+	 * Shared startup and offline-recovery sync coordinator: pipelines GET me,
+	 * GET territory-servant, and (when Overview will render for a linked publisher)
+	 * GET assignments within the 4-request edge concurrency budget, while resolving
+	 * GET me and any pending privacy notice first and discarding pre-notice reads.
+	 */
+	async function runStartupSync({
+		includeAssignments = false,
+		onOfflineFallback = null,
+		onAuthError = null,
+	} = {}) {
+		const read = (route, options = {}) => {
+			const sent = client.request("GET", route, { ...options, timeoutMs: READ_TIMEOUT_MS });
+			// Taken up below, or never: a failure nobody waits for is not an error of its own.
+			sent.catch(() => {});
+			return sent;
+		};
+		const sentProfile = read("me");
+		let sentServant = read("territory-servant");
+		let sentAssignments = includeAssignments
+			? read("assignments", { query: assignmentsQuery() })
+			: null;
+
+		try {
+			if (await syncScopesWithServer(sentProfile)) {
+				// Read before the privacy notice was: asked for again now.
+				sentServant = null;
+				sentAssignments = null;
+			}
+			state.offlineMode = false;
+		} catch (error) {
+			// Disconnected from the privacy notice: nothing is left to start or recover.
+			if (error?.disconnectedHere === true) {
+				return { status: "disconnected", servantAttempted: false, sentAssignments: null };
+			}
+			if (offline && offline.shouldFallbackToOffline(error)) {
+				if (typeof onOfflineFallback === "function") await onOfflineFallback(error);
+				return { status: "offline", servantAttempted: false, sentAssignments };
+			}
+			if (error?.status === 401 || error?.status === 403) {
+				if (typeof onAuthError === "function") await onAuthError(error);
+			}
+			throw error;
+		}
+		state.opsSections = opsSectionsForScopes(state.scopes, state.profile);
+		await loadServantState(sentServant);
+		// One of the reads sent together found the connection gone: the sections are down.
+		if (state.connectionEnded) {
+			return { status: "ended", servantAttempted: true, sentAssignments: null };
+		}
+		return {
+			status: "online",
+			servantAttempted: true,
+			sentAssignments: hasScope("assignments:self") ? sentAssignments : null,
+		};
+	}
+
 	async function boot() {
 		const session = getSession();
 		validateAdminSession(session, deviceId);
 		setLocalBusy(true);
 		try {
-			// The three reads of a start go out together: three requests, inside the four a
-			// phone keeps in flight at the hosting provider's edge. Their answers are still
-			// taken in the old order (GET me first, which may ask for the privacy notice).
-			const read = (route, options = {}) => {
-				const sent = client.request("GET", route, { ...options, timeoutMs: READ_TIMEOUT_MS });
-				// Taken up below, or never: a failure nobody waits for is not an error of its own.
-				sent.catch(() => {});
-				return sent;
-			};
-			const sentProfile = read("me");
-			let sentServant = read("territory-servant");
-			let sentAssignments = session.scopes.includes("assignments:self")
-				? read("assignments", { query: assignmentsQuery() })
-				: null;
-
-			let bootedOffline = false;
-			try {
-				if (await syncScopesWithServer(sentProfile)) {
-					// Read before the privacy notice was: asked for again now.
-					sentServant = null;
-					sentAssignments = null;
-				}
-				state.offlineMode = false;
-			} catch (error) {
-				// Disconnected from the privacy notice: nothing is left to start.
-				if (error?.disconnectedHere === true) return;
-				if (offline && offline.shouldFallbackToOffline(error)) {
+			const sync = await runStartupSync({
+				includeAssignments: session.scopes.includes("assignments:self"),
+				onOfflineFallback: async () => {
 					const cachedMe = await offline.loadSnapshot("participant").catch(() => null);
 					if (cachedMe && cachedMe.raw && typeof cachedMe.raw === "object") {
 						try {
@@ -19195,32 +19306,27 @@ export async function mountAdminShell(handover) {
 					}
 					state.offlineMode = true;
 					state.needsOnlineBoot = true;
-					bootedOffline = true;
-				} else {
-					if (error?.status === 401 || error?.status === 403) {
-						await offline?.clearAll().catch(() => {});
-					}
-					throw error;
-				}
-			}
+				},
+				onAuthError: async () => {
+					await offline?.clearAll().catch(() => {});
+				},
+			});
+			if (sync.status === "disconnected" || sync.status === "ended") return;
+			const bootedOffline = sync.status === "offline";
 			if (bootedOffline) {
 				state.opsSections = [];
 				const cachedMaps = offline ? await offline.listMaps().catch(() => []) : [];
 				// Remembered: every later computeTabs keeps Territory for them until a Refresh reaches
 				// WordPress and it says whether this device's person is a territory servant.
 				state.offlineHasMaps = cachedMaps.length > 0;
-			} else {
-				state.opsSections = opsSectionsForScopes(state.scopes, state.profile);
-				await loadServantState(sentServant);
-				// One of the reads sent together found the connection gone: the sections are down.
-				if (state.connectionEnded) return;
-				if (offline) {
-					// While the territory servant answer is unknown the downloaded maps are kept.
-					await offline.pruneForScopes(state.scopes, servantMode() || state.servantUnknown).catch(() => {});
-				}
 			}
 			state.publisherRequests = !bootedOffline && canShowPublisherRequests(state.scopes);
 			computeTabs();
+			if (!bootedOffline && offline) {
+				// Overlap IndexedDB pruning for revoked scopes with permitted reads once revoked tabs are hidden.
+				// While the territory servant answer is unknown the downloaded maps are kept.
+				offline.pruneForScopes(state.scopes, servantMode() || state.servantUnknown).catch(() => {});
+			}
 			if (state.tabs.length === 0) {
 				setConnectedShell(true);
 				panel.hidden = false;
@@ -19247,7 +19353,7 @@ export async function mountAdminShell(handover) {
 			await loadOverviewMarks();
 			const bootAlert = alertKindFromHash();
 			await showTab(state.activeTab, {
-				sentAssignments: state.activeTab === "overview" ? sentAssignments : null,
+				sentAssignments: state.activeTab === "overview" ? sync.sentAssignments : null,
 				overviewConcurrency: bootAlert ? 1 : 2,
 			});
 			if (!bootedOffline) offerNotifications();
@@ -19266,26 +19372,35 @@ export async function mountAdminShell(handover) {
 
 	/** Refresh, or Try again on the Overview, after a start without a connection: the rest of the sections first. */
 	async function connectAfterOfflineStart() {
+		let recovery;
 		try {
-			await recoverFromOfflineBoot();
+			recovery = await recoverFromOfflineBoot();
 		} catch (error) {
 			// Disconnected from the privacy notice: the page has said so.
 			if (error?.disconnectedHere === true) return;
 			message(error instanceof Error ? error.message : "The sections could not be loaded.", "error", true);
 			return;
 		}
+		if (recovery.disconnected || !state.mounted || state.connectionEnded) return;
 		// The button in the Overview's header says that it is trying until the page has its answers.
 		const overview = sectionShown("overview") && !ownSectionCovers();
 		let shown = null;
 		if (overview) {
-			loadAdminInbox({ quiet: true }).catch(() => {});
-			shown = showTab("overview", { servant: true }).catch((error) => message(error.message, "error", true));
+			shown = showTab("overview", {
+				sentAssignments: recovery.sentAssignments,
+				servant: !recovery.servantAttempted,
+				overviewConcurrency: 2,
+			}).catch((error) => message(error.message, "error", true));
 		} else {
-			refreshActiveSection();
+			refreshActiveSection({ skipServantRetry: recovery.servantAttempted, skipInbox: true });
 		}
 		// Connected at last: offered now, as on a start with a connection.
 		if (state.mounted && !state.needsOnlineBoot && state.tabs.length > 0) offerNotifications();
 		await shown;
+		// The bell's number, dispatched once per recovery turn (and guarded by freshness).
+		if (state.mounted && !state.needsOnlineBoot) {
+			loadAdminInbox({ quiet: true, maxAgeMs: INBOX_FRESH_MS }).catch(() => {});
+		}
 		if (overview) await overviewLoad?.catch(() => {});
 	}
 
@@ -19296,53 +19411,64 @@ export async function mountAdminShell(handover) {
 	 * refusal is thrown.
 	 */
 	async function recoverFromOfflineBoot() {
-		if (!state.needsOnlineBoot) return;
+		if (!state.needsOnlineBoot) {
+			return { recovered: false, disconnected: false, servantAttempted: false, sentAssignments: null };
+		}
 		setLocalBusy(true);
 		try {
-			try {
-				await syncScopesWithServer();
-			} catch (error) {
-				if (error?.disconnectedHere === true) throw error;
-				if (offline && offline.shouldFallbackToOffline(error)) return;
-				if (error?.status === 401 || error?.status === 403) {
+			const includeAssignments = sectionShown("overview") && !ownSectionCovers() && hasScope("assignments:self");
+			const sync = await runStartupSync({
+				includeAssignments,
+				onAuthError: async () => {
 					await offline?.clearAll().catch(() => {});
 					clearSensitiveState();
 					// Still this phone: what it marked before stays marked.
 					await loadOverviewMarks();
 					content.replaceChildren();
-				}
-				throw error;
+				},
+			});
+			if (sync.status === "disconnected") {
+				return { recovered: false, disconnected: true, servantAttempted: false, sentAssignments: null };
 			}
-			state.opsSections = opsSectionsForScopes(state.scopes, state.profile);
-			await loadServantState();
+			if (sync.status === "offline") {
+				return { recovered: false, disconnected: false, servantAttempted: false, sentAssignments: sync.sentAssignments };
+			}
+			if (sync.status === "ended") {
+				return { recovered: false, disconnected: false, servantAttempted: true, sentAssignments: null };
+			}
 			state.needsOnlineBoot = false;
 			state.offlineMode = false;
 			// WordPress's answer about the territory servant decides Territory from now on. With
 			// none (the request failed), the downloaded maps keep it until a Refresh gets one.
 			if (!state.servantUnknown) state.offlineHasMaps = false;
 			state.publisherRequests = canShowPublisherRequests(state.scopes);
-			if (offline) {
-				await offline.pruneForScopes(state.scopes, servantMode() || state.servantUnknown).catch(() => {});
-			}
 			computeTabs();
 			if (!state.tabs.some((tab) => tab.id === state.activeTab)) {
 				state.activeTab = state.tabs.length > 0 ? state.tabs[0].id : null;
 				state.moreOpen = false;
 			}
 			renderNav();
-			// The bell's number, which the start could not ask for.
-			loadAdminInbox({ quiet: true }).catch(() => {});
+			if (offline) {
+				// Overlap IndexedDB pruning for revoked scopes with permitted reads once revoked tabs are hidden.
+				offline.pruneForScopes(state.scopes, servantMode() || state.servantUnknown).catch(() => {});
+			}
 			if (state.tabs.length === 0) {
 				content.replaceChildren(element("p", "clm-empty-state", "No administrator sections are available for this device."));
 				message("This device has no administrator sections. Ask an administrator to review its responsibilities.", "error", true);
 			}
+			return {
+				recovered: true,
+				disconnected: false,
+				servantAttempted: sync.servantAttempted,
+				sentAssignments: sync.sentAssignments,
+			};
 		} finally {
 			setLocalBusy(false);
 		}
 	}
 
 	/** True when it asked first about changes not saved: the section is read after the answer. */
-	function refreshActiveSection() {
+	function refreshActiveSection({ skipServantRetry = false, skipInbox = false } = {}) {
 		if (state.inboxOpen) {
 			setLocalBusy(true);
 			loadAdminInbox()
@@ -19352,7 +19478,7 @@ export async function mountAdminShell(handover) {
 			return false;
 		}
 		// The two pages that say what waits: the bell's number is read again with the rest.
-		if (state.moreOpen || state.activeTab === "overview") loadAdminInbox({ quiet: true }).catch(() => {});
+		if (!skipInbox && (state.moreOpen || state.activeTab === "overview")) loadAdminInbox({ quiet: true }).catch(() => {});
 		if (state.moreOpen) {
 			drawMore();
 			const pioneerDispatched = newerCoreFunction("pioneerMonthText") !== null && ownSectionNames().includes("pioneer-hours");
@@ -19361,7 +19487,8 @@ export async function mountAdminShell(handover) {
 			const said = messagesSaid;
 			const own = ownWeekMissing() ? ["ownWeek"] : (canBookPublicWitnessing() ? ["ownShifts"] : []);
 			const concurrency = inboxDispatched && pioneerDispatched ? 2 : 3;
-			loadOverviewNumbers([...own, "schedule", "numbers", "hall", "servant"], { concurrency }).then((finished) => {
+			const moreFeeds = [...own, "schedule", "numbers", "hall", ...(skipServantRetry ? [] : ["servant"])];
+			loadOverviewNumbers(moreFeeds, { concurrency }).then((finished) => {
 				if (!finished || !state.moreOpen || state.inboxOpen || said !== messagesSaid) return;
 				if (moreIsComplete()) message("More updated.", "success", false, { passive: true });
 				else message("Some of More could not be loaded.", "warning");
@@ -19381,11 +19508,11 @@ export async function mountAdminShell(handover) {
 				if (!state.mounted) return;
 				if (tab.id === "overview") {
 					// It says how many map card requests wait, so it asks for them too, with the rest it is drawn from.
-					showTab(tab.id, { servant: true }).catch((error) => message(error.message, "error", true));
+					showTab(tab.id, { servant: !skipServantRetry }).catch((error) => message(error.message, "error", true));
 					return;
 				}
 				// After a failed GET territory-servant, ask again (Territory asks itself).
-				const retry = state.activeTab === "territory" ? Promise.resolve() : retryServantState();
+				const retry = (skipServantRetry || state.activeTab === "territory") ? Promise.resolve() : retryServantState();
 				if (canReloadOpsTabInPlace(tab)) {
 					retry
 						.catch(() => {})

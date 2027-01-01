@@ -1382,6 +1382,8 @@ private fun ConnectedSessionApp(
                             .takeIf { state.schedule?.canManagePublicTalks == true },
                         onChooseVisitPeople = viewModel::openVisitTalkCreator
                             .takeIf { state.schedule?.canManagePublicTalks == true },
+                        onChooseConductor = viewModel::beginConductorSwap
+                            .takeIf { state.schedule?.canManagePublicTalks == true },
                         onExport = viewModel::openPublicTalkExport
                             .takeIf { state.schedule?.canExportPublicTalks == true },
                         onExportAway = viewModel::openAwayTalkExport

@@ -36,13 +36,16 @@ import za.org.congregationassistant.ui.wordPressUtcTime
 internal const val TERRITORY_GIVE_OUT_TAG = "territory-give-out"
 internal const val TERRITORY_MARK_RETURNED_TAG = "territory-mark-returned"
 internal const val TERRITORY_GIVE_OUT_DIALOG_TAG = "territory-give-out-dialog"
+internal const val TERRITORY_GIVE_OUT_DATE_TAG = "territory-give-out-date"
 internal const val TERRITORY_RETURN_DIALOG_TAG = "territory-return-dialog"
+internal const val TERRITORY_RETURN_DATE_TAG = "territory-return-date"
 internal const val TERRITORY_RECORD_BUTTON_TAG = "territory-record-button"
 internal const val TERRITORY_RECORD_DIALOG_TAG = "territory-record-dialog"
 internal const val TERRITORY_RECORD_SHARE_TAG = "territory-record-share"
 internal const val TERRITORY_RECORD_CANCEL_TAG = "territory-record-cancel"
 internal const val PERSONAL_TERRITORY_REQUEST_DIALOG_TAG = "personal-territory-request-dialog"
 internal const val PERSONAL_TERRITORY_RETURN_DIALOG_TAG = "personal-territory-return-dialog"
+internal const val PERSONAL_TERRITORY_RETURN_DATE_TAG = "personal-territory-return-date"
 
 /** WordPress keeps the circuit overseer's name in territory_assignments.overseer_name, varchar(190). */
 private const val CIRCUIT_OVERSEER_NAME_LIMIT = 190
@@ -304,15 +307,22 @@ internal fun TerritoryGiveOutDialog(
                 }
             }
             item {
-                TerritoryIsoDateField(
-                    value = date,
-                    onValueChange = { filtered ->
-                        date = filtered
+                val dateBounds = territoryDateBounds(today = today)
+                val selectedDate = runCatching { LocalDate.parse(date.trim()) }.getOrNull()
+                SecureDatePickerField(
+                    label = "Date given out",
+                    date = selectedDate,
+                    earliest = dateBounds.start,
+                    latest = dateBounds.endInclusive,
+                    enabled = !actionSaving,
+                    labelIsHeading = false,
+                    buttonTestTag = TERRITORY_GIVE_OUT_DATE_TAG,
+                    defaultSelected = dateBounds.endInclusive,
+                    onPick = { picked ->
+                        date = picked.toString()
                         validationError = null
                         onClearError()
                     },
-                    label = "Date given out (YYYY-MM-DD)",
-                    enabled = !actionSaving,
                 )
             }
         }
@@ -360,15 +370,22 @@ internal fun TerritoryReturnDialog(
             },
             onDismiss = onDismiss,
         ) {
-            TerritoryIsoDateField(
-                value = date,
-                onValueChange = { filtered ->
-                    date = filtered
+            val dateBounds = territoryDateBounds(today = today, notBefore = since)
+            val selectedDate = runCatching { LocalDate.parse(date.trim()) }.getOrNull()
+            SecureDatePickerField(
+                label = "Date returned",
+                date = selectedDate,
+                earliest = dateBounds.start,
+                latest = dateBounds.endInclusive,
+                enabled = !actionSaving,
+                labelIsHeading = false,
+                buttonTestTag = TERRITORY_RETURN_DATE_TAG,
+                defaultSelected = dateBounds.endInclusive,
+                onPick = { picked ->
+                    date = picked.toString()
                     validationError = null
                     onClearError()
                 },
-                label = "Date returned (YYYY-MM-DD)",
-                enabled = !actionSaving,
             )
         }
     }
@@ -516,15 +533,22 @@ internal fun PersonalTerritoryReturnDialog(
                         "Record the date you finished working this territory card.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    TerritoryIsoDateField(
-                        value = date,
-                        onValueChange = { filtered ->
-                            date = filtered
+                    val dateBounds = territoryDateBounds(today = today, notBefore = dateAssigned)
+                    val selectedDate = runCatching { LocalDate.parse(date.trim()) }.getOrNull()
+                    SecureDatePickerField(
+                        label = "Date completed",
+                        date = selectedDate,
+                        earliest = dateBounds.start,
+                        latest = dateBounds.endInclusive,
+                        enabled = !actionSaving,
+                        labelIsHeading = false,
+                        buttonTestTag = PERSONAL_TERRITORY_RETURN_DATE_TAG,
+                        defaultSelected = dateBounds.endInclusive,
+                        onPick = { picked ->
+                            date = picked.toString()
                             validationError = null
                             onClearError()
                         },
-                        label = "Date completed (YYYY-MM-DD)",
-                        enabled = !actionSaving,
                     )
                 }
             },

@@ -4976,6 +4976,67 @@ export function unpublishedScheduleKinds(schedule, weekStart) {
 	return SCHEDULE_DRAFT_KINDS.filter((kind) => inUse[kind] && scheduleNotPublished(schedule, kind, month));
 }
 
+function scheduleServiceHasHolder(assignment) {
+	const holder = assignment.kind === "cart_group" ? assignment.groupLabel : assignment.participantName;
+	return typeof holder === "string" && holder.trim() !== "";
+}
+
+/**
+ * The unpublished months of each active schedule kind that have no visible rows in view, either for
+ * one week or across all loaded dates ([weekStart] null). Matches Android's ScheduleDraftBar rules:
+ * unused schedules are omitted, and months that already have visible rows (or named rows for the
+ * service schedule) do not get a duplicate month-level notice.
+ */
+export function unpublishedScheduleMonths(schedule, weekStart = null) {
+	if (!schedule?.unpublishedMonths) {
+		return Object.freeze(Object.fromEntries(SCHEDULE_DRAFT_KINDS.map((kind) => [kind, Object.freeze([])])));
+	}
+	const sections = scheduleSectionsForWeek(schedule, weekStart);
+	const start = weekStart === null ? null : scheduleWeekStart(weekStart);
+	const weekMonth = weekStart === null ? null : scheduleOwnerMonth(weekStart);
+	const meetings = start === null
+		? null
+		: schedule.weeks.find((week) => scheduleWeekStart(week.nominalMeetingDate) === start);
+	const inUse = {
+		midweek: schedule.weeks.some((week) => week.parts.length > 0),
+		support: (start === null || !(meetings?.midweekCancelled && meetings.weekendCancelled))
+			&& schedule.weeks.some((week) => week.supportAssignments.length > 0),
+		service: schedule.serviceAssignments.length > 0,
+		publicTalks: (start === null || !meetings?.weekendCancelled) && schedule.publicTalks.length > 0,
+	};
+	const { alone } = weekendsByTalk(sections.weekends, sections.publicTalks);
+	const shownMonths = {
+		midweek: new Set(sections.meetingWeeks.map((week) => week.scheduleMonth ?? scheduleOwnerMonth(week.meetingDate))),
+		support: new Set(sections.supportTeams.map((team) => team.week.scheduleMonth ?? scheduleOwnerMonth(team.week.meetingDate))),
+		publicTalks: new Set([
+			...sections.publicTalks.map((talk) => scheduleOwnerMonth(talk.date)),
+			...alone.map((weekend) => scheduleOwnerMonth(weekend.date)),
+			...sections.meetingWeeks.filter((week) => week.weekendCancelled).map((week) => scheduleOwnerMonth(week.weekendDate)),
+		]),
+	};
+	const hasNothingIn = (kind, month) => {
+		if (kind === "service") {
+			return !sections.serviceAssignments.some(
+				(assignment) => scheduleOwnerMonth(assignment.date, assignment.kind) === month && scheduleServiceHasHolder(assignment)
+			);
+		}
+		return !shownMonths[kind].has(month);
+	};
+	return Object.freeze(Object.fromEntries(SCHEDULE_DRAFT_KINDS.map((kind) => {
+		if (!inUse[kind]) return [kind, Object.freeze([])];
+		const candidates = weekMonth === null
+			? [...new Set(schedule.unpublishedMonths[kind] ?? [])].sort()
+			: (scheduleNotPublished(schedule, kind, weekMonth) ? [weekMonth] : []);
+		return [kind, Object.freeze(candidates.filter((month) => hasNothingIn(kind, month)))];
+	})));
+}
+
+/** What a month-level unpublished card says in a schedule section, matching Android's NotPublishedCard. */
+export function scheduleNotPublishedMonthText(kind, month) {
+	const what = kind === "publicTalks" ? "The public talks" : "The names";
+	return `${what} for ${scheduleMonthLabel(month)} will show here once they are published.`;
+}
+
 function scheduleCount(value, what) {
 	if (!Number.isSafeInteger(value) || value < 0) throw new Error(`Invalid schedule ${what}.`);
 	return value;
@@ -7261,6 +7322,7 @@ export function createPdfShareController(options = {}) {
 		const statusEl = callOptions.status ?? options.status ?? null;
 		const canShare = callOptions.canShare ?? options.canShare;
 		if (typeof canShare === "function" && canShare() === false) return null;
+		if (btn && btn.disabled) return null;
 
 		const fetchPdf = callOptions.fetchPdf ?? options.fetchPdf;
 		const validateBytes = callOptions.validateBytes ?? options.validateBytes;
@@ -7283,75 +7345,76 @@ export function createPdfShareController(options = {}) {
 			return true;
 		};
 
-		if (btn) btn.disabled = true;
-		try {
-			let file = pending;
-			let outcome;
-			if (file) {
-				// The earlier attempt needed a fresh tap; this tap is it.
-				outcome = await callDeliver(file, callEnv, false);
-			} else {
-				if (statusEl) statusEl.textContent = callPreparingText;
-				const result = await fetchPdf();
-				if (result && result.bytes) {
-					try {
-						if (typeof validateBytes === "function") validateBytes(result.bytes, result);
+		const runShare = async () => {
+			try {
+				let file = pending;
+				let outcome;
+				if (file) {
+					// The earlier attempt needed a fresh tap; this tap is it.
+					outcome = await callDeliver(file, callEnv, false);
+				} else {
+					if (statusEl) statusEl.textContent = callPreparingText;
+					const result = await fetchPdf();
+					if (result && result.bytes) {
+						try {
+							if (typeof validateBytes === "function") validateBytes(result.bytes, result);
+							if (!isStillCurrent()) {
+								if (typeof onStale === "function") onStale({ button: btn, status: statusEl });
+								return "stale";
+							}
+							const filename = typeof resolveFilename === "function" ? resolveFilename(result) : result.filename;
+							file = new File([result.bytes], filename, { type: "application/pdf" });
+						} finally {
+							if (typeof result.bytes.fill === "function") result.bytes.fill(0);
+						}
+					} else {
 						if (!isStillCurrent()) {
 							if (typeof onStale === "function") onStale({ button: btn, status: statusEl });
 							return "stale";
 						}
-						const filename = typeof resolveFilename === "function" ? resolveFilename(result) : result.filename;
-						file = new File([result.bytes], filename, { type: "application/pdf" });
-					} finally {
-						if (typeof result.bytes.fill === "function") result.bytes.fill(0);
+						file = result;
 					}
-				} else {
-					if (!isStillCurrent()) {
-						if (typeof onStale === "function") onStale({ button: btn, status: statusEl });
-						return "stale";
-					}
-					file = result;
+					outcome = await callDeliver(file, callEnv, true);
 				}
-				outcome = await callDeliver(file, callEnv, true);
-			}
-			if (!isStillCurrent()) {
-				if (typeof onStale === "function") onStale({ button: btn, status: statusEl });
-				return "stale";
-			}
-			if (outcome === "needs-tap") {
-				pending = file;
-				setButtonLabel(btn, `Tap to share ${file.name}`, callContext, true);
-				if (statusEl) statusEl.textContent = needsTapText;
-				return "needs-tap";
-			}
-			if (resetOnSettle) generation += 1;
-			pending = null;
-			setButtonLabel(btn, defaultLabel, callContext, false);
-			if (statusEl) {
-				statusEl.textContent = outcome === "downloaded"
-					? downloadedText
-					: (outcome === "cancelled" ? cancelledText : sharedText);
-			}
-			return outcome;
-		} catch (error) {
-			const stale = !isStillCurrent();
-			if (!stale) {
+				if (!isStillCurrent()) {
+					if (typeof onStale === "function") onStale({ button: btn, status: statusEl });
+					return "stale";
+				}
+				if (outcome === "needs-tap") {
+					pending = file;
+					setButtonLabel(btn, `Tap to share ${file.name}`, callContext, true);
+					if (statusEl) statusEl.textContent = needsTapText;
+					return "needs-tap";
+				}
+				if (resetOnSettle) generation += 1;
 				pending = null;
 				setButtonLabel(btn, defaultLabel, callContext, false);
-				if (statusEl) statusEl.textContent = "";
+				if (statusEl) {
+					statusEl.textContent = outcome === "downloaded"
+						? downloadedText
+						: (outcome === "cancelled" ? cancelledText : sharedText);
+				}
+				return outcome;
+			} catch (error) {
+				const stale = !isStillCurrent();
+				if (!stale) {
+					pending = null;
+					setButtonLabel(btn, defaultLabel, callContext, false);
+					if (statusEl) statusEl.textContent = "";
+				}
+				if (typeof onError === "function") {
+					await onError(error, {
+						stale,
+						reset: (opts = {}) => reset({ button: btn, status: statusEl, accessibleContext: callContext, ...opts }),
+						button: btn,
+						status: statusEl,
+					});
+				}
+				return "error";
 			}
-			if (typeof onError === "function") {
-				await onError(error, {
-					stale,
-					reset: (opts = {}) => reset({ button: btn, status: statusEl, accessibleContext: callContext, ...opts }),
-					button: btn,
-					status: statusEl,
-				});
-			}
-			return "error";
-		} finally {
-			if (btn) btn.disabled = false;
-		}
+		};
+
+		return btn ? runWithBusyButtonFocus(btn, runShare) : runShare();
 	}
 
 	return {

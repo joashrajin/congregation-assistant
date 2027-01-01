@@ -149,8 +149,10 @@ import {
 	conductorAnchor,
 	NOT_PUBLISHED_YET,
 	scheduleNotPublished,
+	scheduleNotPublishedMonthText,
 	scheduleOwnerMonth,
 	unpublishedScheduleKinds,
+	unpublishedScheduleMonths,
 	TITLE_TO_BE_ANNOUNCED,
 	visitWeekendWords,
 	weekendsByTalk,
@@ -699,6 +701,7 @@ if (root) {
 	let shepherdingOverviewFilters = { view: "due", group: null, query: "" };
 	let shepherdingSkipSending = false;
 	let shepherdingGeneration = 0;
+	let pendingShepherdingDoneFocus = null;
 	// The Save maps button and its progress line as last drawn, updated in place while maps save.
 	let offlineMapsBar = null;
 	let activeView = "overview";
@@ -8997,6 +9000,31 @@ if (root) {
 		return element("p", "clm-schedule-unpublished", text);
 	}
 
+	/** A month of a schedule with nothing published yet, shown inline in All dates mode. */
+	function scheduleNotPublishedMonthCard(kind, month) {
+		const card = element("article", "clm-app-card clm-schedule-card clm-schedule-unpublished-card");
+		card.dataset.clmNotPublished = `${kind}:${month}`;
+		card.append(
+			element("h3", "clm-schedule-unpublished-title", NOT_PUBLISHED_YET),
+			element("p", "clm-schedule-unpublished-body", scheduleNotPublishedMonthText(kind, month))
+		);
+		return card;
+	}
+
+	/** Interleaves `[month, card]` notices chronologically into `[month, card]` entries. */
+	function interleaveMonthNotices(entries, notices) {
+		const pending = [...notices].sort(([left], [right]) => left.localeCompare(right));
+		const cards = [];
+		for (const [month, card] of entries) {
+			while (pending.length > 0 && month && pending[0][0] <= month) {
+				cards.push(pending.shift()[1]);
+			}
+			cards.push(card);
+		}
+		for (const [, card] of pending) cards.push(card);
+		return cards;
+	}
+
 	function scheduleMeetingCard(week, schedule, today) {
 		const card = element("article", "clm-app-card clm-schedule-card");
 		scheduleCardHeader(card, schedule.terminology.midweekMeetingLabel, week.meetingDate, formatSiteDate(week.meetingDate, schedule.timezone), today);
@@ -9099,14 +9127,19 @@ if (root) {
 	}
 
 	/** The weekend's talks, the weekends that are cancelled, and those with no talk but something else to show, by date. */
-	function scheduleWeekendCards(sections, schedule, today) {
+	function scheduleWeekendCardEntries(sections, schedule, today) {
 		const { byTalk, alone } = weekendsByTalk(sections.weekends, sections.publicTalks);
 		return [
 			...sections.meetingWeeks.filter((week) => week.weekendCancelled)
 				.map((week) => [week.weekendDate, scheduleWeekendCancelledCard(week, schedule, today)]),
 			...sections.publicTalks.map((talk) => [talk.date, schedulePublicTalkCard(talk, schedule, today, byTalk.get(talk.id) ?? null)]),
 			...alone.map((weekend) => [weekend.date, scheduleWeekendCard(weekend, schedule, today)])
-		].sort(([left], [right]) => left.localeCompare(right)).map(([, card]) => card);
+		].sort(([left], [right]) => left.localeCompare(right))
+			.map(([date, card]) => [scheduleOwnerMonth(date), card]);
+	}
+
+	function scheduleWeekendCards(sections, schedule, today) {
+		return scheduleWeekendCardEntries(sections, schedule, today).map(([, card]) => card);
 	}
 
 	/** Who conducts the Watchtower study; nothing when the congregation has no conductor for it. */
@@ -9328,16 +9361,37 @@ if (root) {
 		const eventBanners = specialEventsWeekBanners(document, sections.specialEvents);
 		nodes.push(...eventBanners);
 		const onlyLivestreams = sections.publicTalks.length > 0 && sections.publicTalks.every((talk) => talk.livestream);
-		// A section the week has nothing of yet, because it is not published, says so under its heading.
-		const notPublished = scheduleAllDates ? [] : unpublishedScheduleKinds(schedule, selected);
-		const groups = [
-			["midweek", terminology.midweekMeetingLabel, sections.meetingWeeks.map((week) => scheduleMeetingCard(week, schedule, today))],
-			["support", "Support team", sections.supportTeams.map((team) => scheduleSupportCard(team, schedule, today))],
-			["publicTalks", `${terminology.weekendMeetingLabel} — ${onlyLivestreams ? "Branch programme" : terminology.publicTalkLabel}`, scheduleWeekendCards(sections, schedule, today)],
-			["service", "Service schedule", sections.serviceAssignments.map((assignment) => scheduleServiceCard(assignment, schedule, today))],
-		]
-			.map(([kind, title, cards]) => [title, cards.length === 0 && notPublished.includes(kind) ? [scheduleNotPublishedLine()] : cards])
-			.filter(([, cards]) => cards.length > 0);
+		let groups;
+		if (scheduleAllDates) {
+			const unpublished = unpublishedScheduleMonths(schedule, null);
+			const serviceHidden = new Set(unpublished.service);
+			// Rows without a name in an unpublished service month are replaced by the month's notice card.
+			const serviceRows = sections.serviceAssignments.filter(
+				(assignment) => !serviceHidden.has(scheduleOwnerMonth(assignment.date, assignment.kind))
+			);
+			groups = [
+				["midweek", terminology.midweekMeetingLabel, sections.meetingWeeks.map((week) => [week.scheduleMonth, scheduleMeetingCard(week, schedule, today)])],
+				["support", "Support team", sections.supportTeams.map((team) => [team.week.scheduleMonth, scheduleSupportCard(team, schedule, today)])],
+				["publicTalks", `${terminology.weekendMeetingLabel} — ${onlyLivestreams ? "Branch programme" : terminology.publicTalkLabel}`, scheduleWeekendCardEntries(sections, schedule, today)],
+				["service", "Service schedule", serviceRows.map((assignment) => [scheduleOwnerMonth(assignment.date, assignment.kind), scheduleServiceCard(assignment, schedule, today)])],
+			]
+				.map(([kind, title, entries]) => [
+					title,
+					interleaveMonthNotices(entries, unpublished[kind].map((month) => [month, scheduleNotPublishedMonthCard(kind, month)])),
+				])
+				.filter(([, cards]) => cards.length > 0);
+		} else {
+			// A section the week has nothing of yet, because it is not published, says so under its heading.
+			const notPublished = unpublishedScheduleKinds(schedule, selected);
+			groups = [
+				["midweek", terminology.midweekMeetingLabel, sections.meetingWeeks.map((week) => scheduleMeetingCard(week, schedule, today))],
+				["support", "Support team", sections.supportTeams.map((team) => scheduleSupportCard(team, schedule, today))],
+				["publicTalks", `${terminology.weekendMeetingLabel} — ${onlyLivestreams ? "Branch programme" : terminology.publicTalkLabel}`, scheduleWeekendCards(sections, schedule, today)],
+				["service", "Service schedule", sections.serviceAssignments.map((assignment) => scheduleServiceCard(assignment, schedule, today))],
+			]
+				.map(([kind, title, cards]) => [title, cards.length === 0 && notPublished.includes(kind) ? [scheduleNotPublishedLine()] : cards])
+				.filter(([, cards]) => cards.length > 0);
+		}
 		// Banners do not count: a week with only a special event still says it has no schedule items.
 		if (groups.length === 0) {
 			nodes.push(element("p", "clm-empty-state", scheduleAllDates
@@ -9738,6 +9792,7 @@ if (root) {
 		shepherdingOverviewList = null;
 		shepherdingOverviewFailed = false;
 		shepherdingOverviewFilters = { view: "due", group: null, query: "" };
+		pendingShepherdingDoneFocus = null;
 	}
 
 	/** Marks the button for the view shown: the bell for the Inbox, More for the pages it holds. */
@@ -10213,6 +10268,63 @@ if (root) {
 		}, opener);
 	}
 
+	function captureShepherdingControlFocus(active, activeInShepherding) {
+		if (!active || !activeInShepherding) return null;
+		if (active.dataset?.clmShepherdingDone) {
+			return { kind: "done", callId: active.dataset.clmShepherdingDone };
+		}
+		if (active.dataset?.clmShepherdingCall && active.dataset?.clmShepherdingAction) {
+			return {
+				kind: "card-action",
+				callId: active.dataset.clmShepherdingCall,
+				action: active.dataset.clmShepherdingAction,
+			};
+		}
+		if (active.dataset?.clmShepherdingAction === "add") {
+			return { kind: "add" };
+		}
+		return null;
+	}
+
+	function restoreShepherdingFocus({ focusTarget, activeFilterChip, addBtn, doneButtons, focusedControl, doneAnchor }) {
+		if (focusTarget && typeof focusTarget.focus === "function") {
+			focusTarget.focus({ preventScroll: true });
+			return;
+		}
+		const fallbackFocus = () => {
+			if (activeFilterChip && typeof activeFilterChip.focus === "function") {
+				activeFilterChip.focus({ preventScroll: true });
+			} else {
+				focusViewTitle();
+			}
+		};
+		if (focusedControl) {
+			if (focusedControl.kind === "add") {
+				addBtn?.focus?.({ preventScroll: true });
+				return;
+			}
+			if (focusedControl.kind === "card-action") {
+				const match = [...shepherdingContent.querySelectorAll("button[data-clm-shepherding-call]")]
+					.find((btn) => btn.dataset?.clmShepherdingCall === focusedControl.callId
+						&& btn.dataset?.clmShepherdingAction === focusedControl.action);
+				if (match && typeof match.focus === "function") {
+					match.focus({ preventScroll: true });
+				} else {
+					fallbackFocus();
+				}
+				return;
+			}
+			if (focusedControl.kind === "done") {
+				const exact = doneButtons.find((btn) => btn.dataset?.clmShepherdingDone === focusedControl.callId);
+				// Never another call's "Mark done": it saves at once, so a held Enter would mark that one too.
+				if (exact && typeof exact.focus === "function") exact.focus({ preventScroll: true });
+				else fallbackFocus();
+				return;
+			}
+		}
+		if (doneAnchor) fallbackFocus();
+	}
+
 	function renderShepherdingCalls() {
 		if (!(shepherdingContent instanceof HTMLElement)) return;
 		if (
@@ -10226,10 +10338,31 @@ if (root) {
 			return;
 		}
 		const active = typeof document !== "undefined" ? document.activeElement : null;
-		const focusedFilterId = active && typeof shepherdingContent.contains === "function"
-			&& shepherdingContent.contains(active)
+		const activeInShepherding = Boolean(
+			active && typeof shepherdingContent.contains === "function" && shepherdingContent.contains(active)
+		);
+		const focusedFilterId = activeInShepherding
 			? (active.dataset?.clmShepherdingFilter || null)
 			: null;
+		const focusedControl = focusedFilterId ? null : captureShepherdingControlFocus(active, activeInShepherding);
+		const activeDroppedToBody = !active || active === document.body || active === document.documentElement;
+		const pendingAnchor = pendingShepherdingDoneFocus;
+		let doneAnchor = null;
+		if (pendingAnchor && shepherdingSection === "calls" && currentShepherdingBundle) {
+			pendingShepherdingDoneFocus = null;
+			if (
+				pendingAnchor.section === shepherdingSection
+				&& pendingAnchor.filter === shepherdingFilter
+				&& pendingAnchor.generation === shepherdingGeneration
+				&& activeView === "shepherding"
+				&& !dialogOpen()
+				&& !focusedFilterId
+				&& !focusedControl
+				&& (activeDroppedToBody || activeInShepherding)
+			) {
+				doneAnchor = pendingAnchor;
+			}
+		}
 		shepherdingContent.replaceChildren();
 		const bundle = currentShepherdingBundle;
 		if (!bundle) {
@@ -10247,6 +10380,7 @@ if (root) {
 			button.setAttribute("aria-pressed", shepherdingSection === option.id ? "true" : "false");
 			button.addEventListener("click", () => {
 				if (shepherdingSection === option.id) return;
+				pendingShepherdingDoneFocus = null;
 				shepherdingSection = option.id;
 				if (option.id === "last-visits") shepherdingOverviewFailed = false;
 				renderShepherdingCalls();
@@ -10264,6 +10398,7 @@ if (root) {
 		const actions = element("div", "clm-overview-actions");
 		const addBtn = element("button", "clm-button clm-button--primary", "Add shepherding call");
 		addBtn.type = "button";
+		addBtn.dataset.clmShepherdingAction = "add";
 		addBtn.addEventListener("click", () => openShepherdingCallDialog(null, addBtn));
 		actions.append(addBtn);
 		shepherdingContent.append(actions);
@@ -10271,6 +10406,7 @@ if (root) {
 		const filterBar = element("div", "clm-ops-segmented clm-ops-segmented--secondary clm-ops-segmented--fit");
 		filterBar.setAttribute("role", "group");
 		filterBar.setAttribute("aria-label", "Shepherding calls to show");
+		let activeFilterChip = null;
 		for (const option of [
 			{ id: "upcoming", label: "Upcoming" },
 			{ id: "completed", label: "Completed" },
@@ -10282,18 +10418,18 @@ if (root) {
 			chip.dataset.clmShepherdingFilter = option.id;
 			chip.setAttribute("aria-pressed", shepherdingFilter === option.id ? "true" : "false");
 			chip.addEventListener("click", () => {
+				pendingShepherdingDoneFocus = null;
 				shepherdingFilter = option.id;
 				renderShepherdingCalls();
 			});
+			if (shepherdingFilter === option.id) activeFilterChip = chip;
 			if (focusedFilterId && option.id === focusedFilterId) focusTarget = chip;
 			filterBar.append(chip);
 		}
 		shepherdingContent.append(filterBar);
-		if (focusTarget && typeof focusTarget.focus === "function") {
-			focusTarget.focus({ preventScroll: true });
-		}
 
 		const shown = filterShepherdingCalls(bundle.calls, bundle.today, shepherdingFilter);
+		const doneButtons = [];
 		if (shown.length === 0) {
 			const emptyText = shepherdingFilter === "completed"
 				? "No completed calls in this period."
@@ -10301,6 +10437,7 @@ if (root) {
 					? "No calls in the last year."
 					: (shepherdingFilter === "all" ? "No calls are arranged." : "No calls are arranged from today."));
 			shepherdingContent.append(element("p", "clm-empty-state", emptyText));
+			restoreShepherdingFocus({ focusTarget, activeFilterChip, addBtn, doneButtons, focusedControl, doneAnchor });
 			return;
 		}
 
@@ -10317,8 +10454,19 @@ if (root) {
 			if (call.visitDate && (call.status === "planned" || call.status === "postponed")) {
 				const doneBtn = element("button", "clm-button clm-button--primary", "Mark done");
 				doneBtn.type = "button";
+				doneBtn.dataset.clmShepherdingDone = String(call.id);
+				doneBtn.dataset.clmShepherdingCall = String(call.id);
+				doneBtn.dataset.clmShepherdingAction = "done";
 				doneBtn.addEventListener("click", () => {
 					if (doneBtn.disabled) return;
+					const doneFocusAnchor = {
+						section: shepherdingSection,
+						filter: shepherdingFilter,
+						callId: String(call.id),
+						generation: shepherdingGeneration,
+					};
+					// A tap on an iPhone gives the button no focus, so there is none to keep.
+					pendingShepherdingDoneFocus = document.activeElement === doneBtn ? doneFocusAnchor : null;
 					doneBtn.disabled = true;
 					setBusy(true);
 					authenticatedJson("PUT", "shepherding-calls", {}, { id: call.id, rowVersion: call.rowVersion, status: "completed" }, currentProfile?.deviceId ?? null)
@@ -10340,25 +10488,42 @@ if (root) {
 							setMessage(error instanceof Error ? error.message : "The shepherding call could not be updated.", "error", true);
 						})
 						.finally(() => {
+							if (pendingShepherdingDoneFocus === doneFocusAnchor) {
+								pendingShepherdingDoneFocus = null;
+							}
 							doneBtn.disabled = false;
 							setBusy(false);
+							if (doneBtn.isConnected && activeView === "shepherding" && !dialogOpen()) {
+								const activeAfter = typeof document !== "undefined" ? document.activeElement : null;
+								if (!activeAfter || activeAfter === document.body || activeAfter === document.documentElement) {
+									doneBtn.focus({ preventScroll: true });
+								} else if (toastHasFocus() && !toastReturnFocus) {
+									toastReturnFocus = doneBtn;
+								}
+							}
 						});
 				});
+				doneButtons.push(doneBtn);
 				rowBtns.append(doneBtn);
 			}
 			const editBtn = element("button", "clm-button", "Edit");
 			editBtn.type = "button";
+			editBtn.dataset.clmShepherdingCall = String(call.id);
+			editBtn.dataset.clmShepherdingAction = "edit";
 			editBtn.addEventListener("click", () => openShepherdingCallDialog(call, editBtn));
 			rowBtns.append(editBtn);
 			if (bundle.canDelete === true) {
 				const deleteBtn = element("button", "clm-app-button--danger", "Delete");
 				deleteBtn.type = "button";
+				deleteBtn.dataset.clmShepherdingCall = String(call.id);
+				deleteBtn.dataset.clmShepherdingAction = "delete";
 				deleteBtn.addEventListener("click", () => deleteParticipantShepherdingCall(call, deleteBtn));
 				rowBtns.append(deleteBtn);
 			}
 			card.append(rowBtns);
 			shepherdingContent.append(card);
 		}
+		restoreShepherdingFocus({ focusTarget, activeFilterChip, addBtn, doneButtons, focusedControl, doneAnchor });
 	}
 
 	/**
@@ -10573,6 +10738,9 @@ if (root) {
 		if (activeView !== "report") {
 			groupReportsFocusPending = false;
 			groupReportsPeriod = null;
+		}
+		if (activeView !== "shepherding") {
+			pendingShepherdingDoneFocus = null;
 		}
 		const panels = [
 			[overviewContent, activeView !== "overview"],

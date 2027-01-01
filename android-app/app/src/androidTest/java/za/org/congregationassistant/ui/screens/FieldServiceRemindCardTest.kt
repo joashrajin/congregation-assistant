@@ -96,4 +96,31 @@ class FieldServiceRemindCardTest {
         composeRule.onNodeWithTag(fieldServiceRemindButtonTag("pub-1")).assertDoesNotExist()
         composeRule.onNodeWithTag(fieldServiceRemindedTag("pub-1")).assertDoesNotExist()
     }
+
+    @Test
+    fun noAppStatusShowsPassiveLabelWithoutRemindButton() {
+        composeRule.setContent {
+            CongregationAssistantTheme {
+                FieldServiceReportCard(
+                    item = sampleItem(),
+                    isOwnRow = false,
+                    inMyReport = false,
+                    enabled = true,
+                    sentState = FieldServiceRowSentState.NOT_SENT,
+                    showRemarks = false,
+                    canRemind = false,
+                    reminding = false,
+                    reminded = false,
+                    remindStatus = FieldServiceRemindStatus.NO_APP,
+                    onRemind = {},
+                    onChange = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(fieldServiceNoAppTag("pub-1")).assertIsDisplayed()
+        composeRule.onNodeWithText("No app").assertIsDisplayed()
+        composeRule.onNodeWithTag(fieldServiceRemindButtonTag("pub-1")).assertDoesNotExist()
+        composeRule.onNodeWithTag(fieldServiceRemindedTag("pub-1")).assertDoesNotExist()
+    }
 }

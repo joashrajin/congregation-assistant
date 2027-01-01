@@ -910,7 +910,6 @@ test('My report keeps what is typed in the other forms when one report is sent, 
 		.find((card) => card.querySelector('h3').textContent === person)
 		.querySelectorAll('.clm-report-month')[month].querySelector('form');
 	const studies = (person, month) => form(person, month).querySelector('input[type="number"]');
-	const said = (text) => [...document.querySelectorAll('p, span')].some((node) => node.textContent === text);
 	const send = (person, month) => form(person, month).dispatchEvent(new harness.dom.window.Event('submit', { bubbles: true, cancelable: true }));
 	const sent = () => harness.routes('reports').filter(({ method }) => method === 'PUT');
 	const own = studies('Your report', 0);
@@ -923,7 +922,10 @@ test('My report keeps what is typed in the other forms when one report is sent, 
 	assert.equal(studies('Anele Moyo', 0), family, 'the other form is the one that was being filled in');
 	assert.equal(family.value, '3');
 	assert.equal(studies('Your report', 0).value, '4');
-	assert.ok(harness.messages.includes('Your report for October 2026 sent.') || said('Your report for October 2026 sent.'));
+	// Said in the dialog: the page behind it can't be heard.
+	const confirmed = () => [...document.querySelectorAll('.clm-admin-dialog .clm-app-notice--success')].map((node) => node.textContent);
+	await waitFor(() => confirmed().length === 1, 'the confirmation');
+	assert.deepEqual(confirmed(), ['Your report for October 2026 sent.']);
 
 	send('Anele Moyo', 0);
 	await waitFor(() => sent().length === 2, 'the other report to be sent');

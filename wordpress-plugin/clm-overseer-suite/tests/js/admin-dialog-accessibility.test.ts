@@ -600,10 +600,19 @@ describe("administrator dialog accessibility", () => {
 				"Pat Unassigned · Administrator (Service Overseer) (unavailable)",
 			]);
 			expect(person.options[2].disabled).toBe(true);
-			// The unavailable account cannot be chosen, so its reason is listed under the list.
-			const unavailable = dialog.querySelector<HTMLElement>("#clm-pairing-unavailable-people")!;
-			expect([...unavailable.querySelectorAll("li")].map((item) => item.textContent)).toEqual([
-				"Pat Unassigned · Administrator (Service Overseer): Assigned to only some groups.",
+			// The unavailable account cannot be chosen, so it is grouped inside a collapsed disclosure
+			// and aria-describedby points only at the concise <summary> count line.
+			const disclosure = dialog.querySelector<HTMLDetailsElement>("details.clm-unavailable-people")!;
+			expect(disclosure.open).toBe(false);
+			const summary = dialog.querySelector<HTMLElement>("#clm-pairing-unavailable-people")!;
+			expect(summary.tagName).toBe("SUMMARY");
+			expect(summary.textContent).toBe("1 person is not available here");
+			expect(summary.querySelectorAll("li")).toHaveLength(0);
+			expect([...disclosure.querySelectorAll(".clm-unavailable-people-group")].map((item) => [
+				item.querySelector(".clm-unavailable-people-reason")?.textContent,
+				item.querySelector(".clm-unavailable-people-names")?.textContent,
+			])).toEqual([
+				["Assigned to only some groups.", "Pat Unassigned · Administrator (Service Overseer)"],
 			]);
 			expect(person.getAttribute("aria-describedby")).toBe("clm-pairing-unavailable-people");
 			expect(dialog.textContent).toContain("under their account when it is linked to none");
@@ -834,10 +843,19 @@ describe("administrator dialog accessibility", () => {
 			]);
 			expect([...person.options].map((option) => option.disabled)).toEqual([false, false, false, true]);
 			// A disabled option cannot be chosen, nor read by every screen reader, so
-			// the reason the Coordinator is unavailable is listed under the list.
-			const unavailable = dialog.querySelector<HTMLElement>("#clm-connect-link-unavailable-people")!;
-			expect([...unavailable.querySelectorAll("li")].map((item) => item.textContent)).toEqual([
-				"Chris Coordinator — Group 2 · Administrator (Coordinator): Only the Coordinator can connect another administrator's app.",
+			// unavailable people are grouped inside a collapsed disclosure and aria-describedby
+			// points only at the concise <summary> count line.
+			const disclosure = dialog.querySelector<HTMLDetailsElement>("details.clm-unavailable-people")!;
+			expect(disclosure.open).toBe(false);
+			const summary = dialog.querySelector<HTMLElement>("#clm-connect-link-unavailable-people")!;
+			expect(summary.tagName).toBe("SUMMARY");
+			expect(summary.textContent).toBe("1 person is not available here");
+			expect(summary.querySelectorAll("li")).toHaveLength(0);
+			expect([...disclosure.querySelectorAll(".clm-unavailable-people-group")].map((item) => [
+				item.querySelector(".clm-unavailable-people-reason")?.textContent,
+				item.querySelector(".clm-unavailable-people-names")?.textContent,
+			])).toEqual([
+				["Only the Coordinator can connect another administrator's app.", "Chris Coordinator — Group 2 · Administrator (Coordinator)"],
 			]);
 			expect(person.getAttribute("aria-describedby")).toBe("clm-connect-link-unavailable-people");
 			expect(dialog.textContent).toContain("The link connects the participant Android app");

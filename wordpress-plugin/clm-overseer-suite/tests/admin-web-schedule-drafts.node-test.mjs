@@ -569,6 +569,57 @@ test('a week of which nothing is published says so in one line instead of "No sc
 	assert.equal(shell.lines().includes('No schedule items for this week.'), false);
 });
 
+test('in All dates mode, a non-planner administrator sees month-labeled unpublished notices for missing active schedules', async (t) => {
+	const shell = await mountShell(t, {
+		schedule: hiddenSchedule((schedule) => {
+			schedule.to = '2030-03-31';
+			schedule.unpublishedMonths = {
+				midweek: ['2030-01', '2030-02'],
+				support: ['2030-01', '2030-02'],
+				service: ['2030-02'],
+				publicTalks: ['2030-02'],
+			};
+			// Congregation does not use the service schedule.
+			schedule.serviceAssignments = [];
+		}),
+	});
+	await shell.openSchedule();
+	shell.content.querySelector('[data-clm-schedule-week="all"]').click();
+	await shell.settled();
+	assert.equal(shell.card(), null, 'planner draft bars stay absent');
+	const notices = [...shell.content.querySelectorAll('[data-clm-not-published]')].map((node) => ({
+		key: node.dataset.clmNotPublished,
+		text: node.textContent,
+	}));
+	assert.deepEqual(
+		notices.map(({ key }) => key),
+		['midweek:2030-02', 'support:2030-02', 'publicTalks:2030-02'],
+		'January already has week cards, service is unused, and February notices surface'
+	);
+	assert.ok(notices[0].text.includes('The names for February 2030 will show here once they are published.'));
+	assert.ok(notices[2].text.includes('The public talks for February 2030 will show here once they are published.'));
+});
+
+test('in All dates mode, when all loaded months of an active schedule are unpublished, Admin Web shows the notice instead of an empty state', async (t) => {
+	const shell = await mountShell(t, {
+		schedule: hiddenSchedule((schedule) => {
+			schedule.unpublishedMonths = { midweek: [], support: [], service: ['2030-01'], publicTalks: [] };
+			schedule.weeks = [];
+			schedule.publicTalks = [];
+			schedule.weekends = [];
+			schedule.serviceAssignments = [{ ...schedule.serviceAssignments[0], participantId: null, participantName: null }];
+		}),
+	});
+	await shell.openSchedule();
+	shell.content.querySelector('[data-clm-schedule-week="all"]').click();
+	await shell.settled();
+	const notice = shell.content.querySelector('[data-clm-not-published="service:2030-01"]');
+	assert.ok(notice);
+	assert.ok(notice.textContent.includes('The names for January 2030 will show here once they are published.'));
+	assert.equal(shell.lines().includes('No schedules have been added for these dates.'), false);
+	assert.equal(shell.lines().includes('No schedule items for this week.'), false);
+});
+
 test('meeting cards: a place whose name is not published is not an open part for somebody who is not sent the names', async (t) => {
 	const { admin } = await mountShell(t);
 	const hidden = admin.meetingFillSummary(admin.parseAdminSchedule(hiddenSchedule()), '2030-01-08');

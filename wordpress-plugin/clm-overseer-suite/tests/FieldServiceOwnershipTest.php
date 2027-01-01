@@ -34,6 +34,9 @@ final class FieldServiceOwnershipWpdb {
 	public array $audits = array();
 	/** @var array<string,string> */
 	public array $option_rows = array();
+
+	/** @var array<int,array<string,mixed>> */
+	public array $user_links = array();
 	/** @var list<array<string,mixed>> */
 	public array $notifications = array();
 	/** @var list<string> */
@@ -92,6 +95,19 @@ final class FieldServiceOwnershipWpdb {
 		[$sql, $args]     = $this->resolved( $query );
 		$this->queries[]  = $sql;
 		$this->executed[] = array( 'sql' => $sql, 'args' => $args );
+		if ( str_contains( $sql, 'SELECT option_name, option_value FROM %i WHERE option_name IN' ) ) {
+			$rows = array();
+			foreach ( array_slice( $args, 1 ) as $name ) {
+				$key = (string) $name;
+				if ( array_key_exists( $key, $this->option_rows ) ) {
+					$rows[] = array(
+						'option_name'  => $key,
+						'option_value' => $this->option_rows[ $key ],
+					);
+				}
+			}
+			return $rows;
+		}
 		if ( str_contains( $sql, 'SELECT id, group_id, active, join_date, leave_date, pioneer_status FROM %i WHERE id IN' ) ) {
 			$this->read_entry_errors['participant'][] = $this->last_error;
 			if ( '' !== $this->participant_read_error ) {
@@ -210,6 +226,10 @@ final class FieldServiceOwnershipWpdb {
 		unset( $format );
 		[$sql, $args]    = $this->resolved( $query );
 		$this->queries[] = $sql;
+		if ( str_contains( $sql, 'FROM %i l' ) && str_contains( $sql, 'WHERE l.wp_user_id = %d' ) ) {
+			$user_id = (int) ( $args[3] ?? 0 );
+			return $this->user_links[ $user_id ] ?? null;
+		}
 		if ( str_contains( $sql, 'SELECT group_id, active, join_date, leave_date, pioneer_status FROM %i' ) ) {
 			$this->read_entry_errors['participant'][] = $this->last_error;
 			if ( '' !== $this->participant_read_error ) {
@@ -1580,6 +1600,43 @@ final class FieldServiceOwnershipTest extends TestCase {
 			$second['results']
 		);
 		self::assertCount( 1, $this->wpdb->notifications );
+
+		// 6. A linked WP Admin user cannot remind themselves even when $leader is null,
+		// and mark_remindable omits their own row while marking cooled-down rows as reminded.
+		$this->wpdb->scopes                        = array( 1 );
+		$this->wpdb->user_links[ $this->user_id ]  = array(
+			'id'                 => 'link-' . $this->user_id,
+			'wp_user_id'         => (string) $this->user_id,
+			'participant_id'     => 'p-leader',
+			'updated_at'         => '2026-01-01 00:00:00',
+			'group_id'           => '1',
+			'first_name'         => 'Leader',
+			'last_name'          => 'One',
+			'participant_active' => '1',
+			'group_label'        => 'Group 1',
+			'group_active'       => '1',
+			'group_deleted_at'   => null,
+		);
+		$wp_admin_self = Field_Service::remind( $month, $year, array( 'p-leader' ), true );
+		self::assertSame( 0, $wp_admin_self['sent'] );
+		self::assertSame( 1, $wp_admin_self['skipped'] );
+		self::assertSame(
+			array( array( 'participantId' => 'p-leader', 'status' => 'self' ) ),
+			$wp_admin_self['results']
+		);
+		$marked = Field_Service::mark_remindable(
+			array(
+				array( 'id' => null, 'participantId' => 'p-leader', 'participantActive' => true ),
+				array( 'id' => null, 'participantId' => 'p-missing', 'participantActive' => true ),
+			),
+			$month,
+			$year,
+			Field_Service::current_user_participant_id()
+		);
+		self::assertArrayNotHasKey( 'canRemind', $marked[0] );
+		self::assertArrayNotHasKey( 'remindStatus', $marked[0] );
+		self::assertArrayNotHasKey( 'canRemind', $marked[1] );
+		self::assertSame( 'reminded', $marked[1]['remindStatus'] ?? null );
 	}
 
 	/**

@@ -510,7 +510,7 @@ for (const refreshed of [false, true]) {
 		assert.equal(shell.site.record().payload.contactPhone, '082 555 0000');
 		assert.equal(shell.site.record().payload.additionalNotes, 'The spare key is at number 9.');
 		assert.deepEqual([shell.phone().value, shell.notes().value], ['082 555 0000', 'The spare key is at number 9.']);
-		assert.equal(shell.said(), '', 'no refusal is left in the form');
+		assert.equal(shell.said(), 'Family emergency info saved.', 'no refusal is left in the form');
 		assert.equal(shell.card(), null);
 		assert.equal(shell.badge.hidden, true, 'the bell no longer counts the notice');
 	});
@@ -531,7 +531,7 @@ test('details that somebody else really changed are never written over: they are
 	// Typed again, it is saved over what the form shows.
 	type(shell, shell.phone(), '082 555 0000');
 	await shell.save();
-	assert.equal(shell.said(), '');
+	assert.equal(shell.said(), 'Family emergency info saved.');
 	assert.equal(shell.site.record().payload.contactPhone, '082 555 0000');
 });
 
@@ -559,7 +559,7 @@ test('a change typed after a confirmation whose answer was lost is saved', async
 
 	type(shell, shell.phone(), '082 555 0000');
 	await shell.save();
-	assert.equal(shell.said(), '');
+	assert.equal(shell.said(), 'Family emergency info saved.');
 	assert.equal(shell.site.record().payload.contactPhone, '082 555 0000');
 	assert.equal(shell.phone().value, '082 555 0000');
 	assert.equal(shell.card(), null);
@@ -575,7 +575,7 @@ test('a save whose answer was lost is not called unsaved when it is sent again',
 	await shell.save();
 	assert.notEqual(shell.said(), '');
 	await shell.save();
-	assert.equal(shell.said(), '');
+	assert.equal(shell.said(), 'Family emergency info saved.');
 	assert.deepEqual([shell.phone().value, shell.email().value], ['082 555 0000', 'family@example.com']);
 	assert.equal(shell.card(), null);
 	assert.equal(shell.badge.hidden, true);
@@ -589,7 +589,7 @@ test('what is typed after a save whose answer was lost is saved too', async (t) 
 	await shell.save();
 	type(shell, shell.notes(), 'The spare key is at number 9.');
 	await shell.save();
-	assert.equal(shell.said(), '');
+	assert.equal(shell.said(), 'Family emergency info saved.');
 	assert.equal(shell.site.record().payload.contactPhone, '082 555 0000');
 	assert.equal(shell.site.record().payload.additionalNotes, 'The spare key is at number 9.');
 	assert.equal(shell.notes().value, 'The spare key is at number 9.');
@@ -621,6 +621,6 @@ test('when the saved record cannot be read after a refusal, the typing stays and
 
 	shell.network.readable = true;
 	await shell.save();
-	assert.equal(shell.said(), '');
+	assert.equal(shell.said(), 'Family emergency info saved.');
 	assert.equal(shell.site.record().payload.contactPhone, '082 555 0000');
 });

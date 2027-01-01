@@ -1854,3 +1854,101 @@ test('Edit notice adds and removes files inline without losing unsaved text or d
 	assert.equal(patchReq.body.body, '');
 	assert.equal(patchReq.body.revision, 'r-1');
 });
+
+test('Notice Board Download restores focus on success and keeps error banner focus on failure', async (t) => {
+	const file = {
+		id: 'f-1',
+		fileName: 'Letter.pdf',
+		mimeType: 'application/pdf',
+		byteSize: 2048,
+		download: {
+			method: 'POST',
+			action: '/wp-admin/admin-post.php',
+			fields: { action: 'clm_announcement_attachment_download', announcement_id: 'n-1', media_id: 'f-1', _wpnonce: 'abc' }
+		}
+	};
+	let downloadStatus = 200;
+	const page = await open(t, board([notice({ attachments: [file] })]), (request) => {
+		if (request.path === '/wp-admin/admin-post.php') {
+			if (downloadStatus === 200) {
+				return new Response('%PDF-1.4', {
+					status: 200,
+					headers: {
+						'Content-Type': 'application/pdf',
+						'Content-Disposition': 'attachment; filename="Letter.pdf"'
+					}
+				});
+			}
+			return new Response('<!doctype html><html><body>Forbidden</body></html>', {
+				status: 403,
+				headers: { 'Content-Type': 'text/html; charset=utf-8' }
+			});
+		}
+		return null;
+	});
+	page.window.URL.createObjectURL = () => 'blob:https://example.test/att-focus';
+	page.window.URL.revokeObjectURL = () => {};
+	page.window.HTMLAnchorElement.prototype.click = function click() {};
+
+	// 1. Success: disabling drops focus to document.body, and Download regains focus after re-enabling.
+	const downloadBtn = page.button('Download: Letter.pdf');
+	downloadBtn.focus();
+	downloadBtn.click();
+	downloadBtn.blur();
+	await waitFor(() => page.document.body.textContent.includes('The download has started.') && !downloadBtn.disabled, 'download finished');
+	assert.equal(page.document.activeElement, downloadBtn);
+
+	// 2. Error: error alert banner takes and keeps focus after Download re-enables.
+	downloadStatus = 403;
+	downloadBtn.focus();
+	downloadBtn.click();
+	downloadBtn.blur();
+	await waitFor(() => page.document.body.textContent.includes('This notice attachment could not be downloaded.') && !downloadBtn.disabled, 'download error');
+	const errorBanner = page.mount.querySelector('[data-clm-notice-type="error"]');
+	assert.ok(errorBanner);
+	assert.equal(errorBanner.getAttribute('role'), 'alert');
+	assert.equal(page.document.activeElement, errorBanner);
+});
+
+test('Notice Board Add file preserves focus across upload error and success including maxAttachments removal', async (t) => {
+	const existing = [
+		{ id: 'f-1', fileName: 'One.pdf', mimeType: 'application/pdf', byteSize: 4 },
+		{ id: 'f-2', fileName: 'Two.pdf', mimeType: 'application/pdf', byteSize: 4 }
+	];
+	const added = { id: 'f-3', fileName: 'Three.pdf', mimeType: 'application/pdf', byteSize: 4 };
+	let failNext = true;
+	const page = await open(t, board([notice({ attachments: existing })], { maxAttachments: 3 }), (request) => {
+		if (request.method === 'POST' && request.path === 'announcements/n-1/attachments') {
+			if (failNext) {
+				failNext = false;
+				return restError('clm_upload_failed', 'Upload failed.', 500);
+			}
+			return json(board([notice({ attachments: [...existing, added] })], { maxAttachments: 3 }));
+		}
+		return null;
+	});
+	const card = () => page.mount.querySelector('article.clm-card');
+	const cardInput = () => card().querySelector('input[type="file"]');
+	const addBtn = () => [...card().querySelectorAll('button')].find((btn) => btn.textContent === 'Add file' || btn.textContent === 'Adding file…');
+
+	// 1. Error after native file picker drops focus to document.body: error alert banner holds focus.
+	addBtn().focus();
+	addBtn().blur();
+	assert.equal(page.document.activeElement, page.document.body);
+	page.choose(cardInput(), new page.window.File(['%PDF'], 'Three.pdf', { type: 'application/pdf' }));
+	await waitFor(() => page.mount.querySelector('[data-clm-notice-type="error"]') && !addBtn().disabled, 'upload error');
+	const errorBanner = page.mount.querySelector('[data-clm-notice-type="error"]');
+	assert.equal(page.document.activeElement, errorBanner);
+
+	// 2. Success reaching maxAttachments removes Add file; status banner holds focus instead of dropping to body.
+	addBtn().focus();
+	addBtn().blur();
+	assert.equal(page.document.activeElement, page.document.body);
+	page.choose(cardInput(), new page.window.File(['%PDF'], 'Three.pdf', { type: 'application/pdf' }));
+	await waitFor(() => page.hasButton('Remove: Three.pdf'), 'third attachment rendered');
+	assert.equal(addBtn(), undefined, 'Add file button is removed at maxAttachments');
+	const successBanner = page.mount.querySelector('[data-clm-notice-type="success"]');
+	assert.ok(successBanner);
+	assert.equal(page.document.activeElement, successBanner);
+});
+

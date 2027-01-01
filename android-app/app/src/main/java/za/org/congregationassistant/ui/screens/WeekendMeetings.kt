@@ -1,15 +1,24 @@
 package za.org.congregationassistant.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import za.org.congregationassistant.data.CircuitVisitWeekend
 import za.org.congregationassistant.data.DraftTalkRole
@@ -38,6 +47,7 @@ internal const val REGULAR_CONDUCTOR_NOTE = "Regular conductor"
 internal const val CIRCUIT_VISIT_WEEK_TEXT = "Circuit overseer visit this week."
 internal const val MOVE_TALK_TEXT = "Circuit Overseer visit: move this talk"
 internal const val CHOOSE_VISIT_PEOPLE_TEXT = "Choose chairman and reader"
+internal const val CHOOSE_CONDUCTOR_TEXT = "Choose Watchtower conductor"
 
 /** The id the conductor's part has on the Overview, in a notice and on his Schedule row. The date is not a talk's id. */
 internal fun watchtowerConductorAnchor(date: String): String = "talk:$date:$WATCHTOWER_CONDUCTOR_ROLE"
@@ -224,12 +234,36 @@ private fun nextTalkOrVisit(schedule: Schedule?, today: LocalDate, talk: PublicT
 
 internal const val VISIT_WEEKEND_CARD_TAG = "visit-weekend-card"
 
+/** Whether [weekend] may show the inline Watchtower conductor picker on a Public talks card. */
+internal fun canChooseConductorInline(weekend: WeekendMeeting?, today: LocalDate): Boolean {
+    val conductor = weekend?.shownConductor() ?: return false
+    if (!conductor.needed || conductor.version.isNullOrBlank()) return false
+    val date = parseScheduleDateOrNull(weekend.date)
+    return date == null || !date.isBefore(today)
+}
+
 /** A visit's weekend in More > Public talks, above the planned talks. */
 @Composable
-internal fun VisitWeekendSummaryCard(weekend: WeekendMeeting, visit: CircuitVisitWeekend, showConductor: Boolean, onChoosePeople: (() -> Unit)?) {
+internal fun VisitWeekendSummaryCard(
+    weekend: WeekendMeeting,
+    visit: CircuitVisitWeekend,
+    showConductor: Boolean,
+    onChoosePeople: (() -> Unit)?,
+    onOpen: (() -> Unit)? = null,
+    onChooseConductor: (() -> Unit)? = null,
+) {
     val words = visitWeekendWords(visit)
+    val clickable = onOpen?.let { open ->
+        Modifier.clickable(
+            onClickLabel = "Open this week's schedule",
+            role = Role.Button,
+            onClick = open,
+        )
+    } ?: Modifier.semantics(mergeDescendants = true) {}
     AppCard(
-        modifier = Modifier.testTag(VISIT_WEEKEND_CARD_TAG),
+        modifier = Modifier
+            .testTag(VISIT_WEEKEND_CARD_TAG)
+            .then(clickable),
         verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
     ) {
         Text(friendlyDate(weekend.date), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -240,22 +274,57 @@ internal fun VisitWeekendSummaryCard(weekend: WeekendMeeting, visit: CircuitVisi
             "Concluding talk: ${words.concludingTalk}",
             "Closing song: ${words.closingSong.removePrefix("Song ")}",
         ).forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
-        if (showConductor) weekend.shownConductor()?.let { ConductorLine(it) }
+        if (showConductor) {
+            weekend.shownConductor()?.let { conductor ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(Dimens.spaceSm),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
+                    ) {
+                        ConductorLine(conductor, onChooseConductor = onChooseConductor)
+                    }
+                }
+            }
+        }
         onChoosePeople?.let { choose ->
-            OutlinedButton(onClick = choose, modifier = Modifier.heightIn(min = Dimens.minTouchTarget)) { Text(CHOOSE_VISIT_PEOPLE_TEXT) }
+            OutlinedButton(
+                onClick = choose,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Dimens.minTouchTarget),
+            ) { Text(CHOOSE_VISIT_PEOPLE_TEXT) }
         }
     }
 }
 
-/** "Watchtower conductor: Ben", or that one is needed and why, in the list of talks. */
+/** "Watchtower conductor: Ben", or that one is needed and why, with an inline picker when permitted. */
 @Composable
-internal fun ConductorLine(conductor: WatchtowerConductor) {
+internal fun ConductorLine(
+    conductor: WatchtowerConductor,
+    onChooseConductor: (() -> Unit)? = null,
+) {
     if (conductor.needed) {
         StatusBadge(kind = StatusKind.NeedsReview, label = CONDUCTOR_NEEDED_TEXT)
-        Text(
-            listOfNotNull(conductor.reason, "Choose a conductor on the Schedule.").joinToString(" "),
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        conductor.reason?.takeIf { it.isNotBlank() }?.let { reason ->
+            Text(
+                reason,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        onChooseConductor?.let { choose ->
+            Button(
+                onClick = choose,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Dimens.minTouchTarget),
+            ) {
+                Text(CHOOSE_CONDUCTOR_TEXT)
+            }
+        }
     } else {
         DraftableText(
             "$WATCHTOWER_CONDUCTOR_LABEL: ${conductor.name}",

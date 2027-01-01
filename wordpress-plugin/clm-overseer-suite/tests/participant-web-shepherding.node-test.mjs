@@ -915,3 +915,189 @@ test('the space above the first card shown is changed for the last visits only, 
 	assert.doesNotMatch(css, /(?:^|,)\s*\.clm-app-card\S* ~ \.clm-app-card/m);
 	assert.match(css, /\n\.clm-last-visits \.clm-app-card:not\(\[hidden\]\) ~ \.clm-app-card \{\s*margin-top: 1rem;/);
 });
+
+test('Mark done moves focus to the active filter tab, never to another call that one more Enter would mark', async (t) => {
+	const base = structuredClone(shepFixture.bundle);
+	const secondCall = {
+		...structuredClone(base.calls[0]),
+		id: 'shep-call-4',
+		visitDate: '2027-01-16',
+		householdName: 'Sam Publisher',
+		householdParticipantId: 'participant-household-7',
+		households: [{ participantId: 'participant-household-7', name: 'Sam Publisher' }],
+	};
+	const thirdCall = {
+		...structuredClone(base.calls[0]),
+		id: 'shep-call-5',
+		visitDate: '2027-01-18',
+		householdName: 'Eve Publisher',
+		householdParticipantId: 'participant-household-8',
+		households: [{ participantId: 'participant-household-8', name: 'Eve Publisher' }],
+	};
+	const state = {
+		...base,
+		// Keep Date TBD call (shep-call-3, no Mark done) plus three dated upcoming calls.
+		calls: [base.calls[0], secondCall, thirdCall, base.calls[2]],
+	};
+	const shell = await openShell(t, {
+		prefix: 'clm-shep-done-focus-',
+		answer: ({ route, method, body }) => {
+			if (route === 'shepherding-calls' && method === 'GET') return json(state);
+			if (route === 'shepherding-calls' && method === 'PUT') {
+				const target = state.calls.find((call) => call.id === body.id);
+				target.status = body.status;
+				target.rowVersion += 1;
+				return json(target);
+			}
+			return undefined;
+		},
+	});
+	await shell.openShepherding();
+
+	const upcomingChip = () => shell.content.querySelector('[data-clm-shepherding-filter="upcoming"]');
+	// 1. Mark done on the first dated call.
+	const firstDone = shell.cardButton('Dora Publisher', 'Mark done');
+	assert.equal(firstDone.dataset.clmShepherdingDone, 'shep-call-1');
+	firstDone.focus();
+	assert.equal(shell.doc.activeElement, firstDone);
+	firstDone.click();
+	await waitFor(() => shell.card('Dora Publisher') === undefined, 'first call to leave Upcoming');
+	assert.equal(shell.doc.activeElement, upcomingChip());
+
+	// 2. Tapped on an iPhone, the button never had the focus: none is moved.
+	const lastDone = shell.cardButton('Eve Publisher', 'Mark done');
+	shell.doc.activeElement.blur();
+	lastDone.click();
+	await waitFor(() => shell.card('Eve Publisher') === undefined, 'last call to leave Upcoming');
+	assert.equal(shell.doc.activeElement, shell.doc.body);
+
+	// 3. Mark done on the only remaining dated call: the Date TBD card is left.
+	const onlyDone = shell.cardButton('Sam Publisher', 'Mark done');
+	onlyDone.focus();
+	onlyDone.click();
+	await waitFor(() => shell.card('Sam Publisher') === undefined, 'final dated call to leave Upcoming');
+	assert.ok(shell.card(TBD_TITLE), 'Date TBD card still shown');
+	assert.equal(shell.doc.activeElement, upcomingChip());
+});
+
+test('Mark done on the only card in an otherwise empty list moves focus to the active filter tab', async (t) => {
+	const state = {
+		...structuredClone(shepFixture.bundle),
+		calls: [structuredClone(shepFixture.bundle.calls[0])],
+	};
+	const shell = await openShell(t, {
+		prefix: 'clm-shep-done-empty-',
+		answer: ({ route, method, body }) => {
+			if (route === 'shepherding-calls' && method === 'GET') return json(state);
+			if (route === 'shepherding-calls' && method === 'PUT') {
+				state.calls[0].status = body.status;
+				state.calls[0].rowVersion += 1;
+				return json(state.calls[0]);
+			}
+			return undefined;
+		},
+	});
+	await shell.openShepherding();
+	const doneBtn = shell.cardButton('Dora Publisher', 'Mark done');
+	doneBtn.focus();
+	doneBtn.click();
+	await waitFor(() => shell.content.textContent.includes('No calls are arranged from today.'), 'empty Upcoming state');
+	const upcomingChip = shell.content.querySelector('[data-clm-shepherding-filter="upcoming"]');
+	assert.equal(shell.doc.activeElement, upcomingChip);
+});
+
+test('Mark done failure preserves error-toast focus and restores focus to originating button on dismiss or body fallback', async (t) => {
+	const shell = await openShell(t, {
+		prefix: 'clm-shep-done-error-',
+		answer: ({ route, method }) => {
+			if (route === 'shepherding-calls' && method === 'PUT') {
+				return json({ code: 'internal_error', message: 'Could not save the call right now.' }, 500);
+			}
+			return undefined;
+		},
+	});
+	await shell.openShepherding();
+	const doneBtn = shell.cardButton('Dora Publisher', 'Mark done');
+	doneBtn.focus();
+	doneBtn.click();
+	const toast = shell.doc.querySelector('#clm-app-toast');
+	await waitFor(() => shell.puts().length === 1 && !doneBtn.disabled && !toast.hidden, 'error toast and re-enabled button');
+
+	// Intentional error-toast focus is preserved, and dismissing the toast returns focus to the originating button.
+	assert.equal(shell.doc.activeElement, toast);
+	shell.doc.querySelector('#clm-app-toast-dismiss').click();
+	assert.equal(shell.doc.activeElement, doneBtn);
+
+	// If focus falls back to document.body (e.g. toast does not take focus), the re-enabled originating button regains focus.
+	const origToastFocus = toast.focus.bind(toast);
+	toast.focus = () => {};
+	try {
+		doneBtn.focus();
+		doneBtn.click();
+		await waitFor(() => !doneBtn.disabled && shell.puts().length === 2, 'second failed request to settle');
+		assert.equal(shell.doc.activeElement, doneBtn);
+	} finally {
+		toast.focus = origToastFocus;
+	}
+});
+
+test('Mark done does not steal focus when the user moves focus away or switches filters while in flight', async (t) => {
+	const base = structuredClone(shepFixture.bundle);
+	const secondCall = {
+		...structuredClone(base.calls[0]),
+		id: 'shep-call-4',
+		visitDate: '2027-01-16',
+		householdName: 'Sam Publisher',
+		householdParticipantId: 'participant-household-7',
+		households: [{ participantId: 'participant-household-7', name: 'Sam Publisher' }],
+	};
+	const state = {
+		...base,
+		calls: [base.calls[0], secondCall],
+	};
+	let releasePut = null;
+	const shell = await openShell(t, {
+		prefix: 'clm-shep-done-inflight-',
+		answer: async ({ route, method, body }) => {
+			if (route === 'shepherding-calls' && method === 'GET') return json(state);
+			if (route === 'shepherding-calls' && method === 'PUT') {
+				await new Promise((resolve) => { releasePut = resolve; });
+				const target = state.calls.find((call) => call.id === body.id);
+				target.status = body.status;
+				target.rowVersion += 1;
+				return json(target);
+			}
+			return undefined;
+		},
+	});
+	await shell.openShepherding();
+
+	// 1. User tabs away to a nav button outside shepherdingContent while Mark done is in flight.
+	const firstDone = shell.cardButton('Dora Publisher', 'Mark done');
+	firstDone.focus();
+	firstDone.click();
+	await waitFor(() => releasePut !== null, 'first PUT in flight');
+	const navBtn = shell.doc.querySelector('[data-clm-view="overview"]');
+	navBtn.focus();
+	assert.equal(shell.doc.activeElement, navBtn);
+	const finishFirst = releasePut;
+	releasePut = null;
+	finishFirst();
+	await waitFor(() => shell.card('Dora Publisher') === undefined, 'first call completed');
+	assert.equal(shell.doc.activeElement, navBtn, 'focus outside shepherdingContent is not stolen');
+
+	// 2. User switches to Completed filter while Mark done is in flight -> filter focus stays on Completed chip.
+	const secondDone = shell.cardButton('Sam Publisher', 'Mark done');
+	secondDone.focus();
+	secondDone.click();
+	await waitFor(() => releasePut !== null, 'second PUT in flight');
+	const completedChip = shell.content.querySelector('[data-clm-shepherding-filter="completed"]');
+	completedChip.focus();
+	completedChip.click();
+	const finishSecond = releasePut;
+	releasePut = null;
+	finishSecond();
+	await waitFor(() => shell.gets().length === 3 && shell.doc.querySelector('.clm-participant-shell').getAttribute('aria-busy') !== 'true', 'second reload to finish');
+	assert.equal(shell.doc.activeElement, shell.content.querySelector('[data-clm-shepherding-filter="completed"]'));
+});
+
