@@ -4,6 +4,11 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* **The web app stays connected through proxy, firewall and captive-portal errors.** When refreshing its login receives an unexpected answer from a proxy, firewall or sign-in page, the web app now keeps its saved credentials and retries later, matching the Android app. Only WordPress's own refusal with a matching clock ends the connection.
+* Goes with Android app 0.100.0 and earlier. The database does not change.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.
