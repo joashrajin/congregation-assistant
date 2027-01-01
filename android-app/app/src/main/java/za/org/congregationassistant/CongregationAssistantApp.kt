@@ -1553,6 +1553,11 @@ private fun ConnectedSessionApp(
                     onRefresh = viewModel::refresh,
                     canWrite = hasDirectoryWriteScope(state),
                     saving = state.directorySaving,
+                    dialog = state.directoryDialog,
+                    dialogError = state.directoryDialogError,
+                    onOpenEdit = viewModel::openDirectoryEditDialog,
+                    onOpenCreate = viewModel::openDirectoryCreateDialog,
+                    onDismissDialog = viewModel::closeDirectoryDialog,
                     onSave = viewModel::saveParticipant,
                     onAdd = viewModel::addParticipant,
                 )

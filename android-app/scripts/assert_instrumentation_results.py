@@ -373,6 +373,14 @@ API31_EXECUTED_TESTS = {
             "thePeopleSwitcherBreaksNoWordOnASmallPhone",
         }
     ),
+    "za.org.congregationassistant.ui.screens.DirectoryDialogPersistenceTest": frozenset(
+        {
+            "createDialog_persistsTypedFieldsAcrossRotationAndBackgroundRefresh",
+            "editDialog_blocksDismissalAndDisablesControlsWhileSaving",
+            "editDialog_persistsTypedFieldsAcrossRotationAndBackgroundRefresh",
+            "editDialog_showsInlineServerErrorPreservesFieldsAndClosesOnRetrySuccess",
+        }
+    ),
     "za.org.congregationassistant.ui.screens.FieldServiceGroupTurnsTest": frozenset(
         {
             "changeThisDate_startsWithWhoeversTurnItIs",
@@ -572,8 +580,8 @@ API31_EXECUTED_TESTS = {
         }
     ),
 }
-EXPECTED_TOTAL_TESTS = 368
-EXPECTED_API31_PASSED_TESTS = 362
+EXPECTED_TOTAL_TESTS = 372
+EXPECTED_API31_PASSED_TESTS = 366
 RESULT_PUBLICATION_TIMEOUT_SECONDS = 15.0
 RESULT_PUBLICATION_POLL_SECONDS = 0.1
 RESULT_PUBLICATION_SETTLE_SECONDS = 0.5

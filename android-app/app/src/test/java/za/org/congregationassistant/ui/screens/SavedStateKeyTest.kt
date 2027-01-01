@@ -27,6 +27,7 @@ class SavedStateKeyTest {
         "EmergencyFamilyEditorDialog",
         "EmergencyRecordEditorDialog",
         "HallWeekDialog",
+        "ParticipantEditDialog",
         "PersonalTerritoryReturnDialog",
         "ProgrammeDialogsHost",
         "RebasingFormEditDialog",

@@ -1071,6 +1071,9 @@ data class AppUiState(
     /** This publisher's own family's emergency info, while it is open over More or the Overview (see [withoutLeftHouseholdEmergency]). */
     val selfEmergency: SelfEmergencyUiState? = null,
     val directorySaving: Boolean = false,
+    /** ViewModel-owned state for the open add/edit publisher dialog; null while closed. */
+    val directoryDialog: DirectoryDialog? = null,
+    val directoryDialogError: String? = null,
     val tab: AppTab = AppTab.SCHEDULE,
     val loading: Boolean = false,
     /**
@@ -1387,6 +1390,7 @@ internal fun AppUiState.appDialogOpen(): Boolean =
         awayTalkExport != null ||
         territoryRecord != null ||
         territoryDialog != null ||
+        directoryDialog != null ||
         connectLinkNotUsed ||
         emergencyContacts != null ||
         emergencyManage.hasOpenDialog ||
@@ -3062,6 +3066,79 @@ internal fun hasTerritoryManageScope(state: AppUiState): Boolean =
 internal fun hasDirectoryWriteScope(state: AppUiState): Boolean =
     PARTICIPANTS_WRITE_SCOPE in state.effectiveScopes()
 
+/** Which publisher dialog is open in the Directory screen. */
+sealed interface DirectoryDialog {
+    data object Create : DirectoryDialog
+    data class Edit(val entryId: String) : DirectoryDialog
+}
+
+internal fun AppUiState.withOpenedDirectoryDialog(dialog: DirectoryDialog): AppUiState {
+    if (directorySaving || !hasDirectoryWriteScope(this)) return this
+    val valid = when (dialog) {
+        DirectoryDialog.Create -> directory?.groups?.isNotEmpty() == true
+        is DirectoryDialog.Edit -> directory?.entries?.any { it.id == dialog.entryId } == true
+    }
+    if (!valid) return this
+    return copy(directoryDialog = dialog, directoryDialogError = null)
+}
+
+internal fun AppUiState.withClosedDirectoryDialog(): AppUiState {
+    if (directorySaving || (directoryDialog == null && directoryDialogError == null)) return this
+    return copy(directoryDialog = null, directoryDialogError = null)
+}
+
+internal fun AppUiState.withDirectoryWriteStarted(): AppUiState =
+    copy(directorySaving = true, directoryDialogError = null, notice = null)
+
+internal fun AppUiState.withDirectoryWriteSucceeded(added: Boolean, savedDisplayName: String): AppUiState =
+    copy(
+        directorySaving = false,
+        directoryDialog = null,
+        directoryDialogError = null,
+        notice = if (added) "Added $savedDisplayName." else "Saved $savedDisplayName.",
+    )
+
+internal fun AppUiState.withDirectoryWriteFailed(message: String): AppUiState =
+    if (directoryDialog != null) {
+        copy(directorySaving = false, directoryDialogError = message)
+    } else {
+        copy(directorySaving = false, error = message)
+    }
+
+internal fun AppUiState.withDirectoryWriteScopeLost(): AppUiState =
+    copy(
+        directorySaving = false,
+        directoryDialog = null,
+        directoryDialogError = null,
+        error = "This phone is no longer allowed to change publisher records.",
+    )
+
+/**
+ * Keeps [directoryDialog] open only while the device still has write access and the target
+ * publisher (or at least one group, when adding) still exists.
+ */
+internal fun AppUiState.withValidatedDirectoryDialog(): AppUiState {
+    val active = directoryDialog ?: return this
+    val valid = hasDirectoryWriteScope(this) && when (active) {
+        DirectoryDialog.Create -> directory?.groups?.isNotEmpty() == true
+        is DirectoryDialog.Edit -> directory?.entries?.any { it.id == active.entryId } == true
+    }
+    return if (valid) this else copy(directoryDialog = null, directoryDialogError = null)
+}
+
+/**
+ * Closes [directoryDialog] once Directory is no longer what the person sees so it does not wait
+ * unseen or hold back other prompts. A save already on its way goes on.
+ */
+internal fun AppUiState.withoutHiddenDirectoryDialog(): AppUiState {
+    if (directoryDialog == null) return this
+    return if (activeSurface() == ConnectedSurface.Tab(AppTab.DIRECTORY)) {
+        this
+    } else {
+        copy(directoryDialog = null, directoryDialogError = null)
+    }
+}
+
 internal fun hasFieldServiceWriteScope(state: AppUiState): Boolean =
     FIELD_SERVICE_WRITE_SCOPE in state.effectiveScopes()
 
@@ -4199,7 +4276,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var state: AppUiState
         get() = shownState
         private set(value) {
-            shownState = value.withoutHiddenTerritoryDialog().withoutLeftHouseholdEmergency().withScheduleStanding().withNormalizedNoticeWarning(shownState)
+            shownState = value.withoutHiddenTerritoryDialog().withoutHiddenDirectoryDialog().withoutLeftHouseholdEmergency().withScheduleStanding().withNormalizedNoticeWarning(shownState)
             // A read still on its way belongs to the record that just closed.
             if (value.selfEmergency != null && shownState.selfEmergency == null) selfEmergencyGeneration += 1
         }
@@ -4647,7 +4724,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 },
                 tab = state.tab.takeIf { it in state.copy(profile = nextProfile).tabsFor(nextScopes) }
                     ?: defaultTab(nextScopes, administrator = session.mode == DeviceMode.ADMIN),
-            )
+            ).withValidatedDirectoryDialog()
             // A report PDF being prepared or waiting for the share sheet goes with the month.
             if (session.mode == DeviceMode.PARTICIPANT && !groupReportsPermitted && state.holdsGroupReports()) {
                 dropGroupReports(dropLeadership = false)
@@ -10945,6 +11022,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         ))
     }
 
+    /** Open the add-publisher dialog in the Directory screen. */
+    fun openDirectoryCreateDialog() {
+        state = state.withOpenedDirectoryDialog(DirectoryDialog.Create)
+    }
+
+    /** Open the edit-publisher dialog for [entryId] in the Directory screen. */
+    fun openDirectoryEditDialog(entryId: String) {
+        state = state.withOpenedDirectoryDialog(DirectoryDialog.Edit(entryId))
+    }
+
+    /** Close the publisher dialog unless a save is currently in flight. */
+    fun closeDirectoryDialog() {
+        state = state.withClosedDirectoryDialog()
+    }
+
     /** Save a publisher's names and group; brother or sister is changed only in WordPress. */
     fun saveParticipant(entryId: String, input: ParticipantInput) =
         writeParticipant(added = false) { api.updateParticipant(entryId, input) }
@@ -10957,26 +11049,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val session = api.currentSession() ?: return
         if (blockInsecureAdminAccess(session.mode)) return
         if (!hasCurrentScope(PARTICIPANTS_WRITE_SCOPE)) {
-            state = state.copy(error = "This phone is no longer allowed to change publisher records.")
+            state = state.withDirectoryWriteScopeLost()
             return
         }
         if (state.directorySaving) return
+        state = state.withDirectoryWriteStarted()
         viewModelScope.launch {
-            state = state.copy(directorySaving = true, error = null, notice = null)
             val result = captureRequest { request() }
             result.exceptionOrNull()?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
+            if (state.session?.deviceId != session.deviceId) return@launch
             val saved = result.getOrNull()
             if (result.isSuccess && saved != null) {
-                state = state.copy(
-                    directorySaving = false,
-                    notice = if (added) "Added ${saved.displayName}." else "Saved ${saved.displayName}.",
-                )
+                state = state.withDirectoryWriteSucceeded(added = added, savedDisplayName = saved.displayName)
                 refresh()
             } else {
-                state = state.copy(
-                    directorySaving = false,
-                    error = readable(result.exceptionOrNull() ?: return@launch),
-                )
+                val message = result.exceptionOrNull()?.let(::readable)
+                    ?: "Couldn't save the publisher record."
+                state = state.withDirectoryWriteFailed(message)
             }
         }
     }
@@ -12693,7 +12782,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         AdminNumber.CARD_REQUESTS to
                             (territoryServantResult?.takeIf(::territoryServantUnanswered) ?: cardRequestsResult),
                         AdminNumber.NOTICE_BOARD to messagesResult,
-                    ).withValidatedTerritoryDialog()
+                    ).withValidatedTerritoryDialog().withValidatedDirectoryDialog()
                     // At once, so that no screen says in between that a number could not be loaded.
                     if (state.adminOverview.changes > sent) readOutdatedSchedule()
                     if (fieldServiceResult?.isSuccess == true) {
@@ -13250,6 +13339,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 AdminNumber.NOTICE_BOARD to messagesResult,
             )
             .withValidatedTerritoryDialog()
+            .withValidatedDirectoryDialog()
         messagesResult.getOrNull()?.let { showMessages(current.deviceId, it, sent) }
         inboxResult?.getOrNull()?.let { showInbox(current.deviceId, it, inboxTicket) }
         if (assignmentsResult?.isSuccess == true && !olderAssignments) {
