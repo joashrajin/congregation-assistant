@@ -4,6 +4,10 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* When a connection drops, a WordPress sign-in expires, or a server is briefly unavailable, the WordPress console and public invitation forms now show short, plain guidance on what happened and what to try next instead of browser or server error codes, while keeping what you typed on the screen.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.

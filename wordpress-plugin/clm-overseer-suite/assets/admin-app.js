@@ -948,6 +948,27 @@
 		};
 	}
 
+	// The words of ADMIN_UNREACHABLE_MESSAGE in assets/admin-web-app.mjs.
+	const ADMIN_UNREACHABLE_MESSAGE = 'This device is offline or could not reach WordPress. Check the connection, then try again.';
+	const ADMIN_SESSION_EXPIRED_MESSAGE = 'Your WordPress sign-in expired. Sign in again in another tab to keep any unsaved changes, then try again.';
+
+	function isTypeError(error) {
+		return error instanceof TypeError || Boolean(error && typeof error === 'object' && error.name === 'TypeError');
+	}
+
+	function translateAdminHttpError(status, code, serverMessage, rawBody) {
+		if (
+			code === 'rest_cookie_invalid_nonce'
+			|| ((status === 401 || status === 403) && /cookie\s+check\s+failed/i.test(serverMessage || rawBody || ''))
+		) {
+			return ADMIN_SESSION_EXPIRED_MESSAGE;
+		}
+		if (serverMessage) return serverMessage;
+		if (status === 429) return 'WordPress is busy right now. Wait a moment, then try again.';
+		if (status >= 500) return 'WordPress is temporarily unavailable. Wait a moment, then try again.';
+		return 'The request could not be completed. Try again.';
+	}
+
 	async function api(path, options = {}) {
 		const headers = new Headers(options.headers || {});
 		headers.set('Accept', 'application/json');
@@ -966,16 +987,28 @@
 			...options, credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers
 		}).catch((error) => {
 			saveFailed();
+			if (isTypeError(error)) {
+				throw Object.assign(new TypeError(ADMIN_UNREACHABLE_MESSAGE), {
+					code: 'local_network_unavailable',
+					cause: error
+				});
+			}
 			throw error;
 		});
-		const type = response.headers.get('content-type') || '';
+		const type = (response.headers.get('content-type') || '').toLowerCase();
 		const data = type.includes('json') ? await response.json().catch(() => ({})) : await response.text();
 		if (!response.ok) {
 			saveFailed();
-			const error = new Error(data?.message || data?.error || `Request failed (${response.status})`);
-			error.code = data?.code || '';
+			const payload = data && typeof data === 'object' ? data : null;
+			const code = typeof payload?.code === 'string' ? payload.code : '';
+			const serverMessage = typeof payload?.message === 'string' && payload.message.trim()
+				? payload.message.trim()
+				: (typeof payload?.error === 'string' && payload.error.trim() ? payload.error.trim() : '');
+			const rawBody = typeof data === 'string' ? data : '';
+			const error = new Error(translateAdminHttpError(response.status, code, serverMessage, rawBody));
+			error.code = code;
 			error.status = response.status;
-			error.data = data?.data || null;
+			error.data = payload?.data || null;
 			throw error;
 		}
 		return data;
