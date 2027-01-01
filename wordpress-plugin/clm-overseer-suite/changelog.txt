@@ -4,6 +4,10 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.347 =
+
+* **Field Service Meetings:** when you change the day of a meeting whose groups take turns, from a page you opened before the last meeting, the group that went is no longer put first again. This happened on servers with some versions of PHP, such as 8.3.6.
+
 = 0.1.346 =
 
 * **Maintenance:** a new page under **Meetings** in WordPress for the yearly maintenance plan of the Kingdom Hall. The Coordinator or Secretary chooses a Kingdom Hall Contact and an optional Assistant. In the Android app and the web app they give out cards, take a card back, answer requests for helpers, skip a month, and mark cards as done and recorded, without a WordPress login. Cards are added, imported and changed in WordPress, and so is the team of a card that was given out.
