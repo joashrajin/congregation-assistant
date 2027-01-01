@@ -1012,10 +1012,19 @@ test('an administrator who is an elder sends a notice with its document, and ope
 	const picker = field(page, 'Document or picture');
 	const choose = (name) => {
 		Object.defineProperty(picker, 'files', { configurable: true, value: [new page.window.File([bytes], name, { type: 'application/pdf' })] });
+		picker.focus();
 		picker.dispatchEvent(new page.window.Event('change'));
+		// A browser takes the focus off a field that is disabled; jsdom leaves it there.
+		assert.equal(picker.disabled, true);
+		const passing = page.window.document.createElement('button');
+		page.window.document.body.append(passing);
+		passing.focus();
+		passing.remove();
+		assert.equal(page.window.document.activeElement, page.window.document.body);
 		return waitFor(() => page.dialog().textContent.includes(`${name} (14 B)`) && !page.button('Send for approval', page.dialog()).disabled, 'the file');
 	};
 	await choose('Invitation.pdf');
+	assert.equal(page.window.document.activeElement, picker, 'the field has the focus again');
 	await choose('Wrong.pdf');
 	const wrong = page.button('Remove Wrong.pdf', page.dialog());
 	wrong.focus();

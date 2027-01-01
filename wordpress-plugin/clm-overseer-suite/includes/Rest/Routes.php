@@ -27,6 +27,7 @@ use CLM\OverseerSuite\Domain\Assignment_Notices;
 use CLM\OverseerSuite\Domain\Auxiliary_Pioneer;
 use CLM\OverseerSuite\Domain\Branch_Report;
 use CLM\OverseerSuite\Domain\Input;
+use CLM\OverseerSuite\Domain\Maintenance;
 use CLM\OverseerSuite\Domain\Meeting_Attendance;
 use CLM\OverseerSuite\Domain\Memorial_Attendance;
 use CLM\OverseerSuite\Domain\Notice_Proposals;
@@ -2070,6 +2071,299 @@ final class Routes {
 				)
 			),
 			Controller::id_arg()
+		);
+		// Maintenance: the yearly plan, its task cards and who works on them.
+		$maintenance_manager = static fn (): bool|\WP_Error => Maintenance::screen_permission();
+		$maintenance_chooser = static fn (): bool => Maintenance::current_user_can_choose_contacts();
+		$maintenance_pdf     = static function ( array $export, string $audit_action, string $object_id ): array {
+			Security::require_audit( $audit_action, 'maintenance', $object_id, null, 'success', array( 'byte_size' => strlen( $export['bytes'] ) ) );
+			return array(
+				'fileName' => $export['filename'],
+				'mimeType' => $export['mime'],
+				'pdf'      => base64_encode( $export['bytes'] ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- PDF bytes carried in JSON, not code obfuscation.
+			);
+		};
+		self::route(
+			'/maintenance',
+			'GET',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::console(
+					is_numeric( $r->get_param( 'year' ) ) ? (int) $r->get_param( 'year' ) : null
+				)
+			),
+			array(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/contacts',
+			'PUT',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::save_contacts(
+					Controller::body( $r, array( 'khcId', 'assistantId', 'expectedUpdatedAt' ), 2048, true )
+				)
+			),
+			array(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_chooser )
+		);
+		self::route(
+			'/maintenance/cards',
+			'POST',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::save_card(
+					Controller::body( $r, array( 'code', 'title', 'category', 'frequencyMonths', 'scheduledMonths', 'isHighRisk', 'congregationId', 'reminders', 'checklist', 'active' ), 131072 ),
+					null,
+					Maintenance::wp_actor()
+				),
+				201
+			),
+			array(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/cards/import',
+			'POST',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::import_cards_batch(
+					Controller::body( $r, array( 'cards' ), 12 * 1024 * 1024 ),
+					Maintenance::wp_actor()
+				)
+			),
+			array(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/cards/(?P<id>[A-Za-z0-9_-]{1,64})',
+			'PATCH',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::save_card(
+					Controller::body( $r, array( 'code', 'title', 'category', 'frequencyMonths', 'scheduledMonths', 'isHighRisk', 'congregationId', 'reminders', 'checklist', 'active', 'rowVersion' ), 131072 ),
+					(string) $r['id'],
+					Maintenance::wp_actor()
+				)
+			),
+			Controller::id_arg(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/cards/(?P<id>[A-Za-z0-9_-]{1,64})/archive',
+			'POST',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::set_card_active( (string) $r['id'], false, Maintenance::wp_actor() )
+			),
+			Controller::id_arg(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/cards/(?P<id>[A-Za-z0-9_-]{1,64})/restore',
+			'POST',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::set_card_active( (string) $r['id'], true, Maintenance::wp_actor() )
+			),
+			Controller::id_arg(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/cards/(?P<id>[A-Za-z0-9_-]{1,64})/skip-month',
+			'POST',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::skip_month(
+					(string) $r['id'],
+					Controller::body( $r, array( 'month', 'rowVersion' ), 1024 ),
+					Maintenance::wp_actor()
+				)
+			),
+			Controller::id_arg(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/cards/(?P<id>[A-Za-z0-9_-]{1,64})/pdf',
+			'GET',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => $maintenance_pdf(
+					Maintenance::read_card_pdf( (string) $r['id'], Maintenance::wp_actor() ),
+					'maintenance.card_pdf',
+					(string) $r['id']
+				)
+			),
+			Controller::id_arg(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/assignments',
+			'POST',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::create_assignment(
+					Controller::body( $r, array( 'cardId', 'mainAssigneeId', 'congregationId', 'helperIds', 'dueDate', 'scheduledMonth', 'instructionsNote' ), 8192 ),
+					Maintenance::wp_actor()
+				),
+				201
+			),
+			array(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/assignments/(?P<id>[A-Za-z0-9_-]{1,64})',
+			'PATCH',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::update_assignment(
+					(string) $r['id'],
+					Controller::body( $r, array( 'mainAssigneeId', 'congregationId', 'helperIds', 'dueDate', 'scheduledMonth', 'instructionsNote', 'rowVersion' ), 8192 ),
+					Maintenance::wp_actor()
+				)
+			),
+			Controller::id_arg(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/assignments/(?P<id>[A-Za-z0-9_-]{1,64})/checklist',
+			'POST',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::update_checklist_item(
+					(string) $r['id'],
+					Controller::body( $r, array( 'itemId', 'status' ), 2048 ),
+					Maintenance::wp_actor()
+				)
+			),
+			Controller::id_arg(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/assignments/(?P<id>[A-Za-z0-9_-]{1,64})/complete',
+			'POST',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::submit_completion(
+					(string) $r['id'],
+					Controller::body( $r, array( 'completedDate', 'durationMinutes', 'volunteerCount', 'repairNotes', 'rowVersion' ), 16384 ),
+					Maintenance::wp_actor()
+				)
+			),
+			Controller::id_arg(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/assignments/(?P<id>[A-Za-z0-9_-]{1,64})/record',
+			'POST',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::mark_recorded( (string) $r['id'], Maintenance::wp_actor() )
+			),
+			Controller::id_arg(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/assignments/(?P<id>[A-Za-z0-9_-]{1,64})/cancel',
+			'POST',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::cancel_assignment(
+					(string) $r['id'],
+					Maintenance::wp_actor(),
+					Controller::optional_body( $r, array( 'rowVersion' ), 1024 )
+				)
+			),
+			Controller::id_arg(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/assignments/(?P<id>[A-Za-z0-9_-]{1,64})/pdf',
+			'GET',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => $maintenance_pdf(
+					Maintenance::read_assignment_pdf( (string) $r['id'], Maintenance::wp_actor() ),
+					'maintenance.assignment_pdf',
+					(string) $r['id']
+				)
+			),
+			Controller::id_arg(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/helper-requests/(?P<id>[A-Za-z0-9_-]{1,64})/handle',
+			'POST',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::handle_helper_request(
+					(string) $r['id'],
+					Controller::body( $r, array( 'decision', 'addHelperIds' ), 4096 ),
+					Maintenance::wp_actor()
+				)
+			),
+			Controller::id_arg(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/yearly-schedule',
+			'GET',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::yearly_schedule(
+					is_numeric( $r->get_param( 'year' ) ) ? (int) $r->get_param( 'year' ) : (int) current_datetime()->format( 'Y' ),
+					Maintenance::wp_actor()
+				)
+			),
+			array(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/yearly-schedule/pdf',
+			'GET',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static function () use ( $r, $maintenance_pdf ): array {
+					$year = is_numeric( $r->get_param( 'year' ) ) ? (int) $r->get_param( 'year' ) : (int) current_datetime()->format( 'Y' );
+					return $maintenance_pdf(
+						Maintenance::yearly_schedule_pdf( $year, Maintenance::wp_actor() ),
+						'maintenance.yearly_schedule_pdf',
+						(string) $year
+					);
+				}
+			),
+			array(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
+		);
+		self::route(
+			'/maintenance/candidates',
+			'GET',
+			'clm_access_console',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Maintenance::candidates( Maintenance::wp_actor() )
+			),
+			array(),
+			null,
+			Controller::permission_with( 'clm_access_console', $maintenance_manager )
 		);
 		// phpcs:enable Generic.CodeAnalysis.UnusedFunctionParameter.Found
 	}

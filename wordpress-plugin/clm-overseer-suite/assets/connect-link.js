@@ -20,7 +20,7 @@
 			const url = new URL(String(server || ''));
 			if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
 			return url.pathname.replace(/\/+$/, '') || null;
-		} catch (error) {
+		} catch {
 			return null;
 		}
 	}

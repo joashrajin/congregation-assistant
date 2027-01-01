@@ -243,3 +243,27 @@ test('privacy notice screen appends latest participant device and version after 
 	assert.equal(labels[4], 'Not yet read (Android, version unknown)');
 	assert.equal(labels[5], 'Not yet read (no app connected)');
 });
+
+test('the administrator app opens an original PDF as WordPress stored it, and still refuses what is no PDF', async (t) => {
+	const admin = await loadAdminWebModule(t);
+	const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+	const session = { deviceId, accessToken: 'a'.repeat(64), refreshToken: 'r'.repeat(64), accessExpiresAt: '2099-01-01T00:00:00Z' };
+	const originalFetch = globalThis.fetch;
+	t.after(() => {
+		globalThis.fetch = originalFetch;
+	});
+	let body = '';
+	globalThis.fetch = async () => new Response(Buffer.from(body, 'latin1'), { headers: { 'Content-Type': 'application/pdf' } });
+	const client = admin.createAdminClient({
+		restRoot: `${origin}/wp-json/clm-mobile/v1/`, origin, deviceId, privateKey: keys.privateKey, appVersion: '',
+		getSession: () => session, setSession: () => {}, refreshConnection: async () => session,
+	});
+	const original = () => client.requestPdf('maintenance/cards/card-1/pdf', { asStored: true });
+	body = `%PDF-1.4 made up %%EOF${'x%'.repeat(3000)}`;
+	assert.equal((await original()).bytes.length, body.length);
+	await assert.rejects(client.requestPdf('maintenance/cards/card-1/pdf'), /not a valid PDF/, 'a report the plugin makes ends with its mark');
+	for (const wrong of ['%PDF-1.4 cut off here, no end', '<html>%PDF- %%EOF</html>', '']) {
+		body = wrong;
+		await assert.rejects(original(), /not a valid PDF/);
+	}
+});

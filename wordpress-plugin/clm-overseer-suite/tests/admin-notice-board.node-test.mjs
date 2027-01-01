@@ -359,6 +359,7 @@ test('an attachment download uses fetch without disabling the unsaved-draft guar
 		fields: { action: 'clm_announcement_attachment_download', announcement_id: 'n-1', media_id: 'f-1', _wpnonce: 'abc' }
 	} }] })]), (request) => {
 		if (request.path === '/wp-admin/admin-post.php') {
+			if (downloadStatus === 0) throw new TypeError('Failed to fetch');
 			if (downloadStatus === 403) {
 				return new Response('<!doctype html><html><body>Attachment unavailable</body></html>', {
 					status: 403,
@@ -410,6 +411,13 @@ test('an attachment download uses fetch without disabling the unsaved-draft guar
 	assert.equal(page.control('title').value, 'Letter', 'typed draft title stays');
 	assert.equal(page.control('body').value, 'Please read', 'typed draft body stays');
 	assert.equal(asks(), true, 'beforeunload guard stays active');
+
+	// Without a connection the page says so itself, not in the browser's words.
+	downloadStatus = 0;
+	page.button('Download: Letter.pdf').click();
+	await waitFor(() => page.document.body.textContent.includes('This device is offline or could not reach WordPress.'), 'the offline download error');
+	assert.equal(page.document.body.textContent.includes('Failed to fetch'), false);
+	assert.equal(clickedDownloads.length, 0);
 
 	// A valid 200 attachment response fetches via FormData, triggers an object URL download, revokes it, and keeps the draft guard active.
 	downloadStatus = 200;

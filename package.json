@@ -7,7 +7,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "lint": "eslint wordpress-plugin/clm-overseer-suite/assets wordpress-plugin/clm-overseer-suite/tests vitest.wordpress.config.ts",
+    "lint": "eslint --max-warnings=0 wordpress-plugin/clm-overseer-suite/assets wordpress-plugin/clm-overseer-suite/tests wordpress-plugin/clm-overseer-suite/bin/make-web-app-icons.mjs vitest.wordpress.config.ts eslint.config.mjs",
     "typecheck": "tsc --noEmit --project tsconfig.wordpress-tests.json",
     "test": "vitest run --config vitest.wordpress.config.ts",
     "test:wordpress-js": "vitest run --config vitest.wordpress.config.ts",

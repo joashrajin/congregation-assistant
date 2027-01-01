@@ -180,10 +180,9 @@ describe("credit hours in the WordPress console", () => {
 	});
 
 	it("counts hours and credit together only towards a regular pioneer's goal", async () => {
-		start("records");
-		await vi.waitFor(() => expect(button("Statistics")).toBeTruthy());
-		button("Statistics").click();
+		start("statistics");
 		await vi.waitFor(() => expect(document.body.textContent).toContain("Pioneer progress"));
+		expect(document.querySelector(".clm-records-tabs")).toBeNull();
 		const row = (name: string) => [...document.querySelectorAll("tr")].find((one) => one.textContent?.includes(name))!;
 		const cells = (name: string) => [...row(name).querySelectorAll("td")].map((one) => one.textContent);
 		// 600 − 300 − 60 = 240 over six months.

@@ -35,6 +35,8 @@ final class Notifications {
 	public const NOTICE_PROPOSAL        = 'notice_proposal';
 	public const SCHEDULE_DRAFT         = 'schedule_draft';
 	public const EMERGENCY_INFO_REQUEST = 'emergency_info_request';
+	/** A task card's main assignee asked for helpers. */
+	public const MAINTENANCE_HELPER_REQUEST = 'maintenance_helper_request';
 
 	public const KINDS = array(
 		'report_submitted',
@@ -69,6 +71,11 @@ final class Notifications {
 		self::NOTICE_PROPOSAL,
 		'notice_approved',
 		'notice_declined',
+		// Maintenance task cards (since plugin 0.1.346).
+		'maintenance_assigned',
+		'maintenance_completed',
+		self::MAINTENANCE_HELPER_REQUEST,
+		'maintenance_due',
 		// Names still wait in a schedule that starts soon, for whoever plans it
 		// (since plugin 0.1.329; see Schedule_Drafts).
 		self::SCHEDULE_DRAFT,
@@ -80,7 +87,7 @@ final class Notifications {
 	 * Items about a request someone has to answer. An unread one is deleted once
 	 * the request is closed, and left out while the request is hidden.
 	 */
-	private const REQUEST_KINDS = array( self::PUBLISHER_REQUEST, self::TERRITORY_REQUEST, self::NOTICE_PROPOSAL );
+	private const REQUEST_KINDS = array( self::PUBLISHER_REQUEST, self::TERRITORY_REQUEST, self::NOTICE_PROPOSAL, self::MAINTENANCE_HELPER_REQUEST );
 
 	public const CATEGORIES = array(
 		'field_service_report',
@@ -94,6 +101,7 @@ final class Notifications {
 		'public_witnessing',
 		'notice_board',
 		'emergency',
+		'maintenance',
 	);
 
 	public const MAX_LIST_ITEMS  = 100;
@@ -130,21 +138,25 @@ final class Notifications {
 	);
 	/** Headings of the other kinds. One that is not here is only "an update". */
 	private const ALERT_HEADINGS = array(
-		'report_submitted'              => 'Field service report',
-		'report_reminder_nudge'         => 'Field service report reminder',
-		'auxiliary_pioneer_application' => 'Auxiliary pioneer application',
-		'auxiliary_pioneer_approved'    => 'Auxiliary pioneer application',
-		'auxiliary_pioneer_declined'    => 'Auxiliary pioneer application',
-		'territory_due_soon'            => 'Territory card due soon',
-		self::EMERGENCY_INFO_REQUEST    => 'Emergency contact details',
-		'territory_overdue'             => 'Territory card overdue',
-		'territory_holder_left'         => 'Territory card to collect',
-		self::PUBLISHER_REQUEST         => 'A publisher can’t do a part',
-		self::TERRITORY_REQUEST         => 'Territory card request',
-		'public_witnessing_late_cancel' => 'Public witnessing place free',
-		self::NOTICE_PROPOSAL           => 'A notice waits for approval',
-		'notice_approved'               => 'Your notice',
-		'notice_declined'               => 'Your notice',
+		'report_submitted'               => 'Field service report',
+		'report_reminder_nudge'          => 'Field service report reminder',
+		'auxiliary_pioneer_application'  => 'Auxiliary pioneer application',
+		'auxiliary_pioneer_approved'     => 'Auxiliary pioneer application',
+		'auxiliary_pioneer_declined'     => 'Auxiliary pioneer application',
+		'territory_due_soon'             => 'Territory card due soon',
+		self::EMERGENCY_INFO_REQUEST     => 'Emergency contact details',
+		'territory_overdue'              => 'Territory card overdue',
+		'territory_holder_left'          => 'Territory card to collect',
+		self::PUBLISHER_REQUEST          => 'A publisher can’t do a part',
+		self::TERRITORY_REQUEST          => 'Territory card request',
+		'public_witnessing_late_cancel'  => 'Public witnessing place free',
+		self::NOTICE_PROPOSAL            => 'A notice waits for approval',
+		'notice_approved'                => 'Your notice',
+		'notice_declined'                => 'Your notice',
+		'maintenance_assigned'           => 'Maintenance task',
+		'maintenance_completed'          => 'Maintenance task completed',
+		'maintenance_due'                => 'Maintenance tasks due',
+		self::MAINTENANCE_HELPER_REQUEST => 'Helpers asked for a maintenance task',
 	);
 	private const ALERT_HEADING  = 'Inbox update';
 	private const ALERT_OPEN     = 'Open the app to read it.';
@@ -561,7 +573,7 @@ final class Notifications {
 	 *
 	 * @param array  $spec       Notification row specification.
 	 * @param string $created_at UTC MySQL timestamp.
-	 * @phpstan-param array{id?:?string,recipient_id:string,kind:string,category:string,subject_id?:?string,occurrence_date?:?string,title:string,body:string,target_tab:string,previous_date?:?string,month?:?int,year?:?int,request_id?:?string} $spec
+	 * @phpstan-param array{id?:?string,recipient_id:string,kind:string,category:string,subject_id?:?string,occurrence_date?:?string,title:string,body:string,target_tab:string,previous_date?:?string,month?:?int,year?:?int,request_id?:?string,assignment_id?:?string} $spec
 	 * @return array<string,mixed>
 	 * @phpstan-return array{id:string,recipient_participant_id:string,kind:string,category:string,subject_participant_id:?string,occurrence_date:?string,request_id?:string,payload_encrypted:string,created_at:string,read_at:null}
 	 */
@@ -580,6 +592,9 @@ final class Notifications {
 		);
 		if ( null !== $request_id ) {
 			$payload['requestId'] = $request_id;
+		}
+		if ( isset( $spec['assignment_id'] ) ) {
+			$payload['assignmentId'] = $spec['assignment_id'];
 		}
 		$row = array(
 			'id'                       => $id,
@@ -605,7 +620,7 @@ final class Notifications {
 	 * @param string $error_code               Internal error code emitted if any insert fails.
 	 * @param int    $delay_seconds            Optional delay before Web Push alert dispatch.
 	 * @param bool   $retry_without_request_id Retry once without `request_id` on pre-migration schema.
-	 * @phpstan-param list<array{id?:?string,recipient_id:string,kind:string,category:string,subject_id?:?string,occurrence_date?:?string,title:string,body:string,target_tab:string,previous_date?:?string,month?:?int,year?:?int,request_id?:?string}> $items
+	 * @phpstan-param list<array{id?:?string,recipient_id:string,kind:string,category:string,subject_id?:?string,occurrence_date?:?string,title:string,body:string,target_tab:string,previous_date?:?string,month?:?int,year?:?int,request_id?:?string,assignment_id?:?string}> $items
 	 * @return int How many people really got an item.
 	 */
 	private static function dispatch_rows(
@@ -994,6 +1009,294 @@ final class Notifications {
 			);
 		} catch ( \Throwable ) {
 			do_action( 'clm_overseer_internal_error', 'notifications_record', 'public_witnessing_late_cancel_failed' );
+		}
+	}
+
+	/**
+	 * Tell assigned publishers they have a maintenance task card (or were added as a helper). Never throws.
+	 *
+	 * @param array $event Assignment, card title, due date, and whether each recipient is the main assignee.
+	 * @phpstan-param array{assignmentId:string,recipientIds:list<string>,cardTitle:string,dueDate:?string,role:string} $event
+	 */
+	public static function record_maintenance_assigned( array $event ): void {
+		$card = self::maintenance_card_words( $event['cardTitle'], $event['dueDate'] );
+		self::record_maintenance_items(
+			$event['recipientIds'],
+			'main' === $event['role'] ? 'Maintenance task assigned' : 'Added to maintenance task',
+			sprintf( 'main' === $event['role'] ? 'You are the main assignee for %s.' : 'You were added to help with %s.', $card ),
+			$event['dueDate'],
+			$event['assignmentId']
+		);
+	}
+
+	/**
+	 * Tell the team of a maintenance task card that it was cancelled. Never throws.
+	 *
+	 * It names no assignment to open: the team no longer sees it.
+	 *
+	 * @param array $event The team without whoever cancelled it, card title and due date.
+	 * @phpstan-param array{recipientIds:list<string>,cardTitle:string,dueDate:?string} $event
+	 */
+	public static function record_maintenance_cancelled( array $event ): void {
+		self::record_maintenance_items(
+			$event['recipientIds'],
+			'Maintenance task cancelled',
+			sprintf( 'Your assignment to %s was cancelled. You don’t need to do anything more for it.', self::maintenance_card_words( $event['cardTitle'], $event['dueDate'] ) ),
+			$event['dueDate'],
+			null
+		);
+	}
+
+	/**
+	 * Tell publishers that they were taken off the team of a maintenance task card. Never throws.
+	 *
+	 * It names no assignment to open: they no longer see it.
+	 *
+	 * @param array $event Who was taken off, card title and due date.
+	 * @phpstan-param array{recipientIds:list<string>,cardTitle:string,dueDate:?string} $event
+	 */
+	public static function record_maintenance_removed( array $event ): void {
+		self::record_maintenance_items(
+			$event['recipientIds'],
+			'Maintenance task changed',
+			sprintf( 'You are no longer on this task: %s.', self::maintenance_card_words( $event['cardTitle'], $event['dueDate'] ) ),
+			$event['dueDate'],
+			null
+		);
+	}
+
+	/**
+	 * Tell a publisher how their request for helpers was answered. Never throws.
+	 *
+	 * Not MAINTENANCE_HELPER_REQUEST: that kind waits for an answer, and goes when it has one.
+	 *
+	 * @param array $event Assignment, who asked, card title, the answer, and whether somebody was added.
+	 * @phpstan-param array{assignmentId:string,participantId:string,cardTitle:string,approved:bool,helpersAdded:bool} $event
+	 */
+	public static function record_maintenance_request_answer( array $event ): void {
+		$answer = $event['approved'] ? 'was approved' : 'was not approved';
+		self::record_maintenance_items(
+			array( $event['participantId'] ),
+			$event['approved'] ? 'Helper request approved' : 'Helper request not approved',
+			sprintf( 'Your request for helpers with %s %s.', self::maintenance_card_words( $event['cardTitle'], null ), $answer )
+				. ( $event['approved'] && $event['helpersAdded'] ? ' The card shows who helps now.' : '' ),
+			null,
+			$event['assignmentId']
+		);
+	}
+
+	/**
+	 * Delete what the Inbox says about being on a maintenance assignment, read or
+	 * not, for people it is no longer true for: it was cancelled, they were taken
+	 * off its team, or they have another role on it. Never throws.
+	 *
+	 * @param string $assignment_id Assignment identifier.
+	 * @param array  $people        Whose items go, or null for everybody's.
+	 * @phpstan-param list<string>|null $people
+	 * @throws \RuntimeException When they can't be read (caught internally).
+	 */
+	public static function retire_maintenance_assigned( string $assignment_id, ?array $people = null ): void {
+		global $wpdb;
+		try {
+			if ( ! self::can_record() ) {
+				return;
+			}
+			$table = Tables::name( 'notifications' );
+			Db::clear_error();
+			$rows = $wpdb->get_results(
+				$wpdb->prepare( 'SELECT id, recipient_participant_id FROM %i WHERE kind = %s AND request_id = %s', $table, 'maintenance_assigned', $assignment_id ),
+				ARRAY_A
+			);
+			if ( Db::has_error() || ! is_array( $rows ) ) {
+				throw new \RuntimeException( 'Maintenance notices could not be read safely.' );
+			}
+			if ( null !== $people ) {
+				$rows = array_values( array_filter( $rows, static fn ( array $row ): bool => in_array( (string) $row['recipient_participant_id'], $people, true ) ) );
+			}
+			foreach ( $rows as $row ) {
+				Db::assert_write( $wpdb->delete( $table, array( 'id' => (string) $row['id'] ) ), 'Maintenance notices could not be removed.' );
+			}
+			self::forget_alerts( $rows );
+		} catch ( \Throwable ) {
+			do_action( 'clm_overseer_internal_error', 'notifications_retire', 'maintenance_assigned_failed' );
+		} finally {
+			Db::clear_error();
+		}
+	}
+
+	/**
+	 * A maintenance task card as an Inbox text names it.
+	 *
+	 * @param string      $card_title Card title.
+	 * @param string|null $due_date   Due date (Y-m-d), if any.
+	 */
+	private static function maintenance_card_words( string $card_title, ?string $due_date ): string {
+		return sprintf(
+			'maintenance task card “%s”%s',
+			self::clip( self::clean_text( $card_title ), self::MAX_CONTEXT_CHARS ),
+			null !== $due_date && '' !== $due_date ? ' (due ' . self::format_date( $due_date ) . ')' : ''
+		);
+	}
+
+	/**
+	 * Store one `maintenance_assigned` item for each publisher. Never throws.
+	 *
+	 * The assignment is kept as the item's request_id too, so that
+	 * retire_maintenance_assigned() finds it.
+	 *
+	 * @param array       $recipient_ids Publishers to tell.
+	 * @param string      $title         Item title.
+	 * @param string      $body          Item text.
+	 * @param string|null $date          Due date (Y-m-d), if any.
+	 * @param string|null $assignment_id The assignment the item opens, or null for none.
+	 * @phpstan-param list<string> $recipient_ids
+	 */
+	private static function record_maintenance_items( array $recipient_ids, string $title, string $body, ?string $date, ?string $assignment_id ): void {
+		if ( array() === $recipient_ids || ! self::can_record() ) {
+			return;
+		}
+		try {
+			self::dispatch_rows(
+				array_map(
+					static fn ( string $recipient_id ): array => array(
+						'recipient_id'    => $recipient_id,
+						'kind'            => 'maintenance_assigned',
+						'category'        => 'maintenance',
+						'subject_id'      => $recipient_id,
+						'occurrence_date' => $date,
+						'title'           => $title,
+						'body'            => $body,
+						'target_tab'      => 'assignments',
+						'request_id'      => $assignment_id,
+						'assignment_id'   => $assignment_id,
+					),
+					self::active_participant_ids( $recipient_ids )
+				),
+				'maintenance_assigned_failed'
+			);
+		} catch ( \Throwable ) {
+			do_action( 'clm_overseer_internal_error', 'notifications_record', 'maintenance_assigned_failed' );
+		}
+	}
+
+	/**
+	 * Tell the KHC and Assistant that a maintenance task card was completed and is ready to record in the portal. Never throws.
+	 *
+	 * @param array    $event      Completed task details.
+	 * @param callable $recipients Returns recipient participant IDs.
+	 * @phpstan-param array{assignmentId:string,participantId:string,name:string,cardTitle:string,completedDate:string} $event
+	 * @phpstan-param callable(): list<string> $recipients
+	 */
+	public static function record_maintenance_completed( array $event, callable $recipients ): void {
+		if ( ! self::can_record() ) {
+			return;
+		}
+		try {
+			$who   = self::clip( self::clean_text( $event['name'] ), self::MAX_NAME_CHARS );
+			$title = self::clip( self::clean_text( $event['cardTitle'] ), self::MAX_CONTEXT_CHARS );
+			$body  = sprintf(
+				'%s completed “%s” on %s. Open Maintenance to view the filled-in card and mark it recorded in the portal.',
+				'' === $who ? 'A publisher' : $who,
+				$title,
+				self::format_date( $event['completedDate'] )
+			);
+			self::dispatch_rows(
+				array_map(
+					static fn ( string $recipient_id ): array => array(
+						'recipient_id'    => $recipient_id,
+						'kind'            => 'maintenance_completed',
+						'category'        => 'maintenance',
+						'subject_id'      => $event['participantId'],
+						'occurrence_date' => $event['completedDate'],
+						'title'           => 'Maintenance task completed',
+						'body'            => $body,
+						'target_tab'      => 'assignments',
+						'assignment_id'   => $event['assignmentId'],
+					),
+					self::active_participant_ids( $recipients() )
+				),
+				'maintenance_completed_failed'
+			);
+		} catch ( \Throwable ) {
+			do_action( 'clm_overseer_internal_error', 'notifications_record', 'maintenance_completed_failed' );
+		}
+	}
+
+	/**
+	 * Tell the KHC, Assistant, Coordinator, and Secretary that a main assignee requested helpers. Never throws.
+	 *
+	 * @param string   $request_id Identifier of the helper request row.
+	 * @param callable $read       Reads requester, card title, and recipients, or null if already handled.
+	 * @phpstan-param callable(): (array{assignmentId:string,participantId:string,name:string,cardTitle:string,recipients:list<string>}|null) $read
+	 */
+	public static function record_maintenance_helper_request( string $request_id, callable $read ): void {
+		self::record_request(
+			self::MAINTENANCE_HELPER_REQUEST,
+			$request_id,
+			static function () use ( $read ): ?array {
+				$request = $read();
+				if ( null === $request ) {
+					return null;
+				}
+				$who   = self::clip( self::clean_text( $request['name'] ), self::MAX_NAME_CHARS );
+				$title = self::clip( self::clean_text( $request['cardTitle'] ), self::MAX_CONTEXT_CHARS );
+				return array(
+					'recipients' => self::active_participant_ids( $request['recipients'] ),
+					'category'   => 'maintenance',
+					'subject'    => '' === $request['participantId'] ? null : $request['participantId'],
+					'title'      => 'Helpers requested for task card',
+					'body'       => sprintf( '%s asked for helpers on “%s”.', '' === $who ? 'A publisher' : $who, $title ),
+					'date'       => null,
+					'assignment' => $request['assignmentId'],
+				);
+			}
+		);
+	}
+
+	/**
+	 * Tell the KHC and Assistant how many maintenance task cards are due this month or overdue. Never throws.
+	 *
+	 * @param array  $recipient_ids Active KHC/Assistant participant IDs.
+	 * @phpstan-param list<string> $recipient_ids
+	 * @param int    $due_count     Number of cards on the Due list, overdue ones included.
+	 * @param string $month_label   Display month label (e.g. "December 2026").
+	 * @param string $date          Anchor date (Y-m-d).
+	 * @param int    $overdue_count How many of them are overdue from an earlier month.
+	 */
+	public static function record_maintenance_due( array $recipient_ids, int $due_count, string $month_label, string $date, int $overdue_count = 0 ): void {
+		if ( $due_count < 1 || array() === $recipient_ids || ! self::can_record() ) {
+			return;
+		}
+		try {
+			$active = self::active_participant_ids( array_values( array_unique( $recipient_ids ) ) );
+			if ( array() === $active ) {
+				return;
+			}
+			$body = 1 === $due_count
+				? sprintf( '1 maintenance task card is due for %s', $month_label )
+				: sprintf( '%d maintenance task cards are due for %s', $due_count, $month_label );
+			if ( $overdue_count > 0 ) {
+				$body .= 1 === $due_count ? ' and overdue' : sprintf( ', %d of them overdue', min( $overdue_count, $due_count ) );
+			}
+			$body .= '.';
+			self::dispatch_rows(
+				array_map(
+					static fn ( string $recipient_id ): array => array(
+						'recipient_id'    => $recipient_id,
+						'kind'            => 'maintenance_due',
+						'category'        => 'maintenance',
+						'subject_id'      => null,
+						'occurrence_date' => $date,
+						'title'           => 'Maintenance cards due',
+						'body'            => $body,
+						'target_tab'      => 'assignments',
+					),
+					$active
+				),
+				'maintenance_due_failed'
+			);
+		} catch ( \Throwable ) {
+			do_action( 'clm_overseer_internal_error', 'notifications_record', 'maintenance_due_failed' );
 		}
 	}
 
@@ -1471,7 +1774,7 @@ final class Notifications {
 	 * @param string   $kind       One of REQUEST_KINDS.
 	 * @param string   $request_id Request identifier.
 	 * @param callable $read       Reads what to store and for whom, or null for nobody.
-	 * @phpstan-param callable(): (array{recipients:list<string>,category:string,subject:string|null,title:string,body:string,date:string|null}|null) $read
+	 * @phpstan-param callable(): (array{recipients:list<string>,category:string,subject:string|null,title:string,body:string,date:string|null,assignment?:string}|null) $read
 	 */
 	private static function record_request( string $kind, string $request_id, callable $read ): void {
 		global $wpdb;
@@ -1519,6 +1822,7 @@ final class Notifications {
 					// Apps from before this kind open the Overview; the others know where the request is.
 					'target_tab'      => 'assignments',
 					'request_id'      => $request_id,
+					'assignment_id'   => $notice['assignment'] ?? null,
 				);
 			}
 			self::dispatch_rows( $items, $kind . '_failed', self::REQUEST_ALERT_DELAY, true );
@@ -2579,7 +2883,7 @@ final class Notifications {
 
 		$read_at = $row['read_at'] ?? null;
 
-		return array(
+		$item = array(
 			'id'             => $id,
 			'kind'           => (string) ( $row['kind'] ?? '' ),
 			'category'       => (string) ( $row['category'] ?? '' ),
@@ -2593,6 +2897,13 @@ final class Notifications {
 			'createdAt'      => self::iso_utc( (string) ( $row['created_at'] ?? '' ) ),
 			'readAt'         => is_string( $read_at ) && '' !== $read_at ? self::iso_utc( $read_at ) : null,
 		);
+
+		// The maintenance assignment the item is about (since plugin 0.1.346); no other item has the field.
+		$assignment_id = $payload['assignmentId'] ?? null;
+		if ( is_string( $assignment_id ) && 1 === preg_match( '/^[A-Za-z0-9_-]{1,64}$/D', $assignment_id ) ) {
+			$item['assignmentId'] = $assignment_id;
+		}
+		return $item;
 	}
 
 	/**

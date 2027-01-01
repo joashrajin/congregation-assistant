@@ -82,6 +82,31 @@ const MOBILE_RULES = TOP_LEVEL_RULES
 	.filter((rule) => rule.header === '@media (max-width: 782px)')
 	.flatMap((mediaRule) => parseRules(mediaRule.body));
 
+test('.clm-overseer-wrap focusable controls clear #wpadminbar with low specificity', () => {
+	const baseSelector = '.clm-overseer-wrap :where(input, select, button, textarea, a, summary, [tabindex]:not([tabindex="-1"]))';
+	const decls = findMergedDeclarations(TOP_LEVEL_RULES, baseSelector);
+	const topMargin = parsePx(decls['scroll-margin-top'], '.clm-overseer-wrap scroll-margin-top');
+
+	assert.ok(topMargin >= 64, `Expected .clm-overseer-wrap scroll-margin-top >= 64px to clear #wpadminbar, got ${topMargin}px`);
+	assert.equal(
+		decls['scroll-margin-bottom'],
+		undefined,
+		'Base .clm-overseer-wrap rule should only set scroll-margin-top so form-specific bottom offsets remain scoped',
+	);
+
+	const baseIndex = TOP_LEVEL_RULES.findIndex((rule) => rule.header === baseSelector);
+	const settingsIndex = TOP_LEVEL_RULES.findIndex(
+		(rule) => rule.header === '.clm-settings-form :is(input, select, button, textarea, a, summary)',
+	);
+	const rotationIndex = TOP_LEVEL_RULES.findIndex(
+		(rule) => rule.header === '.clm-settings-rotations-card .clm-rotation-editor :is(input, select, button, textarea, a, summary)',
+	);
+	assert.ok(
+		baseIndex !== -1 && baseIndex < settingsIndex && baseIndex < rotationIndex,
+		'Base .clm-overseer-wrap scroll-margin-top rule should appear before .clm-settings-form and rotation overrides',
+	);
+});
+
 test('.clm-settings-form focusable controls clear #wpadminbar and bottom sticky save bar', () => {
 	const decls = findMergedDeclarations(
 		TOP_LEVEL_RULES,

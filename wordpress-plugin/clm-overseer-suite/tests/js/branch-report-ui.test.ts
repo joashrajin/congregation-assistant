@@ -207,6 +207,8 @@ async function startBranchReportView(options: {
 }
 
 afterEach(() => {
+	// The address remembers the open records page.
+	window.history.replaceState(null, "", "/");
 	vi.unstubAllGlobals();
 	document.body.innerHTML = "";
 	delete (window as unknown as Record<string, unknown>).CLM_OVERSEER;

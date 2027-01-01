@@ -6,16 +6,9 @@
   <file>includes</file>
   <file>templates</file>
   <file>uninstall.php</file>
-  <file>bin/wp-boundary-upgrade-smoke-test.php</file>
-  <file>bin/wp-assignment-ownership-upgrade-fixture.php</file>
-  <file>bin/wp-what-would-you-say-upgrade-fixture.php</file>
-  <file>bin/wp-smoke-test.php</file>
-  <file>bin/wp-unassigned-territory-concurrency-smoke-test.php</file>
-  <file>bin/wp-mobile-pairing-matrix-smoke-test.php</file>
-  <file>bin/wp-upgrade-rehearsal-check.php</file>
-  <file>bin/wp-territory-delete-and-compact.php</file>
-  <file>bin/wp-demo-site-seed.php</file>
+  <file>bin</file>
   <exclude-pattern>vendor/*</exclude-pattern>
+  <arg name="extensions" value="php"/>
   <arg name="basepath" value="."/>
   <arg name="colors"/>
   <arg value="sp"/>

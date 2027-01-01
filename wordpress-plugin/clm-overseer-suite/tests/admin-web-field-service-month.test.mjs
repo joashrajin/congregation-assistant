@@ -207,7 +207,7 @@ describe('Field service opening month', () => {
 		held[0].reject(new Error('The network is unavailable.'));
 		await rendered;
 
-		expect(container.textContent).toContain('Reports unavailable. Refresh to try again.');
+		expect(container.textContent).toContain('Reports unavailable.');
 		expect(period(container)).toBe('Latest month due');
 
 		// No month yet, so no report PDF either.

@@ -230,7 +230,7 @@ test('a 0.1.230 list: the section offers links and codes, and the rows say what 
 	assert.ok(harness.pageButton('Connect someone'), 'one action makes either');
 	assert.equal(harness.pageButton('Create a link'), undefined);
 	assert.ok(text.includes('Recent links and codes'));
-	assert.ok(text.includes('(or More → Connect phones in the Android app)'), 'the name of the row there');
+	assert.ok(text.includes('Connected devices'), 'the connected devices section is shown');
 
 	const rows = harness.cards().map((card) => [...card.querySelectorAll('p.clm-help')][0]?.textContent);
 	assert.deepEqual(rows, [
