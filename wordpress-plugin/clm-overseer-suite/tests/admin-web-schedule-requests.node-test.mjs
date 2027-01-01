@@ -814,3 +814,105 @@ test('with a core from before the shared UI builders, Away dates under More stil
 	assert.equal(dialog().querySelector('form'), null);
 	assert.ok(dialog().textContent.includes('Away dates can only be added for an active publisher link.'));
 });
+
+test('Changing a service duty sends the group of whoever gets it, and no person for a cart group', async (t) => {
+	const lead = structuredClone(scheduleFixture.serviceAssignments[0]);
+	const cart = {
+		...structuredClone(lead),
+		id: 'service-fixture-cart',
+		kind: 'cart_group',
+		kindLabel: 'Cart group',
+		slotKey: '2030-W02-cart',
+		date: '2030-01-12',
+		participantId: null,
+		participantName: null,
+		version: 5,
+	};
+	const schedule = { ...structuredClone(scheduleFixture), serviceAssignments: [lead, cart] };
+	const names = {
+		weekday_group_lead: [
+			{ id: 'participant-same', displayName: 'Robin Example', groupId: 1, workedPreviousWeek: false },
+			{ id: 'participant-other', displayName: 'Casey Example', groupId: 2, workedPreviousWeek: false },
+		],
+		cart_group: [
+			{ id: '1', displayName: 'Group One', groupId: 1, workedPreviousWeek: false },
+			{ id: '2', displayName: 'Group Two', groupId: 2, workedPreviousWeek: false },
+		],
+	};
+	const sent = [];
+	const harness = await mountParityShell(t, {
+		fetchHandler: async ({ route, method, query, body }) => {
+			if (route === 'me') {
+				return json({
+					deviceId,
+					mode: 'admin',
+					scopes: SCOPES,
+					wpRole: 'clm_coordinator',
+					wpRoleLabel: 'Coordinator',
+					isAdministrator: false,
+					participant: null,
+				});
+			}
+			if (route === 'inbox') return json({ items: [], unreadCount: 0, version: 'a'.repeat(64) });
+			if (route === 'schedule') return json(schedule);
+			if (route === 'service-schedule/candidates') return json({ candidates: names[query.kind] });
+			if (route === 'service-schedule/assignment-slots' && method === 'PUT') {
+				sent.push(body);
+				return json({ success: true });
+			}
+			return json({ message: `Unhandled route ${route}` }, 404);
+		},
+	});
+	const page = harness.dom.window.document;
+	harness.clickNav('Schedule');
+	await waitFor(() => harness.content.querySelector('.clm-schedule-week-bar') !== null, 'schedule week bar');
+	const editSwitch = harness.content.querySelector('[data-clm-schedule-edit-mode="1"]');
+	editSwitch.checked = true;
+	editSwitch.dispatchEvent(new harness.dom.window.Event('change', { bubbles: true }));
+	const open = async (id) => {
+		await waitFor(() => harness.content.querySelector(`[data-clm-schedule-anchor="service:${id}"] button:not(:disabled)`) !== null, 'the duty can be changed');
+		harness.content.querySelector(`[data-clm-schedule-anchor="service:${id}"] button`).click();
+		await waitFor(() => page.querySelectorAll('input[name="clm-swap-candidate"]').length === 2, 'who can do it');
+	};
+	const choose = async (id, candidate) => {
+		const before = sent.length;
+		await open(id);
+		page.querySelector(`input[name="clm-swap-candidate"][value="${candidate}"]`).click();
+		harness.button('Review change').click();
+		await waitFor(() => harness.button('Save change') !== undefined, 'the review step');
+		harness.button('Save change').click();
+		await waitFor(() => sent.length === before + 1 && page.querySelector('.clm-admin-dialog') === null, 'the saved change');
+	};
+
+	await choose(lead.id, 'participant-other');
+	assert.deepEqual(sent.at(-1), {
+		kind: 'weekday_group_lead',
+		date: lead.date,
+		groupId: 2,
+		participantId: 'participant-other',
+		expectedVersion: 3,
+		clear: false,
+		expectedToken: lead.expectedToken,
+	});
+	await choose(lead.id, 'participant-same');
+	assert.equal(sent.at(-1).groupId, 1);
+
+	await choose(cart.id, '2');
+	assert.deepEqual(sent.at(-1), {
+		kind: 'cart_group',
+		date: cart.date,
+		groupId: 2,
+		participantId: null,
+		expectedVersion: 5,
+		clear: false,
+		expectedToken: cart.expectedToken,
+	});
+
+	// Clearing still names the group that has the duty now.
+	await open(lead.id);
+	harness.button('Clear assignment').click();
+	await waitFor(() => page.querySelector('.clm-admin-dialog h2')?.textContent.startsWith('Clear: '), 'the clear question');
+	harness.button('Clear assignment').click();
+	await waitFor(() => sent.length === 4, 'the cleared duty');
+	assert.deepEqual([sent.at(-1).groupId, sent.at(-1).participantId, sent.at(-1).clear], [1, null, true]);
+});

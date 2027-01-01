@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.338
+Stable tag: 0.1.339
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -623,6 +623,11 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.339 =
+
+* **Service duties in the web app can be changed again.** On an iPhone, iPad or computer, changing a **cart group** was always refused, and so was giving a field service lead to a brother from another group. The app now sends the group of whoever you choose, as WordPress and the Android app do.
+* Goes with Android app 0.99.3 and earlier. The database does not change.
+
 = 0.1.338 =
 
 * **Branch programme:** what was called **Livestream from the branch office** is now **Branch programme (livestream or recording)**, because a congregation may watch the recording. The apps, the schedule and the PDF say **Branch programme** instead of Livestream.
@@ -724,14 +729,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * **An elder who sends a new notice for approval** can add the file too, and then needs no text. The Coordinator or the Secretary opens it before approving, and it goes on the board with the notice. In a notice that was taken back or not approved the file is still there when it is sent again. A change to a notice cannot bring a file, but needs no text when the notice has one. To approve a notice with a file in the Android app, update it to 0.95.0.
 * **iPhone and iPad web app:** when the device's date or time was wrong by more than a few minutes, the app could think that it was disconnected and had to be connected again. It now stays connected and says that the date and time look wrong. When an administrator's app cannot start, it offers **Try again** and no longer looks as if the connection were lost.
 * Goes with Android app 0.95.0. Upgrades the database to schema 1.0.90.
-
-= 0.1.329 =
-
-* **Draft and publish:** the midweek schedule, the support roster, the field service schedule and the public talks stay a draft until you publish them, one month at a time. Until then publishers see "Not published yet" where a name would be, and nobody gets a notice or a reminder. Everyone who plans one of these schedules sees the names, marked **Draft**. **Publish** first shows every name that will go out, who is away or has left since, and who does not use the app and so has to be told by you; then everyone with the app gets a notice as usual.
-* **Auto-fill** no longer tells the people it chooses. Their names wait for **Publish**, also in a month that was published already. A speaker whose published talk it gives to somebody else is still told at once. A name you choose by hand in a published month still goes out at once.
-* **Months that already have names stay as they are.** Nothing disappears with this update. Only months without names start as a draft.
-* **Reminders:** if names still wait 14, 7, 3 or 1 days before their first date, whoever plans that schedule gets a notice in the app, if their WordPress account is linked to their publisher record, and WordPress shows a warning. Archiving a month whose names still wait warns first. Nothing is ever published by itself.
-* **Notifications on iPhone, iPad and computers** now say what is new: your own new assignment and its date, or the title of a new notice, instead of only "You have new updates in your inbox". A reminder says "Assignment tomorrow" or "Assignment today". The words are encrypted for your device alone, so Apple and Google cannot read them. An update about somebody else still says only what kind it is. Your device's settings decide what shows while it is locked. Android already names your assignments. If your congregation has its own privacy notice, check what it says about alerts.
-* **Pinned notice:** it now stands open at the top of the Overview in the apps, with its whole text and its files, until you unpin it or it ends. A tap closes it for that visit. One for the elders alone still opens with a tap, because others may be looking at the screen. Only one notice can be pinned: pinning another one unpins the first, which stays on the board. If several are pinned now, the newest stays pinned.
-* **Importing a Meeting Workbook:** the year now comes from the file name, such as 2027 for `mwb_E_202701.epub`. Without one it is this year, as before.
-* Goes with Android app 0.94.0. In older Android apps the names stay hidden too, and planners see "(draft)" behind them, but these apps have no Publish: do that in WordPress, in the iPhone and iPad web app or in Android app 0.94.0. Upgrades the database to schema 1.0.89.

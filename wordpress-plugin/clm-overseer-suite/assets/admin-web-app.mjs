@@ -2349,6 +2349,22 @@ export function buildServiceSwapBody({ kind, date, groupId, participantId, expec
 }
 
 /**
+ * What a service change sends for the name that was chosen in the list, as Android sends it.
+ * WordPress wants the group of whoever gets the duty, not of whoever had it, and a cart duty
+ * names a group and no person. Clearing (nobody chosen) names the group that has it now.
+ */
+export function serviceSwapChoice(assignment, candidates, candidateId) {
+	if (candidateId === null) return { groupId: assignment.groupId, participantId: null, clear: true };
+	const chosen = candidates.find((candidate) => candidate.id === candidateId);
+	if (!chosen) throw new Error("Choose a name from the list.");
+	return {
+		groupId: chosen.groupId,
+		participantId: assignment.kind === "cart_group" ? null : chosen.id,
+		clear: false,
+	};
+}
+
+/**
  * The meetings a support role serves at, midweek first: the one its scope names,
  * or both for "both" (and, as WordPress treats it, for a scope it doesn't know).
  */
@@ -9833,11 +9849,9 @@ export async function mountAdminShell(handover) {
 						build: () => buildServiceSwapBody({
 							kind: assignment.kind,
 							date: assignment.date,
-							groupId: assignment.groupId,
-							participantId,
+							...serviceSwapChoice(assignment, candidates, participantId),
 							expectedVersion: assignment.version,
 							expectedToken: assignment.expectedToken,
-							clear: participantId === null,
 						}),
 					}),
 				});
