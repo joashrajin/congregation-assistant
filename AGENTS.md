@@ -40,8 +40,12 @@ GitHub Actions runs every check on a pull request. On your own computer:
   run test:node`.
 - PHP, in `wordpress-plugin/clm-overseer-suite`: `composer install`, then
   `composer lint`, `composer analyse` and `composer test`.
-- Android, in `android-app`: `./gradlew testDebugUnitTest lintDebug`, and
-  `python3 -m unittest discover -s scripts -p 'test_*.py'`.
+- Android, in `android-app`: `./gradlew testDebugUnitTest lintDebug` (fails on
+  Android lint warnings and Kotlin compiler warnings),
+  `bash scripts/assert_no_lint_findings.sh app/build/reports/lint-results-debug.sarif`,
+  and `python3 -m unittest discover -s scripts -p 'test_*.py'`. For the full CI
+  verification suite, run
+  `./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebugAndroidTest lintDebug verifyVerificationApk bundleVerification`.
 - The production ZIP is built by `wordpress-plugin/clm-overseer-suite/bin/build-zip.sh`
   into `wordpress-plugin/dist/` and must be reproducible (two builds give the
   same SHA-256).

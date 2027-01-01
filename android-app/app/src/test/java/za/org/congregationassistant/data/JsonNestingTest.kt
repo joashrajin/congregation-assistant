@@ -77,7 +77,9 @@ class JsonNestingTest {
         )
         for (raw in listOf(deepArray, deepObject, "{\"weeks\":$deepArray")) {
             for (decode in decoders) {
-                val failure = assertThrows(IllegalArgumentException::class.java) { decode(raw) }
+                val failure = assertThrows(IllegalArgumentException::class.java) {
+                    error("Expected IllegalArgumentException, got ${decode(raw)}")
+                }
                 assertEquals(JSON_TOO_DEEP_MESSAGE, failure.message)
             }
             assertEquals("unknown_error" to null, JsonCodec.error(raw))

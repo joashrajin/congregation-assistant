@@ -384,22 +384,30 @@ internal suspend fun syncOfflineTerritoryMaps(
     if (store.isEmpty()) {
         // Nothing is listed yet, but a batch may be saving its first cards:
         // it is held to this list (or stopped) like one that has saved some.
-        runCatching {
+        try {
             when {
                 !territoriesPermitted -> if (saving) store.clear()
                 territoryIds != null -> store.retainOnly(deviceId, territoryIds)
             }
+        } catch (_: Throwable) {
+            // Storage trouble must not fail the load; pruning retries on the next one.
         }
         // No list, yet a first save that was stopped half-way may have left its map file.
-        runCatching { store.eraseIfUnlisted() }
+        try {
+            store.eraseIfUnlisted()
+        } catch (_: Throwable) {
+            // Best-effort cleanup of an incomplete offline save.
+        }
         if (store.isEmpty()) return@withContext null
     }
     // Storage trouble must not fail the load; pruning retries on the next one.
-    runCatching {
+    try {
         when {
             !territoriesPermitted -> store.clear()
             territoryIds != null -> store.retainOnly(deviceId, territoryIds)
         }
+    } catch (_: Throwable) {
+        // Storage trouble must not fail the load; pruning retries on the next one.
     }
     store.cards(deviceId)
 }
@@ -12782,7 +12790,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 keepSavedCopy(deviceId, OfflineSnapshotStore.Kind.PARTICIPANT, participantId)
             } else {
                 viewModelScope.launch(Dispatchers.IO) {
-                    runCatching { offlineSnapshot.remove(OfflineSnapshotStore.Kind.PARTICIPANT) }
+                    try {
+                        offlineSnapshot.remove(OfflineSnapshotStore.Kind.PARTICIPANT)
+                    } catch (_: Throwable) {
+                        // Best-effort cleanup of a stale offline participant snapshot.
+                    }
                 }
             }
         }
@@ -12819,14 +12831,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val eraseCount = offlineSnapshot.eraseCount()
         viewModelScope.launch(Dispatchers.IO) {
             // Only a copy the phone can keep helps; a storage problem never fails the load.
-            runCatching {
+            try {
                 // Turned off meanwhile, or another connection now: keep nothing. The
                 // connection on screen tells cheaply before saving; only a copy actually
                 // written is rechecked against the stored session (a Keystore decrypt),
                 // since a disconnect erases local data before it replaces the screen.
-                if (!state.storage.keepOfflineCopy || state.session?.deviceId != deviceId) return@runCatching
+                if (!state.storage.keepOfflineCopy || state.session?.deviceId != deviceId) return@launch
                 val written = offlineSnapshot.save(deviceId, kind, raw, ifEraseCount = eraseCount)
                 if (written && api.currentSession()?.deviceId != deviceId) offlineSnapshot.remove(kind)
+            } catch (_: Throwable) {
+                // Storage trouble must not fail the load.
             }
         }
     }

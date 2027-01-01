@@ -154,7 +154,9 @@ class TerritoryApiContractTest {
                 "\"territoryId\":\"territory-7\",\"territoryId\":\"territory-8\",",
             ) to JsonCodec::territoryCard,
         ).forEach { (raw, parser) ->
-            assertThrows(RuntimeException::class.java) { parser(raw) }
+            assertThrows(RuntimeException::class.java) {
+                error("Expected RuntimeException, got ${parser(raw)}")
+            }
         }
     }
 

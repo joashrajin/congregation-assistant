@@ -199,7 +199,7 @@ internal fun RequestsScreen(
                 approve = approve,
                 today = today,
                 // The lists are read again on a return to the app: the answer waits for them.
-                canDecide = applications?.canDecide == true,
+                canDecide = applications.canDecide,
                 onConfirm = {
                     asking = null
                     onDecideApplication(application.id, approve)

@@ -323,7 +323,11 @@ internal fun SendMessageScreen(
                         showingNowFocused = true
                         // The heading can take the focus once it has been drawn so.
                         withFrameNanos { }
-                        runCatching { showingNowFocus.requestFocus() }
+                        try {
+                            showingNowFocus.requestFocus()
+                        } catch (_: Throwable) {
+                            // Focus target may no longer be attached if the screen moved away.
+                        }
                     } catch (scrolled: CancellationException) {
                         // The person's own scrolling wins; the screen going is another matter.
                         currentCoroutineContext().ensureActive()
