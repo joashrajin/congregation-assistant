@@ -1175,8 +1175,12 @@
 			form.append(node('input', { type: 'hidden', name, value: String(value) }));
 		}
 		document.body.append(form);
+		exportStarting = true;
 		form.submit();
-		setTimeout(() => form.remove(), 1000);
+		setTimeout(() => {
+			exportStarting = false;
+			form.remove();
+		}, 1000);
 		notice(startedNotice);
 	}
 
@@ -1707,6 +1711,20 @@
 		return result;
 	}
 
+	// Locks the page while `busyButton` saves: what is typed or opened meanwhile would be lost when the
+	// answer draws the page again. Returns what unlocks it after a refusal, with the focus where it was.
+	function lockPageWhileSaving(busyButton) {
+		const focused = mount.contains(document.activeElement) ? document.activeElement : null;
+		const controls = [...mount.querySelectorAll('button, input, select, textarea')].filter((control) => !control.disabled);
+		for (const control of controls) control.disabled = true;
+		busyButton.setAttribute('aria-busy', 'true');
+		return () => {
+			for (const control of controls) control.disabled = false;
+			busyButton.removeAttribute('aria-busy');
+			if (focused && shouldRestoreFocus()) tryFocusElement(focused);
+		};
+	}
+
 	// A success or info message belongs to the action that produced it. Many
 	// actions show their result and then draw the screen again, which replaces
 	// everything in the mount, banner included. So the banner of such a message
@@ -2199,7 +2217,13 @@
 	}
 
 	const activeBeforeUnloadGuards = new Set();
+	// A download is sent as a form, and the browser asks about that as if the page were left.
+	let exportStarting = false;
 	const handleBeforeUnloadGuards = (event) => {
+		if (exportStarting) {
+			exportStarting = false;
+			return;
+		}
 		for (const isDirty of activeBeforeUnloadGuards) {
 			if (isDirty()) {
 				event.preventDefault();
@@ -29554,7 +29578,6 @@
 		if (config.canManageCongregationRecords !== true) return document.createDocumentFragment();
 		const tab = (key, label) => {
 			const control = button(label, async () => {
-				if (key === active) return;
 				if (typeof confirmLeaveRecordsView === 'function' && !(await confirmLeaveRecordsView())) return;
 				releaseAttendanceUnloadGuard();
 				confirmLeaveRecordsView = null;
@@ -30016,7 +30039,7 @@
 				danger: true
 			});
 			attendanceUnloadCleanup = registerBeforeUnloadGuard(isAttendanceDirty);
-			confirmLeaveRecordsView = () => confirmDiscardAttendance('Discard unsaved attendance changes and leave Meeting attendance?');
+			confirmLeaveRecordsView = () => confirmDiscardAttendance('Discard unsaved attendance changes and load another page?');
 			let saving = false;
 			const saveButton = button('Save attendance', () => form.requestSubmit());
 			saveButton.dataset.clmRefocus = 'attendance-save';
@@ -30045,16 +30068,12 @@
 				clearStatus();
 				const activeBeforeSave = document.activeElement;
 				saving = true;
-				saveButton.disabled = true;
-				saveButton.setAttribute('aria-busy', 'true');
-				form.setAttribute('aria-busy', 'true');
+				const unlockPage = lockPageWhileSaving(saveButton);
 				try {
 					await api('attendance', { method: 'PUT', body: JSON.stringify({ month: period.month, year: period.year, meetings: payload }) });
 				} catch (error) {
 					saving = false;
-					saveButton.disabled = false;
-					saveButton.removeAttribute('aria-busy');
-					form.removeAttribute('aria-busy');
+					unlockPage();
 					notice(error?.message || 'Meeting attendance could not be saved.', 'error');
 					return;
 				}
@@ -30068,11 +30087,8 @@
 							|| mount.querySelector('[data-clm-notice="true"]')
 					});
 				} catch (error) {
-					saving = false;
-					saveButton.disabled = false;
-					saveButton.removeAttribute('aria-busy');
-					form.removeAttribute('aria-busy');
-					throw error;
+					const detail = error?.message ? ` ${error.message}` : '';
+					showError(new Error(`The attendance was saved, but the page could not be loaded again.${detail}`), () => draw().catch(fail));
 				}
 			});
 			const monthSelect = select('attendanceMonth', Array.from({ length: 12 }, (_, i) => [i + 1, recordMonthNames[i + 1]]), period.month, {
@@ -30148,7 +30164,15 @@
 				node('h2', { text: 'Congregation Meeting Attendance Record (S-88)' }),
 				div({ class: 'clm-toolbar' }, [
 					field('Service year', yearSelect),
-					button('Download S-88 (PDF)', () => exportAttendanceRecord(serviceYear).catch((error) => notice(error.message, 'error')), true)
+					button('Download S-88 (PDF)', async () => {
+						if (isAttendanceDirty() && !(await openConfirmDialog({
+							title: 'Continue without unsaved changes?',
+							message: 'You have unsaved changes. The PDF lists only saved attendance. Continue without them?',
+							confirmLabel: 'Download PDF',
+							warningBox: true
+						}))) return;
+						exportAttendanceRecord(serviceYear).catch((error) => notice(error.message, 'error'));
+					}, true)
 				]),
 				table(['Month', 'Midweek meetings', 'Midweek total', 'Midweek weekly average', 'Weekend meetings', 'Weekend total', 'Weekend weekly average'], summaryRows),
 				p('The PDF shows the previous service year beside the selected one, as on the printed S-88.', 'clm-muted')
@@ -30782,7 +30806,7 @@
 		const status = node('p', { class: 'clm-muted', role: 'status', 'aria-live': 'polite' });
 		const manage = plan.canManageViewLink === true;
 		const link = plan.viewLink && typeof plan.viewLink.url === 'string' ? plan.viewLink : null;
-		const act = async (method, question) => {
+		const act = async (control, method, question) => {
 			if (typeof confirmDiscard === 'function' && !(await confirmDiscard())) return;
 			if (question && !(await openConfirmDialog({
 				title: method === 'DELETE' ? 'Turn off view-only link?' : 'Renew view-only link?',
@@ -30791,11 +30815,13 @@
 				danger: method === 'DELETE',
 				warningBox: true
 			}))) return;
+			const unlockPage = lockPageWhileSaving(control);
 			try {
 				await api('hall-duties/view-link', { method });
 				await renderHallDuties(plan.from);
 				notice(method === 'DELETE' ? 'The view-only link is off. The old link no longer works.' : 'The new view-only link is ready to copy.', 'success', true);
 			} catch (error) {
+				unlockPage();
 				notice(error.message, 'error', true);
 			}
 		};
@@ -30817,14 +30843,14 @@
 							status.textContent = 'Copying is not available here. The link is selected so you can copy it.';
 						}
 					}, true),
-					manage ? button('Renew link', () => act('POST', 'Renew the view-only link? The old link stops working at once, so send the new one to everyone who needs it.'), true) : null,
-					manage ? button('Turn off', () => act('DELETE', 'Turn off the view-only link? It stops working at once.'), true) : null
+					manage ? button('Renew link', (event) => act(event.currentTarget, 'POST', 'Renew the view-only link? The old link stops working at once, so send the new one to everyone who needs it.'), true) : null,
+					manage ? button('Turn off', (event) => act(event.currentTarget, 'DELETE', 'Turn off the view-only link? It stops working at once.'), true) : null
 				]),
 				status
 			);
 			if (!manage) section.append(p('Only the Coordinator can renew the link or turn it off.', 'clm-muted'));
 		} else if (manage) {
-			section.append(div({ class: 'clm-toolbar' }, [button('Turn on the view-only link', () => act('POST', null), true)]));
+			section.append(div({ class: 'clm-toolbar' }, [button('Turn on the view-only link', (event) => act(event.currentTarget, 'POST', null), true)]));
 		} else {
 			section.append(p('The link is off. The Coordinator can turn it on.', 'clm-muted'));
 		}
@@ -30862,7 +30888,7 @@
 				return;
 			}
 			if (typeof confirmDiscard === 'function' && !(await confirmDiscard())) return;
-			fill.disabled = true;
+			const unlockPage = lockPageWhileSaving(fill);
 			try {
 				const result = await api('hall-duties/fill', {
 					method: 'POST',
@@ -30879,7 +30905,7 @@
 					? 'Nothing was filled: those weeks were already planned.'
 					: `Filled ${filled === 1 ? '1 duty' : `${filled} duties`}. Weeks that were already planned kept their choice.`, 'success', true);
 			} catch (error) {
-				fill.disabled = false;
+				unlockPage();
 				notice(error.message, 'error', true);
 			}
 		});
@@ -30942,14 +30968,14 @@
 				for (const item of controls.filter((entry) => entry.week === weekStart)) week[item.duty] = hallDutyRequestValue(item.control.value);
 				return week;
 			});
-			saveButton.disabled = true;
+			const unlockPage = lockPageWhileSaving(saveButton);
 			try {
 				await api('hall-duties', { method: 'PUT', body: JSON.stringify({ weeks: payload }) });
 				releaseHallDutiesUnloadGuard();
 				await renderHallDuties(plan.from);
 				notice(changed.size === 1 ? 'Saved 1 week.' : `Saved ${changed.size} weeks.`);
 			} catch (error) {
-				saveButton.disabled = false;
+				unlockPage();
 				notice(error.message, 'error', true);
 			}
 		});

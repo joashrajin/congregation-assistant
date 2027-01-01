@@ -98,6 +98,7 @@ afterEach(() => {
 describe("Meeting Attendance dirty guards and save lock", () => {
 	async function openAttendance(
 		saveHandler?: (body: Record<string, unknown> | null) => Response | Promise<Response>,
+		monthHandler?: () => Response,
 	) {
 		const requests = startConsole(
 			"records",
@@ -106,7 +107,13 @@ describe("Meeting Attendance dirty guards and save lock", () => {
 				if (path.startsWith("publisher-records")) return jsonResponse({ records: [] });
 				if (path === "groups") return jsonResponse({ groups: [] });
 				if (path.startsWith("attendance/service-year")) return jsonResponse(attendanceSummaryFixture.serviceYear);
-				if (path.startsWith("attendance?") && method === "GET") return jsonResponse(attendanceFixture.elderMonth);
+				if (path.startsWith("attendance?") && method === "GET") return monthHandler ? monthHandler() : jsonResponse(attendanceFixture.elderMonth);
+				if (path === "exports/authorize") {
+					return jsonResponse({
+						actionUrl: `${window.location.origin}/wp-admin/admin-post.php`,
+						fields: { action: "clm_export", export_type: "attendance-record-pdf", service_year: "2027", _wpnonce: "test" },
+					});
+				}
 				if (path === "attendance" && method === "PUT") {
 					return saveHandler ? saveHandler(body) : jsonResponse(attendanceFixture.elderMonth);
 				}
@@ -269,6 +276,106 @@ describe("Meeting Attendance dirty guards and save lock", () => {
 		expect(inPerson.value).toBe("105");
 		expect(leavingIsAllowed()).toBe(false);
 	});
+
+	it("locks the counts, the month and the tabs while it saves, and gives the focus back after a refusal", async () => {
+		let resolvePut: ((value: Response) => void) | null = null;
+		const { mount } = await openAttendance(() => new Promise<Response>((resolve) => {
+			resolvePut = resolve;
+		}));
+		const inPerson = mount.querySelector<HTMLInputElement>('[name="a1_inPerson"]') as HTMLInputElement;
+		inPerson.value = "105";
+		inPerson.focus();
+		inPerson.form?.requestSubmit();
+		await vi.waitFor(() => expect(typeof resolvePut).toBe("function"));
+		const locked = [
+			inPerson,
+			mount.querySelector<HTMLSelectElement>('[name="attendanceMonth"]')!,
+			mount.querySelector<HTMLInputElement>('[name="attendanceYear"]')!,
+			mount.querySelector<HTMLSelectElement>('[name="attendanceServiceYear"]')!,
+			buttonNamed(mount, "Statistics"),
+		];
+		expect(locked.map((control) => control.disabled)).toEqual([true, true, true, true, true]);
+		// A browser takes the focus away from a control that is disabled. jsdom does not, so it is moved and removed here.
+		const elsewhere = document.body.appendChild(document.createElement("button"));
+		elsewhere.focus();
+		elsewhere.remove();
+		expect(document.activeElement).toBe(document.body);
+
+		resolvePut!(jsonResponse({ code: "clm_attendance_changed", message: "Someone else changed it." }, 409));
+		await vi.waitFor(() => expect(mount.textContent).toContain("Someone else changed it."));
+		expect(locked.map((control) => control.disabled)).toEqual([false, false, false, false, false]);
+		expect(document.activeElement).toBe(inPerson);
+		expect(inPerson.value).toBe("105");
+	});
+
+	it("says that the counts were saved when only the page could not be loaded again, and offers another try", async () => {
+		let down = false;
+		const { mount, requests } = await openAttendance(
+			() => {
+				down = true;
+				return jsonResponse(attendanceFixture.elderMonth);
+			},
+			() => (down ? jsonResponse({ message: "Temporary failure" }, 500) : jsonResponse(attendanceFixture.elderMonth)),
+		);
+		mount.querySelector<HTMLInputElement>('[name="a1_inPerson"]')!.value = "105";
+		buttonNamed(mount, "Save attendance").click();
+		await vi.waitFor(() => expect(mount.textContent).toContain("The attendance was saved, but the page could not be loaded again. Temporary failure"));
+		down = false;
+		buttonNamed(mount, "Try again").click();
+		await vi.waitFor(() => expect(buttonNamed(mount, "Save attendance").disabled).toBe(false));
+		expect(requests.filter((req) => req.method === "PUT")).toHaveLength(1);
+	});
+
+	it("loads the other month after Discard changes, with the focus back on Month", async () => {
+		const { mount, requests } = await openAttendance();
+		mount.querySelector<HTMLInputElement>('[name="a1_inPerson"]')!.value = "105";
+		const monthSelect = mount.querySelector<HTMLSelectElement>('[name="attendanceMonth"]') as HTMLSelectElement;
+		monthSelect.focus();
+		monthSelect.value = "10";
+		monthSelect.dispatchEvent(new Event("change", { bubbles: true }));
+		await vi.waitFor(() => expect(confirmDialog()).not.toBeNull());
+		buttonNamed(confirmDialog()!, "Discard changes").click();
+		await vi.waitFor(() => expect(requests.some((req) => req.path === "attendance?month=10&year=2026")).toBe(true));
+		await vi.waitFor(() => expect(mount.querySelector<HTMLSelectElement>('[name="attendanceMonth"]')?.value).toBe("10"));
+		expect(document.activeElement).toBe(mount.querySelector('[name="attendanceMonth"]'));
+		expect(leavingIsAllowed()).toBe(true);
+	});
+
+	it("loads the page again from its own tab, and asks first when something was typed", async () => {
+		const { mount, requests } = await openAttendance();
+		const loads = () => requests.filter((req) => req.path.startsWith("attendance?")).length;
+		buttonNamed(mount, "Meeting attendance (S-88)").click();
+		await vi.waitFor(() => expect(loads()).toBe(2));
+		await vi.waitFor(() => expect(mount.querySelector('[name="a1_inPerson"]')).not.toBeNull());
+		mount.querySelector<HTMLInputElement>('[name="a1_inPerson"]')!.value = "105";
+		buttonNamed(mount, "Meeting attendance (S-88)").click();
+		await vi.waitFor(() => expect(confirmDialog()).not.toBeNull());
+		expect(loads()).toBe(2);
+	});
+
+	it("asks before the S-88 leaves out unsaved counts, and the download itself is not taken for leaving", async () => {
+		const { mount, requests } = await openAttendance();
+		// A browser fires beforeunload for a form that turns out to be a download.
+		const allowed: boolean[] = [];
+		vi.spyOn(HTMLFormElement.prototype, "submit").mockImplementation(() => {
+			allowed.push(leavingIsAllowed());
+		});
+		const inPerson = mount.querySelector<HTMLInputElement>('[name="a1_inPerson"]') as HTMLInputElement;
+		inPerson.value = "105";
+		buttonNamed(mount, "Download S-88 (PDF)").click();
+		await vi.waitFor(() => expect(confirmDialog()).not.toBeNull());
+		buttonNamed(confirmDialog()!, "Cancel").click();
+		await vi.waitFor(() => expect(confirmDialog()).toBeNull());
+		expect(requests.some((req) => req.path === "exports/authorize")).toBe(false);
+
+		buttonNamed(mount, "Download S-88 (PDF)").click();
+		await vi.waitFor(() => expect(confirmDialog()).not.toBeNull());
+		buttonNamed(confirmDialog()!, "Download PDF").click();
+		await vi.waitFor(() => expect(allowed).toEqual([true]));
+		// Really leaving is still asked about.
+		expect(leavingIsAllowed()).toBe(false);
+		expect(inPerson.value).toBe("105");
+	});
 });
 
 describe("Hall Cleaning dirty guards and PDF export warning", () => {
@@ -282,6 +389,7 @@ describe("Hall Cleaning dirty guards and PDF export warning", () => {
 	async function openHallDuties(options: {
 		viewLink?: { url: string; createdAt: string } | null;
 		canManageViewLink?: boolean;
+		answerWrite?: () => Promise<Response>;
 	} = {}) {
 		let currentLink = options.viewLink ?? null;
 		const canManageViewLink = options.canManageViewLink ?? true;
@@ -294,6 +402,7 @@ describe("Hall Cleaning dirty guards and PDF export warning", () => {
 			"hall-duties",
 			{ caps: { clm_access_console: true, clm_manage_support_roster: true }, siteDate: "2026-10-14" },
 			(path, method) => {
+				if (options.answerWrite && method !== "GET") return options.answerWrite();
 				if (path.startsWith("hall-duties/rota-pdf")) {
 					return jsonResponse({ pdf: btoa("%PDF-1.4"), fileName: "clm-hall-rota-26-weeks.pdf" });
 				}
@@ -343,6 +452,31 @@ describe("Hall Cleaning dirty guards and PDF export warning", () => {
 		buttonNamed(mount, "Save changes").click();
 		await vi.waitFor(() => expect(requests.some((req) => req.path === "hall-duties" && req.method === "PUT")).toBe(true));
 		await vi.waitFor(() => expect(leavingIsAllowed()).toBe(true));
+	});
+
+	it.each(["Save changes", "Fill unplanned weeks", "Turn on the view-only link"])("locks the weeks while “%s” is sent, and unlocks them after a refusal", async (label) => {
+		let answer: ((value: Response) => void) | null = null;
+		const { mount, requests } = await openHallDuties({
+			answerWrite: () => new Promise<Response>((resolve) => {
+				answer = resolve;
+			}),
+		});
+		const gardening = mount.querySelector<HTMLSelectElement>('select[name="gardening-2026-11-02"]') as HTMLSelectElement;
+		if (label === "Save changes") gardening.value = "c:2";
+		mount.querySelector<HTMLSelectElement>('select[name="rotationStep1"]')!.value = "2";
+		const typed = gardening.value;
+		const pressed = buttonNamed(mount, label);
+		pressed.click();
+		await vi.waitFor(() => expect(typeof answer).toBe("function"));
+		expect([gardening.disabled, buttonNamed(mount, "Later weeks").disabled, pressed.disabled]).toEqual([true, true, true]);
+		pressed.click();
+		expect(requests.filter((req) => req.method !== "GET")).toHaveLength(1);
+
+		answer!(jsonResponse({ message: "Temporary failure" }, 500));
+		await vi.waitFor(() => expect(mount.textContent).toContain("Temporary failure"));
+		expect([gardening.disabled, buttonNamed(mount, "Later weeks").disabled, pressed.disabled]).toEqual([false, false, false]);
+		expect(pressed.hasAttribute("aria-busy")).toBe(false);
+		expect(gardening.value).toBe(typed);
 	});
 
 	it("runs week shifts and PDF download with no prompt when clean", async () => {
