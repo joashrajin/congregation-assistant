@@ -32,6 +32,7 @@ class NavigationSlotsTest {
                 AppTab.FIELD_SERVICE,
                 AppTab.FIELD_SERVICE_MEETINGS,
                 AppTab.PUBLIC_WITNESSING,
+                AppTab.MAINTENANCE,
                 AppTab.ATTENDANCE,
                 AppTab.PUBLIC_TALKS,
                 AppTab.HALL_DUTIES,

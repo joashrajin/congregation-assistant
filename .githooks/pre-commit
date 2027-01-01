@@ -1,0 +1,17 @@
+#!/usr/bin/env sh
+set -eu
+
+repo_root="$(git rev-parse --show-toplevel)"
+
+if ! command -v python3 >/dev/null 2>&1; then
+  printf '%s\n' "Privacy guardrail hook failed: python3 is required to run scripts/check_privacy_guardrails.py." >&2
+  exit 1
+fi
+
+python3 "$repo_root/scripts/check_privacy_guardrails.py" --staged
+
+# core.hooksPath replaces .git/hooks, so run the pre-commit hook somebody has there as well.
+own_hook="$(git rev-parse --git-common-dir)/hooks/pre-commit"
+if [ -x "$own_hook" ]; then
+  exec "$own_hook" "$@"
+fi

@@ -1764,6 +1764,7 @@ final class Participants {
 			Notice_Proposals::delete_for_participant( $id );
 			Announcements::release_author( $id );
 			Public_Witnessing::delete_for_participant( $id );
+			Maintenance::delete_for_participant( $id );
 			Field_Service::release_sender( $id );
 			// Attendance they counted stays; only their name on it goes.
 			Meeting_Attendance::release_counts( $id );

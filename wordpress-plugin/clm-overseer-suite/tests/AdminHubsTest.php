@@ -126,8 +126,8 @@ final class AdminHubsTest extends TestCase {
 		self::assertSame(array(), $GLOBALS['clm_test_users_pages']);
 	}
 
-	/** Reports & Analysis: the Service Overseer has Statistics there, a group overseer never, the others inside Congregation Records. */
-	public function test_statistics_is_a_tab_of_the_service_overseer_alone(): void {
+	/** Reports & Analysis: Coordinator, Secretary, and Service Overseer share the top-level Statistics tab; a group overseer or partial-scope account is denied. */
+	public function test_statistics_is_a_reports_hub_tab_for_coordinator_secretary_and_service_overseer_only(): void {
 		$tabs = static function (): array {
 			$_GET = array('page' => 'clm-overseer-reports');
 			return array_column((new ReflectionMethod(Admin::class, 'hub_tab_descriptors'))->invoke(null, 'reports'), 'label', 'key');
@@ -141,25 +141,67 @@ final class AdminHubsTest extends TestCase {
 		self::assertSame('analysis', $module->invoke(null), 'The page still opens where it did.');
 		$_GET['tab'] = 'statistics';
 		self::assertSame('statistics', $module->invoke(null));
+		ob_start();
+		Admin::render_app();
+		$serviceOverseerPage = (string) ob_get_clean();
+		self::assertSame(array(), $GLOBALS['clm_test_wp_die_calls']);
+		self::assertStringContainsString('data-module="statistics"', $serviceOverseerPage);
 
 		$this->configureScopedUser(122, array(Capabilities::ROLE_SERVICE_OVERSEER), $profile(Capabilities::service_overseer_defaults()), array(1), array(1, 2));
 		self::assertSame(array('analysis' => 'Analysis'), $tabs(), 'Not with a group missing.');
+		$_GET['tab'] = 'statistics';
+		try {
+			Admin::render_app();
+			self::fail('A Service Overseer missing an active group must be denied Statistics.');
+		} catch (RuntimeException $error) {
+			self::assertStringContainsString('permission', $error->getMessage());
+		}
+		self::assertSame(403, $GLOBALS['clm_test_wp_die_calls'][0]['args']['response'] ?? null);
+		$GLOBALS['clm_test_wp_die_calls'] = array();
 
 		$this->configureScopedUser(123, array(Capabilities::ROLE_GROUP_OVERSEER), $profile(Capabilities::overseer_defaults()), array(1, 2), array(1, 2));
 		self::assertSame(array('analysis' => 'Analysis'), $tabs(), 'Not for a group overseer with every group.');
 		$_GET['tab'] = 'statistics';
 		self::assertSame('analysis', $module->invoke(null));
+		try {
+			Admin::render_app();
+			self::fail('A group overseer must be denied Statistics.');
+		} catch (RuntimeException $error) {
+			self::assertStringContainsString('permission', $error->getMessage());
+		}
+		self::assertSame(403, $GLOBALS['clm_test_wp_die_calls'][0]['args']['response'] ?? null);
+		$GLOBALS['clm_test_wp_die_calls'] = array();
 
-		$this->configureScopedUser(124, array(Capabilities::ROLE_SECRETARY), $profile(Capabilities::secretary_defaults()), array(1, 2), array(1, 2));
-		self::assertSame(array('records' => 'Congregation Records', 'analysis' => 'Analysis'), $tabs());
-		// A link or bookmark of the Service Overseer's tab opens the page that holds Statistics for them.
+		foreach (array(
+			124 => array(Capabilities::ROLE_SECRETARY, Capabilities::secretary_defaults()),
+			125 => array(Capabilities::ROLE_COORDINATOR, Capabilities::coordinator_defaults()),
+		) as $userId => [$role, $defaults]) {
+			$this->configureScopedUser($userId, array($role), $profile($defaults), array(1, 2), array(1, 2));
+			self::assertSame(
+				array('records' => 'Congregation Records', 'analysis' => 'Analysis', 'statistics' => 'Statistics'),
+				$tabs(),
+				$role . ' sees Statistics as a top-level Reports hub tab.'
+			);
+			$_GET['tab'] = 'statistics';
+			ob_start();
+			Admin::render_app();
+			$page = (string) ob_get_clean();
+			self::assertSame(array(), $GLOBALS['clm_test_wp_die_calls'], $role . ' opens Statistics without wp_die.');
+			self::assertStringContainsString('data-module="statistics"', $page);
+			self::assertSame('statistics', $module->invoke(null), 'The script starts on statistics directly for ' . $role . '.');
+		}
+
+		// A Secretary missing an active group cannot open Statistics.
+		$this->configureScopedUser(126, array(Capabilities::ROLE_SECRETARY), $profile(Capabilities::secretary_defaults()), array(1), array(1, 2));
+		self::assertSame(array('records' => 'Congregation Records', 'analysis' => 'Analysis'), $tabs(), 'Not for a Secretary missing an active group.');
 		$_GET['tab'] = 'statistics';
-		ob_start();
-		Admin::render_app();
-		$page = (string) ob_get_clean();
-		self::assertSame(array(), $GLOBALS['clm_test_wp_die_calls']);
-		self::assertStringContainsString('data-module="records"', $page);
-		self::assertSame('records', $module->invoke(null), 'The script starts there too.');
+		try {
+			Admin::render_app();
+			self::fail('A Secretary missing an active group must be denied Statistics.');
+		} catch (RuntimeException $error) {
+			self::assertStringContainsString('permission', $error->getMessage());
+		}
+		self::assertSame(403, $GLOBALS['clm_test_wp_die_calls'][0]['args']['response'] ?? null);
 	}
 
 	public function test_every_tab_opens_its_own_screen_from_its_address(): void {
@@ -283,7 +325,7 @@ final class AdminHubsTest extends TestCase {
 				self::assertStringContainsString('admin.php?page=' . $hubPage . '&tab=' . $tab, (string) $location);
 				++$checked;
 			}
-			self::assertSame(24, $checked);
+			self::assertSame(25, $checked);
 			self::assertSame(302, $GLOBALS['clm_test_redirects'][0]['status']);
 
 			// A slug the plugin never had is left to WordPress, and so is an account without console access.

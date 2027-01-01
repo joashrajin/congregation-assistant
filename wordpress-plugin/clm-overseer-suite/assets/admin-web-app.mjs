@@ -77,6 +77,8 @@ export {
 const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const CREDENTIAL_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+// Cards are recorded for service years from 2000 on (Territories::service_year()).
+const TERRITORY_EARLIEST_DATE = "2000-01-01";
 const HEX64_PATTERN = /^[0-9a-f]{64}$/;
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/;
@@ -141,6 +143,16 @@ function writeOwnWeekOpen(open) {
 	}
 }
 
+/** As WordPress checks a PDF before it keeps it: %PDF- at the start and %%EOF anywhere. */
+function hasPdfMarks(bytes) {
+	const mark = (text, at) => Array.from(text).every((letter, index) => bytes[at + index] === letter.charCodeAt(0));
+	if (!mark("%PDF-", 0)) return false;
+	for (let at = bytes.lastIndexOf(0x25); at > 0; at = bytes.lastIndexOf(0x25, at - 1)) {
+		if (mark("%%EOF", at)) return true;
+	}
+	return false;
+}
+
 /**
  * A function ./core gained after plugin 0.1.202, or null while this page still holds an older
  * core. The browser keeps the first ./core a page loads for as long as the page stays open, and
@@ -155,6 +167,12 @@ function writeOwnWeekOpen(open) {
 function newerCoreFunction(name) {
 	const value = coreNamespace[name];
 	return typeof value === "function" ? value : null;
+}
+
+function createDialogValidationState(alertEl, prefix) {
+	const factory = newerCoreFunction("createValidationState");
+	if (factory) return factory(alertEl, { prefix });
+	return { mark() {}, clear() {}, sync() {}, getAlertId: () => alertEl?.id || "" };
 }
 
 /*
@@ -1292,23 +1310,29 @@ export function createAdminClient({ restRoot, origin, deviceId, privateKey, getS
 	}
 
 	/**
-	 * Signed GET of a PDF (the month's report sheets). Returns the bytes and a safe file name.
+	 * Signed GET of a PDF (the month's report sheets). Returns the bytes and a safe file name,
+	 * [fallbackName] when WordPress gave none. A task card keeps the name of the file it came from,
+	 * also with spaces in it. [asStored] takes a congregation's own file as WordPress stored it, with
+	 * any number of bytes after its end.
 	 * The server serves the bytes only on the exact route, once, with no-store headers.
 	 */
-	async function requestPdf(path, { query = {} } = {}) {
+	async function requestPdf(path, { query = {}, fallbackName = "field-service-report.pdf", asStored = false } = {}) {
 		const response = await signedDownload(path, query);
 		const mediaType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
 		if (mediaType !== "application/pdf") {
 			throw new Error("The report was not a PDF document.");
 		}
 		const bytes = new Uint8Array(await response.arrayBuffer());
-		if (!isPdfBytes(bytes, MAX_REPORT_PDF_BYTES)) {
+		const valid = asStored
+			? bytes.length <= MAX_REPORT_PDF_BYTES && hasPdfMarks(bytes)
+			: isPdfBytes(bytes, MAX_REPORT_PDF_BYTES);
+		if (!valid) {
 			bytes.fill(0);
-			throw new Error("The report is not a valid PDF document.");
+			throw new Error(asStored ? "The file is not a valid PDF document." : "The report is not a valid PDF document.");
 		}
 		const disposition = response.headers.get("content-disposition") || "";
-		const named = /filename="([A-Za-z0-9._-]{1,120}\.pdf)"/.exec(disposition);
-		return { bytes, filename: named ? named[1] : "field-service-report.pdf" };
+		const named = /filename="([A-Za-z0-9._ ,&'()+-]{1,180}\.pdf)"/i.exec(disposition);
+		return { bytes, filename: named ? named[1] : fallbackName };
 	}
 
 	/** Signed GET of a notice's file, of the type and at most the size its notice says. */
@@ -1374,8 +1398,9 @@ export function tabsForScopes(scopes, opsSections = [], {
 	shepherding = false,
 	shepherdingLabel = "Shepherding",
 	specialEvents = false,
-	connectLinks = false,
+	connectPhones = false,
 	publicWitnessing = false,
+	maintenance = false,
 } = {}) {
 	const list = Array.isArray(scopes) ? scopes : [];
 	const tabs = [];
@@ -1401,10 +1426,13 @@ export function tabsForScopes(scopes, opsSections = [], {
 	if (publicWitnessing === true && list.includes("assignments:self")) {
 		tabs.push({ id: "public-witnessing", label: "Public witnessing" });
 	}
+	if (maintenance === true && (list.includes("assignments:self") || list.includes("schedule:read"))) {
+		tabs.push({ id: "maintenance", label: "Maintenance" });
+	}
 	if (specialEvents === true && list.includes("schedule:read")) {
 		tabs.push({ id: "special-events", label: "Special events" });
 	}
-	if (connectLinks === true && list.includes("schedule:read")) {
+	if (connectPhones === true && (list.includes("schedule:read") || list.includes("session:self"))) {
 		tabs.push({ id: "connect", label: "Connect phones" });
 	}
 	if (tabs.length > 0) tabs.push({ id: "settings", label: "Settings" });
@@ -1500,7 +1528,7 @@ export function screenTrailFromMore(trail, screen, tabs) {
 }
 
 // Inbox notices that a request waits for an answer.
-const REQUEST_NOTICE_KINDS = new Set(["publisher_request", "territory_request", "notice_proposal", "emergency_info_request"]);
+const REQUEST_NOTICE_KINDS = new Set(["publisher_request", "territory_request", "notice_proposal", "emergency_info_request", "maintenance_helper_request"]);
 // Inbox notices about a notice an elder wrote: that it waits, and the answer to it.
 const NOTICE_BOARD_KINDS = new Set(["notice_proposal", "notice_approved", "notice_declined"]);
 const SERVANT_WRITE_PATH = /^territory-servant\/(?:cards\/[^/]+\/(?:issue|return)|requests\/[^/]+\/(?:approve|decline))$/;
@@ -1526,6 +1554,9 @@ function serverErrorCode(error) {
 
 /** The one action that makes a link or code, once WordPress decides the kind from the person. */
 export const CONNECT_SOMEONE = "Connect someone";
+
+/** On this device's own card, and when WordPress refuses to disconnect it from the list. */
+const THIS_DEVICE_TEXT = "This is the device you’re using. To disconnect it, use Settings → Disconnect this device.";
 
 /** The device step's choices, in this order: a link for Android first, then a code, as on Android. */
 export const CONNECT_DEVICE_CHOICES = Object.freeze([
@@ -3307,7 +3338,11 @@ export async function mountAdminShell(handover) {
 		specialEventsBundle: null,
 		specialEventsFilter: "upcoming",
 		connectLinksOverview: null,
+		connectLinksError: null,
 		createdConnectLink: null,
+		appConnections: null,
+		appConnectionsError: null,
+		showDisconnectedDevices: false,
 		detailTerritoryId: null,
 		detail: null,
 		previewUrls: [],
@@ -3475,11 +3510,16 @@ export async function mountAdminShell(handover) {
 		state.specialEventsBundle = null;
 		state.specialEventsFilter = "upcoming";
 		state.connectLinksOverview = null;
+		state.connectLinksError = null;
 		state.createdConnectLink = null;
+		state.appConnections = null;
+		state.appConnectionsError = null;
+		state.showDisconnectedDevices = false;
 		state.detail = null;
 		state.detailTerritoryId = null;
 		state.profile = null;
 		state.profileReads += 1;
+		endMaintenanceView();
 		state.inbox = null;
 		state.inboxOpen = false;
 		state.inboxFromMore = false;
@@ -3518,11 +3558,6 @@ export async function mountAdminShell(handover) {
 			element("p", "clm-offline-banner__meta", detailText)
 		);
 		return banner;
-	}
-
-	/** What a section says in its place when it could not be read without a connection. */
-	function needsConnectionNote() {
-		return element("p", "clm-empty-state", "This needs a connection.");
 	}
 
 	function closeDialog({ restoreFocus = true } = {}) {
@@ -3591,12 +3626,14 @@ export async function mountAdminShell(handover) {
 		problem.setAttribute("role", "alert");
 		problem.setAttribute("tabindex", "-1");
 		problem.hidden = true;
+		const dialogValidation = createDialogValidationState(problem, "clm-admin-dialog-alert");
 		overlay.append(problem, cancel);
 		backdrop.append(overlay);
 		panel.append(backdrop);
 		state.dialogBackdrop = backdrop;
 		state.dialog = overlay;
 		state.dialogError = problem;
+		state.dialogValidation = dialogValidation;
 		state.dialogOnClose = typeof onClose === "function" ? onClose : null;
 		const heading = overlay.querySelector("h2, h3");
 		if (heading instanceof HTMLElement) {
@@ -3613,6 +3650,7 @@ export async function mountAdminShell(handover) {
 			onBeforeDismiss: beforeClose ?? undefined,
 			onDismiss: () => onCancel?.(),
 			onClose: (closed) => {
+				dialogValidation.clear();
 				const finish = state.dialogBackdrop === backdrop ? state.dialogOnClose : null;
 				if (state.dialogBackdrop === backdrop) {
 					state.dialogOnClose = null;
@@ -3620,10 +3658,11 @@ export async function mountAdminShell(handover) {
 					state.dialogBackdrop = null;
 					state.dialog = null;
 					state.dialogError = null;
+					state.dialogValidation = null;
 				}
 				syncDialogOpen();
 				if (finish) finish();
-				if (closed?.restoreFocus) returnFocusAfterDialog();
+				if (closed?.restoreFocus) returnFocusAfterDialog(overlay.clmReturnFocus);
 			},
 		});
 		return overlay;
@@ -3819,7 +3858,7 @@ export async function mountAdminShell(handover) {
 	// Counts what was said, so that a background read that ends later does not take it down.
 	let messagesSaid = 0;
 
-	function message(text, kind = "info", focus = false, { passive = false, quiet = false, inDialog: preferDialog = false } = {}) {
+	function message(text, kind = "info", focus = false, { passive = false, quiet = false, inDialog: preferDialog = false, control = null, related = [] } = {}) {
 		if (state.connectionEnded) return;
 		if (!passive) messagesSaid += 1;
 		const problem = state.dialogError;
@@ -3831,6 +3870,7 @@ export async function mountAdminShell(handover) {
 			problem.className = `clm-app-notice clm-app-notice--${inDialog ? dialogKind : "error"}`;
 			problem.setAttribute("role", inDialog && dialogKind !== "error" ? "status" : "alert");
 			problem.hidden = !inDialog;
+			state.dialogValidation?.sync(inDialog ? text : "", dialogKind, inDialog ? control : null, related);
 			// Focusing it also scrolls a long dialog to it.
 			if (inDialog && focus) problem.focus();
 		}
@@ -3859,6 +3899,8 @@ export async function mountAdminShell(handover) {
 	}
 
 	let busyFocusedButton = null;
+	// A field of the open dialog that had the focus: a browser takes it off one that is disabled.
+	let busyFocusedField = null;
 
 	function setLocalBusy(busy) {
 		state.localBusy = Boolean(busy);
@@ -3874,6 +3916,7 @@ export async function mountAdminShell(handover) {
 			) {
 				busyFocusedButton = active;
 			}
+			if (active?.matches?.("input, select, textarea") && !active.disabled && state.dialog?.contains?.(active)) busyFocusedField = active;
 		}
 		for (const button of panel.querySelectorAll("button")) {
 			// The "Turn on notifications" card keeps its own buttons: a section that
@@ -3888,6 +3931,20 @@ export async function mountAdminShell(handover) {
 		for (const toggle of panel.querySelectorAll("[data-clm-schedule-edit-mode]")) {
 			if ("disabled" in toggle) toggle.disabled = busy;
 		}
+		if (state.dialog instanceof HTMLElement) {
+			for (const field of state.dialog.querySelectorAll("input, select, textarea")) {
+				if (!("disabled" in field)) continue;
+				if (busy) {
+					if (!field.disabled) {
+						field.dataset.clmBusyDisabled = "1";
+						field.disabled = true;
+					}
+				} else if (field.dataset?.clmBusyDisabled === "1") {
+					delete field.dataset.clmBusyDisabled;
+					field.disabled = false;
+				}
+			}
+		}
 		// Keep the dialog close control usable while idle errors show.
 		if (!busy && state.dialog) {
 			for (const button of state.dialog.querySelectorAll("button")) {
@@ -3895,6 +3952,12 @@ export async function mountAdminShell(handover) {
 					button.disabled = false;
 				}
 			}
+		}
+		if (!busy && busyFocusedField) {
+			const field = busyFocusedField;
+			busyFocusedField = null;
+			const active = document.activeElement;
+			if ((!active || active === document.body) && !field.disabled && state.dialog?.contains?.(field)) adminFocusElement(field);
 		}
 		if (!busy && busyFocusedButton) {
 			const target = busyFocusedButton;
@@ -4032,9 +4095,24 @@ export async function mountAdminShell(handover) {
 		return !state.needsOnlineBoot && state.profile?.publicWitnessing === true && newerCoreFunction("createPublicWitnessingView") !== null;
 	}
 
+	/** Task cards assigned to this person, or managed by the Kingdom Hall Contact, Assistant, Coordinator or Secretary. */
+	function canSeeMaintenance() {
+		return !state.needsOnlineBoot && state.profile?.maintenance === true && newerCoreFunction("createMaintenanceView") !== null;
+	}
+
 	function canManageConnectLinks() {
 		if (state.needsOnlineBoot || !hasScope("schedule:read")) return false;
 		return state.profile?.wpRole === "clm_coordinator" || state.profile?.wpRole === "clm_secretary";
+	}
+
+	/**
+	 * Every administrator device lists the phones and web apps its account may manage, as on
+	 * Android; WordPress checks the account on every request. Not over a start without a
+	 * connection, as the list is never saved, nor with a ./core that cannot read it.
+	 */
+	function canManageDevices() {
+		if (state.needsOnlineBoot || newerCoreFunction("parseAppConnections") === null) return false;
+		return hasScope("schedule:read") || hasScope("session:self");
 	}
 
 	/*
@@ -4081,6 +4159,7 @@ export async function mountAdminShell(handover) {
 	}
 
 	function computeTabs() {
+		if (!canSeeMaintenance()) endMaintenanceView();
 		const callsEnabled = canManageShepherding();
 		const visitsEnabled = canManageGroupVisits();
 		state.tabs = tabsForScopes(state.scopes, state.opsSections, {
@@ -4093,8 +4172,9 @@ export async function mountAdminShell(handover) {
 			shepherding: callsEnabled || visitsEnabled,
 			shepherdingLabel: callsEnabled ? "Shepherding" : "Group visits",
 			specialEvents: canManageSpecialEvents(),
-			connectLinks: canManageConnectLinks(),
+			connectPhones: canManageConnectLinks() || canManageDevices(),
 			publicWitnessing: canBookPublicWitnessing(),
+			maintenance: canSeeMaintenance(),
 		});
 	}
 
@@ -4265,13 +4345,14 @@ export async function mountAdminShell(handover) {
 	 * Attendance and Public Witnessing as GET me now allows them, in the menu and on the page, and
 	 * whether the elders ask for the family's emergency information, on the Overview.
 	 */
-	async function takeProfileAccess({ canViewAttendance, canEditAttendance, attendanceEntry, publicWitnessing, emergencyInfoRequest }, asked) {
+	async function takeProfileAccess({ canViewAttendance, canEditAttendance, attendanceEntry, publicWitnessing, maintenance, emergencyInfoRequest }, asked) {
 		const before = attendanceAccessKind(state.scopes, state.profile);
 		const couldBook = canBookPublicWitnessing();
+		const hadMaintenance = canSeeMaintenance();
 		const askedBefore = JSON.stringify(state.profile?.emergencyInfoRequest ?? null);
-		state.profile = { ...state.profile, canViewAttendance, canEditAttendance, attendanceEntry, publicWitnessing, emergencyInfoRequest };
+		state.profile = { ...state.profile, canViewAttendance, canEditAttendance, attendanceEntry, publicWitnessing, maintenance, emergencyInfoRequest };
 		state.refreshedProfile = state.profile;
-		if (attendanceAccessKind(state.scopes, state.profile) !== before || canBookPublicWitnessing() !== couldBook) {
+		if (attendanceAccessKind(state.scopes, state.profile) !== before || canBookPublicWitnessing() !== couldBook || canSeeMaintenance() !== hadMaintenance) {
 			state.opsSections = opsSectionsForScopes(state.scopes, state.profile);
 			computeTabs();
 			renderNav();
@@ -4280,7 +4361,7 @@ export async function mountAdminShell(handover) {
 		} else if (JSON.stringify(emergencyInfoRequest ?? null) !== askedBefore) {
 			redrawOverview();
 		}
-		if (await closeEndedPublicWitnessing() || await redrawOpsSection(before, asked)) message(SECTIONS_CHANGED_MESSAGE, "info");
+		if (await closeEndedPublicWitnessing() || await closeEndedMaintenance() || await redrawOpsSection(before, asked)) message(SECTIONS_CHANGED_MESSAGE, "info");
 	}
 
 	/**
@@ -4293,6 +4374,13 @@ export async function mountAdminShell(handover) {
 		takeOwnShifts([]);
 		if (!sectionShown("public-witnessing")) return false;
 		content.replaceChildren();
+		await showTab(state.tabs[0].id);
+		return true;
+	}
+
+	/** The same for the task cards, which computeTabs has emptied. True when the page was changed. */
+	async function closeEndedMaintenance() {
+		if (canSeeMaintenance() || !sectionShown("maintenance")) return false;
 		await showTab(state.tabs[0].id);
 		return true;
 	}
@@ -4375,7 +4463,7 @@ export async function mountAdminShell(handover) {
 			}
 			computeTabs();
 			renderNav();
-			if (!await closeEndedPublicWitnessing()) await redrawOpsSection(attendanceBefore);
+			if (!await closeEndedPublicWitnessing() && !await closeEndedMaintenance()) await redrawOpsSection(attendanceBefore);
 			message(SECTIONS_CHANGED_MESSAGE, "error", true);
 		} catch (syncError) {
 			// Disconnected from the privacy notice: the page has said so.
@@ -4417,6 +4505,7 @@ export async function mountAdminShell(handover) {
 		shepherding: "M12 21s-7-4.5-9-9.5A5.4 5.4 0 0 1 12 6a5.4 5.4 0 0 1 9 5.5C19 16.5 12 21 12 21Z",
 		"special-events": "M12 3l2.2 4.5 5 .7-3.6 3.5.9 5L12 14.3 7.5 16.7l.9-5L4.8 8.2l5-.7L12 3Z",
 		"public-witnessing": "M5 4h14l-1 10H6L5 4Zm2 10v5m10-5v5M7 19a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm10 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z",
+		maintenance: "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z",
 		connect: "M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11.4 4.5M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07l1.4-1.4",
 		settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z",
 		more: "M5 12h.01M12 12h.01M19 12h.01",
@@ -4472,6 +4561,40 @@ export async function mountAdminShell(handover) {
 		if (!sectionShown(tabId)) return;
 		message(text, kind, focus, options);
 		state.messageTab = tabId;
+	}
+
+	const sectionLoads = new Map();
+
+	/** Counts a load of [tabId]. Answers whether it is still the last one: one that fails late must not go over what a later one drew. */
+	function startSectionLoad(tabId) {
+		const turn = (sectionLoads.get(tabId) ?? 0) + 1;
+		sectionLoads.set(tabId, turn);
+		return () => sectionLoads.get(tabId) === turn;
+	}
+
+	/**
+	 * What [tabId] shows when it could not be loaded: why, with Try again. The note by the
+	 * bottom bar ([note], when it says more) is not read out as well. [below] keeps what the
+	 * section already shows. Once Try again worked, the focus goes to the page's title.
+	 */
+	function showSectionLoadError(tabId, words, retry, loadingText, { note = words, below = false } = {}) {
+		if (!sectionShown(tabId)) return;
+		const tryAgain = () => {
+			// The note goes with what it was about.
+			clearSectionMessage();
+			return retry();
+		};
+		const { card, alert } = renderAdminLoadErrorState(below ? null : content, words, tryAgain, {
+			doc: document,
+			embedded: below,
+			loadingText,
+			focusTarget: () => (sectionShown(tabId) ? titleHeading : null),
+		});
+		if (below) {
+			content.append(card);
+			adminFocusElement(alert);
+		}
+		sectionMessage(tabId, note, "error", false, { quiet: true });
 	}
 
 	/**
@@ -4683,7 +4806,7 @@ export async function mountAdminShell(handover) {
 			{ title: "Meetings", rows: meetings },
 			{ title: "Field service", rows: service },
 			// Whatever has no place of its own is here too, so no section can be left out.
-			{ title: "Congregation", rows: sections("messages", "hall", "shepherding", ...tabs.keys()) },
+			{ title: "Congregation", rows: sections("messages", "hall", "maintenance", "shepherding", ...tabs.keys()) },
 			{ title: "For you", rows: ownMoreRows() },
 			{ title: "This app", rows: app },
 		];
@@ -5616,12 +5739,28 @@ export async function mountAdminShell(handover) {
 					&& state.tabs.some((tab) => tab.id === "public-witnessing");
 				// Also for the author, whose own notices for approval are there.
 				const toNoticeBoard = NOTICE_BOARD_KINDS.has(item.kind) && state.tabs.some((tab) => tab.id === "messages");
+				const toMaintenance = item.category === "maintenance" && state.tabs.some((tab) => tab.id === "maintenance");
 				// A month that is not published yet, at the week of its first name: the bar that publishes it is there.
 				if (item.kind === "schedule_draft" && state.tabs.some((tab) => tab.id === "schedule")) {
 					openScheduleAt(isValidIsoDate(item.occurrenceDate) ? item.occurrenceDate : congregationToday());
 					return;
 				}
-				const targetTab = toWitnessing
+				if (item.category === "maintenance" && !toMaintenance) {
+					// Their first card, given since GET me was read: it says what is true now.
+					message("Loading task cards\u2026");
+					readProfileOnRefresh().then(() => {
+						if (!state.mounted || !state.inboxOpen) return;
+						if (state.tabs.some((tab) => tab.id === "maintenance")) {
+							openTaskCardNext(item);
+							return showTab("maintenance", { focusTitle: true });
+						}
+						message("There are no task cards to open. Refresh to check again.");
+					}).catch(() => {});
+					return;
+				}
+				const targetTab = toMaintenance
+					? "maintenance"
+					: toWitnessing
 					? "public-witnessing"
 					: toNoticeBoard
 					? "messages"
@@ -5632,6 +5771,7 @@ export async function mountAdminShell(handover) {
 						: item.targetTab === "field_service" && !ownAnswer && item.category !== "public_witnessing"
 							? (state.tabs.find((tab) => tab.ops && String(tab.ops).includes("field"))?.id || "overview")
 							: "overview";
+				if (toMaintenance) openTaskCardNext(item);
 				const shown = showTab(targetTab, { fromMore: false }).then(() => {
 					if (ownAnswer && sectionShown("overview") && ownSectionNames().includes("auxiliary-pioneer")) {
 						openOwnSection("auxiliary-pioneer");
@@ -5870,6 +6010,8 @@ export async function mountAdminShell(handover) {
 			await renderSpecialEventsTab();
 		} else if (tab.id === "public-witnessing") {
 			await renderPublicWitnessingTab();
+		} else if (tab.id === "maintenance") {
+			await renderMaintenanceTab();
 		} else if (tab.id === "connect") {
 			await renderConnectTab();
 		}
@@ -7063,6 +7205,7 @@ export async function mountAdminShell(handover) {
 	}
 
 	function openAdminMyOutlinesDialog() {
+		let activeFilterStatus = null;
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", "My public talk outlines"));
 			overlay.append(element("p", "clm-help", "Suggest changes to the talk outlines you can give. Nothing changes until the public talk overseer accepts the list."));
@@ -7071,6 +7214,8 @@ export async function mountAdminShell(handover) {
 			overlay.append(body);
 
 			const drawOutlines = (raw) => {
+				activeFilterStatus?.clear();
+				activeFilterStatus = null;
 				body.replaceChildren();
 				if (raw?.enabled === false) {
 					body.append(element("p", "clm-app-notice", "Talk outline suggestions are turned off in this congregation."));
@@ -7090,6 +7235,8 @@ export async function mountAdminShell(handover) {
 					body.append(element("p", "clm-help", "No active public talk outlines are available."));
 					return;
 				}
+				const filterStatus = newerCoreFunction("createFilterStatusRegion")?.(document) ?? null;
+				activeFilterStatus = filterStatus;
 				const search = document.createElement("input");
 				search.type = "search";
 				search.placeholder = "Search outlines";
@@ -7110,9 +7257,13 @@ export async function mountAdminShell(handover) {
 
 				search.addEventListener("input", () => {
 					const query = search.value.trim().toLowerCase();
+					let visibleCount = 0;
 					for (const row of rows) {
-						row.label.hidden = query !== "" && !row.label.textContent.toLowerCase().includes(query);
+						const hide = query !== "" && !row.label.textContent.toLowerCase().includes(query);
+						row.label.hidden = hide;
+						if (!hide) visibleCount += 1;
 					}
+					filterStatus?.announceCount(visibleCount, "outline", "outlines", "No outlines match.", query !== "");
 				});
 
 				const saveBtn = element("button", "clm-button clm-button--primary", pending !== null ? "Replace pending suggestion" : "Send to overseer");
@@ -7133,7 +7284,7 @@ export async function mountAdminShell(handover) {
 					}
 				});
 
-				body.append(searchWrap, list, saveBtn);
+				body.append(searchWrap, ...(filterStatus ? [filterStatus.node] : []), list, saveBtn);
 			};
 
 			let loadGen = 0;
@@ -7157,6 +7308,9 @@ export async function mountAdminShell(handover) {
 					});
 			};
 			loadOutlines(false);
+		}, () => {
+			activeFilterStatus?.clear();
+			activeFilterStatus = null;
 		});
 	}
 
@@ -7534,6 +7688,7 @@ export async function mountAdminShell(handover) {
 						if (current()) withdrawToast(text);
 					},
 					mountAccessibleModal: mountAdminAccessibleModal,
+					createValidationState: (alertEl) => createDialogValidationState(alertEl, "clm-ops-dialog-alert"),
 					deliverPdf,
 					createPdfShareController: createAdminPdfShareController,
 				},
@@ -8653,15 +8808,38 @@ export async function mountAdminShell(handover) {
 		}
 	}
 
-	/** A dialog closed over an Overview or a More that was drawn again under it: the button it came from is a new one. */
-	function returnFocusAfterDialog() {
+	/**
+	 * A dialog closed over an Overview or a More that was drawn again under it: the button it came
+	 * from is a new one. [elsewhere] finds it in another section (see focusDrawnAgain).
+	 */
+	function returnFocusAfterDialog(elsewhere = null) {
 		const active = document.activeElement;
 		if ((active && active !== document.body && active.isConnected) || state.dialog) return;
-		if (state.moreOpen && !state.inboxOpen) {
+		if (typeof elsewhere === "function") elsewhere();
+		else if (state.moreOpen && !state.inboxOpen) {
 			if (state.moreTarget) focusMoreRow(state.moreTarget);
 		} else if (state.overviewControl && sectionShown("overview") && !ownSectionCovers()) {
 			focusOverviewControl(state.overviewControl);
 		}
+	}
+
+	/**
+	 * A change drew the section again, with the button its dialog was opened from: the new one
+	 * (the button whose dataset has [control] as [key]) takes the focus, or the page's title when it
+	 * is not there any more. Not from somebody who went on meanwhile.
+	 */
+	function focusDrawnAgain(tabId, key, control) {
+		if (!sectionShown(tabId) || state.dialog) return;
+		const active = document.activeElement;
+		if (active && active !== document.body && active !== document.documentElement) return;
+		const button = [...content.querySelectorAll("button")]
+			.find((other) => other.dataset[key] === control && !other.disabled && !other.closest("[hidden]"));
+		if (!button) {
+			adminFocusSectionHeading(titleHeading);
+			return;
+		}
+		adminFocusElement(button);
+		button.scrollIntoView?.({ block: "center" });
 	}
 
 	/** What the Overview and More are drawn from, in the order it is read (see loadOverviewNumbers). */
@@ -9414,6 +9592,8 @@ export async function mountAdminShell(handover) {
 			controls.append(metaRow);
 			overlay.append(controls);
 
+			// Named as the heading above the search, which is in sight already.
+			const candidateGroup = fieldsetGroup(currentName ? "Choose a replacement" : "Choose a name", { legendClassName: "clm-sr-only" });
 			const list = element("div", "clm-assignment-list");
 			const selectionSummary = element("div", "clm-swap-selection", "");
 			selectionSummary.hidden = true;
@@ -9535,7 +9715,8 @@ export async function mountAdminShell(handover) {
 			}
 
 			renderCandidates();
-			overlay.append(list);
+			candidateGroup.append(list);
+			overlay.append(candidateGroup);
 			overlay.append(selectionSummary);
 			if (allowClear) {
 				const clear = element("button", "clm-app-button--danger", "Clear assignment");
@@ -9559,7 +9740,7 @@ export async function mountAdminShell(handover) {
 			review.addEventListener("click", () => {
 				const selected = candidates.find((candidate) => candidate.id === selectedId) || null;
 				if (!selected) {
-					message("Select one name first.", "error", true);
+					message("Select one name first.", "error", true, { control: candidateGroup });
 					return;
 				}
 				closeDialog();
@@ -9631,6 +9812,9 @@ export async function mountAdminShell(handover) {
 		const servantWrite = SERVANT_WRITE_PATH.test(String(path || "").replace(/^\/+/, ""));
 		// Which card requests wait is not known after this until Territory is read again.
 		const changesCardRequests = servantMode() && String(path || "").includes("requests");
+		// Territory is drawn again after this: the card's button in the list, or the one that asks for a card.
+		const territoryControl = state.detailTerritoryId ? `card-${state.detailTerritoryId}` : path === "territory-requests" ? "request" : null;
+		const focusTerritory = () => focusDrawnAgain("territory", "clmTerritoryControl", territoryControl);
 		setLocalBusy(true);
 		try {
 			const result = await client.request(method, path, { body: build() }).finally(() => {
@@ -9663,6 +9847,7 @@ export async function mountAdminShell(handover) {
 				rereadOwnWeek().then(() => redrawOverview()).catch(() => {});
 			} else if (state.activeTab === "territory") {
 				await renderTerritoryTab();
+				focusTerritory();
 			} else if (state.activeTab === "ops:talk-details") {
 				readAgainAfterChange("schedule");
 				if (activeOpsReload?.tabId === "ops:talk-details" && typeof activeOpsReload.reload === "function") {
@@ -9689,8 +9874,7 @@ export async function mountAdminShell(handover) {
 				closeDialog();
 				await endServantMode();
 			} else if (serverErrorCode(error) === "group_scope_required") {
-				// A group outside this device's own; not a change of role.
-				closeDialog();
+				// A group outside this device's own; not a change of role. Another can be chosen in the dialog.
 				message(error instanceof Error && error.message ? error.message : "This device cannot ask for a card for that group.", "error", true);
 			} else if (isScopeError(error)) {
 				closeDialog();
@@ -9713,6 +9897,7 @@ export async function mountAdminShell(handover) {
 						refreshed = true;
 					} else if (state.activeTab === "territory") {
 						const shown = state.portfolio;
+						if (dialog instanceof HTMLElement) dialog.clmReturnFocus = focusTerritory;
 						await renderTerritoryTab();
 						// Offline, Territory keeps what it had; only a newly loaded list counts.
 						refreshed = state.portfolio !== null && state.portfolio !== shown && !state.territoryFromCache;
@@ -9740,7 +9925,10 @@ export async function mountAdminShell(handover) {
 					for (const button of dialog.querySelectorAll("button")) {
 						if (button instanceof HTMLButtonElement && button.textContent !== "Close") button.hidden = true;
 					}
-					for (const field of dialog.querySelectorAll("input, select, textarea")) field.disabled = true;
+					for (const field of dialog.querySelectorAll("input, select, textarea")) {
+						delete field.dataset.clmBusyDisabled;
+						field.disabled = true;
+					}
 					message(note, "error", true);
 					// What the page keeps for after Close: no dialog to close by then.
 					showMessage(`${reason} ${refreshed ? "The list now shows the latest." : "Tap the refresh button at the top to see the latest list."}`, "error", false);
@@ -10034,7 +10222,13 @@ export async function mountAdminShell(handover) {
 				if (method !== "GET" && !(await scopeAllowsWrite(path))) throw new Error("This device is not allowed to perform that action.");
 				return client.request(method, path, options || {});
 			},
-			helpers: { element, showMessage: message, withdrawMessage: withdrawToast, mountAccessibleModal: mountAdminAccessibleModal },
+			helpers: {
+				element,
+				showMessage: message,
+				withdrawMessage: withdrawToast,
+				mountAccessibleModal: mountAdminAccessibleModal,
+				createValidationState: (alertEl) => createDialogValidationState(alertEl, "clm-ops-dialog-alert"),
+			},
 		}, weekend, async () => {
 			const reloaded = await showScheduleAgain();
 			if (reloaded === null) return;
@@ -12197,6 +12391,7 @@ export async function mountAdminShell(handover) {
 	 */
 	async function renderRequestsTab({ afterChange = false, goneId = null } = {}) {
 		const parseRequests = newerCoreFunction("parsePublisherRequests");
+		const latest = startSectionLoad("requests");
 		setLocalBusy(true);
 		if (!afterChange) sectionMessage("requests", "Loading publisher requests…", "info", false, { passive: true });
 		// The applications for auxiliary pioneer service are read beside the notices, on their
@@ -12239,6 +12434,7 @@ export async function mountAdminShell(handover) {
 				drawRequests(state.requestsFeed);
 				return false;
 			}
+			if (!latest() && !isScopeError(error)) return false;
 			content.replaceChildren();
 			// The applications loaded on their own route still show.
 			if (auxiliaryApplicationsShown()) drawRequests(null);
@@ -12251,7 +12447,8 @@ export async function mountAdminShell(handover) {
 				await handleScopeError(error);
 				return false;
 			}
-			sectionMessage("requests", error instanceof Error ? error.message : "Requests could not be loaded.", "error", true);
+			const errMsg = error instanceof Error && error.message ? error.message : "Requests could not be loaded.";
+			showSectionLoadError("requests", errMsg, () => renderRequestsTab(), "Loading publisher requests…", { below: auxiliaryApplicationsShown() });
 			return false;
 		} finally {
 			setLocalBusy(false);
@@ -12521,6 +12718,7 @@ export async function mountAdminShell(handover) {
 			renderTerritoryDetail(state.detail);
 			return Promise.resolve();
 		}
+		const latest = startSectionLoad("territory");
 		setLocalBusy(true);
 		sectionMessage("territory", "Loading territory cards…", "info", false, { passive: true });
 		return reloadTerritory().then(
@@ -12536,6 +12734,7 @@ export async function mountAdminShell(handover) {
 				sectionMessage("territory", "Territory cards updated.", "success", false, { passive: true });
 			},
 			async (error) => {
+				if (!latest() && !isScopeError(error)) return;
 				if (offline && offline.shouldFallbackToOffline(error)) {
 					if (await useSavedTerritoryMaps()) {
 						renderOfflinePortfolio();
@@ -12558,10 +12757,13 @@ export async function mountAdminShell(handover) {
 					state.cachedTerritoryCards = [];
 					state.requests = null;
 					state.requestGroups = [];
-					if (sectionShown("territory")) {
-						content.replaceChildren(element("p", "clm-empty-state", "Territory cards need a connection. Connect, then tap the refresh button at the top."));
-					}
-					sectionMessage("territory", ADMIN_UNREACHABLE_MESSAGE, "error", true);
+					showSectionLoadError(
+						"territory",
+						"Territory cards need a connection. Check your connection and try again.",
+						() => renderTerritoryTab(false),
+						"Loading territory cards…",
+						{ note: ADMIN_UNREACHABLE_MESSAGE }
+					);
 					return;
 				}
 				state.portfolio = null;
@@ -12576,7 +12778,8 @@ export async function mountAdminShell(handover) {
 				}
 				if (serverErrorCode(error) === "territory_servant_required") return endServantMode();
 				if (isScopeError(error)) return handleScopeError(error);
-				sectionMessage("territory", error instanceof Error ? error.message : "Territory cards could not be loaded.", "error", true);
+				const errMsg = error instanceof Error && error.message ? error.message : "Territory cards could not be loaded.";
+				showSectionLoadError("territory", errMsg, () => renderTerritoryTab(false), "Loading territory cards…");
 			}
 		).finally(() => setLocalBusy(false));
 	}
@@ -12599,7 +12802,12 @@ export async function mountAdminShell(handover) {
 		const portfolio = state.portfolio;
 		content.replaceChildren();
 		if (!portfolio) {
-			content.append(element("p", "clm-empty-state", "Territory cards are unavailable."));
+			renderAdminLoadErrorState(
+				content,
+				"Territory cards are unavailable. Check your connection and try again.",
+				() => renderTerritoryTab(false),
+				{ doc: document, loadingText: "Loading territory cards…", focusTarget: () => (sectionShown("territory") ? titleHeading : null) }
+			);
 			return;
 		}
 		const servant = servantMode() ? state.servant : null;
@@ -12633,6 +12841,7 @@ export async function mountAdminShell(handover) {
 		if (hasScope("territories:request") && state.requestGroups.length > 0) {
 			const requestButton = element("button", "", "Request a territory card");
 			requestButton.type = "button";
+			requestButton.dataset.clmTerritoryControl = "request";
 			requestButton.addEventListener("click", openTerritoryRequestDialog);
 			content.append(requestButton);
 		}
@@ -12822,7 +13031,6 @@ export async function mountAdminShell(handover) {
 			message(error instanceof Error ? error.message : "Check the form and try again.", "error", true);
 			return;
 		}
-		closeDialog();
 		saveSwapMutation({ method: "POST", path, build: () => body, successMessage });
 	}
 
@@ -12985,7 +13193,6 @@ export async function mountAdminShell(handover) {
 			const send = element("button", "", "Send request");
 			send.type = "button";
 			send.addEventListener("click", () => {
-				closeDialog();
 				saveSwapMutation({
 					method: "POST",
 					path: "territory-requests",
@@ -13220,30 +13427,30 @@ export async function mountAdminShell(handover) {
 	}
 
 	function openTerritoryCompleteDialog(detail) {
+		const today = congregationToday();
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", `Mark territory ${detail.number} complete?`));
 			overlay.append(element("p", "clm-help", "The card leaves your open list. Managers can still correct the date in WordPress."));
-			const dateLabel = element("label", "", "Completion date (YYYY-MM-DD)");
+			const dateLabel = element("label", "", "Completion date");
 			const date = document.createElement("input");
-			date.type = "text";
-			date.inputMode = "numeric";
-			date.maxLength = 10;
-			date.value = deviceIsoDate();
+			date.type = "date";
+			date.value = today;
+			// For the calendar; WordPress decides, and refuses a day after its own today.
+			date.max = today;
 			dateLabel.append(date);
 			overlay.append(dateLabel);
 			const confirm = element("button", "", "Mark complete");
 			confirm.type = "button";
 			confirm.addEventListener("click", () => {
-				const normalized = date.value.trim();
-				if (!ISO_DATE_PATTERN.test(normalized) || !isValidIsoDate(normalized)) {
-					message("Enter the completion date as YYYY-MM-DD.", "error", true);
+				const completed = date.value;
+				if (!isValidIsoDate(completed)) {
+					message("Choose a completion date.", "error", true, { control: date });
 					return;
 				}
-				closeDialog();
 				saveSwapMutation({
 					method: "POST",
 					path: `territory-cards/${encodeURIComponent(detail.territoryId)}/complete`,
-					build: () => ({ dateCompleted: normalized }),
+					build: () => ({ dateCompleted: completed }),
 					successMessage: "Territory marked complete.",
 				});
 			});
@@ -13260,54 +13467,65 @@ export async function mountAdminShell(handover) {
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", `Approve ${requestTitle(request)}?`));
 			overlay.append(element("p", "clm-help", "The service year defaults to the congregation\u2019s current one."));
-			const groupChoice = document.createElement("label");
-			const groupRadio = document.createElement("input");
-			groupRadio.type = "radio";
-			groupRadio.name = "clm-assignee-type";
-			groupRadio.checked = true;
-			groupRadio.addEventListener("change", () => { assigneeType = "group"; });
-			groupChoice.append(groupRadio, document.createTextNode("Service group \u2014 assign the card to the requesting group"));
-			const overseerChoice = document.createElement("label");
-			const overseerRadio = document.createElement("input");
-			overseerRadio.type = "radio";
-			overseerRadio.name = "clm-assignee-type";
-			overseerRadio.addEventListener("change", () => { assigneeType = "circuit_overseer"; });
-			overseerChoice.append(overseerRadio, document.createTextNode("Circuit overseer \u2014 record a visiting circuit overseer by name"));
-			overlay.append(groupChoice, overseerChoice);
 			const nameLabel = element("label", "", "Circuit overseer name");
 			const name = document.createElement("input");
 			name.type = "text";
 			name.maxLength = 190;
 			nameLabel.append(name);
-			overlay.append(nameLabel);
-			const dateLabel = element("label", "", "Date assigned (YYYY-MM-DD)");
+			nameLabel.hidden = true;
+			const setAssigneeType = (nextType) => {
+				assigneeType = nextType;
+				nameLabel.hidden = assigneeType !== "circuit_overseer";
+			};
+			const groupChoice = document.createElement("label");
+			const groupRadio = document.createElement("input");
+			groupRadio.type = "radio";
+			groupRadio.name = "clm-assignee-type";
+			groupRadio.checked = true;
+			groupRadio.addEventListener("change", () => { setAssigneeType("group"); });
+			groupChoice.append(groupRadio, document.createTextNode("Service group \u2014 assign the card to the requesting group"));
+			const overseerChoice = document.createElement("label");
+			const overseerRadio = document.createElement("input");
+			overseerRadio.type = "radio";
+			overseerRadio.name = "clm-assignee-type";
+			overseerRadio.addEventListener("change", () => { setAssigneeType("circuit_overseer"); });
+			overseerChoice.append(overseerRadio, document.createTextNode("Circuit overseer \u2014 record a visiting circuit overseer by name"));
+			const assigneeGroup = fieldsetGroup("Assign territory to");
+			assigneeGroup.append(groupChoice, overseerChoice);
+			overlay.append(assigneeGroup, nameLabel);
+			const dateLabel = element("label", "", "Date assigned");
 			const dateAssigned = document.createElement("input");
-			dateAssigned.type = "text";
-			dateAssigned.maxLength = 10;
-			dateAssigned.value = deviceIsoDate();
+			dateAssigned.type = "date";
+			dateAssigned.value = congregationToday();
+			dateAssigned.min = TERRITORY_EARLIEST_DATE;
 			dateLabel.append(dateAssigned);
 			overlay.append(dateLabel);
 			const confirm = element("button", "", "Approve request");
 			confirm.type = "button";
 			confirm.addEventListener("click", () => {
-				const assigned = dateAssigned.value.trim();
-				if (!ISO_DATE_PATTERN.test(assigned) || !isValidIsoDate(assigned)) {
-					message("Enter the assignment date as YYYY-MM-DD.", "error", true);
+				const assigned = dateAssigned.value;
+				if (!isValidIsoDate(assigned)) {
+					message("Choose an assignment date.", "error", true, { control: dateAssigned });
 					return;
 				}
-				if (assigneeType === "circuit_overseer" && name.value.trim() === "") {
-					message("Enter the circuit overseer\u2019s name.", "error", true);
+				// A year left half typed is a date too: "202" gives 0202.
+				if (assigned < TERRITORY_EARLIEST_DATE) {
+					message("Check the year of the assignment date.", "error", true, { control: dateAssigned });
 					return;
 				}
-				closeDialog();
+				const overseerName = name.value.trim();
+				if (assigneeType === "circuit_overseer" && overseerName === "") {
+					message("Enter the circuit overseer\u2019s name.", "error", true, { control: name, related: [groupRadio] });
+					return;
+				}
+				// Only with a circuit overseer: WordPress refuses the field, even empty, with a group.
+				const body = assigneeType === "circuit_overseer"
+					? { assigneeType, circuitOverseerName: overseerName, dateAssigned: assigned }
+					: { assigneeType, dateAssigned: assigned };
 				saveSwapMutation({
 					method: "POST",
 					path: `territory-requests/${encodeURIComponent(request.id)}/approve`,
-					build: () => ({
-						assigneeType,
-						circuitOverseerName: name.value.trim() === "" ? null : name.value.trim(),
-						dateAssigned: assigned,
-					}),
+					build: () => body,
 					successMessage: "Request approved.",
 				});
 			});
@@ -14185,9 +14403,9 @@ export async function mountAdminShell(handover) {
 		let shown = null;
 		const isOpen = () => shown !== null && state.dialog === shown;
 		shown = openDialog((overlay) => build(overlay, {
-			say: (text, kind = "error") => {
+			say: (text, kind = "error", control = null) => {
 				if (!isOpen()) return;
-				message(text, kind, text !== "" && kind === "error", { inDialog: true });
+				message(text, kind, text !== "" && kind === "error", { inDialog: true, control });
 			},
 			isOpen,
 			saving: (on) => setLocalBusy(on),
@@ -14215,7 +14433,7 @@ export async function mountAdminShell(handover) {
 	 * [inPlace] the page stays as it is until then. [restoreKey] is the control that gets the focus
 	 * back (see captureNoticeFocusTarget). True when the board was drawn.
 	 */
-	async function renderMessagesTab(answer = null, { inPlace = false, restoreKey = null } = {}) {
+	async function renderMessagesTab(answer = null, { inPlace = false, restoreKey = null, tryingAgain = false } = {}) {
 		// Called again after a send: an alert may have opened the Inbox meanwhile.
 		if (!sectionShown("messages")) return false;
 		// A later draw (the person left and an alert brought them back while this one waited) takes over.
@@ -14236,7 +14454,8 @@ export async function mountAdminShell(handover) {
 			}
 		};
 		setLocalBusy(true);
-		if (!inPlace) content.replaceChildren();
+		// Try again stays until the answer, and says that it is trying.
+		if (!inPlace && !tryingAgain) content.replaceChildren();
 		if (!inPlace && answer === null) boardFileRows.clear();
 		try {
 			const raw = answer === null ? await client.request("GET", "messages", { query: { board: "1" } }) : null;
@@ -14332,11 +14551,23 @@ export async function mountAdminShell(handover) {
 			return true;
 		} catch (error) {
 			// Read in place, the board stays, unless this account may not see it any more.
-			if (latest() && sectionShown("messages") && (!inPlace || isScopeError(error))) {
-				content.replaceChildren(...(isNetworkFailure(error) ? [needsConnectionNote()] : []));
+			if (isScopeError(error)) {
+				if (latest() && sectionShown("messages")) content.replaceChildren();
+				await handleScopeError(error);
+			} else if (latest()) {
+				const errMsg = error instanceof Error && error.message ? error.message : "Notices are unavailable.";
+				if (inPlace) {
+					sectionMessage("messages", errMsg, "error", true);
+				} else {
+					showSectionLoadError(
+						"messages",
+						isNetworkFailure(error) ? "This needs a connection." : errMsg,
+						() => renderMessagesTab(null, { tryingAgain: true }),
+						"Loading notices…",
+						{ note: errMsg }
+					);
+				}
 			}
-			if (isScopeError(error)) await handleScopeError(error);
-			else if (latest()) sectionMessage("messages", error instanceof Error ? error.message : "Notices are unavailable.", "error", true);
 			return false;
 		} finally {
 			// A draw that was overtaken leaves the buttons to the one that took over.
@@ -14367,17 +14598,20 @@ export async function mountAdminShell(handover) {
 		return picker;
 	}
 
-	async function renderHallTab() {
+	async function renderHallTab({ tryingAgain = false } = {}) {
 		// Called again after a change: an alert may have opened the Inbox meanwhile.
 		if (!sectionShown("hall")) return;
+		const latest = startSectionLoad("hall");
 		setLocalBusy(true);
-		content.replaceChildren();
+		// Try again stays until the answer, and says that it is trying.
+		if (!tryingAgain) content.replaceChildren();
 		try {
 			state.hallPlan = parseHallDuties(await client.request("GET", "hall-duties"));
 			// The Overview and More have it too, over an answer still on its way to them.
 			state.overviewHallPlan = state.hallPlan;
 			state.overviewHallGeneration += 1;
 			if (!sectionShown("hall")) return;
+			content.replaceChildren();
 			const plan = state.hallPlan;
 			content.append(element("h2", "clm-section-title", "Hall cleaning"));
 			content.append(element("p", "clm-help", plan.congregations !== null && plan.congregations.length > 0
@@ -14387,6 +14621,7 @@ export async function mountAdminShell(handover) {
 				const tools = element("div", "clm-hall-rota-share");
 				const fill = element("button", "", "Fill weeks with a pattern");
 				fill.type = "button";
+				fill.dataset.clmHallControl = "fill";
 				fill.addEventListener("click", () => openHallFillDialog());
 				const share = element("button", "", hallRotaShare.buttonLabel());
 				share.type = "button";
@@ -14410,15 +14645,26 @@ export async function mountAdminShell(handover) {
 					change.type = "button";
 					// Starts with the visible words; the week tells the buttons apart for VoiceOver.
 					change.setAttribute("aria-label", `Change this week, week of ${friendlyDate(week.weekStart)}`);
+					change.dataset.clmHallControl = week.weekStart;
 					change.addEventListener("click", () => openHallWeekDialog(week));
 					article.append(change);
 				}
 				content.append(article);
 			}
 		} catch (error) {
-			if (sectionShown("hall")) content.replaceChildren(...(isNetworkFailure(error) ? [needsConnectionNote()] : []));
-			if (isScopeError(error)) await handleScopeError(error);
-			else sectionMessage("hall", error instanceof Error ? error.message : "Hall cleaning is unavailable.", "error", true);
+			if (isScopeError(error)) {
+				if (sectionShown("hall")) content.replaceChildren();
+				await handleScopeError(error);
+			} else if (latest()) {
+				const errMsg = error instanceof Error && error.message ? error.message : "Hall cleaning is unavailable.";
+				showSectionLoadError(
+					"hall",
+					isNetworkFailure(error) ? "This needs a connection." : errMsg,
+					() => renderHallTab({ tryingAgain: true }),
+					"Loading hall cleaning…",
+					{ note: errMsg }
+				);
+			}
 		} finally {
 			setLocalBusy(false);
 			// Also after a week is changed, which draws the section again.
@@ -14426,19 +14672,26 @@ export async function mountAdminShell(handover) {
 		}
 	}
 
-	async function saveHallChange(method, route, body, success) {
-		closeDialog();
+	/** Sends a change from the open dialog, which stays as it is when it is refused. [control]: the button it was opened from. */
+	async function saveHallChange(method, route, body, success, control) {
+		const dialog = state.dialog;
 		setLocalBusy(true);
 		try {
 			const answer = await client.request(method, route, { body }).finally(() => {
 				// Also when no answer came: it may have been changed.
 				if (state.mounted) readAgainAfterChange("hall");
 			});
+			closeIfStillOpen(dialog);
 			await renderHallTab();
+			focusDrawnAgain("hall", "clmHallControl", control);
 			message(success(answer), "success");
 		} catch (error) {
-			if (isScopeError(error)) await handleScopeError(error);
-			else message(error instanceof Error ? error.message : "Hall cleaning could not be saved.", "error", true);
+			if (isScopeError(error)) {
+				closeIfStillOpen(dialog);
+				await handleScopeError(error);
+			} else {
+				message(error instanceof Error ? error.message : "Hall cleaning could not be saved.", "error", true);
+			}
 		} finally {
 			setLocalBusy(false);
 		}
@@ -14480,7 +14733,7 @@ export async function mountAdminShell(handover) {
 					message("Choose a group or congregation from the list.", "error", true);
 					return;
 				}
-				saveHallChange("PUT", "hall-duties", body, () => "Hall cleaning saved.").catch(() => {});
+				saveHallChange("PUT", "hall-duties", body, () => "Hall cleaning saved.", week.weekStart).catch(() => {});
 			});
 			overlay.append(save);
 		});
@@ -14516,7 +14769,7 @@ export async function mountAdminShell(handover) {
 				turnPickers.push(picker);
 				label.append(element("span", "", `Turn ${turnPickers.length}`), picker);
 				turns.append(label);
-				addTurn.disabled = turnPickers.length >= HALL_PATTERN_MAX;
+				setBoundaryDisabled(addTurn, turnPickers.length >= HALL_PATTERN_MAX);
 			};
 			appendTurn();
 			appendTurn();
@@ -14536,7 +14789,7 @@ export async function mountAdminShell(handover) {
 					return filled === 0
 						? "Nothing was filled: those weeks were already planned."
 						: `Filled ${filled === 1 ? "1 duty" : `${filled} duties`}. Weeks already planned kept their choice.`;
-				}).catch(() => {});
+				}, "fill").catch(() => {});
 			});
 			overlay.append(addTurn, fill);
 		});
@@ -14600,6 +14853,24 @@ export async function mountAdminShell(handover) {
 		const wrap = element("label", "clm-app-field");
 		wrap.append(element("span", "", labelText), control);
 		return wrap;
+	}
+
+	function fieldsetGroup(legendText, { className = "clm-app-fieldset", legendClassName = "", inlineReset = true } = {}) {
+		const buildFieldset = coreFn("formFieldset");
+		if (buildFieldset) {
+			return buildFieldset(document, legendText, { className, legendClassName, inlineReset });
+		}
+		const fieldset = element("fieldset", className);
+		const legend = element("legend", legendClassName, legendText);
+		if (inlineReset) {
+			// Also set here, not only in the stylesheet: a page that was open before an
+			// update loads this file new beside the stylesheet it already had, which has
+			// no rule for the group and would draw the browser's own border around it.
+			fieldset.style.cssText = "border:0;margin:0;padding:0;min-width:0";
+			legend.style.cssText = "padding:0;margin:0 0 0.35rem;font:inherit";
+		}
+		fieldset.append(legend);
+		return fieldset;
 	}
 
 	function buildSelectControl(choices, selectedValue, emptyOption = null) {
@@ -14881,7 +15152,10 @@ export async function mountAdminShell(handover) {
 			for (const button of dialog.querySelectorAll("button")) {
 				if (button instanceof HTMLButtonElement && button.textContent !== "Close") button.hidden = true;
 			}
-			for (const field of dialog.querySelectorAll("input, select, textarea")) field.disabled = true;
+			for (const field of dialog.querySelectorAll("input, select, textarea")) {
+				delete field.dataset.clmBusyDisabled;
+				field.disabled = true;
+			}
 			message(`${LIST_CHANGED_FIRST_NOTE} Close this, then tap the refresh button at the top to see the latest list.`, "error", true);
 			noteForAfterClose(section, note);
 			return;
@@ -16381,6 +16655,7 @@ export async function mountAdminShell(handover) {
 			draw();
 			return;
 		}
+		const latest = startSectionLoad("field-service-meetings");
 		setLocalBusy(true);
 		sectionMessage("field-service-meetings", "Loading meetings for field service…", "info", false, { passive: true });
 		try {
@@ -16390,9 +16665,13 @@ export async function mountAdminShell(handover) {
 			sectionMessage("field-service-meetings", "Meetings for field service updated.", "success", false, { passive: true });
 		} catch (error) {
 			if (endFieldServiceMeetingsAccess(serverErrorCode(error))) return;
-			if (sectionShown("field-service-meetings")) content.replaceChildren();
-			if (isScopeError(error)) await handleScopeError(error);
-			else sectionMessage("field-service-meetings", error instanceof Error ? error.message : "Couldn\u2019t load the meetings.", "error", true);
+			if (isScopeError(error)) {
+				if (sectionShown("field-service-meetings")) content.replaceChildren();
+				await handleScopeError(error);
+			} else if (latest()) {
+				const errMsg = error instanceof Error && error.message ? error.message : "Couldn\u2019t load the meetings.";
+				showSectionLoadError("field-service-meetings", errMsg, () => renderFieldServiceMeetingsTab(false), "Loading meetings for field service…");
+			}
 		} finally {
 			setLocalBusy(false);
 		}
@@ -16696,14 +16975,7 @@ export async function mountAdminShell(handover) {
 	}
 
 	function legacyShepherdingHouseholdPicker(doc, { sections, selectedIds, onChange }) {
-		const householdField = element("fieldset", "clm-app-fieldset");
-		const householdLegend = element("legend", "", "Publishers / families visited (sorted by surname)");
-		// Also set here, not only in the stylesheet: a page that was open before an
-		// update loads this file new beside the stylesheet it already had, which has
-		// no rule for the group and would draw the browser's own border around it.
-		householdField.style.cssText = "border:0;margin:0;padding:0;min-width:0";
-		householdLegend.style.cssText = "padding:0;margin:0 0 0.35rem;font:inherit";
-		householdField.append(householdLegend);
+		const householdField = fieldsetGroup("Publishers / families visited (sorted by surname)");
 		const householdSearch = doc.createElement("input");
 		householdSearch.type = "search";
 		householdSearch.placeholder = "Type a name or family";
@@ -16776,8 +17048,7 @@ export async function mountAdminShell(handover) {
 	}
 
 	function legacyShepherdingVisitorPicker(doc, { visitors, storedVisitors, selectedIds, onChange }) {
-		const visitorsField = element("div", "clm-app-field");
-		visitorsField.append(element("span", "", "Visiting brothers (2, at least one elder)"));
+		const visitorsField = fieldsetGroup("Visiting brothers (2, at least one elder)");
 		const visitorList = element("div", "clm-visitor-list");
 		// Someone the call has who can no longer be chosen (no longer an elder or ministerial
 		// servant, or gone) is listed first, ticked, under the name the call has, so he can
@@ -16821,6 +17092,7 @@ export async function mountAdminShell(handover) {
 		let opened = shepherdingCallDraft(original, bundle, person);
 		const draft = shepherdingCallDraft(original, bundle, person);
 
+		let activeHouseholdField = null;
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", original ? "Edit shepherding call" : "Add shepherding call"));
 			// Ticked in the list below, which may be too long to show it.
@@ -16829,6 +17101,8 @@ export async function mountAdminShell(handover) {
 			overlay.append(body);
 
 			const drawForm = () => {
+				activeHouseholdField?.clmClearFilterStatus?.();
+				activeHouseholdField = null;
 				body.replaceChildren();
 				const dateField = element("div", "clm-app-field");
 				const dateInput = document.createElement("input");
@@ -16886,6 +17160,7 @@ export async function mountAdminShell(handover) {
 						draft.householdParticipantId = ids[0] ?? null;
 					},
 				});
+				activeHouseholdField = householdField;
 
 				const statusSelect = buildSelectControl([
 					{ value: "planned", label: "Planned" },
@@ -16900,6 +17175,7 @@ export async function mountAdminShell(handover) {
 					visitors: bundle.visitors,
 					storedVisitors: current?.visitors || [],
 					selectedIds: draft.visitorIds,
+					inlineReset: true,
 					onChange: (ids) => { draft.visitorIds = ids; },
 				});
 
@@ -16918,7 +17194,20 @@ export async function mountAdminShell(handover) {
 					}
 					const check = buildPayload ? buildPayload(draft, current, bundle) : { error: "Shepherding helper unavailable." };
 					if (check.error) {
-						message(check.error, "error", true);
+						const shepherdingControls = {
+							visitDate: dateInput.disabled ? tbdCb : dateInput,
+							householdIds: householdField,
+							visitorIds: visitorsField,
+							status: statusSelect,
+							notes: notesInput,
+						};
+						message(check.error, "error", true, {
+							control: shepherdingControls[check.field] || null,
+							related: [
+								...(check.field === "visitDate" ? [dateField] : []),
+								...(check.related || []).map((key) => shepherdingControls[key]),
+							],
+						});
 						return;
 					}
 					if (!check.payload) {
@@ -16958,6 +17247,9 @@ export async function mountAdminShell(handover) {
 			};
 
 			drawForm();
+		}, () => {
+			activeHouseholdField?.clmClearFilterStatus?.();
+			activeHouseholdField = null;
 		});
 	}
 
@@ -17159,6 +17451,7 @@ export async function mountAdminShell(handover) {
 				});
 				skipLabel.append(skipCb, element("span", "", "Skip congregation events"));
 
+				const groupField = fieldsetGroup("Groups to visit");
 				const groupList = element("div", "clm-rotation-list");
 				bundle.groups.forEach((g) => {
 					const row = element("div", "clm-rotation-row");
@@ -17178,12 +17471,13 @@ export async function mountAdminShell(handover) {
 					row.append(lbl);
 					groupList.append(row);
 				});
+				groupField.append(groupList);
 
 				const previewBtn = element("button", "clm-button", "Preview schedule");
 				previewBtn.type = "button";
 				previewBtn.addEventListener("click", async () => {
 					if (stateGen.groupIds.length === 0) {
-						message("Choose at least one group.", "error", true);
+						message("Choose at least one group.", "error", true, { control: groupField });
 						return;
 					}
 					const key = choicesKey();
@@ -17217,8 +17511,7 @@ export async function mountAdminShell(handover) {
 					labeledControl("Interval", intervalSelect),
 					labeledControl("Visits to schedule (1–24)", countInput),
 					skipLabel,
-					element("p", "clm-help", "Groups to visit"),
-					groupList,
+					groupField,
 					previewBtn
 				);
 
@@ -18103,6 +18396,68 @@ export async function mountAdminShell(handover) {
 		}
 	}
 
+	let maintenanceView = null;
+
+	/** The access or the connection ended: the task cards go, with what was typed on them. */
+	function endMaintenanceView() {
+		maintenanceView?.view.clear();
+		maintenanceView = null;
+	}
+
+	/**
+	 * Maintenance, built by ./core as the participant app shows it. One view for as long as it may
+	 * be seen, so that what is typed on a task card outlives a Refresh and a look at another section.
+	 */
+	async function renderMaintenanceTab() {
+		maintenanceView ??= makeMaintenanceView();
+		const { view, container } = maintenanceView;
+		content.replaceChildren(container);
+		setLocalBusy(true);
+		try {
+			if (await view.load()) sectionMessage("maintenance", "Task cards updated.", "success", false, { passive: true });
+		} finally {
+			setLocalBusy(false);
+		}
+	}
+
+	/** Maintenance opens on the task card the message is about; on the list without one (also over an older ./core). */
+	function openTaskCardNext(item) {
+		if (!item.assignmentId) return;
+		maintenanceView ??= makeMaintenanceView();
+		maintenanceView.view.openNext?.(item.assignmentId);
+	}
+
+	function makeMaintenanceView() {
+		const container = element("div", "clm-maintenance");
+		const view = newerCoreFunction("createMaintenanceView")({
+			doc: document,
+			container,
+			request: (method, route, body, query = {}) => client.request(method, route, method === "GET" ? { query, timeoutMs: READ_TIMEOUT_MS } : { body }),
+			confirm: ({ title, body, confirmLabel, danger }, proceed) => openConfirmDialog({
+				title,
+				body,
+				confirmLabel,
+				danger,
+				onConfirm: () => {
+					closeDialog();
+					proceed();
+				},
+			}),
+			fetchPdf: (route, fallbackName) => client.requestPdf(route, { fallbackName, asStored: true }),
+			say: (text, kind, focus) => sectionMessage("maintenance", text, kind, focus),
+			shown: () => sectionShown("maintenance") && container.isConnected,
+			requestsAnswered: () => {
+				rereadInboxWithRequests().catch(() => {});
+			},
+			failed: async (error) => {
+				if (!isScopeError(error)) return false;
+				await handleScopeError(error);
+				return true;
+			},
+		});
+		return { view, container };
+	}
+
 	/* ---------------- Connect links ----------------------------------- */
 
 	/**
@@ -18690,9 +19045,275 @@ export async function mountAdminShell(handover) {
 		return card;
 	}
 
+	/** Who a connection is for, as on Android: an administrator's by its account, a publisher's by the publisher. */
+	function appConnectionPerson(device) {
+		const candidates = device.mode === "admin"
+			? [device.ownerName, device.participantName, device.deviceName]
+			: [device.participantName, device.deviceName];
+		// A name with nothing visible in it can't be read, or typed to confirm.
+		const nameMatches = coreFn("revokeNameMatches");
+		for (const value of candidates) {
+			if (typeof value === "string" && value.trim() !== "" && (!nameMatches || nameMatches(value, value))) return value.trim();
+		}
+		return device.mode === "admin" ? "An administrator" : "A publisher";
+	}
+
+	function appConnectionApp(device) {
+		return device.platform === "web" ? "web app" : "phone";
+	}
+
+	function appConnectionKind(device) {
+		return [
+			device.mode === "admin" ? "Administrator" : "Publisher",
+			device.platform === "web" ? "web app" : "Android app",
+			device.deviceName || null,
+		].filter(Boolean).join(" · ");
+	}
+
+	function appConnectionLinkedTo(device) {
+		if (device.mode !== "admin" || !device.ownerName || !device.participantName) return null;
+		return device.participantName === device.ownerName ? null : `Linked to ${device.participantName}`;
+	}
+
+	function appConnectionStatusLabel(status) {
+		if (status === "connected") return "Connected";
+		if (status === "inactive") return "Needs attention";
+		if (status === "expired") return "Expired";
+		return "Disconnected";
+	}
+
+	function appConnectionLastUsed(device, formatTime) {
+		if (!device.lastSeenAt) return "Not used yet";
+		return `Last used ${formatTime?.(device.lastSeenAt) || device.lastSeenAt}`;
+	}
+
+	function appConnectionReconnectHow(device) {
+		if (device.mode !== "admin" && device.platform !== "web") {
+			return "a new connect link or one-time code";
+		}
+		return "a new one-time code from WordPress";
+	}
+
+	function appConnectionsErrorMessage(error) {
+		if (isMissingRoute(error)) {
+			return "Ask an administrator to update the WordPress plugin to see connected devices here. WordPress lists them on its Mobile App page.";
+		}
+		if (error?.status === 403) {
+			return "WordPress doesn’t let this account manage connected devices.";
+		}
+		return error instanceof Error && error.message ? error.message : "Connected devices could not be loaded.";
+	}
+
+	function appConnectionRevokeErrorMessage(error) {
+		if (error?.status === 409 && serverErrorCode(error) === "current_device") {
+			return THIS_DEVICE_TEXT;
+		}
+		if (isMissingRoute(error)) {
+			return "Ask an administrator to update the WordPress plugin to disconnect devices here.";
+		}
+		if (error?.status === 404) {
+			return "That device is no longer listed.";
+		}
+		if (error?.status === 403) {
+			return "WordPress doesn’t let this account disconnect that device.";
+		}
+		return error instanceof Error && error.message ? error.message : "The device could not be disconnected.";
+	}
+
+	/**
+	 * Reads the connected devices. When that fails the list as shown stays, except after a refusal
+	 * or with an older plugin. An answer that comes after the connection ended or was reset is
+	 * dropped, as the names in it were cleared then.
+	 *
+	 * @returns {Promise<unknown>} An ended session or a withdrawn scope, for handleScopeError; otherwise null.
+	 */
+	async function loadAppConnections() {
+		const parseConnections = coreFn("parseAppConnections");
+		if (!parseConnections) {
+			state.appConnectionsError = "Close this web app completely and open it again to see connected devices here.";
+			return null;
+		}
+		try {
+			const devices = parseConnections(await client.request("GET", "devices", { timeoutMs: READ_TIMEOUT_MS }));
+			if (!state.mounted) return null;
+			state.appConnections = devices;
+			state.appConnectionsError = null;
+		} catch (error) {
+			if (!state.mounted) return null;
+			if (isMissingRoute(error) || error?.status === 403) state.appConnections = null;
+			state.appConnectionsError = appConnectionsErrorMessage(error);
+			if (error?.status === 401 || error?.code === "clm_mobile_scope_forbidden") return error;
+		}
+		return null;
+	}
+
+	function openRevokeDeviceDialog(device) {
+		if (!device || device.thisDevice || device.connectionStatus === "revoked") return;
+		const formatTime = coreFn("formatWordPressUtcTime");
+		const nameMatches = coreFn("revokeNameMatches") || ((a, b) => a.trim().toLowerCase() === b.trim().toLowerCase());
+		const parseConnections = coreFn("parseAppConnections");
+		const person = appConnectionPerson(device);
+		const app = appConnectionApp(device);
+		const detail = [appConnectionKind(device), appConnectionLastUsed(device, formatTime)].filter(Boolean).join(". ");
+		const reconnectHow = appConnectionReconnectHow(device);
+		// The page is drawn again under the dialog or after it: its button there is a new one.
+		const focusCard = () => focusDrawnAgain("connect", "clmDisconnectDevice", device.id);
+		let step = 1;
+
+		/**
+		 * A refused or unanswered disconnect: the list is read again and shows the device as it is
+		 * now, as on Android. The dialog stays open, to try again, only while there is still
+		 * something to disconnect.
+		 */
+		async function revokeRefused(error, dialog) {
+			if (error?.status === 401 || error?.code === "clm_mobile_scope_forbidden") {
+				closeIfStillOpen(dialog);
+				await handleScopeError(error);
+				return;
+			}
+			const scopeError = await loadAppConnections();
+			if (!state.mounted) return;
+			if (scopeError) {
+				closeIfStillOpen(dialog);
+				await handleScopeError(scopeError);
+				return;
+			}
+			const now = state.appConnections?.devices.find((entry) => entry.id === device.id);
+			renderConnectTab(true);
+			// The answer was lost, not the change (or somebody else disconnected it meanwhile).
+			if (now?.connectionStatus === "revoked") {
+				closeIfStillOpen(dialog);
+				changeListNote({ tabId: "connect" }, `${person}’s ${app} is disconnected.`, "success");
+				return;
+			}
+			const text = appConnectionRevokeErrorMessage(error);
+			if (state.dialog === dialog && now && !now.thisDevice) {
+				message(text, "error", true);
+				return;
+			}
+			closeIfStillOpen(dialog);
+			changeListNote({ tabId: "connect" }, text, "error");
+		}
+
+		openDialog((overlay) => {
+			overlay.clmReturnFocus = focusCard;
+			const body = element("div", "clm-dialog-stack");
+			overlay.append(body);
+
+			const drawStep = () => {
+				body.replaceChildren();
+				if (step === 1) {
+					body.append(
+						element("h2", "clm-section-title", `Disconnect ${person}’s ${app}?`),
+						...(detail ? [element("p", "clm-help", detail)] : []),
+						element("p", "", `${person} is signed out on that ${app} at once. To use Congregation Assistant there again, they will need ${reconnectHow}. WordPress’s Audit Log keeps a record.`)
+					);
+					const continueBtn = element("button", "clm-button clm-button--primary", "Continue");
+					continueBtn.type = "button";
+					continueBtn.addEventListener("click", () => {
+						step = 2;
+						drawStep();
+						// Continue, which had the focus, is gone.
+						adminFocusSectionHeading(body.querySelector("h2"));
+					});
+					body.append(continueBtn);
+					return;
+				}
+				body.append(
+					element("h2", "clm-section-title", "Are you sure?"),
+					...(detail ? [element("p", "clm-help", detail)] : []),
+					element("p", "", `This can’t be undone. To disconnect it, type “${person}” below.`)
+				);
+				const nameInput = document.createElement("input");
+				nameInput.type = "text";
+				nameInput.maxLength = 250;
+				nameInput.autocomplete = "off";
+				const waitHint = "Disconnect stays off until the name matches.";
+				const statusHint = element("p", "clm-help", waitHint);
+				statusHint.setAttribute("role", "status");
+				statusHint.setAttribute("aria-live", "polite");
+				statusHint.setAttribute("aria-atomic", "true");
+				const confirmBtn = element("button", "clm-app-button--danger", "Disconnect");
+				confirmBtn.type = "button";
+				setBoundaryDisabled(confirmBtn, true);
+
+				let lastMatched = false;
+				nameInput.addEventListener("input", () => {
+					const matched = nameMatches(nameInput.value, person);
+					setBoundaryDisabled(confirmBtn, !matched);
+					if (matched !== lastMatched) {
+						lastMatched = matched;
+						statusHint.textContent = matched ? "That’s the name." : waitHint;
+					}
+				});
+
+				confirmBtn.addEventListener("click", async () => {
+					if (!nameMatches(nameInput.value, person)) return;
+					const dialog = state.dialog;
+					confirmBtn.disabled = true;
+					setLocalBusy(true);
+					try {
+						let updatedRaw;
+						try {
+							updatedRaw = await client.request("POST", `devices/${encodeURIComponent(device.id)}/revoke`, { body: {} });
+						} catch (error) {
+							await revokeRefused(error, dialog);
+							return;
+						}
+						if (!state.mounted) return;
+						try {
+							state.appConnections = parseConnections(updatedRaw);
+							state.appConnectionsError = null;
+						} catch {
+							await loadAppConnections();
+						}
+						closeIfStillOpen(dialog);
+						renderConnectTab(true);
+						changeListNote({ tabId: "connect" }, `Disconnected ${person}’s ${app}. To use it again they need ${reconnectHow}.`, "success");
+					} finally {
+						setBoundaryDisabled(confirmBtn, !nameMatches(nameInput.value, person));
+						setLocalBusy(false);
+						focusCard();
+					}
+				});
+
+				body.append(labeledControl("Type the name", nameInput), statusHint, confirmBtn);
+			};
+
+			drawStep();
+		});
+	}
+
+	function renderDeviceCard(device, formatTime) {
+		const card = element("article", "clm-app-card");
+		card.dataset.clmDeviceId = device.id;
+		const linkedTo = appConnectionLinkedTo(device);
+		card.append(
+			element("h3", "clm-assignment-title", appConnectionPerson(device)),
+			element("p", "clm-help", appConnectionKind(device)),
+			...(linkedTo ? [element("p", "clm-help", linkedTo)] : []),
+			...(device.pairedByName ? [element("p", "clm-help", `Paired by ${device.pairedByName}`)] : []),
+			element("p", "", appConnectionLastUsed(device, formatTime)),
+			element("p", "clm-help", appConnectionStatusLabel(device.connectionStatus))
+		);
+		if (device.thisDevice) {
+			card.append(element("p", "clm-help", THIS_DEVICE_TEXT));
+		} else if (device.connectionStatus !== "revoked") {
+			const disconnectBtn = element("button", "clm-app-button--danger", "Disconnect");
+			disconnectBtn.type = "button";
+			disconnectBtn.dataset.clmDisconnectDevice = device.id;
+			// Every card has this button, so a screen reader hears whose it is.
+			disconnectBtn.setAttribute("aria-label", `Disconnect ${appConnectionPerson(device)}’s ${appConnectionApp(device)}`);
+			disconnectBtn.addEventListener("click", () => openRevokeDeviceDialog(device));
+			card.append(disconnectBtn);
+		}
+		return card;
+	}
+
 	async function renderConnectTab(keepData = false) {
 		const formatTime = coreFn("formatWordPressUtcTime");
 		const parseOverview = coreFn("parseConnectLinksOverview");
+		const showLinks = canManageConnectLinks();
 		const draw = () => {
 			if (!sectionShown("connect")) return;
 			const overview = state.connectLinksOverview;
@@ -18700,117 +19321,211 @@ export async function mountAdminShell(handover) {
 			const offerCodes = connectOffersCodes(overview);
 			content.replaceChildren();
 
-			const intro = element("section", "clm-app-card");
-			if (combined) {
-				intro.append(
-					element("h3", "clm-assignment-title", offerCodes ? "Send a connect link or code" : "Send a connect link"),
-					...(offerCodes
-						? [
-							element("p", "", "Make a link or a code for one person and send it by WhatsApp, SMS or email."),
-							element("p", "", "A link is for an Android phone: when they open it and confirm, the app connects as them."),
-							element("p", "", "A code is for an iPhone or iPad: they open the web app’s address and enter the code there."),
-						]
-						: [element("p", "", "Make a link for one person and send it by WhatsApp, SMS or email. When they open it on their Android phone and confirm, the app connects as them.")]),
-					element("p", "clm-help", `An administrator’s ${offerCodes ? "link or code" : "link"} (the Coordinator, the Secretary, the Service Overseer or a Group Overseer who coordinates public talks) is made on an Android administrator phone or on the Mobile App page in WordPress.`),
-					element("p", "clm-help", offerCodes ? "Each works once and stops working after 24 hours." : "Each link works once and stops working after 24 hours.")
-				);
-			} else {
-				intro.append(
-					element("h3", "clm-assignment-title", "Send a connect link"),
-					element("p", "", "Make a link for one person and send it by WhatsApp, SMS or email. When they open it and confirm, the app connects as them."),
-					element("p", "clm-help", "Each link works once and stops working after 24 hours.")
-				);
-			}
-			const createBtn = element("button", "clm-button clm-button--primary", combined ? CONNECT_SOMEONE : "Create a link");
-			createBtn.type = "button";
-			setBoundaryDisabled(createBtn, !overview || overview.people.length === 0);
-			createBtn.addEventListener("click", () => {
-				if (state.connectLinksOverview) openCreateConnectLinkDialog();
-			});
-			intro.append(createBtn);
-			content.append(intro);
-
-			if (state.createdConnectLink) {
-				const created = state.createdConnectLink;
-				const expires = formatTime ? formatTime(created.expiresAt) : created.expiresAt;
-				const done = () => {
-					state.createdConnectLink = null;
-					draw();
-				};
-				content.append(created.clientType === "web"
-					? createdWebCodeCard(created, expires, done)
-					: createdConnectLinkCard(created, expires, done));
-			}
-
-			const links = overview?.links ?? [];
-			// Codes are named once the site offers them, or once one is listed.
-			const withCodes = offerCodes || links.some((link) => link.clientType === "web");
-			content.append(element("h3", "clm-section-title", withCodes ? "Recent links and codes" : "Recent links"));
-			if (!overview) {
-				content.append(element("p", "clm-empty-state", "Connect links aren’t available yet."));
-			} else if (links.length === 0) {
-				content.append(element("p", "clm-empty-state", withCodes ? "No links or codes in the last day." : "No links in the last day."));
-			} else {
-				for (const link of links) {
-					const card = element("article", "clm-app-card");
-					const statusLine = (() => {
-						if (link.status === "waiting") {
-							return `Not used yet. Works until ${formatTime ? formatTime(link.expiresAt) : link.expiresAt}.`;
-						}
-						if (link.status === "used") {
-							const when = link.usedAt ? (formatTime ? formatTime(link.usedAt) : link.usedAt) : "already";
-							return `Used ${when}. ${link.clientType === "web" ? "The web app is connected." : "The phone is connected."}`;
-						}
-						if (link.status === "revoked") {
-							return `Revoked${link.revokedByName ? ` by ${link.revokedByName}` : ""}. It no longer works.`;
-						}
-						return "Expired without being used.";
-					})();
-					// What it is ("Android link", "iPhone/iPad code", "Administrator Android link (Secretary)"),
-					// once the plugin says so.
-					const kindLabel = combined || withCodes ? connectLinkKindLabel(link) : null;
-					card.append(
-						element("h3", "clm-assignment-title", link.participantName),
-						...(kindLabel ? [element("p", "clm-help", kindLabel)] : []),
-						...(link.groupLabel ? [element("p", "clm-help", link.groupLabel)] : []),
-						element("p", "", statusLine),
-						...(link.createdByName ? [element("p", "clm-help", `Made by ${link.createdByName}`)] : [])
+			if (showLinks) {
+				const intro = element("section", "clm-app-card");
+				if (combined) {
+					intro.append(
+						element("h3", "clm-assignment-title", offerCodes ? "Send a connect link or code" : "Send a connect link"),
+						...(offerCodes
+							? [
+								element("p", "", "Make a link or a code for one person and send it by WhatsApp, SMS or email."),
+								element("p", "", "A link is for an Android phone: when they open it and confirm, the app connects as them."),
+								element("p", "", "A code is for an iPhone or iPad: they open the web app’s address and enter the code there."),
+							]
+							: [element("p", "", "Make a link for one person and send it by WhatsApp, SMS or email. When they open it on their Android phone and confirm, the app connects as them.")]),
+						element("p", "clm-help", `An administrator’s ${offerCodes ? "link or code" : "link"} (the Coordinator, the Secretary, the Service Overseer or a Group Overseer who coordinates public talks) is made on an Android administrator phone or on the Mobile App page in WordPress.`),
+						element("p", "clm-help", offerCodes ? "Each works once and stops working after 24 hours." : "Each link works once and stops working after 24 hours.")
 					);
-					if (link.status === "waiting") {
-						const revokeBtn = element("button", "clm-app-button--danger", "Revoke");
-						revokeBtn.type = "button";
-						revokeBtn.addEventListener("click", () => openRevokeConnectLinkDialog(link));
-						card.append(revokeBtn);
+				} else {
+					intro.append(
+						element("h3", "clm-assignment-title", "Send a connect link"),
+						element("p", "", "Make a link for one person and send it by WhatsApp, SMS or email. When they open it and confirm, the app connects as them."),
+						element("p", "clm-help", "Each link works once and stops working after 24 hours.")
+					);
+				}
+				const createBtn = element("button", "clm-button clm-button--primary", combined ? CONNECT_SOMEONE : "Create a link");
+				createBtn.type = "button";
+				setBoundaryDisabled(createBtn, !overview || overview.people.length === 0);
+				createBtn.addEventListener("click", () => {
+					if (state.connectLinksOverview) openCreateConnectLinkDialog();
+				});
+				intro.append(createBtn);
+				content.append(intro);
+
+				if (state.createdConnectLink) {
+					const created = state.createdConnectLink;
+					const expires = formatTime ? formatTime(created.expiresAt) : created.expiresAt;
+					const done = () => {
+						state.createdConnectLink = null;
+						draw();
+					};
+					content.append(created.clientType === "web"
+						? createdWebCodeCard(created, expires, done)
+						: createdConnectLinkCard(created, expires, done));
+				}
+
+				const links = overview?.links ?? [];
+				// Codes are named once the site offers them, or once one is listed.
+				const withCodes = offerCodes || links.some((link) => link.clientType === "web");
+				content.append(element("h3", "clm-section-title", withCodes ? "Recent links and codes" : "Recent links"));
+				if (state.connectLinksError && !overview) {
+					content.append(element("p", "clm-app-notice clm-app-notice--error", state.connectLinksError));
+				} else if (!overview) {
+					content.append(element("p", "clm-empty-state", "Connect links aren’t available yet."));
+				} else if (links.length === 0) {
+					content.append(element("p", "clm-empty-state", withCodes ? "No links or codes in the last day." : "No links in the last day."));
+				} else {
+					for (const link of links) {
+						const card = element("article", "clm-app-card");
+						const statusLine = (() => {
+							if (link.status === "waiting") {
+								return `Not used yet. Works until ${formatTime ? formatTime(link.expiresAt) : link.expiresAt}.`;
+							}
+							if (link.status === "used") {
+								const when = link.usedAt ? (formatTime ? formatTime(link.usedAt) : link.usedAt) : "already";
+								return `Used ${when}. ${link.clientType === "web" ? "The web app is connected." : "The phone is connected."}`;
+							}
+							if (link.status === "revoked") {
+								return `Revoked${link.revokedByName ? ` by ${link.revokedByName}` : ""}. It no longer works.`;
+							}
+							return "Expired without being used.";
+						})();
+						// What it is ("Android link", "iPhone/iPad code", "Administrator Android link (Secretary)"),
+						// once the plugin says so.
+						const kindLabel = combined || withCodes ? connectLinkKindLabel(link) : null;
+						card.append(
+							element("h3", "clm-assignment-title", link.participantName),
+							...(kindLabel ? [element("p", "clm-help", kindLabel)] : []),
+							...(link.groupLabel ? [element("p", "clm-help", link.groupLabel)] : []),
+							element("p", "", statusLine),
+							...(link.createdByName ? [element("p", "clm-help", `Made by ${link.createdByName}`)] : [])
+						);
+						if (link.status === "waiting") {
+							const revokeBtn = element("button", "clm-app-button--danger", "Revoke");
+							revokeBtn.type = "button";
+							revokeBtn.addEventListener("click", () => openRevokeConnectLinkDialog(link));
+							card.append(revokeBtn);
+						}
+						content.append(card);
 					}
-					content.append(card);
 				}
 			}
 
-			const devicesCard = element("section", "clm-app-card");
-			devicesCard.append(
-				element("h3", "clm-assignment-title", "Connected devices"),
-				element("p", "clm-help", "To view or disconnect paired Android phones and web apps, open Congregation Assistant → Privacy & Access → Mobile App in WordPress (or More → Connect phones in the Android app).")
+			content.append(
+				element("h3", "clm-section-title", "Connected devices"),
+				element("p", "clm-help", "Every phone and web app connected as someone your WordPress account looks after. Disconnecting one signs it out at once.")
 			);
-			content.append(devicesCard);
+			if (state.appConnectionsError && !state.appConnections) {
+				content.append(element("p", "clm-app-notice clm-app-notice--error", state.appConnectionsError));
+				return;
+			}
+			if (!state.appConnections) {
+				content.append(element("p", "clm-empty-state", "Connected devices aren’t available yet."));
+				return;
+			}
+			if (state.appConnectionsError) {
+				content.append(element("p", "clm-app-notice clm-app-notice--error", state.appConnectionsError));
+			}
+			const allDevices = state.appConnections.devices;
+			const activeDevices = allDevices.filter((device) => device.connectionStatus === "connected");
+			const inactiveDevices = allDevices.filter((device) => device.connectionStatus !== "connected");
+
+			if (activeDevices.length === 0) {
+				content.append(element("p", "clm-empty-state", "No connected devices."));
+			} else {
+				for (const device of activeDevices) {
+					content.append(renderDeviceCard(device, formatTime));
+				}
+			}
+
+			if (inactiveDevices.length > 0) {
+				const toggleBtn = element(
+					"button",
+					"clm-button",
+					state.showDisconnectedDevices
+						? `Hide disconnected (${inactiveDevices.length})`
+						: `Show disconnected (${inactiveDevices.length})`
+				);
+				toggleBtn.type = "button";
+				toggleBtn.dataset.clmDevicesToggle = "disconnected";
+				toggleBtn.setAttribute("aria-expanded", String(state.showDisconnectedDevices));
+				toggleBtn.addEventListener("click", () => {
+					state.showDisconnectedDevices = !state.showDisconnectedDevices;
+					draw();
+					adminFocusElement(content.querySelector("[data-clm-devices-toggle]"));
+				});
+				content.append(toggleBtn);
+
+				if (state.showDisconnectedDevices) {
+					for (const device of inactiveDevices) {
+						content.append(renderDeviceCard(device, formatTime));
+					}
+				}
+			}
 		};
 
-		if (keepData && state.connectLinksOverview) {
+		const hasExistingData = (showLinks ? (state.connectLinksOverview !== null || state.connectLinksError !== null) : true)
+			&& (state.appConnections !== null || state.appConnectionsError !== null);
+		if (keepData && hasExistingData) {
 			draw();
 			return;
 		}
 		setLocalBusy(true);
-		sectionMessage("connect", "Loading connect links…", "info", false, { passive: true });
+		sectionMessage("connect", showLinks ? "Loading connect links and devices…" : "Loading connected devices…", "info", false, { passive: true });
 		try {
-			if (!parseOverview) throw new Error("Connect links are not available yet.");
-			const raw = await client.request("GET", "connect-links", { timeoutMs: READ_TIMEOUT_MS });
-			state.connectLinksOverview = parseOverview(raw);
+			let scopeError = null;
+
+			const loadLinks = async () => {
+				if (!showLinks) {
+					state.connectLinksError = null;
+					return;
+				}
+				if (!parseOverview) {
+					state.connectLinksError = "Connect links are not available yet.";
+					return;
+				}
+				try {
+					const raw = await client.request("GET", "connect-links", { timeoutMs: READ_TIMEOUT_MS });
+					const overview = parseOverview(raw);
+					if (!state.mounted) return;
+					state.connectLinksOverview = overview;
+					state.connectLinksError = null;
+				} catch (error) {
+					if (!state.mounted) return;
+					if (isScopeError(error)) {
+						scopeError = scopeError || error;
+						return;
+					}
+					state.connectLinksOverview = null;
+					state.connectLinksError = error instanceof Error && error.message
+						? error.message
+						: "Connect links could not be loaded.";
+				}
+			};
+
+			const loadDevices = async () => {
+				const refused = await loadAppConnections();
+				scopeError = scopeError || refused;
+			};
+
+			await Promise.all([loadLinks(), loadDevices()]);
+			if (!state.mounted) return;
+
+			if (scopeError) {
+				if (sectionShown("connect")) content.replaceChildren();
+				await handleScopeError(scopeError);
+				return;
+			}
+
 			draw();
 			renderStatus();
-			sectionMessage("connect", "Connect links updated.", "success", false, { passive: true });
-		} catch (error) {
-			if (sectionShown("connect")) content.replaceChildren();
-			if (isScopeError(error)) await handleScopeError(error);
-			else sectionMessage("connect", error instanceof Error ? error.message : "Connect links could not be loaded.", "error", true);
+			// Each part shows its own error; the page says them once, in place of "Loading…".
+			const errors = [showLinks && state.connectLinksError, state.appConnectionsError].filter(Boolean);
+			if (errors.length > 0) {
+				sectionMessage("connect", [...new Set(errors)].join(" "), "error", false, { passive: true });
+			} else {
+				sectionMessage("connect", showLinks ? "Connect links and devices updated." : "Connected devices updated.", "success", false, { passive: true });
+			}
 		} finally {
 			setLocalBusy(false);
 		}
@@ -19046,6 +19761,17 @@ export async function mountAdminShell(handover) {
 		let loading = true;
 		let inPlaceReloading = false;
 		let inPlaceReloadFailure = null;
+		// The section is there: kept for a refresh that cannot reach WordPress, and reloaded in place.
+		const sectionLoaded = () => {
+			state.opsLoaded = { tabId: tab.id, nodes: [...content.childNodes], reload: ownReload, dirtyGuard: ownDirtyGuard };
+			activeOpsReload = ownReload;
+			// It opened on what the Overview's row named: drawn again, it stays where the person is.
+			if (initialPeriod) state.attendancePeriod = { year: initialPeriod.year, month: initialPeriod.month };
+			state.reportsFilter = "";
+			message(`${tab.label} updated.`, "success", false, { passive: true });
+		};
+		const showsOwnError = () => [...content.querySelectorAll(".clm-ops-error")]
+			.some((node) => node instanceof HTMLElement && !node.hidden && node.textContent !== "");
 		// Reads the My report card again, on the section that has one.
 		let refreshSelfSummary = () => {};
 		try {
@@ -19141,8 +19867,15 @@ export async function mountAdminShell(handover) {
 					showMessage: message,
 					withdrawMessage: withdrawToast,
 					mountAccessibleModal: mountAdminAccessibleModal,
+					createValidationState: (alertEl) => createDialogValidationState(alertEl, "clm-ops-dialog-alert"),
 					deliverPdf,
 					createPdfShareController: createAdminPdfShareController,
+					formatWordPressUtcTime: newerCoreFunction("formatWordPressUtcTime"),
+					// The section's own Try again worked: from now on it is a loaded section like any other.
+					sectionRetried: () => {
+						if (loading || render !== opsRenders || !sectionShown(tab.id) || ownSectionCovers() || showsOwnError()) return;
+						sectionLoaded();
+					},
 					// From one section to another (Families and Emergency), as the People switcher does.
 					openSection: (name) => {
 						if (state.tabs.some((item) => item.id === `ops:${name}`)) showTab(`ops:${name}`, { focusTitle: true }).catch(() => {});
@@ -19188,14 +19921,9 @@ export async function mountAdminShell(handover) {
 			if (render !== opsRenders || !sectionShown(tab.id) || ownSectionCovers()) return;
 			// A section that could not load says so in its own error line; one that
 			// only missed an optional read loaded and is shown as it is.
-			const sectionFailed = loadFailure !== null && [...content.querySelectorAll(".clm-ops-error")]
-				.some((node) => node instanceof HTMLElement && !node.hidden && node.textContent !== "");
+			const sectionFailed = loadFailure !== null && showsOwnError();
 			if (!sectionFailed) {
-				state.opsLoaded = { tabId: tab.id, nodes: [...content.childNodes], reload: ownReload, dirtyGuard: ownDirtyGuard };
-				// It opened on what the Overview's row named: drawn again, it stays where the person is.
-				if (initialPeriod) state.attendancePeriod = { year: initialPeriod.year, month: initialPeriod.month };
-				state.reportsFilter = "";
-				message(`${tab.label} updated.`, "success", false, { passive: true });
+				sectionLoaded();
 			} else if (previous && isNetworkFailure(loadFailure)) {
 				// Offline: what was on screen stays, as the Overview and Schedule keep theirs, and
 				// a report sent from its My report card reloads that list, not the one just failed.

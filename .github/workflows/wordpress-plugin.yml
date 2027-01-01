@@ -42,7 +42,7 @@ permissions:
 
 concurrency:
   group: wordpress-plugin-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   php-quality:
@@ -59,6 +59,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up PHP
         uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
@@ -114,6 +116,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -129,7 +133,9 @@ jobs:
           for file in \
             wordpress-plugin/clm-overseer-suite/assets/*.js \
             wordpress-plugin/clm-overseer-suite/assets/*.mjs \
-            wordpress-plugin/clm-overseer-suite/tests/*.node-test.mjs; do
+            wordpress-plugin/clm-overseer-suite/tests/*.node-test.mjs \
+            wordpress-plugin/clm-overseer-suite/bin/make-web-app-icons.mjs \
+            eslint.config.mjs; do
             node --check "$file"
           done
 
@@ -137,11 +143,7 @@ jobs:
         run: node --test wordpress-plugin/clm-overseer-suite/tests/*.node-test.mjs
 
       - name: Run ESLint for plugin JavaScript and tests
-        run: >-
-          ./node_modules/.bin/eslint
-          wordpress-plugin/clm-overseer-suite/assets
-          wordpress-plugin/clm-overseer-suite/tests
-          vitest.wordpress.config.ts
+        run: npm run lint
 
       - name: Type-check plugin JavaScript tests
         run: ./node_modules/.bin/tsc --noEmit --project tsconfig.wordpress-tests.json
@@ -158,6 +160,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up PHP
         uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
@@ -171,35 +175,56 @@ jobs:
       # composer.lock has no dist checksums for them, so a cache that another
       # job or branch wrote could put unverified code into the release archive.
       # Each build downloads its packages itself.
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-          cache: npm
-
-      - name: Install locked JavaScript dependencies
-        run: npm ci --ignore-scripts
-
       - name: Install archive tools
         run: sudo apt-get update && sudo apt-get install --yes rsync zip
 
       - name: Build and inspect production archive
-        run: wordpress-plugin/clm-overseer-suite/bin/build-zip.sh
+        run: wordpress-plugin/clm-overseer-suite/bin/build-zip.sh --skip-release-gate
 
-      - name: Verify reproducible archive bytes
+      - name: Verify reproducible archive bytes and write checksums
         run: |
           first_hash="$(sha256sum wordpress-plugin/dist/clm-overseer-suite.zip | cut -d ' ' -f 1)"
-          wordpress-plugin/clm-overseer-suite/bin/build-zip.sh
+          wordpress-plugin/clm-overseer-suite/bin/build-zip.sh --skip-release-gate
           second_hash="$(sha256sum wordpress-plugin/dist/clm-overseer-suite.zip | cut -d ' ' -f 1)"
           test "$first_hash" = "$second_hash"
+          (
+            cd wordpress-plugin/dist
+            sha256sum clm-overseer-suite.zip > SHA256SUMS
+          )
 
       - name: Upload audited plugin archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clm-overseer-suite
-          path: wordpress-plugin/dist/clm-overseer-suite.zip
+          path: |
+            wordpress-plugin/dist/clm-overseer-suite.zip
+            wordpress-plugin/dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+
+  # Its own job, so that code from a pull request never runs with the right to
+  # sign for this repository.
+  provenance:
+    name: Attest the production ZIP
+    if: github.event_name != 'pull_request' && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/'))
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download production archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: clm-overseer-suite
+          path: wordpress-plugin/dist
+
+      - name: Attest plugin archive build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: wordpress-plugin/dist/clm-overseer-suite.zip
 
   wordpress-smoke:
     name: WordPress ${{ matrix.wordpress }} / PHP ${{ matrix.php }} / MySQL 8 smoke
@@ -237,6 +262,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Download production archive
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -351,6 +378,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Download production archive
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

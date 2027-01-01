@@ -537,6 +537,7 @@ class InboxNotificationsTest {
         assertTrue(body("fun markAssignmentNoticeHandled(").contains("rereadInboxWithRequests()"))
         assertTrue(body("private fun <T> territoryServantWrite(").contains("rereadInboxWithRequests()"))
         assertTrue(body("private fun emergencyInfoAnswered(").endsWith("rereadInboxWithRequests()"))
+        assertEquals(2, Regex("rereadInboxWithRequests\\(\\)").findAll(body("private fun saveMaintenance(")).count())
         val again = body("private fun rereadInboxWithRequests(")
         assertTrue(again.contains("state.session?.deviceId?.let(inboxFeedOrder::newestFeed)"))
         assertTrue(again.contains("if (state.inbox.tellsOfRequests() || newest.tellsOfRequests()) refreshInbox()"))
