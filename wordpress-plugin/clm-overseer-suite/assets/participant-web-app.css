@@ -55,25 +55,25 @@
     BlinkMacSystemFont,
     "Segoe UI",
     sans-serif;
-  font-size: 18px;
+  font-size: 112.5%;
   line-height: 1.55;
   -webkit-text-size-adjust: 100%;
 }
 
 :root[data-text-scale="small"] {
-  font-size: 15.3px;
+  font-size: 95.625%;
 }
 
 :root[data-text-scale="default"] {
-  font-size: 18px;
+  font-size: 112.5%;
 }
 
 :root[data-text-scale="large"] {
-  font-size: 20.7px;
+  font-size: 129.375%;
 }
 
 :root[data-text-scale="extra_large"] {
-  font-size: 23.4px;
+  font-size: 146.25%;
 }
 
 * {
@@ -2651,6 +2651,36 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.clm-ops-contact-body {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.clm-ops-contact-block {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.clm-ops-dialog a.clm-ops-call-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 52px;
+  padding: 0.65rem min(1rem, 5vw);
+  color: var(--clm-app-text);
+  background: var(--clm-app-surface);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.65rem;
+  font: inherit;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
 .clm-ops-section button.clm-ops-primary,
 .clm-ops-dialog button.clm-ops-primary,
 .clm-admin-dialog button.clm-ops-primary,
@@ -4383,9 +4413,10 @@ html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm
 }
 
 .clm-draft-callout--warning {
-  background: color-mix(in srgb, #fe932c 14%, var(--clm-app-surface));
-  border: 1px solid color-mix(in srgb, #fe932c 40%, var(--clm-app-border));
-  border-left: 4px solid #fe932c;
+  color: var(--clm-app-warning-text);
+  background: var(--clm-app-warning-bg);
+  border: 1px solid var(--clm-app-warning-border);
+  border-left: 4px solid var(--clm-app-warning-border);
 }
 
 .clm-draft-callout--offline {
@@ -4482,12 +4513,19 @@ html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm
 }
 
 .clm-app-fieldset {
+  position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
   margin: 0;
   padding: 0;
   border: 0;
   min-width: 0;
+}
+
+/* What stood in the dialog itself before it was a group keeps the dialog's own distance. */
+:is(.clm-ops-dialog, .clm-admin-dialog) > .clm-app-fieldset {
+  gap: 0.75rem;
 }
 
 .clm-app-fieldset > legend {
@@ -4612,7 +4650,10 @@ html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm
 }
 
 .clm-emergency-fieldset {
-  border: 1px solid rgba(15, 23, 42, 0.14);
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--clm-app-control-border);
   border-radius: 12px;
   padding: 0.75rem 0.9rem;
   display: grid;
@@ -5243,7 +5284,15 @@ html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm
 
 /* Swap picker live search and same-week conflict filter. */
 .clm-admin-dialog--swap {
+  --clm-swap-scroll-padding-top: 10.5rem;
   overflow-x: hidden;
+  scroll-padding-top: var(--clm-swap-scroll-padding-top);
+}
+
+@media (max-width: 34rem) {
+  .clm-admin-dialog--swap {
+    --clm-swap-scroll-padding-top: 12.5rem;
+  }
 }
 
 .clm-swap-controls {
@@ -5600,3 +5649,30 @@ html:has(.clm-ops-sticky-bar:not([hidden])):has(.clm-app-shell--connected > .clm
   margin-top: 0.35rem;
 }
 
+/*
+ * The box an error is about (createValidationState in ./core). A thicker edge, and a dashed
+ * line around a group or a tick box, so that it does not rest on colour alone; drawn inside
+ * the box or outside the group, so that nothing moves when it comes or goes.
+ * !important: the dialogs' own field rules are stronger.
+ */
+[aria-invalid="true"] {
+  border-color: var(--clm-app-error) !important;
+  box-shadow: inset 0 0 0 2px var(--clm-app-error);
+}
+
+:is(fieldset, [type="checkbox"])[aria-invalid="true"] {
+  box-shadow: none;
+}
+
+:is(fieldset, [type="checkbox"])[aria-invalid="true"]:not(:focus-visible) {
+  outline: 2px dashed var(--clm-app-error);
+  outline-offset: 0.25rem;
+}
+
+/* Forced colours drop the shadow. The ring of the focused box stays. */
+@media (forced-colors: active) {
+  [aria-invalid="true"]:not(:focus-visible) {
+    outline: 2px dashed CanvasText;
+    outline-offset: 2px;
+  }
+}

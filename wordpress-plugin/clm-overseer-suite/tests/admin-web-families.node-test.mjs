@@ -167,7 +167,8 @@ test('with no families yet the page says so, and not that they could not be read
 test('when the families cannot be read the page says why, and never that there are none', async (t) => {
 	const shown = await openFamilies(t, { answers: { 'GET /families': () => { throw refused('You cannot manage families.', 403); } } });
 	assert.match(shown.root.textContent, /You cannot manage families\./);
-	assert.equal(shown.list().textContent, 'Families unavailable. Refresh to try again.');
+	assert.equal(shown.list().querySelector('.clm-ops-message')?.textContent, 'Families unavailable.');
+	assert.equal(shown.list().querySelector('button'), null, 'WordPress refused it: trying again gets the same answer');
 	assert.doesNotMatch(shown.root.textContent, /No families yet|updated/i);
 	assert.equal(button(shown.root, 'Add family').disabled, true, 'the groups are not known yet');
 	assert.deepEqual(shown.messages.map((message) => message.kind), ['error']);
@@ -243,6 +244,47 @@ test('Edit reads the family with its notes first, so that saving it does not era
 	assert.ok(shown.doc.activeElement.isConnected);
 	assert.equal(shown.calls.filter((call) => call.path === '/families').length, 2);
 	assertNoEmergencyRead(shown.calls);
+});
+
+test('switching Primary contact keeps focus on the toggled checkbox and unchecks the previous one in place', async (t) => {
+	const shown = await openFamilies(t, { answers: { [`PATCH /families/${example.id}`]: () => structuredClone(fixture.familyDetail) } });
+	button(shown.card('Example family'), 'Edit').click();
+	await flush();
+	const dialog = shown.dialog();
+	const alexCard = memberCard(dialog, 'Example, Alex');
+	const jordanCard = memberCard(dialog, 'Example, Jordan');
+	const alexPrimary = checkbox(alexCard, 'Primary contact');
+	const jordanPrimary = checkbox(jordanCard, 'Primary contact');
+	assert.equal(alexPrimary.checked, true);
+	assert.equal(jordanPrimary.checked, false);
+
+	jordanPrimary.focus();
+	assert.equal(shown.doc.activeElement, jordanPrimary);
+	tick(jordanPrimary, true);
+
+	assert.equal(shown.doc.activeElement, jordanPrimary);
+	assert.equal(jordanPrimary.isConnected, true);
+	assert.equal(jordanPrimary.checked, true);
+	assert.equal(alexPrimary.checked, false);
+
+	// Unchecking a primary contact member and re-checking them keeps Primary contact unchecked.
+	const jordanMemberCb = jordanCard.querySelector('input[type="checkbox"]');
+	tick(jordanMemberCb, false);
+	assert.equal(jordanPrimary.checked, false);
+	tick(jordanMemberCb, true);
+	assert.equal(jordanPrimary.checked, false);
+
+	// Re-selecting Jordan as primary contact keeps focus and saves the updated flag.
+	jordanPrimary.focus();
+	tick(jordanPrimary, true);
+	assert.equal(shown.doc.activeElement, jordanPrimary);
+	assert.equal(jordanPrimary.isConnected, true);
+
+	twice(button(dialog, 'Save family'));
+	await flush();
+	const sentMembers = shown.sent()[0].body.members;
+	assert.equal(sentMembers.find((m) => m.participantId === example.members[0].participantId).isPrimaryContact, false);
+	assert.equal(sentMembers.find((m) => m.participantId === example.members[1].participantId).isPrimaryContact, true);
 });
 
 test('a family that cannot be read is never opened for changing, and the dialog says why', async (t) => {

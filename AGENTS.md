@@ -17,6 +17,11 @@ requests and their comments. Never put any of this in one of them:
 
 Commit with your GitHub no-reply address, not your own email address. A name
 that has been pushed stays in the history, so look at the diff before you push.
+Enable the repository's pre-commit hook once after cloning with
+`git config core.hooksPath .githooks` so staged private keys, forbidden secret
+filenames, local machine paths, and personal commit email addresses are blocked
+before commit creation. The hooks in that folder also run a `pre-commit` or
+`pre-push` hook you already have in `.git/hooks`.
 
 ## Products and folders
 
@@ -26,29 +31,40 @@ that has been pushed stays in the history, so look at the diff before you push.
 | `android-app/` | The native Android app (Kotlin, Jetpack Compose). It talks only to the plugin's mobile API. See `android-app/README.md` and `DISTRIBUTION.md`. |
 | `contracts/fixtures/` | JSON fixtures of the mobile API. The plugin's PHPUnit and JS tests and the Android unit tests all read them, so a change to the API changes a fixture and both sides. |
 | `docs/` | `WORDPRESS-ARCHITECTURE.md`, the plugin's architecture and threat model. |
-| Root `package.json`, `package-lock.json`, `eslint.config.mjs`, `tsconfig.wordpress-tests.json`, `vitest.wordpress.config.ts` | JavaScript tooling for the plugin's assets and tests only. The plugin's Vitest tests read files relative to the repository root, so these stay at the root. |
-| `.github/workflows/` | `wordpress-plugin.yml` and `android-app.yml`. |
+| Root `package.json`, `package-lock.json`, `eslint.config.mjs`, `tsconfig.wordpress-tests.json`, `vitest.wordpress.config.ts` | JavaScript tooling for the plugin's assets, tests, `bin/` scripts, and root ESLint configuration. The plugin's Vitest tests read files relative to the repository root, so these stay at the root. |
+| `.github/workflows/` | `wordpress-plugin.yml`, `android-app.yml`, and `privacy-guardrails.yml`. |
 
 ## Running the checks
 
 GitHub Actions runs every check on a pull request. On your own computer:
 
+- Privacy guardrails, from the repository root: enable the pre-commit hook once
+  with `git config core.hooksPath .githooks`, run the scanner manually with
+  `python3 scripts/check_privacy_guardrails.py --staged` (or `--working-tree`),
+  and run its unit tests with
+  `python3 -m unittest discover -s scripts -p 'test_*.py'`.
+
 - JavaScript, from the repository root: `npm ci --ignore-scripts`, then `npm
-  run lint`, `npm run typecheck`, `npm run test:wordpress-js` (keep that
-  script name: CI and
+  run lint` (enforces zero warnings across plugin assets, tests, `bin/`
+  scripts, and root ESLint configuration; keep that script name because CI and
+  `wordpress-plugin/clm-overseer-suite/bin/release-gate.sh` call it), `npm run
+  typecheck`, `npm run test:wordpress-js` (keep that script name: CI and
   `wordpress-plugin/clm-overseer-suite/bin/release-gate.sh` call it) and `npm
   run test:node`.
 - PHP, in `wordpress-plugin/clm-overseer-suite`: `composer install`, then
   `composer lint`, `composer analyse` and `composer test`.
-- Android, in `android-app`: `./gradlew testDebugUnitTest lintDebug` (fails on
-  Android lint warnings and Kotlin compiler warnings),
+- Android, in `android-app`: `./gradlew testDebugUnitTest lintDebug lintRelease`
+  (fails on Android lint warnings and Kotlin compiler warnings),
   `bash scripts/assert_no_lint_findings.sh app/build/reports/lint-results-debug.sarif`,
+  `bash scripts/assert_no_lint_findings.sh app/build/reports/lint-results-release.sarif`,
   and `python3 -m unittest discover -s scripts -p 'test_*.py'`. For the full CI
   verification suite, run
-  `./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebugAndroidTest lintDebug verifyVerificationApk bundleVerification`.
+  `./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebugAndroidTest lintDebug lintRelease verifyVerificationApk bundleVerification`.
 - The production ZIP is built by `wordpress-plugin/clm-overseer-suite/bin/build-zip.sh`
   into `wordpress-plugin/dist/` and must be reproducible (two builds give the
-  same SHA-256).
+  same SHA-256). Local builds run `bin/release-gate.sh` by default; pass
+  `--skip-release-gate` (alone or with `--wporg`) to bypass it when quality
+  checks have already run, as in CI.
 - `bin/build-zip.sh --wporg` builds `clm-overseer-suite-wporg.zip` for
   WordPress.org: the same plugin without the `Update URI` header. Never
   install that one on a real site, and never remove the header from the

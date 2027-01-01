@@ -998,7 +998,8 @@ test('without a connection More says why most of it is missing, and a section th
 		shell.content.querySelector(`[data-clm-more-target="${target}"]`).click();
 		await waitFor(() => shell.title() === title && shell.content.textContent !== '', title);
 		await shell.settled();
-		assert.equal(shell.content.textContent, 'This needs a connection.');
+		assert.equal(shell.content.querySelector('.clm-load-error-alert[role="alert"]')?.textContent, 'This needs a connection.');
+		assert.equal(shell.content.querySelector('button[data-clm-retry="1"]')?.textContent, 'Try again');
 	}
 
 	net.offline = false;

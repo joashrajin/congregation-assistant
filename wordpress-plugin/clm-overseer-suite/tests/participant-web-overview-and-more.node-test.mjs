@@ -174,6 +174,11 @@ function json(body, status = 200) {
 	return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
+/** WordPress's refusal of a device that was disconnected: the one answer to a refresh that ends the connection. */
+function authFailed() {
+	return json({ code: 'clm_mobile_auth_failed', message: 'Mobile authentication failed.' }, 401);
+}
+
 async function waitFor(predicate, description) {
 	const deadline = performance.now() + 20_000;
 	while (!predicate()) {
@@ -923,12 +928,11 @@ test('an open notice shows its picture, which is read once: closed and opened ag
 });
 
 test('a picture that finds out that the device was disconnected ends the connection on the page, without a tap', async (t) => {
-	const refused = () => json({ code: 'clm_unauthorized', message: 'Unauthorized.' }, 401);
 	const app = await openApp(t, {
 		answers: {
 			messages: board(notice('notice-1', 'Cleaning', { attachments: [{ id: 'file-1', fileName: 'One.jpg', mimeType: 'image/jpeg', byteSize: 3 }] })),
-			'messages/notice-1/attachments/file-1': refused,
-			'token/refresh': refused,
+			'messages/notice-1/attachments/file-1': authFailed,
+			'token/refresh': authFailed,
 		},
 	});
 	app.control('notice-notice-1').click();
@@ -1195,11 +1199,10 @@ test('More asks for itself whether the reminders are on, also in the week after 
 });
 
 test('More takes the private pages away when its question finds that this device was disconnected', async (t) => {
-	const ended = () => json({ code: 'device_revoked', message: 'This device was disconnected.' }, 401);
 	const app = await openApp(t, {
 		notifications: true,
 		storage: { [NOTIFICATION_OFFER_DISMISSED_KEY]: String(Date.now()) },
-		answers: { 'web-push/subscription': ended, 'token/refresh': ended },
+		answers: { 'web-push/subscription': authFailed, 'token/refresh': authFailed },
 	});
 	assert.notEqual(app.overview.children.length, 0);
 	app.show('more');
@@ -2406,11 +2409,10 @@ test('Participant Web Overview renders an inline Try again card when load fails 
 	await app.close();
 
 	// Connection-ended 401 keeps overviewContent blank (no retry card).
-	const revoked = () => json({ code: 'device_revoked', message: 'This device was disconnected.' }, 401);
 	const ended = await openApp(t);
-	ended.all.me = revoked;
-	ended.all.assignments = revoked;
-	ended.all['token/refresh'] = revoked;
+	ended.all.me = authFailed;
+	ended.all.assignments = authFailed;
+	ended.all['token/refresh'] = authFailed;
 	await ended.tapRefresh();
 	await waitFor(() => ended.doc.querySelector('#clm-connected-panel').hidden === true, 'connection-ended disconnect');
 	assert.equal(ended.overview.children.length, 0, 'overviewContent stays blank when connection ended');
@@ -2794,7 +2796,7 @@ test('what waits is never kept on this device, and not shown over the saved copy
 });
 
 test('what an elder wrote goes with the connection it was written on', async (t) => {
-	const app = await openElderPhone(t, { waiting: proposals.elder.waiting, answers: { 'token/refresh': refusal(401, 'device_revoked', 'This device was disconnected.') } });
+	const app = await openElderPhone(t, { waiting: proposals.elder.waiting, answers: { 'token/refresh': authFailed } });
 	await app.openBoard();
 	await app.press('Write a notice');
 	app.write('Text', 'Written on the first connection.');
@@ -2812,7 +2814,7 @@ test('what an elder wrote goes with the connection it was written on', async (t)
 	app.write('Text', 'Written on the second connection.');
 
 	// The connection ends: nothing of it is left on the page, nor in the form when there is one again.
-	app.site.next = refusal(401, 'device_revoked', 'This device was disconnected.');
+	app.site.next = authFailed;
 	app.write('Title', 'A title');
 	buttonNamed(app.dialog(), 'Send for approval').click();
 	await waitFor(() => app.doc.querySelector('#clm-connected-panel').hidden, 'the connection to end');

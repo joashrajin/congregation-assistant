@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
+import { coreWithoutSharedUiBuilders } from './support/older-core.mjs';
 
 const emergencyFixture = JSON.parse(readFileSync(
 	new URL('../../../contracts/fixtures/mobile-self-emergency-info-v1.json', import.meta.url),
@@ -36,20 +37,22 @@ async function waitFor(predicate, description) {
 	}
 }
 
-async function loadAdminWebApp(t) {
+async function loadAdminWebApp(t, olderCore = false) {
 	const directory = await mkdtemp(join(tmpdir(), 'clm-admin-pt-self-'));
 	t.after(() => rm(directory, { recursive: true, force: true }));
 	await Promise.all([
 		copyFile(new URL('../assets/admin-web-app.mjs', import.meta.url), join(directory, 'admin-web-app.mjs')),
 		copyFile(new URL('../assets/admin-web-ops.mjs', import.meta.url), join(directory, 'admin-ops')),
-		copyFile(new URL('../assets/participant-web-core-v1.mjs', import.meta.url), join(directory, 'core')),
+		olderCore
+			? writeFile(join(directory, 'core'), await coreWithoutSharedUiBuilders(), 'utf8')
+			: copyFile(new URL('../assets/participant-web-core-v1.mjs', import.meta.url), join(directory, 'core')),
 		writeFile(join(directory, 'package.json'), '{"type":"module"}\n', 'utf8'),
 	]);
 	return import(pathToFileURL(join(directory, 'admin-web-app.mjs')).href);
 }
 
-async function mountShell(t, { scopes, wpRole = 'clm_coordinator', participant = { participantId: 'part-self-1', displayName: 'Thabo Moyo' }, fetchHandler, shared = [] }) {
-	const admin = await loadAdminWebApp(t);
+async function mountShell(t, { scopes, wpRole = 'clm_coordinator', participant = { participantId: 'part-self-1', displayName: 'Thabo Moyo' }, fetchHandler, shared = [], olderCore = false }) {
+	const admin = await loadAdminWebApp(t, olderCore);
 	const dom = new JSDOM(`<!doctype html><main class="clm-participant-shell">
 		<p id="clm-app-message" role="status"></p>
 		<section id="clm-admin-panel" hidden>
@@ -778,6 +781,56 @@ test('Admin More My report & Talk outlines, Field Service My report card, and Fa
 	emTelFresh.value = '082 777 8888';
 	emFormFresh.dispatchEvent(new harness.dom.window.Event('submit', { bubbles: true, cancelable: true }));
 	await waitFor(() => calls.filter((c) => c.route === 'self-emergency-info' && c.method === 'PUT').length >= 2, 'PUT /self-emergency-info succeeded after conflict reload');
+});
+
+test('My public talk outlines says how many a search shows, and searches without saying so on an older ./core', async (t) => {
+	for (const olderCore of [false, true]) {
+		await t.test(olderCore ? 'older ./core' : 'current ./core', async (t) => {
+			const scopes = ['schedule:read', 'assignments:self'];
+			const harness = await mountShell(t, {
+				scopes,
+				olderCore,
+				fetchHandler: async ({ route }) => {
+					if (route === 'me') return json({ deviceId, mode: 'admin', scopes, wpRole: 'clm_coordinator', wpRoleLabel: 'Coordinator', isAdministrator: false, participant: { participantId: 'part-self-1', displayName: 'Thabo Moyo' } });
+					if (route === 'assignments') {
+						return json({
+							from: '2030-01-05',
+							to: '2030-04-30',
+							overview: { contractVersion: 1, generatedAt: '2030-01-07T08:30:00+02:00', from: '2030-01-05', to: '2030-04-30', today: '2030-01-07', weekStart: '2030-01-07', weekEnd: '2030-01-13', timezone: 'Africa/Johannesburg', revision: 'b'.repeat(64), counts: { today: 0, thisWeek: 0, upcoming: 0 }, items: [] },
+							selfService: { today: '2030-01-07', awayDates: false, noticeMinDays: 3, reasonMaxLength: 200, noticeTargets: {}, notices: [], publicTalkOutlines: { enabled: true, approved: true } },
+						});
+					}
+					if (route === 'my-public-talk-outlines') {
+						return json({ enabled: true, approved: true, outlines: [{ id: 'out-1', number: 1, title: 'Outline One', active: true }, { id: 'out-2', number: 2, title: 'Outline Two', active: true }], selected: [], pending: null });
+					}
+					return json({}, 404);
+				},
+			});
+			const doc = harness.dom.window.document;
+			doc.querySelector('[data-clm-admin-view="slot:more"]').click();
+			const row = () => harness.content.querySelector('[data-clm-more-target="outlines"]')
+				|| [...harness.content.querySelectorAll('button')].find((button) => /talk outlines/i.test(button.textContent));
+			await waitFor(() => row(), 'Talk outlines on More');
+			row().click();
+			await waitFor(() => harness.dialogButton('Send to overseer') !== undefined, 'the outlines');
+			const dialog = doc.querySelector('.clm-admin-dialog');
+			const search = dialog.querySelector('input[type="search"]');
+			const status = dialog.querySelector('p.clm-sr-only[role="status"]');
+			assert.equal(status === null, olderCore);
+			t.mock.timers.enable({ apis: ['setTimeout'] });
+			for (const [typed, rows, said] of [['two', 1, '1 outline matches.'], ['zzz', 0, 'No outlines match.'], ['', 2, '2 outlines shown.']]) {
+				search.value = typed;
+				search.dispatchEvent(new harness.dom.window.Event('input', { bubbles: true }));
+				t.mock.timers.tick(275);
+				assert.equal([...dialog.querySelectorAll('input[type="checkbox"]')].filter((box) => !box.closest('label').hidden).length, rows);
+				if (status) assert.equal(status.textContent, said);
+			}
+			assert.doesNotMatch(dialog.textContent, /No outlines match/, 'no new words in sight');
+			t.mock.timers.reset();
+			harness.dialogButton('Close').click();
+			if (status) assert.equal(status.textContent, '');
+		});
+	}
 });
 
 test('Admin More hides Talk outlines when publicTalkOutlines is disabled or unapproved', async (t) => {

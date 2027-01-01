@@ -828,6 +828,11 @@ final class MobileReadSafetyWpdb {
 		return $key;
 	}
 
+	/** @return array<int,mixed> */
+	public function preparedArgsFor( string $query ): array {
+		return $this->prepared[ $query ] ?? array();
+	}
+
 	/** @return list<int> */
 	public function get_col( string $query ): array {
 		$args = $this->prepared[ $query ] ?? array();
@@ -3256,6 +3261,7 @@ final class MobileBackendTest extends TestCase {
 			array(
 				'Coordinator' => array(Capabilities::ROLE_COORDINATOR, array('own-phone', 'other-admin-phone', 'publisher-phone')),
 				'Secretary' => array(Capabilities::ROLE_SECRETARY, array('own-phone', 'publisher-phone')),
+				'Service Overseer' => array(Capabilities::ROLE_SERVICE_OVERSEER, array('own-phone', 'publisher-phone')),
 				'Group Overseer' => array(Capabilities::ROLE_GROUP_OVERSEER, array('own-phone')),
 			) as $who => [$role, $expected]
 		) {
@@ -3264,6 +3270,9 @@ final class MobileBackendTest extends TestCase {
 			try {
 				$phone = Mobile::device_connections();
 				$wordpress = Mobile::devices();
+				// The account's administrator web app lists the same (since plugin 0.1.345).
+				$device->setValue(null, array('platform' => 'web') + $row);
+				self::assertSame($phone, Mobile::device_connections(), $who);
 			} finally {
 				$device->setValue(null, null);
 			}
@@ -3288,12 +3297,11 @@ final class MobileBackendTest extends TestCase {
 		}
 		self::assertSame(array('contractVersion', 'devices'), array_keys($fixture['connections']));
 
-		// A publisher's phone or web app, and an administrator's web app, are refused,
-		// whatever account is ambient.
+		// A publisher's phone or web app is refused, whatever account is ambient.
 		foreach (
 			array(
-				'a participant device' => array('id' => 'device-p', 'mode' => 'participant', 'platform' => 'android', 'scopes' => 'schedule:read session:self'),
-				'an administrator web app' => array('platform' => 'web') + $row,
+				'a participant phone' => array('id' => 'device-p', 'mode' => 'participant', 'platform' => 'android', 'scopes' => 'schedule:read session:self'),
+				'a participant web app' => array('id' => 'device-pw', 'mode' => 'participant', 'platform' => 'web', 'scopes' => 'schedule:read session:self'),
 			) as $who => $refused
 		) {
 			$device->setValue(null, $refused);
@@ -3393,12 +3401,11 @@ final class MobileBackendTest extends TestCase {
 			$device->setValue(null, null);
 		}
 
-		// A publisher's device, and an administrator's iPhone/iPad web app, are refused
-		// before any device is read: only the Android app's administrator phones.
+		// A publisher's phone or web app is refused before any device is read.
 		foreach (
 			array(
 				'a publisher\'s phone' => array('id' => 'publisher-phone', 'mode' => 'participant', 'platform' => 'android', 'scopes' => 'schedule:read'),
-				'an administrator web app' => array('platform' => 'web') + $phone,
+				'a publisher\'s web app' => array('id' => 'publisher-web', 'mode' => 'participant', 'platform' => 'web', 'scopes' => 'schedule:read'),
 			) as $who => $row
 		) {
 			$device->setValue(null, $row);
@@ -3430,6 +3437,77 @@ final class MobileBackendTest extends TestCase {
 			$mobile
 		);
 		self::assertStringContainsString("self::require_mobile_admin();\n\t\tSecurity::require_browser_session();\n\t\tself::revoke_device_row( Input::id( \$id ), 'wp_admin' );", $mobile);
+	}
+
+	/**
+	 * Which connections each role may disconnect by sending an ID, the same from
+	 * an Android administrator phone and the administrator web app: his own other
+	 * device, another administrator's, a publisher's in his groups and one
+	 * outside them.
+	 *
+	 * @return array<string,array{string,bool,string,list<string>}>
+	 */
+	public static function connectionManagerProvider(): array {
+		$cases = array();
+		foreach (array('android', 'web') as $platform) {
+			$cases += array(
+				"Coordinator, $platform"                                => array(Capabilities::ROLE_COORDINATOR, false, $platform, array('own-other', 'other-admin', 'publisher')),
+				"Secretary, $platform"                                  => array(Capabilities::ROLE_SECRETARY, false, $platform, array('own-other', 'publisher')),
+				"Service Overseer, $platform"                           => array(Capabilities::ROLE_SERVICE_OVERSEER, false, $platform, array('own-other', 'publisher')),
+				"Group Overseer, $platform"                             => array(Capabilities::ROLE_GROUP_OVERSEER, false, $platform, array('own-other')),
+				"Group Overseer who coordinates public talks, $platform" => array(Capabilities::ROLE_GROUP_OVERSEER, true, $platform, array('own-other', 'publisher')),
+			);
+		}
+		return $cases;
+	}
+
+	/**
+	 * @param list<string> $allowed
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider('connectionManagerProvider')]
+	public function test_a_device_disconnects_only_what_its_account_may_manage(string $role, bool $plansTalks, string $platform, array $allowed): void {
+		if ($plansTalks || Capabilities::ROLE_GROUP_OVERSEER !== $role) {
+			$this->seedCodeMaker($role);
+		} else {
+			$this->authorizeExactTerritoryRole($role, array(1, 2), array(1, 2));
+		}
+		$targets = array(
+			'own-other'         => array('mode' => 'admin', 'wp_user_id' => 17, 'group_id' => null),
+			'other-admin'       => array('mode' => 'admin', 'wp_user_id' => 18, 'group_id' => null),
+			'publisher'         => array('mode' => 'participant', 'wp_user_id' => null, 'group_id' => 1),
+			'outside-publisher' => array('mode' => 'participant', 'wp_user_id' => null, 'group_id' => 3),
+		);
+		foreach ($targets as $id => $target) {
+			$this->protocolDb->otherDevices[$id] = array('id' => $id, 'participant_id' => null, 'revoked_at' => null) + $target;
+		}
+
+		$disconnected = array();
+		foreach (array_keys($targets) as $id) {
+			try {
+				self::assertIsArray($this->onAdminPhone(static fn (): array|WP_Error => Mobile::device_revoke_connection($id), $platform));
+				$disconnected[] = $id;
+				self::assertNotEmpty($this->protocolDb->otherDevices[$id]['revoked_at'], $id);
+			} catch (Domain_Error $error) {
+				self::assertSame(403, $error->status(), $id);
+				self::assertNull($this->protocolDb->otherDevices[$id]['revoked_at'], $id);
+			}
+		}
+		self::assertSame($allowed, $disconnected);
+
+		$asking = 'android' === $platform ? 'device-admin' : 'device-admin-web';
+		$audits = $this->auditRows('mobile.device.revoke');
+		self::assertCount(count($allowed), $audits);
+		foreach ($audits as $audit) {
+			self::assertStringContainsString('"deviceId":"' . $asking . '"', (string) $audit['metadata']);
+		}
+		try {
+			$this->onAdminPhone(static fn (): array|WP_Error => Mobile::device_revoke_connection($asking), $platform);
+			self::fail('A device disconnected itself from the list.');
+		} catch (Domain_Error $error) {
+			self::assertSame('current_device', $error->error_code());
+		}
+		// The duty read for account 17 is kept for the request: not into the next test.
+		Special_Assignments::clear_cache();
 	}
 
 	/** The phone's connection routes reuse existing scopes: none is added. */
@@ -8820,7 +8898,7 @@ final class MobileBackendTest extends TestCase {
 		} catch (Domain_Error $error) {
 			self::assertSame(409, $error->status());
 			self::assertSame('connect_link_used', $error->error_code());
-			self::assertSame('This link was already used. To remove that phone, disconnect it under App connections on your phone, or under Connected devices in WordPress.', $error->getMessage());
+			self::assertSame('This link was already used. To remove that phone, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.', $error->getMessage());
 		}
 		self::assertNull($this->protocolDb->grant['revoked_at']);
 
@@ -9280,7 +9358,7 @@ final class MobileBackendTest extends TestCase {
 		} catch (Domain_Error $error) {
 			self::assertSame(409, $error->status());
 			self::assertSame('connect_link_used', $error->error_code());
-			self::assertSame('This code was already used. To remove that iPhone or iPad, disconnect it under App connections on your phone, or under Connected devices in WordPress.', $error->getMessage());
+			self::assertSame('This code was already used. To remove that iPhone or iPad, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.', $error->getMessage());
 		}
 		try {
 			Mobile::revoke_connect_link($used['id']);
@@ -11870,6 +11948,201 @@ final class MobileBackendTest extends TestCase {
 			$GLOBALS['clm_test_timezone']              = $previous_timezone;
 			$GLOBALS['clm_test_now']                   = $previous_now;
 			Congregation_Profile::reset();
+		}
+	}
+
+	/**
+	 * schedule_weeks_in_range() reads the stored years either side of the range and
+	 * only the events of the weeks that overlap it, and keeps Dec-Jan weeks and
+	 * circuit-visit rescheduling.
+	 */
+	public function test_schedule_weeks_in_range_bounds_event_queries_across_midyear_crossyear_and_circuit_visit(): void {
+		$device_property  = new ReflectionProperty( Mobile::class, 'device' );
+		$previous_device  = $device_property->getValue();
+		$previous_wpdb    = $GLOBALS['wpdb'];
+		$previous_profile = $GLOBALS['clm_test_congregation_profile'];
+		$GLOBALS['clm_test_congregation_profile'] = array(
+			'midweekMeetingDay'      => 'thursday',
+			'weekendMeetingDay'      => 'sunday',
+			'circuitVisitMeetingDay' => 'tuesday',
+			'supportRoles'           => Congregation_Profile::defaults()['supportRoles'],
+		);
+		Congregation_Profile::reset();
+		Support_Digests::reset_operational_week_cache();
+
+		$device_property->setValue(
+			null,
+			array(
+				'id'             => 'device-bounded-range',
+				'participant_id' => 'participant-1',
+				'mode'           => 'participant',
+				'scopes'         => 'schedule:read',
+			)
+		);
+
+		try {
+			// 1. Mid-year request reads the years around it and bounds congregation_events to the weeks in range.
+			$db = new MobileReadSafetyWpdb();
+			$db->weekRows = array(
+				array(
+					'id'            => 'week-2029-dec',
+					'week_date'     => 'DECEMBER 30-JANUARY 5',
+					'month'         => 12,
+					'year'          => 2029,
+					'bible_reading' => 'Genesis 1-2',
+					'updated_at'    => '2029-12-30 00:00:00',
+				),
+				array(
+					'id'            => 'week-2030-jan',
+					'week_date'     => 'JANUARY 6-12',
+					'month'         => 1,
+					'year'          => 2030,
+					'bible_reading' => 'Genesis 3-4',
+					'updated_at'    => '2030-01-06 00:00:00',
+				),
+				array(
+					'id'            => 'week-2030-jun',
+					'week_date'     => 'JUNE 3-9',
+					'month'         => 6,
+					'year'          => 2030,
+					'bible_reading' => 'Exodus 1-2',
+					'updated_at'    => '2030-06-03 00:00:00',
+				),
+				array(
+					'id'            => 'week-2030-dec',
+					'week_date'     => 'DECEMBER 9-15',
+					'month'         => 12,
+					'year'          => 2030,
+					'bible_reading' => 'Leviticus 1-2',
+					'updated_at'    => '2030-12-09 00:00:00',
+				),
+				array(
+					'id'            => 'week-2031-jan',
+					'week_date'     => 'JANUARY 6-12',
+					'month'         => 1,
+					'year'          => 2031,
+					'bible_reading' => 'Numbers 1-2',
+					'updated_at'    => '2031-01-06 00:00:00',
+				),
+			);
+			$GLOBALS['wpdb'] = $db;
+			Support_Digests::reset_operational_week_cache();
+
+			$midyear = Mobile::schedule( '2030-06-01', '2030-06-30' );
+			self::assertSame( array( 'week-2030-jun' ), array_column( $midyear['weeks'], 'id' ) );
+
+			$week_queries = array_values( array_filter( $db->queries, static fn( string $sql ): bool => str_contains( $sql, 'WHERE year BETWEEN' ) ) );
+			self::assertCount( 1, $week_queries );
+			$week_args = $db->preparedArgsFor( $week_queries[0] );
+			self::assertSame( 2029, $week_args[1] );
+			self::assertSame( 2031, $week_args[2] );
+
+			$event_queries = array_values( array_filter( $db->queries, static fn( string $sql ): bool => str_contains( $sql, 'cancels_midweek = 1' ) && str_contains( $sql, 'end_date >= %s' ) && str_contains( $sql, 'start_date <= %s' ) ) );
+			self::assertNotEmpty( $event_queries );
+			$event_ranges = array();
+			foreach ( $event_queries as $event_query ) {
+				$event_args  = $db->preparedArgsFor( $event_query );
+				$arg_count   = count( $event_args );
+				$event_start = (string) $event_args[ $arg_count - 2 ];
+				$event_end   = (string) $event_args[ $arg_count - 1 ];
+				self::assertGreaterThanOrEqual( '2030-05-18', $event_start );
+				self::assertLessThanOrEqual( '2030-07-14', $event_end );
+				$event_ranges[] = array( $event_start, $event_end );
+			}
+			self::assertContains( array( '2030-06-03', '2030-06-09' ), $event_ranges );
+
+			// 2. Dec-Jan cross-year boundary request keeps DECEMBER 30-JANUARY 5.
+			$db->queries = array();
+			Support_Digests::reset_operational_week_cache();
+			$cross_year = Mobile::schedule( '2030-01-02', '2030-01-10' );
+			self::assertSame( array( 'week-2029-dec', 'week-2030-jan' ), array_column( $cross_year['weeks'], 'id' ) );
+
+			// 3. Circuit-visit rescheduling moves Thursday 2030-06-06 to Tuesday 2030-06-04 inside a narrow range.
+			$db->queries  = array();
+			$db->partRows = array(
+				array(
+					'id'                  => 'part-jun-cbs',
+					'meeting_week_id'     => 'week-2030-jun',
+					'section'             => 'living',
+					'part_number'         => 8,
+					'title'               => 'Congregation Bible Study',
+					'duration'            => 30,
+					'part_type'           => 'cbs',
+					'requires_assistant'  => 0,
+					'delegated'           => 0,
+					'song_number'         => null,
+					'start_time_override' => null,
+				),
+				array(
+					'id'                  => 'part-jun-concl',
+					'meeting_week_id'     => 'week-2030-jun',
+					'section'             => 'living',
+					'part_number'         => 9,
+					'title'               => 'Concluding Comments',
+					'duration'            => 3,
+					'part_type'           => 'concludingComments',
+					'requires_assistant'  => 0,
+					'delegated'           => 0,
+					'song_number'         => null,
+					'start_time_override' => null,
+				),
+				array(
+					'id'                  => 'part-jun-song',
+					'meeting_week_id'     => 'week-2030-jun',
+					'section'             => 'closing',
+					'part_number'         => 10,
+					'title'               => 'Song and Prayer',
+					'duration'            => 5,
+					'part_type'           => 'song',
+					'requires_assistant'  => 0,
+					'delegated'           => 0,
+					'song_number'         => 12,
+					'start_time_override' => null,
+				),
+				array(
+					'id'                  => 'part-jun-prayer',
+					'meeting_week_id'     => 'week-2030-jun',
+					'section'             => 'closing',
+					'part_number'         => 11,
+					'title'               => 'Closing Prayer',
+					'duration'            => 2,
+					'part_type'           => 'prayer',
+					'requires_assistant'  => 0,
+					'delegated'           => 0,
+					'song_number'         => null,
+					'start_time_override' => null,
+				),
+			);
+			$db->eventRows = array(
+				array(
+					'id'                          => 'evt-co-visit',
+					'type'                        => 'circuit-visit',
+					'label'                       => 'Circuit Overseer Visit',
+					'start_date'                  => '2030-06-04',
+					'end_date'                    => '2030-06-09',
+					'circuit_overseer_name'       => 'Alex Mercer',
+					'service_talk_title'          => 'Keep Serving Together',
+					'closing_song_number'         => 88,
+					'public_talk_title'           => null,
+					'concluding_talk_title'       => null,
+					'weekend_closing_song_number' => null,
+					'cancels_midweek'             => 0,
+					'cancels_weekend'             => 0,
+				),
+			);
+			Support_Digests::reset_operational_week_cache();
+
+			$circuit = Mobile::schedule( '2030-06-01', '2030-06-04' );
+			self::assertCount( 1, $circuit['weeks'] );
+			self::assertSame( 'week-2030-jun', $circuit['weeks'][0]['id'] );
+			self::assertSame( '2030-06-04', $circuit['weeks'][0]['meetingDate'] );
+			self::assertTrue( $circuit['weeks'][0]['circuitVisit'] );
+		} finally {
+			$device_property->setValue( null, $previous_device );
+			$GLOBALS['wpdb']                          = $previous_wpdb;
+			$GLOBALS['clm_test_congregation_profile'] = $previous_profile;
+			Congregation_Profile::reset();
+			Support_Digests::reset_operational_week_cache();
 		}
 	}
 

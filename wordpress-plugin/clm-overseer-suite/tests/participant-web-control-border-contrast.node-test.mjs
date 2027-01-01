@@ -238,3 +238,98 @@ test('cards keep the softer --clm-app-border outline', () => {
 		);
 	}
 });
+
+test('.clm-draft-callout--warning uses semantic warning tokens and meets WCAG contrast in light and dark modes', () => {
+	assert.ok(LIGHT_ROOT_RULE, 'Light :root rule must exist');
+	assert.ok(DARK_ROOT_RULE, 'Dark @media (prefers-color-scheme: dark) :root rule must exist');
+
+	const warningRules = STYLE_RULES.filter((rule) =>
+		rule.selectors.includes('.clm-draft-callout--warning'),
+	);
+	assert.ok(warningRules.length > 0, '.clm-draft-callout--warning rule must exist');
+
+	const warningBody = warningRules.map((rule) => rule.body).join('\n');
+	assert.match(warningBody, /color\s*:\s*var\(\s*--clm-app-warning-text\s*\)/);
+	assert.match(warningBody, /background\s*:\s*var\(\s*--clm-app-warning-bg\s*\)/);
+	assert.match(warningBody, /border\s*:\s*1px\s+solid\s+var\(\s*--clm-app-warning-border\s*\)/);
+	assert.match(warningBody, /border-left\s*:\s*4px\s+solid\s+var\(\s*--clm-app-warning-border\s*\)/);
+	assert.doesNotMatch(warningBody, /#fe932c/i, '.clm-draft-callout--warning must not hardcode #fe932c');
+
+	const lightTokens = extractCustomProperties(LIGHT_ROOT_RULE.body);
+	const darkTokens = {
+		...lightTokens,
+		...extractCustomProperties(DARK_ROOT_RULE.body),
+	};
+
+	for (const [mode, tokens] of [
+		['Light', lightTokens],
+		['Dark', darkTokens],
+	]) {
+		const warningBorder = resolveToken('--clm-app-warning-border', tokens);
+		const warningBg = resolveToken('--clm-app-warning-bg', tokens);
+		const warningText = resolveToken('--clm-app-warning-text', tokens);
+		const amberText = resolveToken('--clm-app-amber-text', tokens);
+
+		for (const surfaceToken of [...SURFACE_TOKENS, '--clm-app-warning-bg']) {
+			const surfaceColor = resolveToken(surfaceToken, tokens);
+			const ratio = contrastRatio(warningBorder, surfaceColor);
+			assert.ok(
+				ratio >= 3,
+				`${mode} --clm-app-warning-border (${warningBorder}) vs ${surfaceToken} (${surfaceColor}) contrast ${ratio.toFixed(2)}:1 must be >= 3:1`,
+			);
+		}
+
+		const textRatio = contrastRatio(warningText, warningBg);
+		assert.ok(
+			textRatio >= 4.5,
+			`${mode} --clm-app-warning-text (${warningText}) vs --clm-app-warning-bg (${warningBg}) contrast ${textRatio.toFixed(2)}:1 must be >= 4.5:1`,
+		);
+
+		const amberRatio = contrastRatio(amberText, warningBg);
+		assert.ok(
+			amberRatio >= 4.5,
+			`${mode} --clm-app-amber-text (${amberText}) vs --clm-app-warning-bg (${warningBg}) contrast ${amberRatio.toFixed(2)}:1 must be >= 4.5:1`,
+		);
+	}
+});
+
+test('.clm-emergency-fieldset uses --clm-app-control-border and meets WCAG contrast in light and dark modes', () => {
+	assert.ok(LIGHT_ROOT_RULE, 'Light :root rule must exist');
+	assert.ok(DARK_ROOT_RULE, 'Dark @media (prefers-color-scheme: dark) :root rule must exist');
+
+	const fieldsetRules = STYLE_RULES.filter((rule) =>
+		rule.selectors.includes('.clm-emergency-fieldset'),
+	);
+	assert.ok(fieldsetRules.length > 0, '.clm-emergency-fieldset rule must exist');
+
+	const values = fieldsetRules.flatMap((rule) => borderValues(rule.body));
+	assert.ok(
+		values.some((value) => /var\(\s*--clm-app-control-border\s*\)/.test(value)),
+		'.clm-emergency-fieldset must use var(--clm-app-control-border)',
+	);
+	assert.ok(
+		!values.some((value) => /rgba?\(/i.test(value)),
+		'.clm-emergency-fieldset must not hardcode rgba()/rgb() border colors',
+	);
+
+	const lightTokens = extractCustomProperties(LIGHT_ROOT_RULE.body);
+	const darkTokens = {
+		...lightTokens,
+		...extractCustomProperties(DARK_ROOT_RULE.body),
+	};
+
+	for (const [mode, tokens] of [
+		['Light', lightTokens],
+		['Dark', darkTokens],
+	]) {
+		const controlBorder = resolveToken('--clm-app-control-border', tokens);
+		for (const surfaceToken of SURFACE_TOKENS) {
+			const surfaceColor = resolveToken(surfaceToken, tokens);
+			const ratio = contrastRatio(controlBorder, surfaceColor);
+			assert.ok(
+				ratio >= 3,
+				`${mode} .clm-emergency-fieldset border (${controlBorder}) vs ${surfaceToken} (${surfaceColor}) contrast ${ratio.toFixed(2)}:1 must be >= 3:1`,
+			);
+		}
+	}
+});

@@ -4,6 +4,29 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* Notifications on phones no longer wait for emails. Every hour they go out first, and sending reminders for public talks stops after 20 seconds when the mail server is slow. What is left is sent an hour later.
+* The schedule and "My assignments" open faster on phones, because the server works out only the weeks the phone asks for.
+* **Families** and **Emergency** in the web app: after you choose another primary contact, the keyboard and a screen reader stay at that choice.
+* Shepherding in the web app and the **Territory Dashboard** in WordPress are easier to follow with a screen reader. "Mark done", "Edit" and "Delete" also say whose call it is.
+* **Emergency** in the web app: the contacts of a family have a button to call, as in the Android app, and "Try again" when they could not be loaded.
+* **Attendance** and **Hall cleaning** in WordPress warn you before you leave with something not saved. While they save, the page waits, so nothing typed in between gets lost. "Download S-88" asks first when there are counts that are not saved.
+* The iPhone and iPad web app stays connected and shows its saved copy when a firewall, or the hosting in front of the site, answers instead of WordPress.
+* When something is missing or wrong in a form of the web app, the field to correct is marked, and a screen reader says what is wrong. It also says which question a group of choices belongs to.
+* **Connect phones** in the web app for administrators now lists the connected phones and web apps your account looks after, and you can disconnect one there, as in the Android app.
+* A screen reader says how many results a search or a filter shows, once, when you stop typing.
+* The iPhone and iPad web app follows the text size that is set in the browser.
+* When a page of the web app for administrators cannot be loaded, it says why and offers "Try again", which loads only that page.
+* In the web app, the windows of **Hall cleaning** and **Territories** stay open with what you typed until WordPress has saved it. If that fails, the window says why.
+* In the web app, approving a territory request for the service group works again. Dates in the territory windows are chosen from a calendar, and the circuit overseer's name is only asked for when it is needed.
+* **Reports & Analysis** in WordPress: **Statistics** is a tab of its own for the Coordinator, the Secretary and the Service Overseer. Each page of the congregation records has its own address, so Back, Forward and a bookmark open the right page.
+* The points on a territory map in WordPress can be used with a screen reader.
+* Whoever uses the keyboard in WordPress, or in the window to swap an assignment, always sees the field they are in: the bar at the top no longer covers it.
+* On the public forms a screen reader reads the name of a field, the hint and the error separately, and each message once. The star for "required" stands beside the name. A file that is too large is shown at the field of the file.
+* When the connection drops, the site is busy, or a page was open for too long, WordPress and the invitation forms say in plain words what happened and what to do next.
+* The warnings before a schedule is published and the boxes of the emergency form have borders that are easier to see, and the buttons of the public forms keep their border in high contrast mode.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.

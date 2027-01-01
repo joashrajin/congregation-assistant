@@ -586,10 +586,27 @@ test('bootstrapped uiPreferences cuts Field Service, Service Schedule, Support R
 	await waitFor(() => recPage.hasButton('Analysis report (S-10)'), 'Attendance renders');
 	recPage.button('Analysis report (S-10)').click();
 	await waitFor(() => recPage.requests.some((r) => r.path === 'analysis-report'), 'Analysis Report sub-tab loads');
-	await waitFor(() => recPage.hasButton('Statistics'), 'Analysis Report renders');
-	recPage.button('Statistics').click();
-	await waitFor(() => recPage.requests.some((r) => r.path === 'statistics'), 'Statistics sub-tab loads');
+	await waitFor(() => recPage.hasButton('Report for someone else'), 'Analysis Report renders');
+	assert.equal(recPage.hasButton('Statistics'), false, 'Statistics is no longer duplicated inside Congregation Records');
 	assert.equal(recPage.requests.filter((r) => r.path === 'ui-preferences').length, 0);
+
+	const statsPage = startConsole(t, {
+		module: 'statistics',
+		caps: { clm_manage_field_service: true },
+		siteDate: '2026-07-15',
+		config: {
+			canManageCongregationRecords: true,
+			uiPreferences: bootstrappedPreferences
+		},
+		answer: (request) => {
+			assert.notEqual(request.path, 'ui-preferences', 'Statistics tab must not fetch ui-preferences when bootstrapped');
+			if (request.path === 'statistics') return json({ months: [], totals: {} });
+			if (request.path === 'groups') return json({ groups: [{ id: 1, label: 'Group 1', active: true }] });
+			return null;
+		}
+	});
+	await waitFor(() => statsPage.requests.some((r) => r.path === 'statistics'), 'Statistics hub tab loads');
+	assert.equal(statsPage.requests.filter((r) => r.path === 'ui-preferences').length, 0);
 });
 
 /** From August, one month back is June once the page knows that July was archived. */
