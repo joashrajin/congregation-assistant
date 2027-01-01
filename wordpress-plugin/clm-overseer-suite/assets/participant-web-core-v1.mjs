@@ -10366,6 +10366,87 @@ export function revokeNameMatches(typed, expected) {
 	return target !== "" && comparableRevokeName(typed) === target;
 }
 
+const APP_CONNECTIONS_CONTRACT_VERSION = 1;
+const MAX_APP_CONNECTIONS = 500;
+const APP_CONNECTION_STATUSES = new Set(["connected", "inactive", "expired", "revoked"]);
+const APP_CONNECTION_DEVICE_NAME_LIMIT = 120;
+const APP_CONNECTION_ACCOUNT_NAME_LIMIT = 250;
+
+function parseAppConnection(raw) {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+	const id = boundedCleanSingleLine(raw.id, "device id", 128);
+	if (!ID_PATTERN.test(id)) return null;
+	if (raw.mode !== "admin" && raw.mode !== "participant") return null;
+	const platform = boundedCleanSingleLine(raw.platform, "device platform", 32);
+	const deviceName = boundedCleanSingleLine(raw.deviceName, "device name", APP_CONNECTION_DEVICE_NAME_LIMIT, true);
+	const participantName = cleanOptionalSingleLine(raw.participantName, "participant name", PERSON_NAME_LIMIT);
+	const ownerName = cleanOptionalSingleLine(raw.ownerName, "owner name", APP_CONNECTION_ACCOUNT_NAME_LIMIT);
+	const pairedByName = cleanOptionalSingleLine(raw.pairedByName, "paired by name", APP_CONNECTION_ACCOUNT_NAME_LIMIT);
+	let lastSeenAt = null;
+	if (raw.lastSeenAt !== null && raw.lastSeenAt !== undefined) {
+		if (typeof raw.lastSeenAt !== "string" || !CREDENTIAL_TIME_PATTERN.test(raw.lastSeenAt)) return null;
+		lastSeenAt = raw.lastSeenAt;
+	}
+	if (typeof raw.connectionStatus !== "string" || !APP_CONNECTION_STATUSES.has(raw.connectionStatus)) return null;
+	if (typeof raw.thisDevice !== "boolean") return null;
+	return Object.freeze({
+		id,
+		mode: raw.mode,
+		platform,
+		deviceName,
+		participantName,
+		ownerName,
+		pairedByName,
+		lastSeenAt,
+		connectionStatus: raw.connectionStatus,
+		thisDevice: raw.thisDevice,
+	});
+}
+
+/**
+ * Parse GET /clm-mobile/v1/devices and POST /clm-mobile/v1/devices/{id}/revoke
+ * responses matching contracts/fixtures/mobile-app-connections-v1.json.
+ */
+export function parseAppConnections(raw) {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+		throw new Error("Invalid connected devices response.");
+	}
+	if (raw.contractVersion !== APP_CONNECTIONS_CONTRACT_VERSION) {
+		throw new Error("Unsupported connected devices contract.");
+	}
+	if (!Array.isArray(raw.devices)) {
+		throw new Error("Missing connected devices list.");
+	}
+	if (raw.devices.length > MAX_APP_CONNECTIONS) {
+		throw new Error("Too many connected devices.");
+	}
+	const devices = [];
+	const seenIds = new Set();
+	let thisDeviceCount = 0;
+	for (const entry of raw.devices) {
+		let parsed = null;
+		try {
+			parsed = parseAppConnection(entry);
+		} catch {
+			parsed = null;
+		}
+		if (!parsed) continue;
+		if (seenIds.has(parsed.id)) {
+			throw new Error("Duplicate connected device.");
+		}
+		seenIds.add(parsed.id);
+		if (parsed.thisDevice) thisDeviceCount += 1;
+		devices.push(parsed);
+	}
+	if (thisDeviceCount > 1) {
+		throw new Error("More than one connected device is marked as this device.");
+	}
+	return Object.freeze({
+		contractVersion: APP_CONNECTIONS_CONTRACT_VERSION,
+		devices: Object.freeze(devices),
+	});
+}
+
 /* ------------------------------------------------------------------ */
 /* PR 3 Parity Helpers (Self Emergency Info, Admin Self Reports,      */
 /* Public Talks Programme & Autofill) — since plugin 0.1.229.         */

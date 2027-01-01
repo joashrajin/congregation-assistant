@@ -3288,12 +3288,22 @@ final class MobileBackendTest extends TestCase {
 		}
 		self::assertSame(array('contractVersion', 'devices'), array_keys($fixture['connections']));
 
-		// A publisher's phone or web app, and an administrator's web app, are refused,
-		// whatever account is ambient.
+		// An administrator web app sees the same manageable devices as an Android phone.
+		$this->authorizeExactTerritoryRole(Capabilities::ROLE_COORDINATOR, array(1), array(1));
+		$device->setValue(null, array('platform' => 'web') + $row);
+		try {
+			$web = Mobile::device_connections();
+			self::assertSame(1, $web['contractVersion']);
+			self::assertSame(array('own-phone', 'other-admin-phone', 'publisher-phone'), array_column($web['devices'], 'id'));
+		} finally {
+			$device->setValue(null, null);
+		}
+
+		// A publisher's phone or web app is refused, whatever account is ambient.
 		foreach (
 			array(
-				'a participant device' => array('id' => 'device-p', 'mode' => 'participant', 'platform' => 'android', 'scopes' => 'schedule:read session:self'),
-				'an administrator web app' => array('platform' => 'web') + $row,
+				'a participant phone' => array('id' => 'device-p', 'mode' => 'participant', 'platform' => 'android', 'scopes' => 'schedule:read session:self'),
+				'a participant web app' => array('id' => 'device-pw', 'mode' => 'participant', 'platform' => 'web', 'scopes' => 'schedule:read session:self'),
 			) as $who => $refused
 		) {
 			$device->setValue(null, $refused);
@@ -3393,12 +3403,11 @@ final class MobileBackendTest extends TestCase {
 			$device->setValue(null, null);
 		}
 
-		// A publisher's device, and an administrator's iPhone/iPad web app, are refused
-		// before any device is read: only the Android app's administrator phones.
+		// A publisher's phone or web app is refused before any device is read.
 		foreach (
 			array(
 				'a publisher\'s phone' => array('id' => 'publisher-phone', 'mode' => 'participant', 'platform' => 'android', 'scopes' => 'schedule:read'),
-				'an administrator web app' => array('platform' => 'web') + $phone,
+				'a publisher\'s web app' => array('id' => 'publisher-web', 'mode' => 'participant', 'platform' => 'web', 'scopes' => 'schedule:read'),
 			) as $who => $row
 		) {
 			$device->setValue(null, $row);
@@ -3412,6 +3421,27 @@ final class MobileBackendTest extends TestCase {
 			}
 		}
 		self::assertNull($this->protocolDb->otherDevices['later-phone']['revoked_at']);
+
+		// An administrator's web app can revoke a manageable device, but never itself.
+		$this->authorizeExactTerritoryRole(Capabilities::ROLE_COORDINATOR, array(1), array(1));
+		$webAdmin = array('id' => 'secretary-ipad', 'mode' => 'admin', 'platform' => 'web', 'wp_user_id' => 17, 'participant_id' => null, 'scopes' => 'schedule:read', 'revoked_at' => null, 'group_id' => null);
+		$this->protocolDb->otherDevices['secretary-ipad']['revoked_at'] = null;
+		$device->setValue(null, $webAdmin);
+		try {
+			try {
+				Mobile::device_revoke_connection('secretary-ipad');
+				self::fail('An administrator web app revoked itself.');
+			} catch (Domain_Error $error) {
+				self::assertSame(409, $error->status());
+				self::assertSame('current_device', $error->error_code());
+			}
+			$afterWeb = Mobile::device_revoke_connection('later-phone');
+			self::assertIsArray($afterWeb);
+			self::assertNotEmpty($this->protocolDb->otherDevices['later-phone']['revoked_at']);
+		} finally {
+			$device->setValue(null, null);
+		}
+		$this->protocolDb->otherDevices['later-phone']['revoked_at'] = null;
 
 		// WordPress's Disconnect takes the same path and says where it came from.
 		$this->authorizeExactTerritoryRole(Capabilities::ROLE_COORDINATOR, array(1), array(1));

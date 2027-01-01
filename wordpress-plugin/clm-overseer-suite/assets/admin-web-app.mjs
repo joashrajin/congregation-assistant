@@ -1374,7 +1374,6 @@ export function tabsForScopes(scopes, opsSections = [], {
 	shepherding = false,
 	shepherdingLabel = "Shepherding",
 	specialEvents = false,
-	connectLinks = false,
 	publicWitnessing = false,
 } = {}) {
 	const list = Array.isArray(scopes) ? scopes : [];
@@ -1404,7 +1403,7 @@ export function tabsForScopes(scopes, opsSections = [], {
 	if (specialEvents === true && list.includes("schedule:read")) {
 		tabs.push({ id: "special-events", label: "Special events" });
 	}
-	if (connectLinks === true && list.includes("schedule:read")) {
+	if (list.includes("schedule:read") || list.includes("session:self")) {
 		tabs.push({ id: "connect", label: "Connect phones" });
 	}
 	if (tabs.length > 0) tabs.push({ id: "settings", label: "Settings" });
@@ -3307,7 +3306,11 @@ export async function mountAdminShell(handover) {
 		specialEventsBundle: null,
 		specialEventsFilter: "upcoming",
 		connectLinksOverview: null,
+		connectLinksError: null,
 		createdConnectLink: null,
+		appConnections: null,
+		appConnectionsError: null,
+		showDisconnectedDevices: false,
 		detailTerritoryId: null,
 		detail: null,
 		previewUrls: [],
@@ -3475,7 +3478,11 @@ export async function mountAdminShell(handover) {
 		state.specialEventsBundle = null;
 		state.specialEventsFilter = "upcoming";
 		state.connectLinksOverview = null;
+		state.connectLinksError = null;
 		state.createdConnectLink = null;
+		state.appConnections = null;
+		state.appConnectionsError = null;
+		state.showDisconnectedDevices = false;
 		state.detail = null;
 		state.detailTerritoryId = null;
 		state.profile = null;
@@ -4093,7 +4100,6 @@ export async function mountAdminShell(handover) {
 			shepherding: callsEnabled || visitsEnabled,
 			shepherdingLabel: callsEnabled ? "Shepherding" : "Group visits",
 			specialEvents: canManageSpecialEvents(),
-			connectLinks: canManageConnectLinks(),
 			publicWitnessing: canBookPublicWitnessing(),
 		});
 	}
@@ -18690,9 +18696,251 @@ export async function mountAdminShell(handover) {
 		return card;
 	}
 
+	function appConnectionPerson(device) {
+		const candidates = device.mode === "admin"
+			? [device.ownerName, device.participantName, device.deviceName]
+			: [device.participantName, device.deviceName];
+		for (const value of candidates) {
+			if (typeof value === "string" && value.trim() !== "") return value.trim();
+		}
+		return device.mode === "admin" ? "An administrator" : "A publisher";
+	}
+
+	function appConnectionApp(device) {
+		return device.platform === "web" ? "web app" : "phone";
+	}
+
+	function appConnectionKind(device) {
+		return [
+			device.mode === "admin" ? "Administrator" : "Publisher",
+			device.platform === "web" ? "web app" : "Android app",
+			device.deviceName || null,
+		].filter(Boolean).join(" · ");
+	}
+
+	function appConnectionLinkedTo(device) {
+		if (device.mode !== "admin" || !device.ownerName || !device.participantName) return null;
+		return device.participantName === device.ownerName ? null : `Linked to ${device.participantName}`;
+	}
+
+	function appConnectionStatusLabel(status) {
+		if (status === "connected") return "Connected";
+		if (status === "inactive") return "Needs attention";
+		if (status === "expired") return "Expired";
+		return "Disconnected";
+	}
+
+	function appConnectionLastUsed(device, formatTime) {
+		if (!device.lastSeenAt) return "Not used yet";
+		const formatted = formatTime ? formatTime(device.lastSeenAt) : device.lastSeenAt;
+		return `Last used ${formatted || device.lastSeenAt}`;
+	}
+
+	function appConnectionReconnectHow(device) {
+		if (device.mode !== "admin" && device.platform !== "web") {
+			return "a new connect link or one-time code";
+		}
+		return "a new one-time code from WordPress";
+	}
+
+	function appConnectionsErrorMessage(error) {
+		if (isMissingRoute(error)) {
+			return "Connected devices aren’t available on this site yet. Ask an administrator to update the WordPress plugin, or manage devices on WordPress’s Mobile App page.";
+		}
+		if (error?.status === 403) {
+			return "WordPress doesn’t let this account manage connected devices.";
+		}
+		if (error?.status === 404) {
+			return "Connected devices aren’t available on this site.";
+		}
+		return error instanceof Error && error.message ? error.message : "Connected devices could not be loaded.";
+	}
+
+	function appConnectionRevokeErrorMessage(error) {
+		if (error?.status === 409 && serverErrorCode(error) === "current_device") {
+			return "This is the device you’re using. To disconnect it, use Settings → Disconnect.";
+		}
+		if (isMissingRoute(error)) {
+			return "Disconnecting devices from here isn’t available on this site yet. Ask an administrator to update the WordPress plugin.";
+		}
+		if (error?.status === 404) {
+			return "That device is no longer listed.";
+		}
+		if (error?.status === 403) {
+			return "WordPress doesn’t let this account disconnect that device.";
+		}
+		return error instanceof Error && error.message ? error.message : "The device could not be disconnected.";
+	}
+
+	/** Loads connected devices again; false when that fails. */
+	async function reloadAppConnections() {
+		const parseConnections = coreFn("parseAppConnections");
+		if (!parseConnections) return false;
+		try {
+			const raw = await client.request("GET", "devices", { timeoutMs: READ_TIMEOUT_MS });
+			state.appConnections = parseConnections(raw);
+			state.appConnectionsError = null;
+			return true;
+		} catch (error) {
+			if (isMissingRoute(error) || error?.status === 403) {
+				state.appConnections = null;
+			}
+			state.appConnectionsError = appConnectionsErrorMessage(error);
+			return false;
+		}
+	}
+
+	function openRevokeDeviceDialog(device) {
+		if (!device || device.thisDevice || device.connectionStatus === "revoked") return;
+		const formatTime = coreFn("formatWordPressUtcTime");
+		const nameMatches = coreFn("revokeNameMatches") || ((a, b) => a.trim().toLowerCase() === b.trim().toLowerCase());
+		const parseConnections = coreFn("parseAppConnections");
+		const person = appConnectionPerson(device);
+		const app = appConnectionApp(device);
+		const detail = [appConnectionKind(device), appConnectionLastUsed(device, formatTime)].filter(Boolean).join(". ");
+		const reconnectHow = appConnectionReconnectHow(device);
+		let step = 1;
+
+		async function revokeRefused(error, dialog) {
+			if (error?.status === 401 || error?.code === "clm_mobile_scope_forbidden") {
+				closeIfStillOpen(dialog);
+				await handleScopeError(error);
+				return;
+			}
+			const text = appConnectionRevokeErrorMessage(error);
+			await reloadAppConnections();
+			const stillDisconnectable = state.appConnections?.devices.some(
+				(entry) => entry.id === device.id && !entry.thisDevice && entry.connectionStatus !== "revoked"
+			) === true;
+			renderConnectTab(true);
+			if (state.dialog !== dialog) {
+				changeListNote({ tabId: "connect" }, text, "error");
+				return;
+			}
+			if (stillDisconnectable) {
+				message(text, "error", true);
+				return;
+			}
+			closeDialog();
+			changeListNote({ tabId: "connect" }, text, "error");
+		}
+
+		openDialog((overlay) => {
+			const body = element("div", "clm-dialog-stack");
+			overlay.append(body);
+
+			const drawStep = () => {
+				body.replaceChildren();
+				if (step === 1) {
+					body.append(
+						element("h2", "clm-section-title", `Disconnect ${person}’s ${app}?`),
+						...(detail ? [element("p", "clm-help", detail)] : []),
+						element("p", "", `${person} is signed out on that ${app} at once. To use Congregation Assistant there again, they will need ${reconnectHow}. WordPress’s Audit Log keeps a record.`)
+					);
+					const continueBtn = element("button", "clm-button clm-button--primary", "Continue");
+					continueBtn.type = "button";
+					continueBtn.addEventListener("click", () => {
+						step = 2;
+						drawStep();
+					});
+					body.append(continueBtn);
+					return;
+				}
+				body.append(
+					element("h2", "clm-section-title", "Are you sure?"),
+					...(detail ? [element("p", "clm-help", detail)] : []),
+					element("p", "", `This can’t be undone. To disconnect it, type “${person}” below.`)
+				);
+				const nameInput = document.createElement("input");
+				nameInput.type = "text";
+				nameInput.maxLength = 250;
+				nameInput.autocomplete = "off";
+				const waitHint = "Disconnect stays off until the name matches.";
+				const statusHint = element("p", "clm-help", waitHint);
+				statusHint.setAttribute("role", "status");
+				statusHint.setAttribute("aria-live", "polite");
+				statusHint.setAttribute("aria-atomic", "true");
+				const confirmBtn = element("button", "clm-app-button--danger", "Disconnect");
+				confirmBtn.type = "button";
+				setBoundaryDisabled(confirmBtn, true);
+
+				let lastMatched = false;
+				nameInput.addEventListener("input", () => {
+					const matched = nameMatches(nameInput.value, person);
+					setBoundaryDisabled(confirmBtn, !matched);
+					if (matched !== lastMatched) {
+						lastMatched = matched;
+						statusHint.textContent = matched ? "That’s the name." : waitHint;
+					}
+				});
+
+				confirmBtn.addEventListener("click", async () => {
+					if (!nameMatches(nameInput.value, person)) return;
+					const dialog = state.dialog;
+					confirmBtn.disabled = true;
+					setLocalBusy(true);
+					try {
+						let updatedRaw;
+						try {
+							updatedRaw = await client.request("POST", `devices/${encodeURIComponent(device.id)}/revoke`, { body: {} });
+						} catch (error) {
+							await revokeRefused(error, dialog);
+							return;
+						}
+						try {
+							if (parseConnections) {
+								state.appConnections = parseConnections(updatedRaw);
+								state.appConnectionsError = null;
+							} else {
+								await reloadAppConnections();
+							}
+						} catch {
+							await reloadAppConnections();
+						}
+						closeIfStillOpen(dialog);
+						renderConnectTab(true);
+						toast(`Disconnected ${person}’s ${app}.`);
+					} finally {
+						setBoundaryDisabled(confirmBtn, !nameMatches(nameInput.value, person));
+						setLocalBusy(false);
+					}
+				});
+
+				body.append(labeledControl("Type the name", nameInput), statusHint, confirmBtn);
+			};
+
+			drawStep();
+		});
+	}
+
+	function renderDeviceCard(device, formatTime) {
+		const card = element("article", "clm-app-card");
+		card.dataset.clmDeviceId = device.id;
+		const linkedTo = appConnectionLinkedTo(device);
+		card.append(
+			element("h3", "clm-assignment-title", appConnectionPerson(device)),
+			element("p", "clm-help", appConnectionKind(device)),
+			...(linkedTo ? [element("p", "clm-help", linkedTo)] : []),
+			...(device.pairedByName ? [element("p", "clm-help", `Paired by ${device.pairedByName}`)] : []),
+			element("p", "", appConnectionLastUsed(device, formatTime)),
+			element("p", "clm-help", appConnectionStatusLabel(device.connectionStatus))
+		);
+		if (device.thisDevice) {
+			card.append(element("p", "clm-help", "This device — to disconnect it, use Settings → Disconnect."));
+		} else if (device.connectionStatus !== "revoked") {
+			const disconnectBtn = element("button", "clm-app-button--danger", "Disconnect");
+			disconnectBtn.type = "button";
+			disconnectBtn.addEventListener("click", () => openRevokeDeviceDialog(device));
+			card.append(disconnectBtn);
+		}
+		return card;
+	}
+
 	async function renderConnectTab(keepData = false) {
 		const formatTime = coreFn("formatWordPressUtcTime");
 		const parseOverview = coreFn("parseConnectLinksOverview");
+		const parseConnections = coreFn("parseAppConnections");
+		const showLinks = canManageConnectLinks();
 		const draw = () => {
 			if (!sectionShown("connect")) return;
 			const overview = state.connectLinksOverview;
@@ -18700,117 +18948,222 @@ export async function mountAdminShell(handover) {
 			const offerCodes = connectOffersCodes(overview);
 			content.replaceChildren();
 
-			const intro = element("section", "clm-app-card");
-			if (combined) {
-				intro.append(
-					element("h3", "clm-assignment-title", offerCodes ? "Send a connect link or code" : "Send a connect link"),
-					...(offerCodes
-						? [
-							element("p", "", "Make a link or a code for one person and send it by WhatsApp, SMS or email."),
-							element("p", "", "A link is for an Android phone: when they open it and confirm, the app connects as them."),
-							element("p", "", "A code is for an iPhone or iPad: they open the web app’s address and enter the code there."),
-						]
-						: [element("p", "", "Make a link for one person and send it by WhatsApp, SMS or email. When they open it on their Android phone and confirm, the app connects as them.")]),
-					element("p", "clm-help", `An administrator’s ${offerCodes ? "link or code" : "link"} (the Coordinator, the Secretary, the Service Overseer or a Group Overseer who coordinates public talks) is made on an Android administrator phone or on the Mobile App page in WordPress.`),
-					element("p", "clm-help", offerCodes ? "Each works once and stops working after 24 hours." : "Each link works once and stops working after 24 hours.")
-				);
-			} else {
-				intro.append(
-					element("h3", "clm-assignment-title", "Send a connect link"),
-					element("p", "", "Make a link for one person and send it by WhatsApp, SMS or email. When they open it and confirm, the app connects as them."),
-					element("p", "clm-help", "Each link works once and stops working after 24 hours.")
-				);
-			}
-			const createBtn = element("button", "clm-button clm-button--primary", combined ? CONNECT_SOMEONE : "Create a link");
-			createBtn.type = "button";
-			setBoundaryDisabled(createBtn, !overview || overview.people.length === 0);
-			createBtn.addEventListener("click", () => {
-				if (state.connectLinksOverview) openCreateConnectLinkDialog();
-			});
-			intro.append(createBtn);
-			content.append(intro);
-
-			if (state.createdConnectLink) {
-				const created = state.createdConnectLink;
-				const expires = formatTime ? formatTime(created.expiresAt) : created.expiresAt;
-				const done = () => {
-					state.createdConnectLink = null;
-					draw();
-				};
-				content.append(created.clientType === "web"
-					? createdWebCodeCard(created, expires, done)
-					: createdConnectLinkCard(created, expires, done));
-			}
-
-			const links = overview?.links ?? [];
-			// Codes are named once the site offers them, or once one is listed.
-			const withCodes = offerCodes || links.some((link) => link.clientType === "web");
-			content.append(element("h3", "clm-section-title", withCodes ? "Recent links and codes" : "Recent links"));
-			if (!overview) {
-				content.append(element("p", "clm-empty-state", "Connect links aren’t available yet."));
-			} else if (links.length === 0) {
-				content.append(element("p", "clm-empty-state", withCodes ? "No links or codes in the last day." : "No links in the last day."));
-			} else {
-				for (const link of links) {
-					const card = element("article", "clm-app-card");
-					const statusLine = (() => {
-						if (link.status === "waiting") {
-							return `Not used yet. Works until ${formatTime ? formatTime(link.expiresAt) : link.expiresAt}.`;
-						}
-						if (link.status === "used") {
-							const when = link.usedAt ? (formatTime ? formatTime(link.usedAt) : link.usedAt) : "already";
-							return `Used ${when}. ${link.clientType === "web" ? "The web app is connected." : "The phone is connected."}`;
-						}
-						if (link.status === "revoked") {
-							return `Revoked${link.revokedByName ? ` by ${link.revokedByName}` : ""}. It no longer works.`;
-						}
-						return "Expired without being used.";
-					})();
-					// What it is ("Android link", "iPhone/iPad code", "Administrator Android link (Secretary)"),
-					// once the plugin says so.
-					const kindLabel = combined || withCodes ? connectLinkKindLabel(link) : null;
-					card.append(
-						element("h3", "clm-assignment-title", link.participantName),
-						...(kindLabel ? [element("p", "clm-help", kindLabel)] : []),
-						...(link.groupLabel ? [element("p", "clm-help", link.groupLabel)] : []),
-						element("p", "", statusLine),
-						...(link.createdByName ? [element("p", "clm-help", `Made by ${link.createdByName}`)] : [])
+			if (showLinks) {
+				const intro = element("section", "clm-app-card");
+				if (combined) {
+					intro.append(
+						element("h3", "clm-assignment-title", offerCodes ? "Send a connect link or code" : "Send a connect link"),
+						...(offerCodes
+							? [
+								element("p", "", "Make a link or a code for one person and send it by WhatsApp, SMS or email."),
+								element("p", "", "A link is for an Android phone: when they open it and confirm, the app connects as them."),
+								element("p", "", "A code is for an iPhone or iPad: they open the web app’s address and enter the code there."),
+							]
+							: [element("p", "", "Make a link for one person and send it by WhatsApp, SMS or email. When they open it on their Android phone and confirm, the app connects as them.")]),
+						element("p", "clm-help", `An administrator’s ${offerCodes ? "link or code" : "link"} (the Coordinator, the Secretary, the Service Overseer or a Group Overseer who coordinates public talks) is made on an Android administrator phone or on the Mobile App page in WordPress.`),
+						element("p", "clm-help", offerCodes ? "Each works once and stops working after 24 hours." : "Each link works once and stops working after 24 hours.")
 					);
-					if (link.status === "waiting") {
-						const revokeBtn = element("button", "clm-app-button--danger", "Revoke");
-						revokeBtn.type = "button";
-						revokeBtn.addEventListener("click", () => openRevokeConnectLinkDialog(link));
-						card.append(revokeBtn);
+				} else {
+					intro.append(
+						element("h3", "clm-assignment-title", "Send a connect link"),
+						element("p", "", "Make a link for one person and send it by WhatsApp, SMS or email. When they open it and confirm, the app connects as them."),
+						element("p", "clm-help", "Each link works once and stops working after 24 hours.")
+					);
+				}
+				const createBtn = element("button", "clm-button clm-button--primary", combined ? CONNECT_SOMEONE : "Create a link");
+				createBtn.type = "button";
+				setBoundaryDisabled(createBtn, !overview || overview.people.length === 0);
+				createBtn.addEventListener("click", () => {
+					if (state.connectLinksOverview) openCreateConnectLinkDialog();
+				});
+				intro.append(createBtn);
+				content.append(intro);
+
+				if (state.createdConnectLink) {
+					const created = state.createdConnectLink;
+					const expires = formatTime ? formatTime(created.expiresAt) : created.expiresAt;
+					const done = () => {
+						state.createdConnectLink = null;
+						draw();
+					};
+					content.append(created.clientType === "web"
+						? createdWebCodeCard(created, expires, done)
+						: createdConnectLinkCard(created, expires, done));
+				}
+
+				const links = overview?.links ?? [];
+				// Codes are named once the site offers them, or once one is listed.
+				const withCodes = offerCodes || links.some((link) => link.clientType === "web");
+				content.append(element("h3", "clm-section-title", withCodes ? "Recent links and codes" : "Recent links"));
+				if (state.connectLinksError && !overview) {
+					content.append(element("p", "clm-app-notice clm-app-notice--error", state.connectLinksError));
+				} else if (!overview) {
+					content.append(element("p", "clm-empty-state", "Connect links aren’t available yet."));
+				} else if (links.length === 0) {
+					content.append(element("p", "clm-empty-state", withCodes ? "No links or codes in the last day." : "No links in the last day."));
+				} else {
+					for (const link of links) {
+						const card = element("article", "clm-app-card");
+						const statusLine = (() => {
+							if (link.status === "waiting") {
+								return `Not used yet. Works until ${formatTime ? formatTime(link.expiresAt) : link.expiresAt}.`;
+							}
+							if (link.status === "used") {
+								const when = link.usedAt ? (formatTime ? formatTime(link.usedAt) : link.usedAt) : "already";
+								return `Used ${when}. ${link.clientType === "web" ? "The web app is connected." : "The phone is connected."}`;
+							}
+							if (link.status === "revoked") {
+								return `Revoked${link.revokedByName ? ` by ${link.revokedByName}` : ""}. It no longer works.`;
+							}
+							return "Expired without being used.";
+						})();
+						// What it is ("Android link", "iPhone/iPad code", "Administrator Android link (Secretary)"),
+						// once the plugin says so.
+						const kindLabel = combined || withCodes ? connectLinkKindLabel(link) : null;
+						card.append(
+							element("h3", "clm-assignment-title", link.participantName),
+							...(kindLabel ? [element("p", "clm-help", kindLabel)] : []),
+							...(link.groupLabel ? [element("p", "clm-help", link.groupLabel)] : []),
+							element("p", "", statusLine),
+							...(link.createdByName ? [element("p", "clm-help", `Made by ${link.createdByName}`)] : [])
+						);
+						if (link.status === "waiting") {
+							const revokeBtn = element("button", "clm-app-button--danger", "Revoke");
+							revokeBtn.type = "button";
+							revokeBtn.addEventListener("click", () => openRevokeConnectLinkDialog(link));
+							card.append(revokeBtn);
+						}
+						content.append(card);
 					}
-					content.append(card);
 				}
 			}
 
-			const devicesCard = element("section", "clm-app-card");
-			devicesCard.append(
-				element("h3", "clm-assignment-title", "Connected devices"),
-				element("p", "clm-help", "To view or disconnect paired Android phones and web apps, open Congregation Assistant → Privacy & Access → Mobile App in WordPress (or More → Connect phones in the Android app).")
+			content.append(
+				element("h3", "clm-section-title", "Connected devices"),
+				element("p", "clm-help", "Every phone and web app connected as someone your WordPress account looks after. Disconnecting one signs it out at once.")
 			);
-			content.append(devicesCard);
+			if (state.appConnectionsError && !state.appConnections) {
+				content.append(element("p", "clm-app-notice clm-app-notice--error", state.appConnectionsError));
+				return;
+			}
+			if (!state.appConnections) {
+				content.append(element("p", "clm-empty-state", "Connected devices aren’t available yet."));
+				return;
+			}
+			if (state.appConnectionsError) {
+				content.append(element("p", "clm-app-notice clm-app-notice--error", state.appConnectionsError));
+			}
+			const allDevices = state.appConnections.devices;
+			const activeDevices = allDevices.filter((device) => device.connectionStatus === "connected");
+			const inactiveDevices = allDevices.filter((device) => device.connectionStatus !== "connected");
+
+			if (activeDevices.length === 0) {
+				content.append(element("p", "clm-empty-state", "No connected devices."));
+			} else {
+				for (const device of activeDevices) {
+					content.append(renderDeviceCard(device, formatTime));
+				}
+			}
+
+			if (inactiveDevices.length > 0) {
+				const toggleBtn = element(
+					"button",
+					"clm-button",
+					state.showDisconnectedDevices
+						? `Hide disconnected or expired (${inactiveDevices.length})`
+						: `Show disconnected or expired (${inactiveDevices.length})`
+				);
+				toggleBtn.type = "button";
+				toggleBtn.dataset.clmDevicesToggle = "disconnected";
+				toggleBtn.setAttribute("aria-expanded", String(state.showDisconnectedDevices));
+				toggleBtn.addEventListener("click", () => {
+					state.showDisconnectedDevices = !state.showDisconnectedDevices;
+					draw();
+				});
+				content.append(toggleBtn);
+
+				if (state.showDisconnectedDevices) {
+					for (const device of inactiveDevices) {
+						content.append(renderDeviceCard(device, formatTime));
+					}
+				}
+			}
 		};
 
-		if (keepData && state.connectLinksOverview) {
+		const hasExistingData = (showLinks ? (state.connectLinksOverview !== null || state.connectLinksError !== null) : true)
+			&& (state.appConnections !== null || state.appConnectionsError !== null);
+		if (keepData && hasExistingData) {
 			draw();
 			return;
 		}
 		setLocalBusy(true);
-		sectionMessage("connect", "Loading connect links…", "info", false, { passive: true });
+		sectionMessage("connect", showLinks ? "Loading connect links and devices…" : "Loading connected devices…", "info", false, { passive: true });
 		try {
-			if (!parseOverview) throw new Error("Connect links are not available yet.");
-			const raw = await client.request("GET", "connect-links", { timeoutMs: READ_TIMEOUT_MS });
-			state.connectLinksOverview = parseOverview(raw);
+			let scopeError = null;
+
+			const loadLinks = async () => {
+				if (!showLinks) {
+					state.connectLinksError = null;
+					return;
+				}
+				if (!parseOverview) {
+					state.connectLinksError = "Connect links are not available yet.";
+					return;
+				}
+				try {
+					const raw = await client.request("GET", "connect-links", { timeoutMs: READ_TIMEOUT_MS });
+					state.connectLinksOverview = parseOverview(raw);
+					state.connectLinksError = null;
+				} catch (error) {
+					if (isScopeError(error)) {
+						scopeError = scopeError || error;
+						return;
+					}
+					state.connectLinksOverview = null;
+					state.connectLinksError = error instanceof Error && error.message
+						? error.message
+						: "Connect links could not be loaded.";
+				}
+			};
+
+			const loadDevices = async () => {
+				if (!parseConnections) {
+					state.appConnections = null;
+					state.appConnectionsError = "Connected devices aren’t available yet.";
+					return;
+				}
+				try {
+					const raw = await client.request("GET", "devices", { timeoutMs: READ_TIMEOUT_MS });
+					state.appConnections = parseConnections(raw);
+					state.appConnectionsError = null;
+				} catch (error) {
+					if (error?.status === 401 || error?.code === "clm_mobile_scope_forbidden") {
+						scopeError = scopeError || error;
+						return;
+					}
+					if (isMissingRoute(error) || error?.status === 403) {
+						state.appConnections = null;
+					}
+					state.appConnectionsError = appConnectionsErrorMessage(error);
+				}
+			};
+
+			await Promise.all([loadLinks(), loadDevices()]);
+
+			if (scopeError) {
+				if (sectionShown("connect")) content.replaceChildren();
+				await handleScopeError(scopeError);
+				return;
+			}
+
 			draw();
 			renderStatus();
-			sectionMessage("connect", "Connect links updated.", "success", false, { passive: true });
-		} catch (error) {
-			if (sectionShown("connect")) content.replaceChildren();
-			if (isScopeError(error)) await handleScopeError(error);
-			else sectionMessage("connect", error instanceof Error ? error.message : "Connect links could not be loaded.", "error", true);
+			const anyError = (showLinks && state.connectLinksError) || state.appConnectionsError;
+			if (!anyError) {
+				sectionMessage("connect", showLinks ? "Connect links and devices updated." : "Connected devices updated.", "success", false, { passive: true });
+			} else if (showLinks && state.connectLinksError && state.appConnectionsError) {
+				sectionMessage("connect", state.connectLinksError, "error", true);
+			}
 		} finally {
 			setLocalBusy(false);
 		}

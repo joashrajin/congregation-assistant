@@ -4,6 +4,11 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.345 =
+
+* **Connect phones in the administrator web app:** every administrator on an iPhone or iPad now sees **More → Connect phones** with a live **Connected devices** list and a two-step **Disconnect** confirmation matching the Android app, while keeping the current device protected and older disconnected or expired devices tucked behind a toggle.
+* Goes with Android app 0.100.0 and earlier. The database does not change.
+
 = 0.1.344 =
 
 * **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.
