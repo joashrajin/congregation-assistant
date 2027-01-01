@@ -383,6 +383,11 @@ API31_EXECUTED_TESTS = {
             "editDialog_showsInlineServerErrorPreservesFieldsAndClosesOnRetrySuccess",
         }
     ),
+    "za.org.congregationassistant.ui.screens.FieldServiceDraftRecompositionTest": frozenset(
+        {
+            "typingDoesNotRecomposeParentOrSummaryAndDraftsSurviveSearchReloadAndRotation",
+        }
+    ),
     "za.org.congregationassistant.ui.screens.FieldServiceGroupTurnsTest": frozenset(
         {
             "changeThisDate_startsWithWhoeversTurnItIs",
@@ -582,8 +587,8 @@ API31_EXECUTED_TESTS = {
         }
     ),
 }
-EXPECTED_TOTAL_TESTS = 374
-EXPECTED_API31_PASSED_TESTS = 368
+EXPECTED_TOTAL_TESTS = 375
+EXPECTED_API31_PASSED_TESTS = 369
 RESULT_PUBLICATION_TIMEOUT_SECONDS = 15.0
 RESULT_PUBLICATION_POLL_SECONDS = 0.1
 RESULT_PUBLICATION_SETTLE_SECONDS = 0.5

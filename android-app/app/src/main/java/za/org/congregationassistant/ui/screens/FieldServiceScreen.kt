@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import za.org.congregationassistant.ui.components.AppPullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +75,7 @@ import za.org.congregationassistant.data.SelfReportMonth
 import za.org.congregationassistant.data.SelfReportPerson
 import za.org.congregationassistant.data.TerritoryGroup
 import za.org.congregationassistant.ui.AuxiliaryPioneerUiState
-import za.org.congregationassistant.ui.GroupReportDraft
+import za.org.congregationassistant.ui.FieldServiceDraftState
 import za.org.congregationassistant.ui.PioneerHoursSummaryUiState
 import za.org.congregationassistant.ui.SelfReportDraftState
 import za.org.congregationassistant.ui.SelfReportUiState
@@ -174,6 +176,7 @@ internal enum class FieldServiceReportFilter { ALL, MISSING, REPORTED }
  * share in the ministry: as in WordPress, they are in no category and add no hours or studies.
  * [totalCredit] is the credit hours of every saved report; they are part of no other total.
  */
+@Immutable
 internal data class FieldServiceSummary(
     val activeTotal: Int = 0,
     val reportedCount: Int = 0,
@@ -451,10 +454,8 @@ fun FieldServiceScreen(
     onWithdrawAuxiliaryPioneer: (String) -> Unit = {},
     /** Forget what the last send or withdrawal said, as the form opens afresh. */
     onDismissAuxiliaryMessage: () -> Unit = {},
-    /** Hoisted in-memory group report drafts keyed by participant ID, owned by AppViewModel. */
-    groupDrafts: Map<String, GroupReportDraft>? = null,
-    /** Period (year to month) that [groupDrafts] belong to. */
-    groupDraftPeriod: Pair<Int, Int>? = null,
+    /** Reads hoisted in-memory group report drafts owned by AppViewModel without subscribing parent composables. */
+    readGroupDraftState: (() -> FieldServiceDraftState)? = null,
     /** Updates or removes one publisher's pending group report edit in AppViewModel. */
     onUpdateGroupDraft: ((FieldServiceMonth, EditableReport) -> Unit)? = null,
     /** Discards all pending group report edits in AppViewModel. */
@@ -503,7 +504,8 @@ fun FieldServiceScreen(
             onDismiss = { auxiliaryFormOpen = false },
         )
     }
-    val useHoistedGroupDrafts = groupDrafts != null && onUpdateGroupDraft != null
+    val useHoistedGroupDrafts = readGroupDraftState != null && onUpdateGroupDraft != null
+    val groupDraftState = readGroupDraftState?.invoke()
     // Fallback local state for standalone tests that invoke FieldServiceScreen without AppViewModel.
     val typedBefore = remember(month?.month, month?.year) { TypedReports() }
     var localEditable by remember(month?.month, month?.year, month?.reports) {
@@ -514,18 +516,32 @@ fun FieldServiceScreen(
     if (!useHoistedGroupDrafts) {
         SideEffect { typedBefore.rows = localEditable }
     }
-    val editable = if (useHoistedGroupDrafts) {
-        applyFieldServiceDrafts(month, groupDrafts.orEmpty(), groupDraftPeriod)
-    } else {
-        localEditable
+    val editable = remember(useHoistedGroupDrafts, month, groupDraftState, localEditable) {
+        if (useHoistedGroupDrafts) {
+            applyFieldServiceDrafts(month, groupDraftState?.drafts.orEmpty(), groupDraftState?.period)
+        } else {
+            localEditable
+        }
     }
     // As shown and saved: the own row My report may change shows what was loaded, never sent from here.
-    val ownAbove = ownReportAbove(selfReports, month)
-    val rows = editable.withOwnRowAsLoaded(fieldServiceOwnRowInMyReport(month, ownAbove))
+    val ownAbove = remember(selfReports, month) { ownReportAbove(selfReports, month) }
+    val ownRowInMyReport = remember(month, ownAbove) { fieldServiceOwnRowInMyReport(month, ownAbove) }
+    val rows = remember(editable, ownRowInMyReport) {
+        editable.withOwnRowAsLoaded(ownRowInMyReport)
+    }
     // Rows just saved still differ from what was loaded, but there is nothing left to send for them.
-    val savedRows = groupDrafts.orEmpty().filterValues { it.saved }.keys
-    val unsavedCount = rows.count { !it.sameAsLoaded() && it.report.participantId !in savedRows }
-    val unsaved = fieldServiceHasUnsavedReports(month?.reports.orEmpty(), rows)
+    val savedRows = remember(groupDraftState) {
+        groupDraftState?.drafts.orEmpty().filterValues { it.saved }.keys
+    }
+    val unsavedCount = remember(rows, savedRows) {
+        rows.count { !it.sameAsLoaded() && it.report.participantId !in savedRows }
+    }
+    val unsaved = remember(month, rows) {
+        fieldServiceHasUnsavedReports(month?.reports.orEmpty(), rows)
+    }
+    val editableById = remember(rows) {
+        rows.associateBy { it.report.participantId }
+    }
     val reportUnsaved by rememberUpdatedState(onUnsavedChange)
     LaunchedEffect(unsaved) { reportUnsaved(unsaved) }
     if (!useHoistedGroupDrafts) {
@@ -664,7 +680,38 @@ fun FieldServiceScreen(
         )
     }
 
-    val sections = month?.let { fieldServiceSections(it, ownAbove) }
+    val sections = remember(month, ownAbove) { month?.let { fieldServiceSections(it, ownAbove) } }
+    val isAdminView = month?.listsEverybody() == true
+    val effectiveGroupId = remember(month, selectedGroupId) {
+        if (month != null && !month.groupLeaderAccess && selectedGroupId > 0 && month.groups.any { it.id == selectedGroupId }) {
+            selectedGroupId
+        } else {
+            0
+        }
+    }
+    val visible = remember(isAdminView, sections, effectiveGroupId, statusFilter, searchQuery, showOtherGroups) {
+        when {
+            sections == null -> emptyList()
+            isAdminView -> filterAdminFieldServiceSections(
+                sections = sections,
+                effectiveGroupId = effectiveGroupId,
+                statusFilter = statusFilter,
+                searchQuery = searchQuery,
+            )
+            else -> sections.own + if (showOtherGroups) sections.others else emptyList()
+        }
+    }
+    val scopedReports = remember(month, effectiveGroupId) {
+        when {
+            month == null -> emptyList()
+            effectiveGroupId > 0 -> month.reports.filter { it.groupId == effectiveGroupId }
+            else -> month.reports
+        }
+    }
+    val summary = remember(month, effectiveGroupId) {
+        if (month != null && month.listsEverybody()) fieldServiceSummary(scopedReports) else null
+    }
+    val emptySummary = remember { fieldServiceSummary(emptyList()) }
     val leaderFoot = if (canWrite && month != null && sections != null && month.groupLeaderAccess) {
         groupLeaderPageFoot(month, sections, canWrite, today)
     } else {
@@ -790,29 +837,7 @@ fun FieldServiceScreen(
                         )
                     }
                 }
-                val isAdminView = month.listsEverybody()
-                val effectiveGroupId = if (!month.groupLeaderAccess && selectedGroupId > 0 && month.groups.any { it.id == selectedGroupId }) {
-                    selectedGroupId
-                } else {
-                    0
-                }
-                val visible = if (isAdminView) {
-                    filterAdminFieldServiceSections(
-                        sections = sections,
-                        effectiveGroupId = effectiveGroupId,
-                        statusFilter = statusFilter,
-                        searchQuery = searchQuery,
-                    )
-                } else {
-                    sections.own + if (showOtherGroups) sections.others else emptyList()
-                }
-                if (isAdminView) {
-                    val scopedReports = if (effectiveGroupId > 0) {
-                        month.reports.filter { it.groupId == effectiveGroupId }
-                    } else {
-                        month.reports
-                    }
-                    val summary = fieldServiceSummary(scopedReports)
+                if (isAdminView && summary != null) {
                     val groupTitle = if (effectiveGroupId > 0) {
                         month.groups.firstOrNull { it.id == effectiveGroupId }?.label ?: "Group $effectiveGroupId"
                     } else {
@@ -886,7 +911,7 @@ fun FieldServiceScreen(
                         item(key = "admin-s1-summary") {
                             FieldServiceSummaryCard(
                                 title = "Monthly summary (S-1) \u2014 All groups",
-                                summary = fieldServiceSummary(emptyList()),
+                                summary = emptySummary,
                                 branchReportNote = emptyBranchNote,
                             )
                         }
@@ -948,7 +973,6 @@ fun FieldServiceScreen(
                         )
                     }
                 }
-                val editableById = rows.associateBy { it.report.participantId }
                 for (section in visible) {
                     item(key = "group-${section.groupId}") { SectionHeading(section.label) }
                     val sectionItems = section.reports.mapNotNull { editableById[it.participantId] }
@@ -1922,12 +1946,15 @@ private fun AdminFieldServiceStatusFilterRow(
     }
 }
 
+internal val LocalFieldServiceSummaryCompositionCounter = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
 private fun FieldServiceSummaryCard(
     title: String,
     summary: FieldServiceSummary,
     branchReportNote: String?,
 ) {
+    LocalFieldServiceSummaryCompositionCounter.current?.invoke()
     AppCard {
         Text(
             title,
