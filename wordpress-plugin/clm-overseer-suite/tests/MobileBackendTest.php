@@ -3261,6 +3261,7 @@ final class MobileBackendTest extends TestCase {
 			array(
 				'Coordinator' => array(Capabilities::ROLE_COORDINATOR, array('own-phone', 'other-admin-phone', 'publisher-phone')),
 				'Secretary' => array(Capabilities::ROLE_SECRETARY, array('own-phone', 'publisher-phone')),
+				'Service Overseer' => array(Capabilities::ROLE_SERVICE_OVERSEER, array('own-phone', 'publisher-phone')),
 				'Group Overseer' => array(Capabilities::ROLE_GROUP_OVERSEER, array('own-phone')),
 			) as $who => [$role, $expected]
 		) {
@@ -3269,6 +3270,9 @@ final class MobileBackendTest extends TestCase {
 			try {
 				$phone = Mobile::device_connections();
 				$wordpress = Mobile::devices();
+				// The account's administrator web app lists the same (since plugin 0.1.345).
+				$device->setValue(null, array('platform' => 'web') + $row);
+				self::assertSame($phone, Mobile::device_connections(), $who);
 			} finally {
 				$device->setValue(null, null);
 			}
@@ -3292,17 +3296,6 @@ final class MobileBackendTest extends TestCase {
 			}
 		}
 		self::assertSame(array('contractVersion', 'devices'), array_keys($fixture['connections']));
-
-		// An administrator web app sees the same manageable devices as an Android phone.
-		$this->authorizeExactTerritoryRole(Capabilities::ROLE_COORDINATOR, array(1), array(1));
-		$device->setValue(null, array('platform' => 'web') + $row);
-		try {
-			$web = Mobile::device_connections();
-			self::assertSame(1, $web['contractVersion']);
-			self::assertSame(array('own-phone', 'other-admin-phone', 'publisher-phone'), array_column($web['devices'], 'id'));
-		} finally {
-			$device->setValue(null, null);
-		}
 
 		// A publisher's phone or web app is refused, whatever account is ambient.
 		foreach (
@@ -3427,27 +3420,6 @@ final class MobileBackendTest extends TestCase {
 		}
 		self::assertNull($this->protocolDb->otherDevices['later-phone']['revoked_at']);
 
-		// An administrator's web app can revoke a manageable device, but never itself.
-		$this->authorizeExactTerritoryRole(Capabilities::ROLE_COORDINATOR, array(1), array(1));
-		$webAdmin = array('id' => 'secretary-ipad', 'mode' => 'admin', 'platform' => 'web', 'wp_user_id' => 17, 'participant_id' => null, 'scopes' => 'schedule:read', 'revoked_at' => null, 'group_id' => null);
-		$this->protocolDb->otherDevices['secretary-ipad']['revoked_at'] = null;
-		$device->setValue(null, $webAdmin);
-		try {
-			try {
-				Mobile::device_revoke_connection('secretary-ipad');
-				self::fail('An administrator web app revoked itself.');
-			} catch (Domain_Error $error) {
-				self::assertSame(409, $error->status());
-				self::assertSame('current_device', $error->error_code());
-			}
-			$afterWeb = Mobile::device_revoke_connection('later-phone');
-			self::assertIsArray($afterWeb);
-			self::assertNotEmpty($this->protocolDb->otherDevices['later-phone']['revoked_at']);
-		} finally {
-			$device->setValue(null, null);
-		}
-		$this->protocolDb->otherDevices['later-phone']['revoked_at'] = null;
-
 		// WordPress's Disconnect takes the same path and says where it came from.
 		$this->authorizeExactTerritoryRole(Capabilities::ROLE_COORDINATOR, array(1), array(1));
 		Mobile::revoke_device('later-phone');
@@ -3465,6 +3437,77 @@ final class MobileBackendTest extends TestCase {
 			$mobile
 		);
 		self::assertStringContainsString("self::require_mobile_admin();\n\t\tSecurity::require_browser_session();\n\t\tself::revoke_device_row( Input::id( \$id ), 'wp_admin' );", $mobile);
+	}
+
+	/**
+	 * Which connections each role may disconnect by sending an ID, the same from
+	 * an Android administrator phone and the administrator web app: his own other
+	 * device, another administrator's, a publisher's in his groups and one
+	 * outside them.
+	 *
+	 * @return array<string,array{string,bool,string,list<string>}>
+	 */
+	public static function connectionManagerProvider(): array {
+		$cases = array();
+		foreach (array('android', 'web') as $platform) {
+			$cases += array(
+				"Coordinator, $platform"                                => array(Capabilities::ROLE_COORDINATOR, false, $platform, array('own-other', 'other-admin', 'publisher')),
+				"Secretary, $platform"                                  => array(Capabilities::ROLE_SECRETARY, false, $platform, array('own-other', 'publisher')),
+				"Service Overseer, $platform"                           => array(Capabilities::ROLE_SERVICE_OVERSEER, false, $platform, array('own-other', 'publisher')),
+				"Group Overseer, $platform"                             => array(Capabilities::ROLE_GROUP_OVERSEER, false, $platform, array('own-other')),
+				"Group Overseer who coordinates public talks, $platform" => array(Capabilities::ROLE_GROUP_OVERSEER, true, $platform, array('own-other', 'publisher')),
+			);
+		}
+		return $cases;
+	}
+
+	/**
+	 * @param list<string> $allowed
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider('connectionManagerProvider')]
+	public function test_a_device_disconnects_only_what_its_account_may_manage(string $role, bool $plansTalks, string $platform, array $allowed): void {
+		if ($plansTalks || Capabilities::ROLE_GROUP_OVERSEER !== $role) {
+			$this->seedCodeMaker($role);
+		} else {
+			$this->authorizeExactTerritoryRole($role, array(1, 2), array(1, 2));
+		}
+		$targets = array(
+			'own-other'         => array('mode' => 'admin', 'wp_user_id' => 17, 'group_id' => null),
+			'other-admin'       => array('mode' => 'admin', 'wp_user_id' => 18, 'group_id' => null),
+			'publisher'         => array('mode' => 'participant', 'wp_user_id' => null, 'group_id' => 1),
+			'outside-publisher' => array('mode' => 'participant', 'wp_user_id' => null, 'group_id' => 3),
+		);
+		foreach ($targets as $id => $target) {
+			$this->protocolDb->otherDevices[$id] = array('id' => $id, 'participant_id' => null, 'revoked_at' => null) + $target;
+		}
+
+		$disconnected = array();
+		foreach (array_keys($targets) as $id) {
+			try {
+				self::assertIsArray($this->onAdminPhone(static fn (): array|WP_Error => Mobile::device_revoke_connection($id), $platform));
+				$disconnected[] = $id;
+				self::assertNotEmpty($this->protocolDb->otherDevices[$id]['revoked_at'], $id);
+			} catch (Domain_Error $error) {
+				self::assertSame(403, $error->status(), $id);
+				self::assertNull($this->protocolDb->otherDevices[$id]['revoked_at'], $id);
+			}
+		}
+		self::assertSame($allowed, $disconnected);
+
+		$asking = 'android' === $platform ? 'device-admin' : 'device-admin-web';
+		$audits = $this->auditRows('mobile.device.revoke');
+		self::assertCount(count($allowed), $audits);
+		foreach ($audits as $audit) {
+			self::assertStringContainsString('"deviceId":"' . $asking . '"', (string) $audit['metadata']);
+		}
+		try {
+			$this->onAdminPhone(static fn (): array|WP_Error => Mobile::device_revoke_connection($asking), $platform);
+			self::fail('A device disconnected itself from the list.');
+		} catch (Domain_Error $error) {
+			self::assertSame('current_device', $error->error_code());
+		}
+		// The duty read for account 17 is kept for the request: not into the next test.
+		Special_Assignments::clear_cache();
 	}
 
 	/** The phone's connection routes reuse existing scopes: none is added. */
@@ -8855,7 +8898,7 @@ final class MobileBackendTest extends TestCase {
 		} catch (Domain_Error $error) {
 			self::assertSame(409, $error->status());
 			self::assertSame('connect_link_used', $error->error_code());
-			self::assertSame('This link was already used. To remove that phone, disconnect it under App connections on your phone, or under Connected devices in WordPress.', $error->getMessage());
+			self::assertSame('This link was already used. To remove that phone, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.', $error->getMessage());
 		}
 		self::assertNull($this->protocolDb->grant['revoked_at']);
 
@@ -9315,7 +9358,7 @@ final class MobileBackendTest extends TestCase {
 		} catch (Domain_Error $error) {
 			self::assertSame(409, $error->status());
 			self::assertSame('connect_link_used', $error->error_code());
-			self::assertSame('This code was already used. To remove that iPhone or iPad, disconnect it under App connections on your phone, or under Connected devices in WordPress.', $error->getMessage());
+			self::assertSame('This code was already used. To remove that iPhone or iPad, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.', $error->getMessage());
 		}
 		try {
 			Mobile::revoke_connect_link($used['id']);

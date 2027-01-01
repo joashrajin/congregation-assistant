@@ -34,7 +34,7 @@ async function waitFor(predicate, description) {
 	}
 }
 
-async function loadAdminWebApp(t) {
+async function loadAdminWebApp(t, { olderCore = false } = {}) {
 	const directory = await mkdtemp(join(tmpdir(), 'clm-admin-connected-devices-'));
 	t.after(() => rm(directory, { recursive: true, force: true }));
 	await Promise.all([
@@ -42,6 +42,10 @@ async function loadAdminWebApp(t) {
 		copyFile(new URL('../assets/participant-web-core-v1.mjs', import.meta.url), join(directory, 'core')),
 		writeFile(join(directory, 'package.json'), '{"type":"module"}\n', 'utf8'),
 	]);
+	if (olderCore) {
+		const core = readFileSync(new URL('../assets/participant-web-core-v1.mjs', import.meta.url), 'utf8');
+		await writeFile(join(directory, 'core'), core.replace('export function parseAppConnections', 'function parseAppConnections'), 'utf8');
+	}
 	return import(pathToFileURL(join(directory, 'admin-web-app.mjs')).href);
 }
 
@@ -52,8 +56,9 @@ async function openConnectShell(t, {
 	devices = () => json(structuredClone(connectionsFixture.connections)),
 	revokeDevice = () => json(structuredClone(connectionsFixture.connections)),
 	connectLinks = () => json(structuredClone(connectLinksFixture.overviewSince0_1_230)),
+	olderCore = false,
 } = {}) {
-	const admin = await loadAdminWebApp(t);
+	const admin = await loadAdminWebApp(t, { olderCore });
 	const dom = new JSDOM(`<!doctype html><main class="clm-participant-shell">
 		<p id="clm-app-message" role="status"></p>
 		<section id="clm-admin-panel" hidden>
@@ -206,10 +211,11 @@ test('parseAppConnections parses the shared contract fixture and rejects invalid
 	assert.throws(() => parseAppConnections(twoCurrent));
 });
 
-test('tabsForScopes includes Connect phones for schedule:read or session:self and keeps it under More', async (t) => {
+test('tabsForScopes puts Connect phones under More for schedule:read or session:self, when the shell asks for it', async (t) => {
 	const admin = await loadAdminWebApp(t);
 	for (const scopes of [['schedule:read'], ['session:self']]) {
-		const tabs = admin.tabsForScopes(scopes);
+		assert.equal(admin.tabsForScopes(scopes).some((tab) => tab.id === 'connect'), false);
+		const tabs = admin.tabsForScopes(scopes, [], { connectPhones: true });
 		assert.ok(tabs.some((tab) => tab.id === 'connect'), `connect tab shown for ${scopes.join(',')}`);
 		const slots = admin.groupedAdminNavSlots(tabs);
 		assert.ok(slots.length <= 5);
@@ -217,7 +223,7 @@ test('tabsForScopes includes Connect phones for schedule:read or session:self an
 		assert.equal(moreSlot.id, 'slot:more');
 		assert.ok(moreSlot.tabs.some((tab) => tab.id === 'connect'), 'connect stays in More');
 	}
-	assert.equal(admin.tabsForScopes(['assignments:self']).some((tab) => tab.id === 'connect'), false);
+	assert.equal(admin.tabsForScopes(['assignments:self'], [], { connectPhones: true }).some((tab) => tab.id === 'connect'), false);
 });
 
 test('administrator without connect-links permission sees Connect phones, active devices first, This device protected, and collapsible inactive devices', async (t) => {
@@ -239,9 +245,9 @@ test('administrator without connect-links permission sees Connect phones, active
 		'device-secretary-ipad',
 	]);
 
-	// Current device shows "This device" label and has no Disconnect button.
+	// The current device says what it is and has no Disconnect button.
 	const currentCard = harness.deviceCard('device-this-phone');
-	assert.ok(currentCard.textContent.includes('This device'));
+	assert.ok(currentCard.textContent.includes('This is the device you’re using.'));
 	assert.equal(currentCard.querySelector('button'), null);
 	assert.ok(currentCard.textContent.includes(formatWordPressUtcTime('2030-01-09 08:15:00')));
 
@@ -252,16 +258,19 @@ test('administrator without connect-links permission sees Connect phones, active
 	assert.ok(otherCard.textContent.includes('Paired by Chris Coordinator'));
 	assert.ok(otherCard.textContent.includes(formatWordPressUtcTime('2030-01-08 19:02:00')));
 	assert.equal(otherCard.querySelector('button')?.textContent, 'Disconnect');
+	assert.equal(otherCard.querySelector('button')?.getAttribute('aria-label'), 'Disconnect Sam Secretary’s web app');
 
 	// Disconnected/expired/inactive devices stay collapsed until toggled open.
 	const toggle = harness.toggleButton();
 	assert.ok(toggle);
 	assert.equal(toggle.getAttribute('aria-expanded'), 'false');
-	assert.equal(toggle.textContent, 'Show disconnected or expired (3)');
+	assert.equal(toggle.textContent, 'Show disconnected (3)');
+	toggle.focus();
 	toggle.click();
+	assert.equal(harness.doc.activeElement, harness.toggleButton(), 'the focus stays on the switch, which is a new one');
 
 	assert.equal(harness.toggleButton().getAttribute('aria-expanded'), 'true');
-	assert.equal(harness.toggleButton().textContent, 'Hide disconnected or expired (3)');
+	assert.equal(harness.toggleButton().textContent, 'Hide disconnected (3)');
 	assert.deepEqual(harness.deviceCards().map((el) => el.dataset.clmDeviceId), [
 		'device-this-phone',
 		'device-secretary-ipad',
@@ -302,6 +311,7 @@ test('two-step disconnect dialog confirms name, calls POST /devices/{id}/revoke,
 
 	// Step 2 name confirmation.
 	await waitFor(() => harness.dialogTitle() === 'Are you sure?', 'disconnect step 2');
+	assert.equal(harness.doc.activeElement?.textContent, 'Are you sure?', 'a screen reader goes on at the second question');
 	const input = harness.dialog().querySelector('input[type="text"]');
 	const confirmBtn = harness.dialogButton('Disconnect');
 	assert.equal(confirmBtn.disabled, true);
@@ -317,13 +327,16 @@ test('two-step disconnect dialog confirms name, calls POST /devices/{id}/revoke,
 	assert.equal(confirmBtn.disabled, false);
 
 	confirmBtn.click();
+	confirmBtn.click();
 	await waitFor(() => harness.dialog() === null && harness.idle(), 'disconnect completed');
+	assert.equal(harness.calls.filter((call) => call.method === 'POST').length, 1, 'a double tap sends it once');
+	assert.equal(harness.doc.activeElement?.id, 'clm-admin-title', 'its card is gone, so the focus goes to the page\'s title');
 
 	const revokeCall = harness.calls.find((call) => call.route === 'devices/device-secretary-ipad/revoke' && call.method === 'POST');
 	assert.ok(revokeCall, 'called POST /devices/{id}/revoke');
 	assert.deepEqual(revokeCall.body, {});
 	assert.equal(harness.deviceCard('device-secretary-ipad'), null, 'revoked device moved out of active list');
-	assert.equal(harness.toggleButton().textContent, 'Show disconnected or expired (4)');
+	assert.equal(harness.toggleButton().textContent, 'Show disconnected (4)');
 	assert.ok(harness.toast().includes('Disconnected Sam Secretary’s web app.'));
 });
 
@@ -372,4 +385,89 @@ test('404 rest_no_route, 403, and 409 clm_current_device show plain messages', a
 	input.dispatchEvent(new selfConflict.dom.window.Event('input', { bubbles: true }));
 	selfConflict.dialogButton('Disconnect').click();
 	await waitFor(() => selfConflict.dialogError().includes('Settings → Disconnect'), '409 current_device message');
+});
+
+async function confirmDisconnect(harness, id, name) {
+	harness.deviceCard(id).querySelector('button').click();
+	await waitFor(() => harness.dialog() !== null, 'step 1');
+	harness.dialogButton('Continue').click();
+	const input = harness.dialog().querySelector('input[type="text"]');
+	input.value = name;
+	input.dispatchEvent(new harness.dom.window.Event('input', { bubbles: true }));
+	harness.dialogButton('Disconnect').click();
+}
+
+test('a disconnect whose answer is lost says what the list read afterwards shows', async (t) => {
+	const payload = structuredClone(connectionsFixture.connections);
+	const harness = await openConnectShell(t, {
+		devices: () => json(payload),
+		revokeDevice: (id) => {
+			payload.devices.find((entry) => entry.id === id).connectionStatus = 'revoked';
+			throw new TypeError('Failed to fetch');
+		},
+	});
+	await harness.openConnect();
+	await confirmDisconnect(harness, 'device-secretary-ipad', 'Sam Secretary');
+	await waitFor(() => harness.dialog() === null && harness.idle(), 'the dialog closed');
+	assert.equal(harness.deviceCard('device-secretary-ipad'), null);
+	assert.ok(harness.toast().includes('Sam Secretary’s web app is disconnected.'));
+});
+
+test('without a connection or when WordPress is busy, the list and the dialog stay, to try again', async (t) => {
+	let down = false;
+	const harness = await openConnectShell(t, {
+		devices: () => {
+			if (down) throw new TypeError('Failed to fetch');
+			return json(structuredClone(connectionsFixture.connections));
+		},
+		revokeDevice: () => wpError(429, 'clm_rate_limited', 'Too many requests. Try again in a few minutes.'),
+	});
+	await harness.openConnect();
+	down = true;
+	await confirmDisconnect(harness, 'device-secretary-ipad', 'Sam Secretary');
+	await waitFor(() => harness.dialogError() !== '', 'the refusal');
+	assert.equal(harness.dialogError(), 'Too many requests. Try again in a few minutes.');
+	assert.ok(harness.deviceCard('device-secretary-ipad'), 'the list as shown stays');
+	assert.equal(harness.content.textContent.includes('Failed to fetch'), false);
+
+	// The page was drawn again under the dialog: Close gives the focus to the new button.
+	harness.dialogButton('Close').click();
+	assert.equal(harness.doc.activeElement?.dataset.clmDisconnectDevice, 'device-secretary-ipad');
+});
+
+test('WordPress withdrawing the account takes the names off the page', async (t) => {
+	let withdrawn = false;
+	const harness = await openConnectShell(t, {
+		devices: () => (withdrawn ? wpError(403, 'clm_forbidden', 'Forbidden') : json(structuredClone(connectionsFixture.connections))),
+		revokeDevice: () => wpError(403, 'clm_forbidden', 'Forbidden'),
+	});
+	await harness.openConnect();
+	withdrawn = true;
+	await confirmDisconnect(harness, 'device-secretary-ipad', 'Sam Secretary');
+	await waitFor(() => harness.dialog() === null && harness.idle(), 'the dialog closed');
+	assert.equal(harness.deviceCards().length, 0);
+	assert.equal(harness.content.textContent.includes('Sam Secretary'), false);
+});
+
+test('a page with an older core: no empty section for a Group Overseer, and the links still work for a Secretary', async (t) => {
+	const overseer = await openConnectShell(t, { olderCore: true });
+	await overseer.shell.showTab('connect');
+	assert.equal(overseer.calls.some((call) => call.route === 'devices'), false);
+	assert.equal(overseer.content.textContent.includes('Connected devices'), false);
+
+	const secretary = await openConnectShell(t, { olderCore: true, wpRole: 'clm_secretary', wpRoleLabel: 'Secretary' });
+	await secretary.openConnect();
+	assert.ok(secretary.content.textContent.includes('Send a connect link'));
+	assert.ok(secretary.content.textContent.includes('open it again to see connected devices'));
+});
+
+test('an answer that comes after the connection went is not shown', async (t) => {
+	let answer = null;
+	const harness = await openConnectShell(t, { devices: () => new Promise((resolve) => { answer = resolve; }) });
+	const opening = harness.shell.showTab('connect');
+	await waitFor(() => answer !== null, 'the request');
+	harness.shell.unmount();
+	answer(json(structuredClone(connectionsFixture.connections)));
+	await opening;
+	assert.equal(harness.doc.body.textContent.includes('Sam Secretary'), false);
 });

@@ -238,8 +238,9 @@ mode, candidate list, or assignment-edit operation; its schedule is
 read-only. An administrator can instead pair the web app to
 a WordPress account (the administrator web app); it then receives the same
 role-limited information and actions as that account's Android device,
-described above, except managing other app connections, which stays on the
-Android app. Unless the person turns off "Keep a saved copy" in the web app's
+described above, including the list of the phones and web apps the account may
+manage (names, device names and when each was last used), which the web app
+never saves on the device. Unless the person turns off "Keep a saved copy" in the web app's
 Settings, the web app keeps an encrypted copy of the last Overview it loaded
 (the person's own assignments, the next public talk, their group's meetings
 for field service and group visits), the last schedule it loaded too, and any

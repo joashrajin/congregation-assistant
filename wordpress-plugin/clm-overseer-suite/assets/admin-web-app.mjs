@@ -1376,6 +1376,7 @@ export function tabsForScopes(scopes, opsSections = [], {
 	shepherding = false,
 	shepherdingLabel = "Shepherding",
 	specialEvents = false,
+	connectPhones = false,
 	publicWitnessing = false,
 } = {}) {
 	const list = Array.isArray(scopes) ? scopes : [];
@@ -1405,7 +1406,7 @@ export function tabsForScopes(scopes, opsSections = [], {
 	if (specialEvents === true && list.includes("schedule:read")) {
 		tabs.push({ id: "special-events", label: "Special events" });
 	}
-	if (list.includes("schedule:read") || list.includes("session:self")) {
+	if (connectPhones === true && (list.includes("schedule:read") || list.includes("session:self"))) {
 		tabs.push({ id: "connect", label: "Connect phones" });
 	}
 	if (tabs.length > 0) tabs.push({ id: "settings", label: "Settings" });
@@ -1527,6 +1528,9 @@ function serverErrorCode(error) {
 
 /** The one action that makes a link or code, once WordPress decides the kind from the person. */
 export const CONNECT_SOMEONE = "Connect someone";
+
+/** On this device's own card, and when WordPress refuses to disconnect it from the list. */
+const THIS_DEVICE_TEXT = "This is the device you’re using. To disconnect it, use Settings → Disconnect this device.";
 
 /** The device step's choices, in this order: a link for Android first, then a code, as on Android. */
 export const CONNECT_DEVICE_CHOICES = Object.freeze([
@@ -4069,6 +4073,16 @@ export async function mountAdminShell(handover) {
 		return state.profile?.wpRole === "clm_coordinator" || state.profile?.wpRole === "clm_secretary";
 	}
 
+	/**
+	 * Every administrator device lists the phones and web apps its account may manage, as on
+	 * Android; WordPress checks the account on every request. Not over a start without a
+	 * connection, as the list is never saved, nor with a ./core that cannot read it.
+	 */
+	function canManageDevices() {
+		if (state.needsOnlineBoot || newerCoreFunction("parseAppConnections") === null) return false;
+		return hasScope("schedule:read") || hasScope("session:self");
+	}
+
 	/*
 	 * Whether this account answers applications for auxiliary pioneer service (since plugin
 	 * 0.1.240): WordPress says so in GET me and GET schedule, only for exactly the Coordinator,
@@ -4125,6 +4139,7 @@ export async function mountAdminShell(handover) {
 			shepherding: callsEnabled || visitsEnabled,
 			shepherdingLabel: callsEnabled ? "Shepherding" : "Group visits",
 			specialEvents: canManageSpecialEvents(),
+			connectPhones: canManageConnectLinks() || canManageDevices(),
 			publicWitnessing: canBookPublicWitnessing(),
 		});
 	}
@@ -18771,12 +18786,15 @@ export async function mountAdminShell(handover) {
 		return card;
 	}
 
+	/** Who a connection is for, as on Android: an administrator's by its account, a publisher's by the publisher. */
 	function appConnectionPerson(device) {
 		const candidates = device.mode === "admin"
 			? [device.ownerName, device.participantName, device.deviceName]
 			: [device.participantName, device.deviceName];
+		// A name with nothing visible in it can't be read, or typed to confirm.
+		const nameMatches = coreFn("revokeNameMatches");
 		for (const value of candidates) {
-			if (typeof value === "string" && value.trim() !== "") return value.trim();
+			if (typeof value === "string" && value.trim() !== "" && (!nameMatches || nameMatches(value, value))) return value.trim();
 		}
 		return device.mode === "admin" ? "An administrator" : "A publisher";
 	}
@@ -18807,8 +18825,7 @@ export async function mountAdminShell(handover) {
 
 	function appConnectionLastUsed(device, formatTime) {
 		if (!device.lastSeenAt) return "Not used yet";
-		const formatted = formatTime ? formatTime(device.lastSeenAt) : device.lastSeenAt;
-		return `Last used ${formatted || device.lastSeenAt}`;
+		return `Last used ${formatTime?.(device.lastSeenAt) || device.lastSeenAt}`;
 	}
 
 	function appConnectionReconnectHow(device) {
@@ -18820,23 +18837,20 @@ export async function mountAdminShell(handover) {
 
 	function appConnectionsErrorMessage(error) {
 		if (isMissingRoute(error)) {
-			return "Connected devices aren’t available on this site yet. Ask an administrator to update the WordPress plugin, or manage devices on WordPress’s Mobile App page.";
+			return "Ask an administrator to update the WordPress plugin to see connected devices here. WordPress lists them on its Mobile App page.";
 		}
 		if (error?.status === 403) {
 			return "WordPress doesn’t let this account manage connected devices.";
-		}
-		if (error?.status === 404) {
-			return "Connected devices aren’t available on this site.";
 		}
 		return error instanceof Error && error.message ? error.message : "Connected devices could not be loaded.";
 	}
 
 	function appConnectionRevokeErrorMessage(error) {
 		if (error?.status === 409 && serverErrorCode(error) === "current_device") {
-			return "This is the device you’re using. To disconnect it, use Settings → Disconnect.";
+			return THIS_DEVICE_TEXT;
 		}
 		if (isMissingRoute(error)) {
-			return "Disconnecting devices from here isn’t available on this site yet. Ask an administrator to update the WordPress plugin.";
+			return "Ask an administrator to update the WordPress plugin to disconnect devices here.";
 		}
 		if (error?.status === 404) {
 			return "That device is no longer listed.";
@@ -18847,22 +18861,31 @@ export async function mountAdminShell(handover) {
 		return error instanceof Error && error.message ? error.message : "The device could not be disconnected.";
 	}
 
-	/** Loads connected devices again; false when that fails. */
-	async function reloadAppConnections() {
+	/**
+	 * Reads the connected devices. When that fails the list as shown stays, except after a refusal
+	 * or with an older plugin. An answer that comes after the connection ended or was reset is
+	 * dropped, as the names in it were cleared then.
+	 *
+	 * @returns {Promise<unknown>} An ended session or a withdrawn scope, for handleScopeError; otherwise null.
+	 */
+	async function loadAppConnections() {
 		const parseConnections = coreFn("parseAppConnections");
-		if (!parseConnections) return false;
-		try {
-			const raw = await client.request("GET", "devices", { timeoutMs: READ_TIMEOUT_MS });
-			state.appConnections = parseConnections(raw);
-			state.appConnectionsError = null;
-			return true;
-		} catch (error) {
-			if (isMissingRoute(error) || error?.status === 403) {
-				state.appConnections = null;
-			}
-			state.appConnectionsError = appConnectionsErrorMessage(error);
-			return false;
+		if (!parseConnections) {
+			state.appConnectionsError = "Close this web app completely and open it again to see connected devices here.";
+			return null;
 		}
+		try {
+			const devices = parseConnections(await client.request("GET", "devices", { timeoutMs: READ_TIMEOUT_MS }));
+			if (!state.mounted) return null;
+			state.appConnections = devices;
+			state.appConnectionsError = null;
+		} catch (error) {
+			if (!state.mounted) return null;
+			if (isMissingRoute(error) || error?.status === 403) state.appConnections = null;
+			state.appConnectionsError = appConnectionsErrorMessage(error);
+			if (error?.status === 401 || error?.code === "clm_mobile_scope_forbidden") return error;
+		}
+		return null;
 	}
 
 	function openRevokeDeviceDialog(device) {
@@ -18874,33 +18897,47 @@ export async function mountAdminShell(handover) {
 		const app = appConnectionApp(device);
 		const detail = [appConnectionKind(device), appConnectionLastUsed(device, formatTime)].filter(Boolean).join(". ");
 		const reconnectHow = appConnectionReconnectHow(device);
+		// The page is drawn again under the dialog or after it: its button there is a new one.
+		const focusCard = () => focusDrawnAgain("connect", "clmDisconnectDevice", device.id);
 		let step = 1;
 
+		/**
+		 * A refused or unanswered disconnect: the list is read again and shows the device as it is
+		 * now, as on Android. The dialog stays open, to try again, only while there is still
+		 * something to disconnect.
+		 */
 		async function revokeRefused(error, dialog) {
 			if (error?.status === 401 || error?.code === "clm_mobile_scope_forbidden") {
 				closeIfStillOpen(dialog);
 				await handleScopeError(error);
 				return;
 			}
-			const text = appConnectionRevokeErrorMessage(error);
-			await reloadAppConnections();
-			const stillDisconnectable = state.appConnections?.devices.some(
-				(entry) => entry.id === device.id && !entry.thisDevice && entry.connectionStatus !== "revoked"
-			) === true;
-			renderConnectTab(true);
-			if (state.dialog !== dialog) {
-				changeListNote({ tabId: "connect" }, text, "error");
+			const scopeError = await loadAppConnections();
+			if (!state.mounted) return;
+			if (scopeError) {
+				closeIfStillOpen(dialog);
+				await handleScopeError(scopeError);
 				return;
 			}
-			if (stillDisconnectable) {
+			const now = state.appConnections?.devices.find((entry) => entry.id === device.id);
+			renderConnectTab(true);
+			// The answer was lost, not the change (or somebody else disconnected it meanwhile).
+			if (now?.connectionStatus === "revoked") {
+				closeIfStillOpen(dialog);
+				changeListNote({ tabId: "connect" }, `${person}’s ${app} is disconnected.`, "success");
+				return;
+			}
+			const text = appConnectionRevokeErrorMessage(error);
+			if (state.dialog === dialog && now && !now.thisDevice) {
 				message(text, "error", true);
 				return;
 			}
-			closeDialog();
+			closeIfStillOpen(dialog);
 			changeListNote({ tabId: "connect" }, text, "error");
 		}
 
 		openDialog((overlay) => {
+			overlay.clmReturnFocus = focusCard;
 			const body = element("div", "clm-dialog-stack");
 			overlay.append(body);
 
@@ -18917,6 +18954,8 @@ export async function mountAdminShell(handover) {
 					continueBtn.addEventListener("click", () => {
 						step = 2;
 						drawStep();
+						// Continue, which had the focus, is gone.
+						adminFocusSectionHeading(body.querySelector("h2"));
 					});
 					body.append(continueBtn);
 					return;
@@ -18962,22 +19001,20 @@ export async function mountAdminShell(handover) {
 							await revokeRefused(error, dialog);
 							return;
 						}
+						if (!state.mounted) return;
 						try {
-							if (parseConnections) {
-								state.appConnections = parseConnections(updatedRaw);
-								state.appConnectionsError = null;
-							} else {
-								await reloadAppConnections();
-							}
+							state.appConnections = parseConnections(updatedRaw);
+							state.appConnectionsError = null;
 						} catch {
-							await reloadAppConnections();
+							await loadAppConnections();
 						}
 						closeIfStillOpen(dialog);
 						renderConnectTab(true);
-						toast(`Disconnected ${person}’s ${app}.`);
+						changeListNote({ tabId: "connect" }, `Disconnected ${person}’s ${app}. To use it again they need ${reconnectHow}.`, "success");
 					} finally {
 						setBoundaryDisabled(confirmBtn, !nameMatches(nameInput.value, person));
 						setLocalBusy(false);
+						focusCard();
 					}
 				});
 
@@ -19001,10 +19038,13 @@ export async function mountAdminShell(handover) {
 			element("p", "clm-help", appConnectionStatusLabel(device.connectionStatus))
 		);
 		if (device.thisDevice) {
-			card.append(element("p", "clm-help", "This device — to disconnect it, use Settings → Disconnect."));
+			card.append(element("p", "clm-help", THIS_DEVICE_TEXT));
 		} else if (device.connectionStatus !== "revoked") {
 			const disconnectBtn = element("button", "clm-app-button--danger", "Disconnect");
 			disconnectBtn.type = "button";
+			disconnectBtn.dataset.clmDisconnectDevice = device.id;
+			// Every card has this button, so a screen reader hears whose it is.
+			disconnectBtn.setAttribute("aria-label", `Disconnect ${appConnectionPerson(device)}’s ${appConnectionApp(device)}`);
 			disconnectBtn.addEventListener("click", () => openRevokeDeviceDialog(device));
 			card.append(disconnectBtn);
 		}
@@ -19014,7 +19054,6 @@ export async function mountAdminShell(handover) {
 	async function renderConnectTab(keepData = false) {
 		const formatTime = coreFn("formatWordPressUtcTime");
 		const parseOverview = coreFn("parseConnectLinksOverview");
-		const parseConnections = coreFn("parseAppConnections");
 		const showLinks = canManageConnectLinks();
 		const draw = () => {
 			if (!sectionShown("connect")) return;
@@ -19145,8 +19184,8 @@ export async function mountAdminShell(handover) {
 					"button",
 					"clm-button",
 					state.showDisconnectedDevices
-						? `Hide disconnected or expired (${inactiveDevices.length})`
-						: `Show disconnected or expired (${inactiveDevices.length})`
+						? `Hide disconnected (${inactiveDevices.length})`
+						: `Show disconnected (${inactiveDevices.length})`
 				);
 				toggleBtn.type = "button";
 				toggleBtn.dataset.clmDevicesToggle = "disconnected";
@@ -19154,6 +19193,7 @@ export async function mountAdminShell(handover) {
 				toggleBtn.addEventListener("click", () => {
 					state.showDisconnectedDevices = !state.showDisconnectedDevices;
 					draw();
+					adminFocusElement(content.querySelector("[data-clm-devices-toggle]"));
 				});
 				content.append(toggleBtn);
 
@@ -19187,9 +19227,12 @@ export async function mountAdminShell(handover) {
 				}
 				try {
 					const raw = await client.request("GET", "connect-links", { timeoutMs: READ_TIMEOUT_MS });
-					state.connectLinksOverview = parseOverview(raw);
+					const overview = parseOverview(raw);
+					if (!state.mounted) return;
+					state.connectLinksOverview = overview;
 					state.connectLinksError = null;
 				} catch (error) {
+					if (!state.mounted) return;
 					if (isScopeError(error)) {
 						scopeError = scopeError || error;
 						return;
@@ -19202,28 +19245,12 @@ export async function mountAdminShell(handover) {
 			};
 
 			const loadDevices = async () => {
-				if (!parseConnections) {
-					state.appConnections = null;
-					state.appConnectionsError = "Connected devices aren’t available yet.";
-					return;
-				}
-				try {
-					const raw = await client.request("GET", "devices", { timeoutMs: READ_TIMEOUT_MS });
-					state.appConnections = parseConnections(raw);
-					state.appConnectionsError = null;
-				} catch (error) {
-					if (error?.status === 401 || error?.code === "clm_mobile_scope_forbidden") {
-						scopeError = scopeError || error;
-						return;
-					}
-					if (isMissingRoute(error) || error?.status === 403) {
-						state.appConnections = null;
-					}
-					state.appConnectionsError = appConnectionsErrorMessage(error);
-				}
+				const refused = await loadAppConnections();
+				scopeError = scopeError || refused;
 			};
 
 			await Promise.all([loadLinks(), loadDevices()]);
+			if (!state.mounted) return;
 
 			if (scopeError) {
 				if (sectionShown("connect")) content.replaceChildren();
@@ -19233,11 +19260,12 @@ export async function mountAdminShell(handover) {
 
 			draw();
 			renderStatus();
-			const anyError = (showLinks && state.connectLinksError) || state.appConnectionsError;
-			if (!anyError) {
+			// Each part shows its own error; the page says them once, in place of "Loading…".
+			const errors = [showLinks && state.connectLinksError, state.appConnectionsError].filter(Boolean);
+			if (errors.length > 0) {
+				sectionMessage("connect", [...new Set(errors)].join(" "), "error", false, { passive: true });
+			} else {
 				sectionMessage("connect", showLinks ? "Connect links and devices updated." : "Connected devices updated.", "success", false, { passive: true });
-			} else if (showLinks && state.connectLinksError && state.appConnectionsError) {
-				sectionMessage("connect", state.connectLinksError, "error", true);
 			}
 		} finally {
 			setLocalBusy(false);
