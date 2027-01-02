@@ -2410,7 +2410,8 @@ final class JobsTestClaimWpdb {
 }
 
 final class JobsTestSettingsWpdb {
-	public string $prefix = 'wp_';
+	public string $prefix     = 'wp_';
+	public string $last_error = '';
 	private string $lastArgument = '';
 
 	/** @param array<string,mixed> $settings */

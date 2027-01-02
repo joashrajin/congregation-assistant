@@ -254,21 +254,6 @@ internal fun publishDraftSummary(detail: ScheduleDraftDetail): String {
     }
 }
 
-/** "3 people don’t use the app: tell them yourself."; null when everybody does. */
-internal fun publishDraftWithoutApp(detail: ScheduleDraftDetail): String? = when (val count = detail.withoutApp) {
-    0 -> null
-    1 -> "1 person doesn’t use the app: tell them yourself."
-    else -> "$count people don’t use the app: tell them yourself."
-}
-
-/** "2 names need a look."; null when none does. */
-internal fun publishDraftProblems(detail: ScheduleDraftDetail): String? =
-    when (val count = detail.picks.count { it.problem != null }) {
-        0 -> null
-        1 -> "1 name needs a look."
-        else -> "$count names need a look."
-    }
-
 /** "Robin Example — Welcome attendant", with the part or the talk behind it. A talk may wait without a speaker. */
 internal fun draftPickLine(pick: ScheduleDraftPick): String {
     val part = "${pick.name.ifEmpty { "Nobody chosen yet" }} — ${pick.label}"

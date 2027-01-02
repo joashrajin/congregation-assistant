@@ -333,11 +333,11 @@ test('Field Service sticky save bar tracks visible + hidden carried edits, rever
 		const groupSelect = doc.querySelector('select[aria-label="Filter field-service reports by group"]');
 		groupSelect.value = '1';
 		groupSelect.dispatchEvent(new win.Event('change', { bubbles: true }));
-		assert.equal(doc.querySelectorAll('.clm-ops-list .clm-ops-card').length, 1);
+		assert.equal(doc.querySelectorAll('.clm-ops-list .clm-ops-card:not([hidden])').length, 1);
 		assert.equal(doc.querySelector('.clm-ops-sticky-bar-count').textContent, '1 unsaved change');
 
 		// Also edit David Morales (Group 1): dirty count becomes 2 (1 visible + 1 hidden carried).
-		const davidStudies = doc.querySelector('.clm-ops-list .clm-ops-card input[inputmode="numeric"]');
+		const davidStudies = doc.querySelector('.clm-ops-list .clm-ops-card:not([hidden]) input[inputmode="numeric"]');
 		davidStudies.value = '3';
 		davidStudies.dispatchEvent(new win.Event('input', { bubbles: true }));
 		assert.equal(doc.querySelector('.clm-ops-sticky-bar-count').textContent, '2 unsaved changes');
@@ -810,7 +810,7 @@ test('typing hidden by a filter can still be saved, and CRLF remarks or a hidden
 		const select = doc.querySelector('select[aria-label="Filter field-service reports by group"]');
 		select.value = '3';
 		select.dispatchEvent(new win.Event('change', { bubbles: true }));
-		assert.equal(doc.querySelectorAll('.clm-ops-list .clm-ops-card').length, 0);
+		assert.equal(doc.querySelectorAll('.clm-ops-list .clm-ops-card:not([hidden])').length, 0);
 		doc.querySelector('.clm-ops-sticky-save').click();
 		doc.querySelector('.clm-ops-sticky-save').click();
 		await waitFor(() => requests.some((r) => r.method === 'PUT'), 'PUT of the hidden row');
@@ -884,7 +884,7 @@ test('the top bar Refresh keeps what was typed on a card the filter hides, unles
 		const select = doc.querySelector('select[aria-label="Filter field-service reports by group"]');
 		select.value = '1';
 		select.dispatchEvent(new win.Event('change', { bubbles: true }));
-		const cards = () => doc.querySelectorAll('.clm-ops-list .clm-ops-card');
+		const cards = () => doc.querySelectorAll('.clm-ops-list .clm-ops-card:not([hidden])');
 		assert.equal(cards().length, 1);
 		assert.match(doc.querySelector('.clm-ops-sticky-bar').textContent, /1 unsaved change/);
 
@@ -1196,7 +1196,7 @@ test('Field Service sticky bar retains focus during in-flight save, blocks busy 
 		const groupSelect = doc.querySelector('select[aria-label="Filter field-service reports by group"]');
 		groupSelect.value = '1';
 		groupSelect.dispatchEvent(new win.Event('change', { bubbles: true }));
-		assert.equal(elenaCheckbox2.isConnected, false, 'filtered-out input is detached');
+		assert.notEqual(elenaCheckbox2.closest('[hidden]'), null, 'filtered-out input is hidden');
 		const discard3 = doc.querySelector('.clm-ops-sticky-discard');
 		discard3.focus();
 		discard3.click();

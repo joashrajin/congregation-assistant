@@ -71,7 +71,7 @@ function deviceDate(date) {
 
 const buttonNamed = (root, name) => [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === name);
 const period = (root) => root.querySelector('.clm-ops-period').textContent;
-const cards = (root) => [...root.querySelectorAll('.clm-ops-list .clm-ops-card')];
+const cards = (root) => [...root.querySelectorAll('.clm-ops-list .clm-ops-card:not([hidden])')];
 const names = (root) => cards(root).map((card) => card.querySelector('.clm-ops-card-title').textContent);
 const error = (root) => root.querySelector('.clm-ops-error');
 const tick = (checkbox) => {

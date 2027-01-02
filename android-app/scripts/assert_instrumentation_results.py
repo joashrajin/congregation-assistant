@@ -45,6 +45,7 @@ API31_EXECUTED_TESTS = {
             "firstLoad_showsTheMarkAndLoadingLineUntilTheAssignmentsArrive",
             "firstLoadFailing_aRefreshShowsThePlainLoadingLineNotTheMark",
             "largeText_theMarkAndLineFitASmallScreenInLightAndDarkAndScrollWhenShort",
+            "opening_aFastConnectionReadWaitsUntilTheAppIsBuilt",
             "opening_aSlowConnectionReadShowsTheMarkNotThePairingScreen",
             "savedCopy_opensAtOnceWithNoMarkWhileWordPressAnswers",
             "scheduleStart_aPhoneWithoutAnOverviewShowsTheMarkOnTheSchedule",
@@ -603,8 +604,8 @@ API31_EXECUTED_TESTS = {
         }
     ),
 }
-EXPECTED_TOTAL_TESTS = 387
-EXPECTED_API31_PASSED_TESTS = 381
+EXPECTED_TOTAL_TESTS = 388
+EXPECTED_API31_PASSED_TESTS = 382
 RESULT_PUBLICATION_TIMEOUT_SECONDS = 15.0
 RESULT_PUBLICATION_POLL_SECONDS = 0.1
 RESULT_PUBLICATION_SETTLE_SECONDS = 0.5

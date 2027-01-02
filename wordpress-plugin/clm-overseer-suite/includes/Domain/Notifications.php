@@ -170,17 +170,9 @@ final class Notifications {
 	/** What the text of a removed assignment starts with; the rest is that of the assignment. */
 	private const NO_LONGER = 'You are no longer assigned to ';
 
-	/**
-	 * Request-scoped positive cache for notifications table availability,
-	 * keyed by wpdb instance ID and resolved table name.
-	 *
-	 * @var array<string,bool>
-	 */
-	private static array $table_exists_cache = array();
-
 	/** Reset the request-scoped notifications table availability cache (for tests). */
 	public static function reset_table_exists_cache(): void {
-		self::$table_exists_cache = array();
+		Db::reset_table_exists_cache();
 	}
 
 	/** The category a publisher's notice about a part is listed under: the part's own. */
@@ -2952,27 +2944,7 @@ final class Notifications {
 
 	/** Check whether the notifications table exists yet in the database. */
 	private static function table_exists(): bool {
-		global $wpdb;
-		if (
-			! is_object( $wpdb )
-			|| ! method_exists( $wpdb, 'get_var' )
-			|| ! method_exists( $wpdb, 'prepare' )
-			|| ! method_exists( $wpdb, 'esc_like' )
-		) {
-			return false;
-		}
-		$table     = Tables::name( 'notifications' );
-		$cache_key = spl_object_id( $wpdb ) . ':' . $table;
-		if ( isset( self::$table_exists_cache[ $cache_key ] ) ) {
-			return true;
-		}
-		Db::clear_error();
-		$found  = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
-		$exists = ! Db::has_error() && is_string( $found ) && $found === $table;
-		if ( $exists ) {
-			self::$table_exists_cache[ $cache_key ] = true;
-		}
-		return $exists;
+		return Db::table_exists( Tables::name( 'notifications' ) );
 	}
 
 	/**

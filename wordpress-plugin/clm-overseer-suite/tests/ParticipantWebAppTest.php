@@ -861,6 +861,10 @@ final class ParticipantWebAppTest extends TestCase {
 				'https://example.test/congregation/clm/app/app',
 				CLM\OverseerSuite\Participant_Web_App::script_url()
 			);
+			self::assertSame(
+				'https://example.test/congregation/clm/app/core',
+				CLM\OverseerSuite\Participant_Web_App::core_url()
+			);
 
 			$scopeHeaders = array_values(array_filter(
 				self::headers_for('service-worker'),
@@ -1164,6 +1168,21 @@ final class ParticipantWebAppTest extends TestCase {
 		self::assertStringContainsString('Participant_Web_App::csp_nonce()', $template);
 		self::assertMatchesRegularExpression('/<script\\b[^>]*\\bnonce=/', $template);
 		self::assertMatchesRegularExpression('/<script\\b[^>]*\\btype=["\']module["\']/', $template);
+		self::assertMatchesRegularExpression('/<link\\b[^>]*\\brel=["\']modulepreload["\'][^>]*\\bnonce=/', $template);
+	}
+
+	public function test_app_shell_emits_nonced_modulepreload_links_for_app_and_core(): void {
+		$template = self::source(self::APP_TEMPLATE);
+		self::assertSame(1, preg_match('/<head>(.*?)<\/head>/s', $template, $head));
+		self::assertStringContainsString('$core_url           = Participant_Web_App::core_url();', $template);
+		self::assertStringContainsString(
+			'<link rel="modulepreload" nonce="<?php echo esc_attr( $nonce ); ?>" href="<?php echo esc_url( $script_url ); ?>">',
+			$head[1]
+		);
+		self::assertStringContainsString(
+			'<link rel="modulepreload" nonce="<?php echo esc_attr( $nonce ); ?>" href="<?php echo esc_url( $core_url ); ?>">',
+			$head[1]
+		);
 	}
 
 	public function test_service_worker_has_the_exact_app_scope_and_a_restrictive_response_policy(): void {

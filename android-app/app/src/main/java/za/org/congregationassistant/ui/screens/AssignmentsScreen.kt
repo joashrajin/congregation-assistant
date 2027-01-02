@@ -37,7 +37,6 @@ import za.org.congregationassistant.data.NoticeAttachment
 import za.org.congregationassistant.data.OwnAssignment
 import za.org.congregationassistant.data.OwnAssignments
 import za.org.congregationassistant.data.OwnFieldServiceMeeting
-import za.org.congregationassistant.data.OwnSupportAssignment
 import za.org.congregationassistant.data.PublicTalk
 import za.org.congregationassistant.data.Schedule
 import za.org.congregationassistant.data.toOverview
@@ -586,18 +585,6 @@ internal fun assignmentsLoadMessage(loading: Boolean): String =
     } else {
         "Your assignments aren’t available yet. Refresh to try again."
     }
-
-internal fun supportAssignmentPrimaryDate(
-    assignment: OwnSupportAssignment,
-    from: String,
-    to: String,
-): String = when {
-    assignment.meetingScope == "weekend" -> assignment.weekendDate
-    assignment.meetingScope == "both" &&
-        assignment.meetingDate !in from..to &&
-        assignment.weekendDate in from..to -> assignment.weekendDate
-    else -> assignment.meetingDate
-}
 
 // =========================================================================
 // PREVIEWS (small and big phones, light and dark, 1.5x font scale)

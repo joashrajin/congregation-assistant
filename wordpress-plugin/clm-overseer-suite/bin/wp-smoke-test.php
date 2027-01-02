@@ -3226,6 +3226,229 @@ try {
 	}
 }
 
+// A phone keeps its login when the database has trouble while WordPress checks
+// it. One query after the other fails in a request and in a renewal, for a
+// publisher's phone and a Coordinator's, first that query alone and then
+// everything from it on, as when the database goes away. No answer may be the
+// 401 that makes the apps erase their login, and the next request must work,
+// also with what the failed one left in WordPress's cache of the account.
+$trouble_phones  = array( 'clm-smoke-trouble-phone', 'clm-smoke-trouble-admin-phone' );
+$trouble_person  = 'clm-smoke-trouble-publisher';
+$trouble_scopes  = Installer::table( 'overseer_groups' );
+$trouble_now     = gmdate( 'Y-m-d H:i:s' );
+$trouble_before  = get_current_user_id();
+$trouble_https   = $_SERVER['HTTPS'] ?? null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Restored verbatim after the fixture.
+$trouble_remote  = $_SERVER['REMOTE_ADDR'] ?? null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Restored verbatim after the fixture.
+$trouble_group   = 0;
+$trouble_user_id = 0;
+/** Which query of the running request fails: a counter and its target, 0 for none. */
+$trouble_state  = new ArrayObject(
+	array(
+		'query'   => 0,
+		'fail_at' => 0,
+		'stays'   => false,
+	)
+);
+$trouble_filter = static function ( $query ) use ( $trouble_state ) {
+	if ( 0 === $trouble_state['fail_at'] ) {
+		return $query;
+	}
+	++$trouble_state['query'];
+	return $trouble_state['query'] === $trouble_state['fail_at'] || ( $trouble_state['stays'] && $trouble_state['query'] > $trouble_state['fail_at'] )
+		? 'This query fails on purpose: ' . $query
+		: $query;
+};
+$trouble_quiet  = $wpdb->suppress_errors( true );
+add_filter( 'query', $trouble_filter );
+try {
+	$_SERVER['HTTPS']       = 'on';
+	$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+	$wpdb->insert(
+		$tools_groups,
+		array(
+			'public_id'     => 'clm-smoke-trouble-group',
+			'label'         => 'Smoke trouble group',
+			'display_order' => 998,
+			'active'        => 1,
+			'created_at'    => $trouble_now,
+			'updated_at'    => $trouble_now,
+		)
+	);
+	$trouble_group = (int) $wpdb->insert_id;
+	$wpdb->insert(
+		$tools_people,
+		array(
+			'id'         => $trouble_person,
+			'group_id'   => $trouble_group,
+			'first_name' => 'Sam',
+			'last_name'  => 'Publisher',
+			'gender'     => 'M',
+			'created_at' => $trouble_now,
+			'updated_at' => $trouble_now,
+		)
+	);
+	$trouble_new     = wp_insert_user(
+		array(
+			'user_login' => 'clm-smoke-trouble-coordinator',
+			'user_pass'  => wp_generate_password( 32, true, true ),
+			'user_email' => 'clm-smoke-trouble-coordinator@example.invalid',
+			'role'       => Capabilities::ROLE_COORDINATOR,
+		)
+	);
+	$trouble_user_id = is_int( $trouble_new ) ? $trouble_new : 0;
+	if ( $trouble_group <= 0 || $trouble_user_id <= 0 || ! Access::persist_exact_user_access_state( $trouble_user_id, array(), array( Capabilities::ROLE_COORDINATOR ), Capabilities::coordinator_defaults() ) ) {
+		$fail( 'the Coordinator of the login check could not be prepared.' );
+	}
+	$wpdb->query(
+		$wpdb->prepare(
+			'INSERT INTO %i (user_id, group_id, assigned_at, created_at) SELECT %d, id, %s, %s FROM %i WHERE active = 1 AND deleted_at IS NULL AND merged_into_group_id IS NULL',
+			$trouble_scopes,
+			$trouble_user_id,
+			$trouble_now,
+			$trouble_now,
+			$tools_groups
+		)
+	);
+
+	$trouble_answers = array();
+	foreach ( $trouble_phones as $trouble_index => $trouble_device ) {
+		$trouble_phone = $own_cards_connect( $trouble_device, $trouble_person );
+		if ( 1 === $trouble_index ) {
+			$wpdb->update(
+				$tools_devices,
+				array(
+					'mode'           => 'admin',
+					'participant_id' => null,
+					'wp_user_id'     => $trouble_user_id,
+					'scopes'         => 'schedule:read',
+				),
+				array( 'id' => $trouble_device )
+			);
+		}
+		$trouble_refresh = rtrim( strtr( base64_encode( random_bytes( 32 ) ), '+/', '-_' ), '=' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- The apps' token encoding.
+		foreach ( array( false, true ) as $trouble_renews ) {
+			$trouble_sender = array_merge( $trouble_phone, $trouble_renews ? array( 'token' => $trouble_refresh ) : array() );
+			foreach ( array( false, true ) as $trouble_stays ) {
+				for ( $trouble_step = 1; $trouble_step <= 400; ++$trouble_step ) {
+					// A fresh start: the login as it was, no used-up limits, nothing remembered.
+					$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE option_name LIKE %s', $wpdb->options, $wpdb->esc_like( 'clm_overseer_abuse_' ) . '%' ) );
+					$wpdb->delete( Installer::table( 'mobile_refresh_tokens' ), array( 'device_id' => $trouble_device ) );
+					$wpdb->update(
+						$tools_devices,
+						array(
+							'access_token_hash'           => Crypto::token_hash( $trouble_phone['token'], 'mobile.access' ),
+							'access_expires_at'           => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ),
+							'refresh_token_hash'          => Crypto::token_hash( $trouble_refresh, 'mobile.refresh' ),
+							'previous_refresh_token_hash' => null,
+							'refresh_recovery_until'      => null,
+							'revoked_at'                  => null,
+						),
+						array( 'id' => $trouble_device )
+					);
+					wp_set_current_user( 0 );
+					Access::forget_cached_account( $trouble_user_id );
+
+					$trouble_where = sprintf( '%s, %s, query %d%s', $trouble_device, $trouble_renews ? 'renewal' : 'request', $trouble_step, $trouble_stays ? ' and later' : '' );
+					$trouble_state->exchangeArray(
+						array(
+							'query'   => 0,
+							'fail_at' => $trouble_step,
+							'stays'   => $trouble_stays,
+						)
+					);
+					$trouble_answer = $own_cards_send( $trouble_sender, $trouble_renews ? 'POST' : 'GET', $trouble_renews ? '/token/refresh' : '/me' );
+
+					$trouble_state['fail_at'] = 0;
+
+					$trouble_count = (int) $trouble_state['query'];
+					if ( $trouble_stays ) {
+						// A lost connection takes its open transaction with it; this one is still there.
+						$wpdb->query( 'ROLLBACK' );
+					}
+					$trouble_stored = $wpdb->get_row( $wpdb->prepare( 'SELECT revoked_at FROM %i WHERE id = %s', $tools_devices, $trouble_device ), ARRAY_A );
+					if ( 401 === $trouble_answer['status'] || 403 === $trouble_answer['status'] || ! is_array( $trouble_stored ) || null !== $trouble_stored['revoked_at'] ) {
+						$fail( 'database trouble ended a good login: ' . $trouble_where . ': ' . $trouble_answer['status'] . ' ' . $trouble_answer['code'] );
+					}
+					$trouble_key                     = $trouble_answer['status'] . ' ' . $trouble_answer['code'];
+					$trouble_answers[ $trouble_key ] = ( $trouble_answers[ $trouble_key ] ?? 0 ) + 1;
+					if ( $trouble_count < $trouble_step ) {
+						break;
+					}
+					// The next request, by a phone whose login did not change, without forgetting anything.
+					if ( ! $trouble_renews || 200 !== $trouble_answer['status'] ) {
+						$trouble_next = $own_cards_send( $trouble_sender, $trouble_renews ? 'POST' : 'GET', $trouble_renews ? '/token/refresh' : '/me' );
+						if ( 200 !== $trouble_next['status'] ) {
+							$fail( 'a login did not work again after database trouble: ' . $trouble_where . ': ' . $trouble_next['status'] . ' ' . $trouble_next['code'] );
+						}
+					}
+				}
+				if ( $trouble_step < 8 || $trouble_step > 400 || 200 !== $trouble_answer['status'] ) {
+					$fail( 'the check of a login during database trouble did not go through its queries: ' . $trouble_where . ': ' . $trouble_answer['status'] . ' ' . $trouble_answer['code'] );
+				}
+			}
+		}
+	}
+	if ( ! isset( $trouble_answers['503 clm_mobile_auth_unavailable'], $trouble_answers['503 clm_mobile_refresh_not_rotated'] ) ) {
+		$fail( 'database trouble during a login check was not answered as such: ' . implode( ', ', array_keys( $trouble_answers ) ) );
+	}
+
+	// With the database well, an account that lost its role is still refused,
+	// by a login that works until then. The last renewal replaced its token.
+	$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE option_name LIKE %s', $wpdb->options, $wpdb->esc_like( 'clm_overseer_abuse_' ) . '%' ) );
+	$wpdb->update(
+		$tools_devices,
+		array(
+			'access_token_hash' => Crypto::token_hash( $trouble_phone['token'], 'mobile.access' ),
+			'access_expires_at' => gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ),
+		),
+		array( 'id' => $trouble_device )
+	);
+	$trouble_allowed = $own_cards_send( $trouble_phone, 'GET', '/me' );
+	if ( 200 !== $trouble_allowed['status'] ) {
+		$fail( 'the phone of an account with its role was refused: ' . $trouble_allowed['status'] . ' ' . $trouble_allowed['code'] );
+	}
+	$trouble_user = get_user_by( 'id', $trouble_user_id );
+	if ( ! $trouble_user instanceof WP_User ) {
+		$fail( 'the Coordinator of the login check could not be read.' );
+	}
+	$trouble_user->set_role( '' );
+	$trouble_user->remove_all_caps();
+	$trouble_refused = $own_cards_send( $trouble_phone, 'GET', '/me' );
+	if ( 401 !== $trouble_refused['status'] || 'clm_mobile_auth_failed' !== $trouble_refused['code'] ) {
+		$fail( 'the phone of an account without a role was not refused: ' . $trouble_refused['status'] . ' ' . $trouble_refused['code'] );
+	}
+} catch ( \Throwable $trouble_error ) {
+	$trouble_state['fail_at'] = 0;
+	$fail( 'the check of a login during database trouble failed: ' . $trouble_error->getMessage() );
+} finally {
+	$trouble_state['fail_at'] = 0;
+	remove_filter( 'query', $trouble_filter );
+	$wpdb->suppress_errors( $trouble_quiet );
+	$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE option_name LIKE %s', $wpdb->options, $wpdb->esc_like( 'clm_overseer_abuse_' ) . '%' ) );
+	wp_set_current_user( $trouble_before );
+	if ( null === $trouble_https ) {
+		unset( $_SERVER['HTTPS'] );
+	} else {
+		$_SERVER['HTTPS'] = $trouble_https;
+	}
+	if ( null === $trouble_remote ) {
+		unset( $_SERVER['REMOTE_ADDR'] );
+	} else {
+		$_SERVER['REMOTE_ADDR'] = $trouble_remote;
+	}
+	foreach ( $trouble_phones as $trouble_device ) {
+		$wpdb->delete( Installer::table( 'mobile_request_nonces' ), array( 'device_id' => $trouble_device ) );
+		$wpdb->delete( Installer::table( 'mobile_refresh_tokens' ), array( 'device_id' => $trouble_device ) );
+		$wpdb->delete( $tools_devices, array( 'id' => $trouble_device ) );
+	}
+	$wpdb->delete( $trouble_scopes, array( 'user_id' => $trouble_user_id ), array( '%d' ) );
+	$wpdb->delete( $tools_people, array( 'id' => $trouble_person ) );
+	$wpdb->delete( $tools_groups, array( 'id' => $trouble_group ), array( '%d' ) );
+	if ( $trouble_user_id > 0 ) {
+		wp_delete_user( $trouble_user_id );
+	}
+}
+
 // Adding a public talk from a phone against the real database: a local
 // speaker chosen from the eligible brothers, a visiting one entered by hand,
 // and the refusals. Public_Talks::create() requires a local talk's speaker.

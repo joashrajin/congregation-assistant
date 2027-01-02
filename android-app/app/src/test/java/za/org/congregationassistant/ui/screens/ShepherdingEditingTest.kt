@@ -304,10 +304,17 @@ class ShepherdingEditingTest {
 
     @Test
     fun householdsAreFoundByNameOrGroup() {
-        assertEquals(listOf("h-1", "h-2", "h-5"), filterHouseholds(bundle.households, "publisher").map { it.id })
-        assertEquals(listOf("h-2"), filterHouseholds(bundle.households, "eve group 2").map { it.id })
-        assertEquals(listOf("h-3"), filterHouseholds(bundle.households, "ZOË").map { it.id })
-        assertEquals(5, filterHouseholds(bundle.households, "  ").size)
+        val sections = groupShepherdingHouseholds(bundle.households)
+        fun idsFor(query: String): List<String> = filterHouseholdSections(sections, query, emptySet()).flatMap { section ->
+            when (section) {
+                is ShepherdingHouseholdSection.FamilyGroup -> section.members.map { it.id }
+                is ShepherdingHouseholdSection.Single -> listOf(section.entry.id)
+            }
+        }
+        assertEquals(listOf("h-1", "h-5", "h-2"), idsFor("publisher"))
+        assertEquals(listOf("h-2"), idsFor("eve group 2"))
+        assertEquals(listOf("h-3"), idsFor("ZOË"))
+        assertEquals(5, idsFor("  ").size)
     }
 
     @Test

@@ -106,12 +106,12 @@ final class ParticipantImportWpdb {
 			// This table has ascii columns beside its text columns, so wpdb::query()
 			// refuses any raw query on it with a non-ASCII character.
 			if ( 1 === preg_match( '/[^\x00-\x7F]/', $trimmed ) ) {
-				$this->dbh        = new \mysqli();
+				$this->dbh      ??= new \mysqli(); // A refused text keeps the connection.
 				$this->last_error = 'WordPress database error: Could not perform query because it contains invalid data.';
 				return false;
 			}
 			if ( null !== $this->refuseText && str_contains( $trimmed, $this->refuseText ) ) {
-				$this->dbh        = new \mysqli();
+				$this->dbh      ??= new \mysqli(); // A refused text keeps the connection.
 				$this->last_error = 'WordPress could not encode value for wp_clm_participants.';
 				return false;
 			}
@@ -285,7 +285,7 @@ final class ParticipantImportWpdb {
 			if ( null !== $this->refuseText ) {
 				foreach ( $data as $value ) {
 					if ( is_string( $value ) && str_contains( $value, $this->refuseText ) ) {
-						$this->dbh        = new \mysqli();
+						$this->dbh      ??= new \mysqli(); // A refused text keeps the connection.
 						$this->last_error = 'WordPress could not encode value for wp_clm_participants.';
 						return false;
 					}

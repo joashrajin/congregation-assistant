@@ -4280,14 +4280,13 @@ internal class MobileApiClient(
         return original
     }
 
-    private suspend fun authenticatedOnWorker(
-        method: String,
-        route: String,
-        query: Map<String, Any?>,
-        body: ByteArray,
-        expectedOwner: ExpectedConnectionOwner?,
-        expectedStatus: Int?,
-    ): String {
+    private suspend fun <T> authenticatedRequestOnWorker(
+        expectedOwner: ExpectedConnectionOwner? = null,
+        isAuthFailure: (T) -> Boolean,
+        validate: (T) -> Unit,
+        discard: (T) -> Unit = {},
+        send: suspend (MobileSession) -> T,
+    ): T {
         val original = loadAuthenticatedOwnership()
         if (expectedOwner != null && original.epoch != expectedOwner.epoch) {
             throw sessionOwnershipChanged()
@@ -4297,39 +4296,56 @@ internal class MobileApiClient(
         } else {
             original
         }
-        var response = signed(
-            active.session,
-            active.session.accessToken,
-            method,
-            route,
-            query,
-            body,
-        )
-        if (response.status == 401 && JsonCodec.error(response.body).first == MOBILE_AUTH_FAILED_CODE) {
+        var response = send(active.session)
+        val authFailure = try {
+            isAuthFailure(response)
+        } catch (error: Throwable) {
+            discard(response)
+            throw error
+        }
+        if (authFailure) {
+            discard(response)
             active = refresh(active)
-            response = signed(
-                active.session,
-                active.session.accessToken,
-                method,
-                route,
-                query,
-                body,
-            )
+            response = send(active.session)
         }
-        if (expectedStatus == null) {
-            response.requireSuccess()
-        } else {
-            response.requireStatus(expectedStatus)
+        try {
+            validate(response)
+            val stillOwned = synchronized(localCredentialStateLock) {
+                active.epoch !in deferredCleanupOwnerEpochs &&
+                    sessionStore.isCurrentOwner(active)
+            }
+            if (!stillOwned) {
+                throw sessionOwnershipChanged()
+            }
+            return response
+        } catch (error: Throwable) {
+            discard(response)
+            throw error
         }
-        val stillOwned = synchronized(localCredentialStateLock) {
-            active.epoch !in deferredCleanupOwnerEpochs &&
-                sessionStore.isCurrentOwner(active)
-        }
-        if (!stillOwned) {
-            throw sessionOwnershipChanged()
-        }
-        return response.body
     }
+
+    private suspend fun authenticatedOnWorker(
+        method: String,
+        route: String,
+        query: Map<String, Any?>,
+        body: ByteArray,
+        expectedOwner: ExpectedConnectionOwner?,
+        expectedStatus: Int?,
+    ): String = authenticatedRequestOnWorker(
+        expectedOwner = expectedOwner,
+        isAuthFailure = { response ->
+            response.status == 401 && JsonCodec.error(response.body).first == MOBILE_AUTH_FAILED_CODE
+        },
+        validate = { response ->
+            if (expectedStatus == null) {
+                response.requireSuccess()
+            } else {
+                response.requireStatus(expectedStatus)
+            }
+        },
+    ) { session ->
+        signed(session, session.accessToken, method, route, query, body)
+    }.body
 
     /** [authenticated] for a binary response, which is wiped if the caller has gone. */
     /**
@@ -4394,40 +4410,11 @@ internal class MobileApiClient(
         accept: String,
         maxBytes: Int,
         first: Boolean,
-    ): MobileBinaryHttpResponse {
-        val original = loadAuthenticatedOwnership()
-        var active = if (accessNeedsRefresh(original.session)) {
-            refresh(original)
-        } else {
-            original
-        }
-        var response = signedBinary(
-            active.session,
-            active.session.accessToken,
-            method,
-            route,
-            query,
-            body,
-            accept,
-            maxBytes,
-            first,
-        )
-        if (response.status == 401 && response.toException().code == MOBILE_AUTH_FAILED_CODE) {
-            response.body.fill(0)
-            active = refresh(active)
-            response = signedBinary(
-                active.session,
-                active.session.accessToken,
-                method,
-                route,
-                query,
-                body,
-                accept,
-                maxBytes,
-                first,
-            )
-        }
-        try {
+    ): MobileBinaryHttpResponse = authenticatedRequestOnWorker(
+        isAuthFailure = { response ->
+            response.status == 401 && response.toException().code == MOBILE_AUTH_FAILED_CODE
+        },
+        validate = { response ->
             if (response.body.size > maxBytes) {
                 throw if (maxBytes == MAX_TERRITORY_MAP_CARD_BYTES) {
                     invalidTerritoryMapCard("The territory map-card response was too large.")
@@ -4436,18 +4423,10 @@ internal class MobileApiClient(
                 }
             }
             response.requireStatus(expectedStatus)
-            val stillOwned = synchronized(localCredentialStateLock) {
-                active.epoch !in deferredCleanupOwnerEpochs &&
-                    sessionStore.isCurrentOwner(active)
-            }
-            if (!stillOwned) {
-                throw sessionOwnershipChanged()
-            }
-            return response
-        } catch (error: Throwable) {
-            response.body.fill(0)
-            throw error
-        }
+        },
+        discard = { it.body.fill(0) },
+    ) { session ->
+        signedBinary(session, session.accessToken, method, route, query, body, accept, maxBytes, first)
     }
 
     private fun accessNeedsRefresh(session: MobileSession): Boolean {
@@ -4877,16 +4856,21 @@ internal class MobileApiClient(
         }
     }
 
-    private suspend fun execute(
+    private suspend fun <T> executeConnection(
         url: String,
         method: String,
         body: ByteArray,
         headers: Map<String, String>,
-    ): MobileHttpResponse = coroutineScope {
+        accept: String,
+        readTimeoutMillis: Int,
+        readResponse: (HttpURLConnection, Int) -> T,
+    ): T = coroutineScope {
         val connection = URL(url).openConnection() as HttpURLConnection
-        // As in executeBinary: blocking HttpURLConnection reads do not react to
-        // cancellation, so this sibling disconnects the socket when the request
-        // is cancelled and the worker thread (and its request permit) is freed.
+        // HttpURLConnection reads are blocking and do not reliably react to
+        // coroutine cancellation. This sibling is cancelled with the request
+        // and disconnects the socket immediately so the worker thread (and its
+        // request permit) is freed and any binary reader reaches its zeroizing
+        // finally block promptly.
         val disconnectOnCancellation = launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 awaitCancellation()
@@ -4899,10 +4883,9 @@ internal class MobileApiClient(
                 connection.requestMethod = method
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 15_000
-                // The last of a notice's files may still be on its way when the wait for the answer starts.
-                connection.readTimeout = if (body.size > LARGE_REQUEST_BYTES) LARGE_REQUEST_READ_TIMEOUT_MILLIS else 20_000
+                connection.readTimeout = readTimeoutMillis
                 connection.useCaches = false
-                connection.setRequestProperty("Accept", "application/json")
+                connection.setRequestProperty("Accept", accept)
                 connection.setRequestProperty("Cache-Control", "no-store")
                 connection.setRequestProperty("User-Agent", "CongregationAssistant-Android")
                 headers.forEach(connection::setRequestProperty)
@@ -4921,18 +4904,34 @@ internal class MobileApiClient(
                 if (body.isNotEmpty()) {
                     connection.outputStream.use { it.write(body) }
                 }
-                val status = connection.responseCode
-                if (connection.contentLengthLong > MAX_RESPONSE_BYTES) {
-                    throw IOException("The server response was too large")
-                }
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val responseBody = stream?.use(::readBounded)?.toString(Charsets.UTF_8).orEmpty()
-                MobileHttpResponse(status, responseBody, connection.date.takeIf { it > 0L })
+                readResponse(connection, connection.responseCode)
             }
         } finally {
             disconnectOnCancellation.cancelAndJoin()
             connection.disconnect()
         }
+    }
+
+    private suspend fun execute(
+        url: String,
+        method: String,
+        body: ByteArray,
+        headers: Map<String, String>,
+    ): MobileHttpResponse = executeConnection(
+        url = url,
+        method = method,
+        body = body,
+        headers = headers,
+        accept = "application/json",
+        // The last of a notice's files may still be on its way when the wait for the answer starts.
+        readTimeoutMillis = if (body.size > LARGE_REQUEST_BYTES) LARGE_REQUEST_READ_TIMEOUT_MILLIS else 20_000,
+    ) { connection, status ->
+        if (connection.contentLengthLong > MAX_RESPONSE_BYTES) {
+            throw IOException("The server response was too large")
+        }
+        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        val responseBody = stream?.use(::readBounded)?.toString(Charsets.UTF_8).orEmpty()
+        MobileHttpResponse(status, responseBody, connection.date.takeIf { it > 0L })
     }
 
     private suspend fun executeBinary(
@@ -4946,78 +4945,50 @@ internal class MobileApiClient(
     ): MobileBinaryHttpResponse {
         val completedResponse = AtomicReference<MobileBinaryHttpResponse?>(null)
         val response = try {
-            coroutineScope {
-                val connection = URL(url).openConnection() as HttpURLConnection
-                // HttpURLConnection reads are blocking and do not reliably
-                // react to coroutine cancellation. This sibling is cancelled
-                // with the request and disconnects the socket immediately so
-                // the reader reaches its zeroizing finally block promptly.
-                val disconnectOnCancellation = launch(start = CoroutineStart.UNDISPATCHED) {
-                    try {
-                        awaitCancellation()
-                    } finally {
-                        connection.disconnect()
-                    }
-                }
+            executeConnection(
+                url = url,
+                method = method,
+                body = body,
+                headers = headers,
+                accept = accept,
+                readTimeoutMillis = readTimeoutMillis,
+            ) { connection, status ->
+                var responseBody: ByteArray? = null
+                var stream: InputStream? = null
                 try {
-                    withContext(Dispatchers.IO) {
-                        var responseBody: ByteArray? = null
-                        var stream: InputStream? = null
-                        try {
-                            connection.requestMethod = method
-                            connection.instanceFollowRedirects = false
-                            connection.connectTimeout = 15_000
-                            connection.readTimeout = readTimeoutMillis
-                            connection.useCaches = false
-                            connection.setRequestProperty("Accept", accept)
-                            connection.setRequestProperty("Cache-Control", "no-store")
-                            connection.setRequestProperty("User-Agent", "CongregationAssistant-Android")
-                            headers.forEach(connection::setRequestProperty)
-                            if (body.isNotEmpty()) {
-                                connection.doOutput = true
-                                connection.setFixedLengthStreamingMode(body.size)
-                                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                                connection.outputStream.use { it.write(body) }
-                            }
-                            val status = connection.responseCode
-                            stream = if (status in 200..299) {
-                                connection.inputStream
-                            } else {
-                                connection.errorStream
-                            }
-                            responseBody = stream?.let { input ->
-                                if (status in 200..299) {
-                                    readTerritoryMapCardBounded(
-                                        input = input,
-                                        declaredLength = connection.contentLengthLong,
-                                        maxBytes = maxBytes,
-                                    )
-                                } else {
-                                    readErrorBodyPrefix(input, MAX_BINARY_ERROR_BODY_BYTES + 1)
-                                }
-                            } ?: ByteArray(0)
-                            stream?.close()
-                            stream = null
-                            MobileBinaryHttpResponse(
-                                status = status,
-                                body = requireNotNull(responseBody),
-                                contentType = connection.contentType,
-                                contentDisposition = connection.getHeaderField("Content-Disposition"),
-                            ).also { completed ->
-                                completedResponse.set(completed)
-                                responseBody = null
-                            }
-                        } finally {
-                            try {
-                                stream?.close()
-                            } finally {
-                                responseBody?.fill(0)
-                            }
+                    stream = if (status in 200..299) {
+                        connection.inputStream
+                    } else {
+                        connection.errorStream
+                    }
+                    responseBody = stream?.let { input ->
+                        if (status in 200..299) {
+                            readTerritoryMapCardBounded(
+                                input = input,
+                                declaredLength = connection.contentLengthLong,
+                                maxBytes = maxBytes,
+                            )
+                        } else {
+                            readErrorBodyPrefix(input, MAX_BINARY_ERROR_BODY_BYTES + 1)
                         }
+                    } ?: ByteArray(0)
+                    stream?.close()
+                    stream = null
+                    MobileBinaryHttpResponse(
+                        status = status,
+                        body = requireNotNull(responseBody),
+                        contentType = connection.contentType,
+                        contentDisposition = connection.getHeaderField("Content-Disposition"),
+                    ).also { completed ->
+                        completedResponse.set(completed)
+                        responseBody = null
                     }
                 } finally {
-                    disconnectOnCancellation.cancelAndJoin()
-                    connection.disconnect()
+                    try {
+                        stream?.close()
+                    } finally {
+                        responseBody?.fill(0)
+                    }
                 }
             }
         } catch (error: Throwable) {

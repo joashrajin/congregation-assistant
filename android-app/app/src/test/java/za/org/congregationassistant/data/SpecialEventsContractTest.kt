@@ -18,7 +18,6 @@ import za.org.congregationassistant.ui.availableTabs
 import za.org.congregationassistant.ui.filterSpecialEvents
 import za.org.congregationassistant.ui.specialEventProblem
 import za.org.congregationassistant.ui.specialEventWriteRefusal
-import za.org.congregationassistant.ui.navSlotFor
 import za.org.congregationassistant.ui.screens.overviewSpecialEvents
 import za.org.congregationassistant.ui.screens.specialEventCancelsText
 import za.org.congregationassistant.ui.screens.specialEventWeekendProblem
@@ -136,7 +135,7 @@ class SpecialEventsContractTest {
 
         val withFlag = availableTabs(scopes = scopes, administrator = true, canManageSpecialEvents = true)
         assertTrue(AppTab.SPECIAL_EVENTS in withFlag)
-        assertEquals(NavSlot.MORE, navSlotFor(AppTab.SPECIAL_EVENTS))
+        assertTrue(AppTab.SPECIAL_EVENTS in NavSlot.MORE.availableTabs(withFlag))
     }
 
     @Test
