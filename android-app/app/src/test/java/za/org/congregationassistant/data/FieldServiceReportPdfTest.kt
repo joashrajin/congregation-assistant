@@ -2,6 +2,8 @@ package za.org.congregationassistant.data
 
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
+import java.net.ServerSocket
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -213,6 +215,29 @@ class FieldServiceReportPdfTest {
         client.fieldServiceReportPdf(9, 2026, null).bytes.fill(0)
 
         assertEquals(REPORT_PDF_READ_TIMEOUT_MILLIS, requests.single().readTimeoutMillis)
+    }
+
+    @Test
+    fun `executeBinary maps an unopened connection failure to MobileRequestNotSentException`() = runBlocking {
+        val closedPort = ServerSocket(0).use { it.localPort }
+        val client = MobileApiClient(
+            sessionStore = FakeSessionStore(
+                session().copy(server = "https://127.0.0.1:$closedPort/wp-json/clm-mobile/v1"),
+            ),
+            keyManager = FakeSigningKey,
+            transport = { error("JSON transport must not receive a report PDF") },
+        )
+
+        val failure = try {
+            client.fieldServiceReportPdf(9, 2026, null)
+            throw AssertionError("Expected MobileRequestNotSentException")
+        } catch (error: MobileRequestNotSentException) {
+            error
+        }
+
+        val cause = failure.cause as? IOException
+            ?: throw AssertionError("Expected IOException cause, got ${failure.cause}")
+        assertTrue(cause.meansConnectionNeverOpened())
     }
 
     @Test

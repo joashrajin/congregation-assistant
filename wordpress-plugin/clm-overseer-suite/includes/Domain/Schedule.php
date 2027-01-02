@@ -750,15 +750,23 @@ final class Schedule {
 							throw new Domain_Error( 'Import or add meeting weeks before auto-filling this month.', 409, 'schedule_month_empty' );
 						}
 
-						$revision_id = self::create_month_revision( $state, 'before_auto_fill' );
-						$aggregate   = array(
+						$revision_id          = self::create_month_revision( $state, 'before_auto_fill' );
+						$aggregate            = array(
 							'assigned'             => 0,
 							'skipped'              => 0,
 							'consecutiveFallbacks' => 0,
 							'skippedEventWeeks'    => 0,
 						);
+						$week_history_by_year = array();
 						foreach ( self::sort_week_rows( $state['weeks'] ) as $week ) {
-							$result                             = self::revisioned_auto_assign( (string) $week['id'] );
+							$week_year = (int) ( $week['year'] ?? $period['year'] );
+							if ( ! isset( $week_history_by_year[ $week_year ] ) && ! self::week_is_cancelled( $week ) ) {
+								$week_history_by_year[ $week_year ] = self::load_week_history_context( $week_year );
+							}
+							$result                             = self::revisioned_auto_assign_with_history(
+								(string) $week['id'],
+								$week_history_by_year[ $week_year ] ?? null
+							);
 							$aggregate['assigned']             += max( 0, (int) ( $result['assigned'] ?? 0 ) );
 							$aggregate['skipped']              += max( 0, (int) ( $result['skipped'] ?? 0 ) );
 							$aggregate['consecutiveFallbacks'] += max( 0, (int) ( $result['consecutiveFallbacks'] ?? 0 ) );
@@ -1495,11 +1503,24 @@ final class Schedule {
 	 * @return array<string,mixed> Assignment and skip counts.
 	 */
 	public static function revisioned_auto_assign( string $week_id ): array {
+		return self::revisioned_auto_assign_with_history( $week_id, null );
+	}
+
+	/**
+	 * Auto-fill one week while preserving its prior assignment state, optionally
+	 * reusing preloaded week-history metadata from an outer month transaction.
+	 *
+	 * @param string     $week_id      Meeting-week identifier.
+	 * @param array|null $week_history Optional preloaded week-history context for the target year.
+	 * @phpstan-param array{year:int,candidateRows:list<array<string,mixed>>,operationalWeeks:list<array<string,mixed>>,cancelledDates:array<string,bool>,circuitVisitIds:array<string,string>,operationalIds:array<string,bool>,inactiveRecencyWeekIds:array{cancelledIds:list<string>,circuitIds:list<string>}}|null $week_history
+	 * @return array<string,mixed> Assignment and skip counts.
+	 */
+	private static function revisioned_auto_assign_with_history( string $week_id, ?array $week_history = null ): array {
 		$week_id = Input::id( $week_id, 'weekId' );
 		return self::with_week_revision(
 			$week_id,
 			'before_auto_fill',
-			static fn(): array => self::auto_assign( $week_id ),
+			static fn(): array => self::auto_assign_with_history( $week_id, $week_history ),
 			static function (): array {
 				$groups = self::lock_schedule_groups_for_auto_assign();
 				return self::auto_assign_participant_ids( $groups );
@@ -2661,15 +2682,30 @@ final class Schedule {
 	 * @throws Domain_Error When the week or group scope is unavailable.
 	 */
 	public static function auto_assign( string $week_id ): array {
+		return self::auto_assign_with_history( $week_id, null );
+	}
+
+	/**
+	 * Fill unassigned meeting slots using server-authoritative eligibility rules,
+	 * optionally reusing preloaded week-history metadata from an outer month transaction.
+	 *
+	 * @param string     $week_id      Meeting-week identifier.
+	 * @param array|null $week_history Optional preloaded week-history context for the target year.
+	 * @phpstan-param array{year:int,candidateRows:list<array<string,mixed>>,operationalWeeks:list<array<string,mixed>>,cancelledDates:array<string,bool>,circuitVisitIds:array<string,string>,operationalIds:array<string,bool>,inactiveRecencyWeekIds:array{cancelledIds:list<string>,circuitIds:list<string>}}|null $week_history
+	 *
+	 * @return array<string,mixed> Assignment and skip counts.
+	 * @throws Domain_Error When the week or group scope is unavailable.
+	 */
+	private static function auto_assign_with_history( string $week_id, ?array $week_history = null ): array {
 		global $wpdb;
 		$week_id = Input::id( $week_id, 'weekId' );
 		return self::with_schedule_write_lock(
-			static function () use ( $wpdb, $week_id ): array {
+			static function () use ( $wpdb, $week_id, $week_history ): array {
 				$week_preview = self::week_row( $week_id );
 				self::assert_active_week_period( $week_preview );
 				$groups = self::require_schedule_groups();
 				return Db::transaction(
-					static function () use ( $wpdb, $week_id, $groups ): array {
+					static function () use ( $wpdb, $week_id, $groups, $week_history ): array {
 						$parts_table        = Tables::name( 'meeting_parts' );
 						$assignments_table  = Tables::name( 'assignments' );
 						$participants_table = Tables::name( 'participants' );
@@ -2772,14 +2808,15 @@ final class Schedule {
 						}
 						$lock_ids = array_keys( $lock_ids );
 						sort( $lock_ids, SORT_STRING );
+						$locked_rows         = self::participant_rows_for_ids( $lock_ids, true, true, true );
 						$locked_participants = array();
 						foreach ( $lock_ids as $participant_id ) {
-							$locked_participant = self::locked_participant_row_or_null( $participant_id );
-							if ( ! $locked_participant || ! in_array( (int) $locked_participant['group_id'], $groups, true ) ) {
+							$locked_participant = $locked_rows[ $participant_id ] ?? null;
+							if ( ! is_array( $locked_participant ) || ! in_array( (int) $locked_participant['group_id'], $groups, true ) ) {
 								continue;
 							}
 							Security::require_group( (int) $locked_participant['group_id'], 'clm_manage_meeting_program' );
-							$locked_participants[ $participant_id ] = $locked_participant;
+							$locked_participants[ $participant_id ] = Participants::rules_row( $locked_participant );
 						}
 
 						$can_sync_chairman = null !== $chairman_id && isset( $locked_participants[ $chairman_id ] );
@@ -2844,7 +2881,7 @@ final class Schedule {
 							$assignment_participant_by_slot[ (string) $assignment['meeting_part_id'] ][ $assignment_classroom ][ (string) $assignment['role'] ] = (string) $assignment['participant_id'];
 						}
 
-						$history                 = self::assignment_history( $week );
+						$history                 = self::assignment_history( $week, $week_history );
 						$locked_candidate_states = self::locked_auto_assign_candidate_states(
 							$participant_ids,
 							$week_id,
@@ -5930,17 +5967,73 @@ final class Schedule {
 	}
 
 	/**
+	 * Load reusable meeting-week history metadata for one target year.
+	 *
+	 * Meeting weeks and congregation events remain stable within an outer
+	 * event-stable transaction such as {@see self::auto_assign_month()}, while
+	 * assignments are always read fresh per week.
+	 *
+	 * @param int $year Target calendar year.
+	 *
+	 * @return array{year:int,candidateRows:list<array<string,mixed>>,operationalWeeks:list<array<string,mixed>>,cancelledDates:array<string,bool>,circuitVisitIds:array<string,string>,operationalIds:array<string,bool>,inactiveRecencyWeekIds:array{cancelledIds:list<string>,circuitIds:list<string>}}
+	 * @throws \RuntimeException When meeting-week history cannot be read safely.
+	 */
+	private static function load_week_history_context( int $year ): array {
+		global $wpdb;
+		$weeks = Tables::name( 'meeting_weeks' );
+		Db::clear_error();
+		$candidate_rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT id,week_date,month,year FROM %i
+				 WHERE year BETWEEN %d AND %d
+				 ORDER BY year,month,id LIMIT 3001',
+				$weeks,
+				$year - 1,
+				$year + 1
+			),
+			ARRAY_A
+		);
+		if ( Db::has_error() || ! is_array( $candidate_rows ) ) {
+			throw new \RuntimeException( 'Candidate meeting weeks could not be read for assignment history.' );
+		}
+		if ( count( $candidate_rows ) > 3000 ) {
+			throw new \RuntimeException( 'Candidate meeting-week history is too large to evaluate safely.' );
+		}
+		$event_history     = self::event_filtered_week_history( $candidate_rows );
+		$operational_weeks = $event_history['weeks'];
+		$cancelled_dates   = $event_history['cancelledDates'];
+		$circuit_visit_ids = self::circuit_visit_week_ids( $candidate_rows );
+		$operational_ids   = array_fill_keys(
+			array_map( static fn( array $candidate ): string => (string) ( $candidate['id'] ?? '' ), $operational_weeks ),
+			true
+		);
+		unset( $operational_ids[''] );
+
+		return array(
+			'year'                   => $year,
+			'candidateRows'          => array_values( $candidate_rows ),
+			'operationalWeeks'       => $operational_weeks,
+			'cancelledDates'         => $cancelled_dates,
+			'circuitVisitIds'        => $circuit_visit_ids,
+			'operationalIds'         => $operational_ids,
+			'inactiveRecencyWeekIds' => self::inactive_recency_week_ids(),
+		);
+	}
+
+	/**
 	 * Build assignment-frequency history used for deterministic scoring.
 	 *
 	 * The `adjacentTypes` keys come from {@see self::adjacent_repeat_key()}.
 	 *
-	 * @param array<string,mixed> $week Meeting-week database row.
+	 * @param array<string,mixed> $week         Meeting-week database row.
+	 * @param array|null          $week_history Optional preloaded week-history context for the target year.
+	 * @phpstan-param array{year:int,candidateRows:list<array<string,mixed>>,operationalWeeks:list<array<string,mixed>>,cancelledDates:array<string,bool>,circuitVisitIds:array<string,string>,operationalIds:array<string,bool>,inactiveRecencyWeekIds:array{cancelledIds:list<string>,circuitIds:list<string>}}|null $week_history
 	 *
 	 * @return array{total:array<string,int>,month:array<string,int>,type:array<string,int>,partLastAssigned:array<string,string>,pairings:array<string,array{count:int,lastDate:string}>,lastAssigned:array<string,?string>,adjacentTypes:array<string,array<string,bool>>,previousWeek:array<string,bool>,assignmentContext:array<string,array<string,list<array<string,mixed>>>>,adjacentWeekIds:list<string>,circuitVisitWeekIds:list<string>,previousWeekId:?string,nextWeekId:?string,lastChairmanId:?string,lastCbsConductorId:?string,recentChairmanIds:list<string>,recentCbsConductorIds:list<string>} Assignment history.
 	 * @throws Domain_Error When the meeting-week date cannot be resolved.
 	 * @throws \RuntimeException When complete assignment history cannot be read.
 	 */
-	private static function assignment_history( array $week ): array {
+	private static function assignment_history( array $week, ?array $week_history = null ): array {
 		global $wpdb;
 		$out            = array(
 			'total'                 => array(),
@@ -5969,45 +6062,27 @@ final class Schedule {
 		}
 		$current_iso = $current_period['start'];
 
-		$weeks       = Tables::name( 'meeting_weeks' );
-		$parts       = Tables::name( 'meeting_parts' );
-		$assignments = Tables::name( 'assignments' );
-		Db::clear_error();
-		$candidate_rows = $wpdb->get_results(
-			$wpdb->prepare(
-				'SELECT id,week_date,month,year FROM %i
-				 WHERE year BETWEEN %d AND %d
-				 ORDER BY year,month,id LIMIT 3001',
-				$weeks,
-				(int) $week['year'] - 1,
-				(int) $week['year'] + 1
-			),
-			ARRAY_A
-		);
-		if ( Db::has_error() || ! is_array( $candidate_rows ) ) {
-			throw new \RuntimeException( 'Candidate meeting weeks could not be read for assignment history.' );
-		}
-		if ( count( $candidate_rows ) > 3000 ) {
-			throw new \RuntimeException( 'Candidate meeting-week history is too large to evaluate safely.' );
-		}
-		$event_history              = self::event_filtered_week_history( $candidate_rows );
-		$operational_weeks          = $event_history['weeks'];
-		$cancelled_dates            = $event_history['cancelledDates'];
-		$circuit_visit_ids          = self::circuit_visit_week_ids( $candidate_rows );
+		$parts                      = Tables::name( 'meeting_parts' );
+		$assignments                = Tables::name( 'assignments' );
+		$target_year                = (int) $week['year'];
+		$history_scope              = ( null !== $week_history && $week_history['year'] === $target_year )
+			? $week_history
+			: self::load_week_history_context( $target_year );
+		$candidate_rows             = $history_scope['candidateRows'];
+		$operational_weeks          = $history_scope['operationalWeeks'];
+		$cancelled_dates            = $history_scope['cancelledDates'];
+		$circuit_visit_ids          = $history_scope['circuitVisitIds'];
+		$operational_ids            = $history_scope['operationalIds'];
+		$inactive_recency_week_ids  = $history_scope['inactiveRecencyWeekIds'];
 		$out['circuitVisitWeekIds'] = array_keys( $circuit_visit_ids );
-		$operational_ids            = array_fill_keys(
-			array_map( static fn( array $candidate ): string => (string) ( $candidate['id'] ?? '' ), $operational_weeks ),
-			true
-		);
-		unset( $operational_ids[''] );
-		$adjacent               = self::connected_adjacent_week_ids( $week, $operational_weeks, $cancelled_dates );
-		$out['previousWeekId']  = $adjacent['previous'];
-		$out['nextWeekId']      = $adjacent['next'];
-		$out['adjacentWeekIds'] = array_values( array_filter( array( $adjacent['previous'], $adjacent['next'] ), static fn( ?string $id ): bool => null !== $id ) );
-		$out['lastAssigned']    = self::cancelled_assignment_recency_overrides();
-		$window_dates           = array();
-		$window_periods         = array();
-		$earlier_meetings       = array();
+		$adjacent                   = self::connected_adjacent_week_ids( $week, $operational_weeks, $cancelled_dates );
+		$out['previousWeekId']      = $adjacent['previous'];
+		$out['nextWeekId']          = $adjacent['next'];
+		$out['adjacentWeekIds']     = array_values( array_filter( array( $adjacent['previous'], $adjacent['next'] ), static fn( ?string $id ): bool => null !== $id ) );
+		$out['lastAssigned']        = self::cancelled_assignment_recency_overrides( $inactive_recency_week_ids );
+		$window_dates               = array();
+		$window_periods             = array();
+		$earlier_meetings           = array();
 		foreach ( $candidate_rows as $candidate ) {
 			$period = Schedule_Period::for_week( $candidate );
 			if ( null !== $period && self::within_month_window( $current_iso, $period['start'], 6 ) ) {
@@ -6206,22 +6281,12 @@ final class Schedule {
 	}
 
 	/**
-	 * Find every cached participant whose history includes an inactive assignment.
+	 * Resolve stored meeting weeks that are cancelled or circuit-visit weeks.
 	 *
-	 * Fairness itself uses a six-month window, but cached assignment recency is
-	 * all-time. The complete bounded week history must therefore drive this scan;
-	 * otherwise an older cancelled assignment or a dormant circuit-visit CBS row
-	 * can remain the apparent latest assignment indefinitely.
-	 *
-	 * Every stored week is read and must resolve to dates, with or without
-	 * events, so a damaged week always stops the scan. Events are read only for
-	 * the date range of those weeks (Support_Digests::operational_week_states()),
-	 * so an event outside every stored week is never read or validated here.
-	 *
-	 * @return array<string,?string> Effective latest assignment timestamps for participants touched by inactive rows.
-	 * @throws \RuntimeException When complete week or assignment state cannot be read.
+	 * @return array{cancelledIds:list<string>,circuitIds:list<string>}
+	 * @throws \RuntimeException When complete week state cannot be read.
 	 */
-	private static function cancelled_assignment_recency_overrides(): array {
+	private static function inactive_recency_week_ids(): array {
 		global $wpdb;
 		Db::clear_error();
 		$week_rows = $wpdb->get_results(
@@ -6262,8 +6327,35 @@ final class Schedule {
 				}
 			}
 		}
-		$cancelled_ids = array_keys( $cancelled_set );
-		$circuit_ids   = array_keys( $circuit_set );
+
+		return array(
+			'cancelledIds' => array_keys( $cancelled_set ),
+			'circuitIds'   => array_keys( $circuit_set ),
+		);
+	}
+
+	/**
+	 * Find every cached participant whose history includes an inactive assignment.
+	 *
+	 * Fairness itself uses a six-month window, but cached assignment recency is
+	 * all-time. The complete bounded week history must therefore drive this scan;
+	 * otherwise an older cancelled assignment or a dormant circuit-visit CBS row
+	 * can remain the apparent latest assignment indefinitely.
+	 *
+	 * Every stored week is read and must resolve to dates, with or without
+	 * events, so a damaged week always stops the scan. Events are read only for
+	 * the date range of those weeks (Support_Digests::operational_week_states()),
+	 * so an event outside every stored week is never read or validated here.
+	 *
+	 * @param array{cancelledIds:list<string>,circuitIds:list<string>}|null $inactive_week_ids Preloaded inactive week IDs.
+	 * @return array<string,?string> Effective latest assignment timestamps for participants touched by inactive rows.
+	 * @throws \RuntimeException When complete week or assignment state cannot be read.
+	 */
+	private static function cancelled_assignment_recency_overrides( ?array $inactive_week_ids = null ): array {
+		global $wpdb;
+		$inactive_week_ids ??= self::inactive_recency_week_ids();
+		$cancelled_ids       = $inactive_week_ids['cancelledIds'];
+		$circuit_ids         = $inactive_week_ids['circuitIds'];
 		if ( array() === $cancelled_ids && array() === $circuit_ids ) {
 			return array();
 		}
@@ -7761,13 +7853,24 @@ final class Schedule {
 			static function () use ( $week_id, $action, $callback, $extra_participant_ids, &$receipt ): mixed {
 				return self::with_event_stable_transaction(
 					static function () use ( $week_id, $action, $callback, $extra_participant_ids, &$receipt ): mixed {
-						$participant_ids = is_callable( $extra_participant_ids )
+						$participant_ids            = is_callable( $extra_participant_ids )
 							? $extra_participant_ids()
 							: $extra_participant_ids;
-						foreach ( array_values( array_unique( array_map( 'strval', $participant_ids ) ) ) as $participant_id ) {
-							self::participant_row( Input::id( $participant_id, 'participantId' ) );
+						$normalized_participant_ids = array_values(
+							array_unique(
+								array_map(
+									static fn( mixed $participant_id ): string => Input::id( (string) $participant_id, 'participantId' ),
+									$participant_ids
+								)
+							)
+						);
+						if ( array() !== $normalized_participant_ids ) {
+							$existing_participants = self::participant_rows_for_ids( $normalized_participant_ids, false, false, true );
+							if ( count( $existing_participants ) < count( $normalized_participant_ids ) ) {
+								throw new Domain_Error( 'Participant not found.', 404, 'not_found' );
+							}
 						}
-						$state = self::week_revision_state( $week_id, true, $participant_ids );
+						$state = self::week_revision_state( $week_id, true, $normalized_participant_ids );
 						self::assert_active_week_period( $state['weeks'][0] );
 						$resolved_action = is_callable( $action ) ? $action( $state ) : $action;
 						$resolved_action = Input::enum( $resolved_action, self::REVISION_ACTIONS, 'revision action' );
@@ -8420,12 +8523,13 @@ final class Schedule {
 	 * @param array $participant_ids   Participant identifiers.
 	 * @param bool  $for_update        Whether to lock participant rows.
 	 * @param bool  $include_rule_data Whether to load fields used by eligibility rules.
+	 * @param bool  $allow_missing     Whether to omit missing participant rows instead of throwing.
 	 *
 	 * @phpstan-param list<string> $participant_ids
 	 * @return array<string,array<string,mixed>> Raw rows keyed by participant ID.
 	 * @throws \RuntimeException When the complete participant set cannot be read.
 	 */
-	private static function participant_rows_for_ids( array $participant_ids, bool $for_update, bool $include_rule_data = false ): array {
+	private static function participant_rows_for_ids( array $participant_ids, bool $for_update, bool $include_rule_data = false, bool $allow_missing = false ): array {
 		global $wpdb;
 		$participant_ids = array_values( array_unique( $participant_ids ) );
 		sort( $participant_ids, SORT_STRING );
@@ -8455,7 +8559,7 @@ final class Schedule {
 		if ( Db::has_error() || ! is_array( $rows ) ) {
 			throw new \RuntimeException( 'Schedule participants could not be read safely for the month operation.' );
 		}
-		if ( count( $rows ) !== count( $participant_ids ) ) {
+		if ( ! $allow_missing && count( $rows ) !== count( $participant_ids ) ) {
 			throw new \RuntimeException( 'A schedule assignment references a missing participant.' );
 		}
 
@@ -9914,20 +10018,6 @@ final class Schedule {
 		) {
 			throw new Domain_Error( 'Assignment changed while it was being edited. Reload and try again.', 409, 'stale_assignment' );
 		}
-	}
-
-	/**
-	 * Load and lock a participant rule row when it still exists.
-	 *
-	 * @param string $id Participant identifier.
-	 *
-	 * @return array<string,mixed>|null Participant rule row or null.
-	 */
-	private static function locked_participant_row_or_null( string $id ): ?array {
-		global $wpdb;
-		$table = Tables::name( 'participants' );
-		$row   = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %s FOR UPDATE', $table, $id ), ARRAY_A );
-		return is_array( $row ) ? Participants::rules_row( $row ) : null;
 	}
 
 	/**

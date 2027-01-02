@@ -369,12 +369,9 @@ final class Exports {
 	}
 
 	/**
-	 * Serialize group-roster authorization and snapshot reads under the
-	 * provisioning lock, then release the lock before PDF rendering and auditing.
-	 *
-	 * A concurrent scope revocation still linearizes either before the fresh
-	 * permission check or after the bounded roster snapshot has been read,
-	 * without holding the global provisioning mutex across Dompdf rendering.
+	 * Refresh group-roster authorization and capture a consistent read-only
+	 * database snapshot without acquiring the global provisioning lock, then
+	 * render the PDF and write the mandatory audit record after the snapshot closes.
 	 *
 	 * @param array<string,mixed>      $input   Canonical POST input.
 	 * @param string                   $nonce   Submitted request nonce.
@@ -384,16 +381,17 @@ final class Exports {
 	 * @throws \RuntimeException When authorization, snapshot reading, rendering, or auditing fails.
 	 */
 	private static function prepare_group_roster_stream_export( array $input, string $nonce, ?array &$context ): array {
-		$snapshot = Access::with_provisioning_lock(
+		$snapshot = Access::with_fresh_read_permission(
+			Capabilities::EXPORT_GROUP_DATA,
 			static function () use ( $input, $nonce, &$context ): array {
-				$permission = Access::refresh_current_user_permission( Capabilities::EXPORT_GROUP_DATA );
-				if ( is_wp_error( $permission ) ) {
-					throw new \RuntimeException( 'Authorization failed.' );
-				}
-				return self::prepare_group_roster_snapshot( $input, $nonce, $context );
+				return Db::read_snapshot(
+					static function () use ( $input, $nonce, &$context ): array {
+						return self::prepare_group_roster_snapshot( $input, $nonce, $context );
+					}
+				);
 			}
 		);
-		if ( ! is_array( $context ) ) {
+		if ( is_wp_error( $snapshot ) || ! is_array( $context ) ) {
 			throw new \RuntimeException( 'Authorization failed.' );
 		}
 
@@ -2321,7 +2319,7 @@ final class Exports {
 	 * @return string ZIP archive bytes.
 	 * @throws \RuntimeException When an entry or archive bound is invalid.
 	 */
-	private static function zip( array $files ): string {
+	public static function zip( array $files ): string {
 		$source_bytes = array_sum( array_map( 'strlen', $files ) );
 		if ( $source_bytes > self::MAX_ARCHIVE_SOURCE_BYTES ) {
 			throw new \RuntimeException( 'Archive source is too large.' );
@@ -2391,7 +2389,7 @@ final class Exports {
 	 * @param string $value Text value.
 	 * @return string Escaped HTML text.
 	 */
-	private static function html( string $value ): string {
+	public static function html( string $value ): string {
 		return htmlspecialchars( self::xml_text( $value ), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8' );
 	}
 
@@ -2401,7 +2399,7 @@ final class Exports {
 	 * @param string $value Text value.
 	 * @return string Escaped XML text.
 	 */
-	private static function xml( string $value ): string {
+	public static function xml( string $value ): string {
 		return htmlspecialchars( self::xml_text( $value ), ENT_QUOTES | ENT_SUBSTITUTE | ENT_XML1, 'UTF-8' );
 	}
 

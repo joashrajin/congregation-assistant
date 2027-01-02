@@ -13,9 +13,6 @@ enum class TextScale(val scale: Float, val label: String) {
     EXTRA_LARGE(1.30f, "Extra large");
 
     companion object {
-        fun fromScale(scale: Float): TextScale =
-            entries.minByOrNull { kotlin.math.abs(it.scale - scale) } ?: DEFAULT
-
         fun fromName(name: String?): TextScale =
             entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: DEFAULT
     }

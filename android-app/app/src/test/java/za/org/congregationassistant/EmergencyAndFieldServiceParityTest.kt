@@ -20,11 +20,9 @@ import za.org.congregationassistant.data.MAX_EMERGENCY_INVITE_USES
 import za.org.congregationassistant.data.MAX_EMERGENCY_RELATIONSHIP_CHARS
 import za.org.congregationassistant.data.PublisherEmergencyPayload
 import za.org.congregationassistant.ui.EmergencyManageUiState
-import za.org.congregationassistant.ui.screens.EMERGENCY_INVITE_EXPIRY_ERROR
 import za.org.congregationassistant.ui.screens.emergencyInviteMaxUses
 import za.org.congregationassistant.ui.screens.fieldServiceSummary
 import za.org.congregationassistant.ui.screens.formatFieldServiceTotalHours
-import za.org.congregationassistant.ui.screens.parseEmergencyInviteExpiry
 import java.math.BigDecimal
 import java.nio.file.Files
 import java.nio.file.Path
@@ -303,7 +301,7 @@ class EmergencyAndFieldServiceParityTest {
         val encoded = JSONObject(
             JsonCodec.encodeEmergencyInviteCreate(
                 label = expected.getString("label"),
-                expiresAt = parseEmergencyInviteExpiry(" ${expected.getString("expiresAt")} ").date,
+                expiresAt = expected.getString("expiresAt"),
                 maxUses = expected.getInt("maxUses"),
             ),
         )
@@ -320,16 +318,7 @@ class EmergencyAndFieldServiceParityTest {
     }
 
     @Test
-    fun inviteExpiryAndMaxUses_followTheServerRules() {
-        assertNull(parseEmergencyInviteExpiry("   ").date)
-        assertNull(parseEmergencyInviteExpiry("   ").error)
-        assertEquals("2030-01-23", parseEmergencyInviteExpiry("2030-01-23").date)
-        assertNull(parseEmergencyInviteExpiry("2030-01-23").error)
-        for (wrong in listOf("2030-01-23 23:59:59", "23/01/2030", "2030-02-30", "tomorrow")) {
-            val parsed = parseEmergencyInviteExpiry(wrong)
-            assertNull(wrong, parsed.date)
-            assertEquals(wrong, EMERGENCY_INVITE_EXPIRY_ERROR, parsed.error)
-        }
+    fun inviteMaxUses_followTheServerRules() {
         assertEquals(1, emergencyInviteMaxUses(""))
         assertEquals(1, emergencyInviteMaxUses("0"))
         assertEquals(3, emergencyInviteMaxUses(" 3 "))

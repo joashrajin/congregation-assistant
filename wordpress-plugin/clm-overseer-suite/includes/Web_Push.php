@@ -118,14 +118,6 @@ final class Web_Push {
 	private static $clock = null;
 
 	/**
-	 * Request-scoped positive cache for web_push_subscriptions table availability,
-	 * keyed by wpdb instance ID and resolved table name.
-	 *
-	 * @var array<string,bool>
-	 */
-	private static array $table_exists_cache = array();
-
-	/**
 	 * Whether this PHP request has already called spawn_cron().
 	 *
 	 * @var bool
@@ -141,7 +133,7 @@ final class Web_Push {
 
 	/** Reset request-scoped table availability and cron spawn caches (for tests). */
 	public static function reset_runtime_caches_for_tests(): void {
-		self::$table_exists_cache   = array();
+		Db::reset_table_exists_cache();
 		self::$cron_spawned         = false;
 		self::$delivery_rescheduled = array();
 		self::$sends_after_response = array();
@@ -149,7 +141,7 @@ final class Web_Push {
 
 	/** Reset the request-scoped web_push_subscriptions table availability cache (for tests). */
 	public static function reset_table_exists_cache(): void {
-		self::$table_exists_cache = array();
+		Db::reset_table_exists_cache();
 	}
 
 	/**
@@ -3007,27 +2999,7 @@ final class Web_Push {
 
 	/** Check whether the web_push_subscriptions table exists yet in the database. */
 	private static function table_exists(): bool {
-		global $wpdb;
-		if (
-			! is_object( $wpdb )
-			|| ! method_exists( $wpdb, 'get_var' )
-			|| ! method_exists( $wpdb, 'prepare' )
-			|| ! method_exists( $wpdb, 'esc_like' )
-		) {
-			return false;
-		}
-		$table     = Tables::name( 'web_push_subscriptions' );
-		$cache_key = spl_object_id( $wpdb ) . ':' . $table;
-		if ( isset( self::$table_exists_cache[ $cache_key ] ) ) {
-			return true;
-		}
-		Db::clear_error();
-		$found  = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
-		$exists = ! Db::has_error() && is_string( $found ) && $found === $table;
-		if ( $exists ) {
-			self::$table_exists_cache[ $cache_key ] = true;
-		}
-		return $exists;
+		return Db::table_exists( Tables::name( 'web_push_subscriptions' ) );
 	}
 
 	/**
