@@ -849,6 +849,61 @@ test('K33: an away dates list that fails after its dialog closed says nothing in
 	assert.equal(harness.lastMessage().text, 'Notice sent to the scheduler.');
 });
 
+test('the parts new away dates cover come first in the dialog with the focus, and are still there after Can’t do this part?', async (t) => {
+	const scopes = ['schedule:read', 'assignments:self'];
+	const dates = { today: '2030-01-07', periods: [], canAdd: true, maxLengthDays: 366, latestStart: '2032-01-07', noteMaxLength: 200 };
+	const clash = (label, noticeTarget) => ({ date: '2030-01-13', label, noticeTarget, canNotify: true, alreadyNotified: false, isHospitalityHost: false });
+	const base = selfServiceOverview(async () => json(dates));
+	const harness = await mountShell(t, {
+		scopes,
+		fetchHandler: async (call) => {
+			if (call.route === 'away-dates' && call.method === 'POST') {
+				return json({
+					...dates,
+					periods: [{ key: 'd'.repeat(64), start: '2030-01-07', end: '2030-01-20', days: 'both', note: '', addedInApp: true }],
+					clashes: [clash('Chairman', 'talk:t-1:chairman'), clash('Bible reading', NOTICE_ITEM_ID)],
+				});
+			}
+			return base(call);
+		},
+	});
+	await waitFor(() => harness.navLabels().includes('More'), 'the bar');
+	harness.clickNav('More');
+	await waitFor(() => harness.content.querySelector('[data-clm-more-target="away-dates"]') !== null, 'Away dates under More');
+	await harness.ended();
+	harness.content.querySelector('[data-clm-more-target="away-dates"]').click();
+	await waitFor(() => harness.dialogButton('Save away dates') !== undefined, 'the away dates form');
+	const submitForm = () => harness.dialog().querySelector('form').dispatchEvent(new harness.dom.window.Event('submit', { bubbles: true, cancelable: true }));
+	submitForm();
+	const panel = () => harness.dialog()?.querySelector('[data-clm-away-clashes="true"]') ?? null;
+	const rows = () => [...panel().querySelectorAll('.clm-away-clash-row')].map((row) => row.lastElementChild.textContent);
+	const cantDo = 'Can’t do this part?';
+	await waitFor(() => panel() !== null && harness.dialogButton('Close').disabled === false, 'the parts');
+	assert.deepEqual(rows(), [cantDo, cantDo]);
+	assert.ok(panel().compareDocumentPosition(harness.dialog().querySelector('.clm-away-list')) & harness.dom.window.Node.DOCUMENT_POSITION_FOLLOWING, 'above the dates');
+	await tick();
+	assert.equal(harness.doc.activeElement, panel().querySelector('h3'));
+
+	const ask = (target) => panel().querySelector(`[data-clm-away-clash-target="${target}"]`).click();
+	ask('talk:t-1:chairman');
+	assert.equal(harness.dialog().querySelector('h2').textContent, cantDo);
+	harness.dialogButton('Close').click();
+	assert.deepEqual(rows(), [cantDo, cantDo], 'closed without sending');
+	assert.equal(harness.doc.activeElement, panel().querySelector('h3'));
+
+	ask(NOTICE_ITEM_ID);
+	submitForm();
+	await waitFor(() => panel() !== null && harness.dialogButton('Close').disabled === false, 'the away dates again');
+	assert.deepEqual(rows(), [cantDo, 'Notice already sent.']);
+	assert.equal(harness.dialog().querySelector('p.clm-app-notice[tabindex="-1"]').textContent, 'Notice sent to the scheduler.');
+	await tick();
+	assert.equal(harness.doc.activeElement, panel().querySelector('h3'));
+
+	harness.dialogButton('Close').click();
+	assert.equal(harness.dialog(), null);
+	assert.equal(harness.doc.activeElement?.dataset.clmMoreTarget, 'away-dates', 'Close goes back to Away dates');
+});
+
 test('S7: the Schedule gives the focus back after Edit mode, Dismiss, a week with nothing in it, and Mark handled', async (t) => {
 	const scopes = SWAP_SCOPES;
 	const schedule = liveSchedule();

@@ -436,7 +436,7 @@ test('all five Admin self-service modals render inline Try again on load failure
 			route: 'away-dates',
 			loadingText: 'Loading your away dates…',
 			successPayload: { today: '2030-01-10', latestStart: '2031-01-10', maxLengthDays: 365, noteMaxLength: 200, canAdd: true, periods: [] },
-			expectAfterRecovery: 'Tell schedulers which dates you are unavailable.',
+			expectAfterRecovery: 'Add the days you’ll be away so planners avoid giving you new parts then. Any parts you already have stay yours until a planner replaces you.',
 		},
 		{
 			name: 'My territory cards',
@@ -566,7 +566,7 @@ test('all five Admin self-service modals render inline Try again on load failure
 			releaseHeld();
 			await new Promise((r) => setTimeout(r, 30));
 			assert.equal(admin.dialog(), null, 'late retry response does not reopen or mutate closed dialog');
-			assert.equal(closedOverlay.textContent.includes('Tell schedulers'), false, 'late response did not write into detached dialog');
+			assert.equal(closedOverlay.textContent.includes('Add the days you’ll be away'), false, 'late response did not write into detached dialog');
 		}
 	}
 });
@@ -630,7 +630,7 @@ test('both Participant async self-service modals render inline Try again, recove
 	await waitFor(() => typeof releaseAway === 'function', 'held participant away retry');
 	assert.equal(awayCalls, 2);
 	releaseAway();
-	await waitFor(() => dlg.textContent.includes('Tell schedulers which dates you are unavailable.'), 'participant away recovery');
+	await waitFor(() => dlg.textContent.includes('Add the days you’ll be away so planners avoid giving you new parts then. Any parts you already have stay yours until a planner replaces you.'), 'participant away recovery');
 	buttonNamed(dlg, 'Close').click();
 	await waitFor(() => shell.dialog() === null, 'away modal closed');
 

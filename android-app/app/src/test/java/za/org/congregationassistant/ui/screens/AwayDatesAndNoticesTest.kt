@@ -1,5 +1,6 @@
 package za.org.congregationassistant.ui.screens
 
+import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.util.Locale
 import org.junit.After
@@ -11,10 +12,14 @@ import org.junit.Before
 import org.junit.Test
 import za.org.congregationassistant.data.AssignmentCategory
 import za.org.congregationassistant.data.AssignmentOccurrence
+import za.org.congregationassistant.data.AwayClash
 import za.org.congregationassistant.data.AwayDates
+import za.org.congregationassistant.data.JsonCodec
 import za.org.congregationassistant.data.OwnFieldServiceMeeting
 import za.org.congregationassistant.data.OwnNotice
 import za.org.congregationassistant.data.ScheduleTerminology
+import za.org.congregationassistant.data.afterNoticeRefused
+import za.org.congregationassistant.data.afterNoticeSent
 
 class AwayDatesAndNoticesTest {
     private lateinit var originalLocale: Locale
@@ -198,5 +203,213 @@ class AwayDatesAndNoticesTest {
             "Tell the scheduler you can do Field service meeting — Group 2, 08:30 on Saturday 19 January after all?",
             withdrawNoticeConfirmMessage(meeting),
         )
+    }
+
+    @Test
+    fun `away dates JSON decodes additive clashes and stays backward compatible when clashes is absent`() {
+        val withoutClashes = JsonCodec.awayDates(
+            """
+            {
+              "today": "2030-01-07",
+              "periods": [],
+              "canAdd": true,
+              "maxLengthDays": 366,
+              "latestStart": "2032-01-07",
+              "noteMaxLength": 200
+            }
+            """.trimIndent(),
+        )
+        assertEquals(emptyList<AwayClash>(), withoutClashes.clashes)
+
+        val withClashes = JsonCodec.awayDates(
+            """
+            {
+              "today": "2030-01-07",
+              "periods": [
+                {
+                  "key": "${"a".repeat(64)}",
+                  "start": "2030-01-08",
+                  "end": "2030-01-14",
+                  "days": "both",
+                  "note": "Trip",
+                  "addedInApp": true
+                }
+              ],
+              "canAdd": true,
+              "maxLengthDays": 366,
+              "latestStart": "2032-01-07",
+              "noteMaxLength": 200,
+              "clashes": [
+                {
+                  "date": "2030-01-10",
+                  "label": "Starting a conversation",
+                  "noticeTarget": "meeting:a-1",
+                  "canNotify": true,
+                  "alreadyNotified": false,
+                  "isHospitalityHost": false
+                },
+                {
+                  "date": "2030-01-13",
+                  "label": "Hospitality host",
+                  "noticeTarget": null,
+                  "canNotify": false,
+                  "alreadyNotified": false,
+                  "isHospitalityHost": true
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+        assertEquals(1, withClashes.periods.size)
+        assertEquals(
+            listOf(
+                AwayClash(
+                    date = "2030-01-10",
+                    label = "Starting a conversation",
+                    noticeTarget = "meeting:a-1",
+                    canNotify = true,
+                    alreadyNotified = false,
+                    isHospitalityHost = false,
+                ),
+                AwayClash(
+                    date = "2030-01-13",
+                    label = "Hospitality host",
+                    noticeTarget = null,
+                    canNotify = false,
+                    alreadyNotified = false,
+                    isHospitalityHost = true,
+                ),
+            ),
+            withClashes.clashes,
+        )
+    }
+
+    @Test
+    fun `away clash maps to an AssignmentOccurrence for the notice dialog and matches web wording`() {
+        val terminology = ScheduleTerminology(midweekMeetingLabel = "Midweek meeting", weekendMeetingLabel = "Weekend meeting")
+        val talkClash = AwayClash(
+            date = "2030-01-13",
+            label = "Chairman",
+            noticeTarget = "talk:t-1:chairman",
+            canNotify = true,
+            alreadyNotified = false,
+            isHospitalityHost = false,
+        )
+        val occurrence = awayClashOccurrence(talkClash, terminology)!!
+        assertEquals("talk:t-1:chairman", occurrence.stableId)
+        assertEquals(LocalDate.parse("2030-01-13"), occurrence.date)
+        assertEquals(AssignmentCategory.PUBLIC_TALK, occurrence.category)
+        assertEquals("Chairman", occurrence.title)
+
+        val hospitality = AwayClash(
+            date = "2030-01-13",
+            label = "Hospitality host",
+            noticeTarget = null,
+            canNotify = false,
+            alreadyNotified = false,
+            isHospitalityHost = true,
+        )
+        assertNull(awayClashOccurrence(hospitality, terminology))
+
+        assertEquals(
+            "Add the days you’ll be away so planners avoid giving you new parts then. " +
+                "Any parts you already have stay yours until a planner replaces you.",
+            AWAY_DATES_INTRO_TEXT,
+        )
+        assertEquals("Away dates saved.", AWAY_DATES_SAVED_TEXT)
+        assertEquals("Parts already assigned on these dates", AWAY_CLASH_TITLE)
+        assertEquals(
+            "Your away dates are saved, but you still have these parts until a planner replaces you. " +
+                "Saving your dates does not tell the planner. " +
+                "For each part you can’t do, tap “Can’t do this part?”.",
+            awayClashMessage(listOf(hospitality, talkClash), canAsk = true),
+        )
+        // Nothing to tap: only what the person has to know.
+        listOf(
+            awayClashMessage(listOf(hospitality), canAsk = true),
+            awayClashMessage(listOf(talkClash.copy(canNotify = false, alreadyNotified = true)), canAsk = true),
+            awayClashMessage(listOf(talkClash), canAsk = false),
+        ).forEach { assertEquals(AWAY_CLASH_BODY, it) }
+        assertEquals(
+            "This part is too soon to tell them in the app. Tell whoever schedules it directly.",
+            AWAY_CLASH_TOO_SOON_TEXT,
+        )
+        // Several parts can have the button, so TalkBack says which one it is for.
+        assertEquals("Can’t do this part? Chairman, Sun 13 Jan 2030", awayClashButtonLabel(talkClash))
+        assertEquals(
+            "If you can’t host the visiting speaker, withdraw your hospitality on that talk.",
+            AWAY_CLASH_HOSPITALITY_TEXT,
+        )
+        assertEquals("Notice already sent.", AWAY_CLASH_ALREADY_NOTIFIED_TEXT)
+        assertEquals("Can’t do this part?", AWAY_CLASH_CANT_DO_LABEL)
+    }
+
+    private fun clashesFrom(clashes: String): List<AwayClash> = JsonCodec.awayDates(
+        """
+        {
+          "today": "2030-01-07",
+          "periods": [],
+          "canAdd": true,
+          "maxLengthDays": 366,
+          "latestStart": "2032-01-07",
+          "noteMaxLength": 200,
+          "clashes": $clashes
+        }
+        """.trimIndent(),
+    ).clashes
+
+    @Test
+    fun `a clash that cannot be read never makes a save look failed`() {
+        val long = "x".repeat(450)
+        assertEquals(
+            listOf(
+                AwayClash(date = "2030-01-10", label = long, noticeTarget = "meeting:a-1", canNotify = true),
+                AwayClash(date = "2030-01-11", label = "x".repeat(500)),
+            ),
+            clashesFrom(
+                """
+                [
+                  {"date": "2030-01-10", "label": "$long", "noticeTarget": "meeting:a-1", "canNotify": true},
+                  {"date": "2030-01-11", "label": "${"x".repeat(600)}", "noticeTarget": "no target", "canNotify": true},
+                  {"date": "2030-02-30", "label": "No such day"},
+                  {"date": 7, "label": "No date"},
+                  {"date": "2030-01-10", "label": 7},
+                  {"date": "2030-01-10", "label": "  "},
+                  "nothing"
+                ]
+                """.trimIndent(),
+            ),
+        )
+        assertEquals(emptyList<AwayClash>(), clashesFrom("null"))
+    }
+
+    @Test
+    fun `the clashing parts follow what became of a notice`() {
+        val chairman = AwayClash(date = "2030-01-13", label = "Chairman", noticeTarget = "talk:t-1:chairman", canNotify = true)
+        val reading = AwayClash(date = "2030-01-10", label = "Bible Reading", noticeTarget = "meeting:a-1", canNotify = true)
+        val host = AwayClash(date = "2030-01-13", label = "Hospitality host", isHospitalityHost = true)
+        val clashes = listOf(reading, chairman, host)
+        val told = chairman.copy(canNotify = false, alreadyNotified = true)
+
+        val notice = OwnNotice(id = "n-1", target = "talk:t-1:chairman", date = "2030-01-13", seen = false)
+        assertEquals(listOf(reading, told, host), clashes.afterNoticeSent(listOf(notice)))
+
+        val refused = { code: String -> clashes.afterNoticeRefused("talk:t-1:chairman", code) }
+        // Sent from another device.
+        assertEquals(listOf(reading, told, host), refused("clm_notice_exists"))
+        assertEquals(listOf(reading, chairman.copy(canNotify = false), host), refused("clm_notice_too_late"))
+        // Somebody else has it now, or nobody needs to do it.
+        assertEquals(listOf(reading, host), refused("clm_notice_part_not_found"))
+        assertEquals(listOf(reading, host), refused("clm_notice_part_cancelled"))
+        // No connection: nothing is known to have changed.
+        assertEquals(clashes, refused("local_network_error"))
+    }
+
+    @Test
+    fun `on a phone on its side the warning leaves room for the list`() {
+        assertEquals(100.dp, awayResultMaxHeight(300.dp, showsClashes = true))
+        assertEquals(100.dp, awayResultMaxHeight(300.dp, showsClashes = false))
+        assertEquals(280.dp, awayResultMaxHeight(700.dp, showsClashes = true))
+        assertEquals(200.dp, awayResultMaxHeight(700.dp, showsClashes = false))
     }
 }

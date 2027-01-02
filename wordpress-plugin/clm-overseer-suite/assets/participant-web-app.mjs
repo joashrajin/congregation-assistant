@@ -174,8 +174,13 @@ import {
 	validateWebPushStatus,
 	NOTIFICATION_OFFER_DISMISSED_KEY,
 	NOTIFICATION_OFFER_KINDS,
+	AWAY_DATES_INTRO_TEXT,
+	AWAY_DATES_SAVED_TEXT,
+	awayClashesAfterNotice,
 	awayDatesAddForm,
+	awayDatesClashWarning,
 	awayDatesPeriodList,
+	showAwayClashWarning,
 	createNotificationOfferController,
 	notificationOfferAfterStatus,
 	notificationOfferPause,
@@ -3670,7 +3675,8 @@ if (root) {
 	 * build gets say(text, kind): what went wrong, or how a change went, inside the dialog (the
 	 * page's message is behind it); isOpen(); and saving(on), which keeps it open meanwhile. It
 	 * counts the changes on their way (two Away dates removed at once), so the first answer does
-	 * not let it close while another is still being saved.
+	 * not let it close while another is still being saved. options.onCancel runs only after the
+	 * person closed it themselves, by Close, Escape or the backdrop: back to the dialog it came from.
 	 */
 	function openParticipantDialog(build, opener = null, options = {}) {
 		if (participantDialogBackdrop?.clmSaving && !options.force) return false;
@@ -3698,10 +3704,14 @@ if (root) {
 			validation.sync(text, kind, control, related);
 			if (text) problem.focus?.();
 		};
+		const afterNotice = element("div", "clm-dialog-after-notice");
+		afterNotice.hidden = true;
 		const cancel = element("button", "clm-button", "Close");
 		cancel.type = "button";
 		const close = () => {
-			if (!cancel.disabled && !backdrop.clmSaving) closeParticipantDialog({ restoreFocus: true });
+			if (cancel.disabled || backdrop.clmSaving) return;
+			closeParticipantDialog({ restoreFocus: true });
+			options.onCancel?.();
 		};
 		cancel.addEventListener("click", close);
 		build(overlay, say, {
@@ -3710,8 +3720,9 @@ if (root) {
 				backdrop.clmSaving = Math.max(0, (backdrop.clmSaving || 0) + (on ? 1 : -1));
 				cancel.disabled = backdrop.clmSaving > 0;
 			},
+			afterNotice,
 		});
-		overlay.append(problem, cancel);
+		overlay.append(problem, afterNotice, cancel);
 		backdrop.append(overlay);
 		host.append(backdrop);
 		participantDialogBackdrop = backdrop;
@@ -3727,6 +3738,7 @@ if (root) {
 			opener: resolvedOpener,
 			initialFocus: heading || null,
 			canDismiss: () => !cancel.disabled && !backdrop.clmSaving && participantDialogBackdrop === backdrop,
+			onDismiss: () => options.onCancel?.(),
 			onClose: ({ restoreFocus } = {}) => {
 				validation.clear();
 				if (participantDialogBackdrop === backdrop) {
@@ -3840,7 +3852,13 @@ if (root) {
 		}
 	}
 
-	function openParticipantAwayDatesDialog(opener) {
+	/**
+	 * [shown], when given, is the list as it was ({ data, clashes, said }), drawn at once instead of
+	 * loaded: back from "Can’t do this part?" on one of the parts the new dates cover. WordPress
+	 * names those parts only in its answer to the save.
+	 */
+	function openParticipantAwayDatesDialog(opener, shown = null) {
+		let shownAgain = null;
 		openParticipantDialog((overlay, setDialogError, dialog) => {
 			overlay.append(element("h2", "clm-section-title", "Away dates"));
 			const body = element("div", "clm-dialog-stack");
@@ -3853,12 +3871,42 @@ if (root) {
 				saving = on;
 				dialog.saving(on);
 				for (const button of body.querySelectorAll("button")) button.disabled = on;
+				for (const button of dialog.afterNotice.querySelectorAll("button")) button.disabled = on;
+			};
+
+			const setClashes = (clashes, data = null) => {
+				dialog.afterNotice.replaceChildren();
+				const warning = awayDatesClashWarning(document, clashes, {
+					formatDate: (iso) => formatSiteDate(iso, currentOverview?.timezone || "UTC", false),
+					onCantDo: (clash) => {
+						if (!clash.noticeTarget || !currentSelfService) return;
+						const overviewItem = currentOverview?.items?.find((item) => item.id === clash.noticeTarget) || {
+							id: clash.noticeTarget,
+							title: clash.label,
+							roleLabel: clash.label,
+							occurrenceDate: clash.date,
+							askLabel: "Can\u2019t do this part?",
+						};
+						const until = currentSelfService.noticeTargets?.[clash.noticeTarget]?.until
+							|| shiftIsoDate(clash.date, -(currentSelfService.noticeMinDays || 3));
+						openParticipantNoticeDialog(overviewItem, until, null, ({ said = "", refusal = "" }) => {
+							openParticipantAwayDatesDialog(opener, {
+								data,
+								clashes: awayClashesAfterNotice(clashes, { notices: currentSelfService?.notices, target: clash.noticeTarget, refusal }),
+								said,
+							});
+						});
+					},
+				});
+				if (warning) dialog.afterNotice.append(warning);
+				dialog.afterNotice.hidden = !warning;
+				return warning;
 			};
 
 			const drawAway = (data) => {
 				body.replaceChildren();
 				body.append(
-					element("p", "clm-help", "Tell schedulers which dates you are unavailable."),
+					element("p", "clm-help", AWAY_DATES_INTRO_TEXT),
 					awayDatesPeriodList(document, data.periods, {
 						confirmInline: true,
 						formatDate: (iso) => formatSiteDate(iso, currentOverview?.timezone || "UTC", false),
@@ -3866,6 +3914,7 @@ if (root) {
 							if (saving) return;
 							setSaving(true);
 							setDialogError("");
+							setClashes([]);
 							try {
 								const raw = await selfServiceRequest("POST", "away-dates/remove", { key: period.key }, "Away dates could not be removed.");
 								if (raw === null) return;
@@ -3885,11 +3934,15 @@ if (root) {
 						if (saving) return;
 						setSaving(true);
 						setDialogError("");
+						setClashes([]);
 						try {
 							const raw = await selfServiceRequest("POST", "away-dates", payload, "Away dates could not be saved.");
 							if (raw === null) return;
-							drawAway(parseAwayDates(raw));
-							setDialogError("Away dates saved.", "success");
+							const parsed = parseAwayDates(raw);
+							drawAway(parsed);
+							const warning = setClashes(parsed.clashes, parsed);
+							setDialogError(AWAY_DATES_SAVED_TEXT, "success");
+							showAwayClashWarning(warning);
 						} catch (error) {
 							setDialogError(errorText(error, "Away dates could not be saved."));
 						} finally {
@@ -3920,9 +3973,22 @@ if (root) {
 						);
 					});
 			};
-			loadAway(false);
+			if (shown === null) {
+				loadAway(false);
+				return;
+			}
+			drawAway(shown.data);
+			const warning = setClashes(shown.clashes, shown.data);
+			// Once the dialog is on the page: it starts at its heading.
+			shownAgain = () => {
+				if (shown.said) setDialogError(shown.said, "success");
+				else showAwayClashWarning(warning);
+			};
 		}, opener);
+		shownAgain?.();
 	}
+
+	const NOTICE_SENT_TEXT = "Notice sent to the scheduler.";
 
 	/** "Bible Reading (Student)"; a part whose title is its role is named once. */
 	function partInSentence(item) {
@@ -3933,9 +3999,12 @@ if (root) {
 		return item.roleLabel.trim().toLowerCase() === item.title.trim().toLowerCase();
 	}
 
-	function openParticipantNoticeDialog(item, until, opener) {
+	/** [goBack], from the Away dates dialog, opens that again once the notice is sent ({ said }) or this is closed ({ refusal }). */
+	function openParticipantNoticeDialog(item, until, opener, goBack = null) {
 		const selfService = currentSelfService;
 		if (!selfService) return;
+		// What WordPress refused the notice with, if it did.
+		let refusal = "";
 		openParticipantDialog((overlay, setDialogError, dialog) => {
 			overlay.append(element("h2", "clm-section-title", item.askLabel || "Can\u2019t do this part?"));
 			overlay.append(element("p", "", `${partInSentence(item)} on ${formatSiteDate(item.occurrenceDate, currentOverview?.timezone || "UTC")}.`));
@@ -3975,10 +4044,13 @@ if (root) {
 					if (response === null) return;
 					const notices = parseOwnNotices(response);
 					if (currentSelfService) currentSelfService = Object.freeze({ ...currentSelfService, notices });
+					const back = dialog.isOpen() ? goBack : null;
 					if (dialog.isOpen()) closeParticipantDialog();
 					if (currentOverview) redrawOverviewKeepingFocus();
-					setMessage("Notice sent to the scheduler.", "success", true);
+					if (back) back({ said: NOTICE_SENT_TEXT });
+					else setMessage(NOTICE_SENT_TEXT, "success", true);
 				} catch (error) {
+					refusal = serverErrorCode(error);
 					setDialogError(errorText(error, "The notice could not be sent."));
 				} finally {
 					sendBtn.disabled = false;
@@ -3986,7 +4058,7 @@ if (root) {
 				}
 			});
 			overlay.append(form);
-		}, opener);
+		}, opener, goBack ? { onCancel: () => goBack({ refusal }) } : {});
 	}
 
 	async function withdrawParticipantNotice(item, notice, opener = null) {

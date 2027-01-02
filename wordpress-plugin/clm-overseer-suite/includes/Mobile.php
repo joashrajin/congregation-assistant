@@ -86,7 +86,11 @@ final class Mobile {
 	public const MIN_REPORTED_ANDROID_APP_VERSION = '0.88.0';
 	/** First plugin (web app) version that sends X-CLM-App-Version on signed requests. */
 	public const MIN_REPORTED_WEB_APP_VERSION = '0.1.319';
-	private const APP_VERSION_HEADER_PATTERN  = '/^\d{1,4}(\.\d{1,4}){1,3}$/D';
+	/** First Android version that shows which parts new away dates cover. */
+	public const MIN_AWAY_CLASH_ANDROID_APP_VERSION = '0.103.0';
+	/** First plugin (web app) version that shows which parts new away dates cover. */
+	public const MIN_AWAY_CLASH_WEB_APP_VERSION = '0.1.351';
+	private const APP_VERSION_HEADER_PATTERN    = '/^\d{1,4}(\.\d{1,4}){1,3}$/D';
 	/**
 	 * A one-time code made in WordPress works once, for 24 hours after it is
 	 * made, unless it is revoked first (10 minutes before plugin 0.1.220).
@@ -9426,11 +9430,28 @@ final class Mobile {
 	/**
 	 * Add one away period from the publisher's phone.
 	 *
+	 * An app, or a page opened before an update, that can't show the parts the
+	 * dates cover is refused when there are any, as before: it would only say
+	 * that the dates were saved.
+	 *
 	 * @param array<string,mixed> $input Exactly start, end, days and note.
 	 * @return array<string,mixed> The away dates after the change.
 	 */
 	public static function add_away_date( array $input ): array {
-		return self::as_connected_device( static fn(): array => Away_Self_Service::add( self::device_participant_id(), $input ) );
+		return self::as_connected_device( static fn(): array => Away_Self_Service::add( self::device_participant_id(), $input, self::device_shows_away_clashes() ) );
+	}
+
+	/** Whether the connected app shows the `clashes` of an away-dates answer, by the version it reports. */
+	private static function device_shows_away_clashes(): bool {
+		$minimum = match ( (string) ( self::$device['platform'] ?? '' ) ) {
+			'android' => self::MIN_AWAY_CLASH_ANDROID_APP_VERSION,
+			'web'     => self::MIN_AWAY_CLASH_WEB_APP_VERSION,
+			default   => null,
+		};
+		// A test build adds "-local-debug" to its version.
+		return null !== $minimum
+			&& 1 === preg_match( '/^\d{1,4}(?:\.\d{1,4}){1,3}(?=-|$)/D', (string) ( self::$device['app_version'] ?? '' ), $version )
+			&& version_compare( $version[0], $minimum, '>=' );
 	}
 
 	/**

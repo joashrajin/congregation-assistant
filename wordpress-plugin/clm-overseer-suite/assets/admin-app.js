@@ -28505,7 +28505,7 @@
 				p('When a request arrives, the people ticked here get a notice in the Inbox of their phone or web app, as long as they can answer that request. Untick every box to send none of that kind.', 'clm-muted'),
 				...requestNoticeFieldsets,
 				p('The number is how many people would be told now. The Inbox belongs to a publisher, so a WordPress account that is not linked to a publisher record gets no notice, also not the reminder that a schedule still waits to be published. The person who made the request is never told. A notice nobody has read goes away once the request is answered or withdrawn.', 'clm-muted'),
-				p('Away dates need no answer, so no notice is sent about them. Auxiliary pioneer applications always tell the Coordinator, Secretary and Service Overseer.', 'clm-muted')
+				p('Away dates need no answer, so no notice is sent about them. A publisher who already has a part on those days is asked to send “Can’t do this part?” for it. Auxiliary pioneer applications always tell the Coordinator, Secretary and Service Overseer.', 'clm-muted')
 			]),
 			div({ class: 'clm-card clm-settings-card' }, [
 				node('h2', { text: 'Weekly support-assignment digest' }),

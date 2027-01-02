@@ -12,7 +12,11 @@ This first phase is deliberately participant-only. It has:
 - **Away dates** (since plugin 0.1.227) in **More**, when WordPress offers
   them: the person's coming away periods (those recorded in WordPress say so), adding one
   (first and last day, which meetings, an optional note), and removing one
-  added in the app (`GET`/`POST /away-dates`, `POST /away-dates/remove`);
+  added in the app (`GET`/`POST /away-dates`, `POST /away-dates/remove`).
+  Since plugin 0.1.351 dates over a part the person already has are saved
+  too, and the dialog then lists those parts, each with **Can’t do this
+  part?** where it can still be sent; sending or closing that comes back to
+  the list;
 - **Can’t do this part?** on an assignment (since plugin 0.1.227), while it is
   at least three days away in the congregation's time: it tells whoever
   schedules the part, with an optional reason, and does not unassign the

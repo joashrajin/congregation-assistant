@@ -776,7 +776,7 @@ test('with a core from before the shared UI builders, Away dates under More stil
 	harness.clickNav('More');
 	harness.content.querySelector('[data-clm-more-target="away-dates"]').click();
 	await waitFor(() => Boolean(dialog()?.querySelector('.clm-away-list')), 'the away dates dialog');
-	assert.ok(dialog().textContent.includes('Tell schedulers which dates you are unavailable.'));
+	assert.ok(dialog().textContent.includes('Add the days you’ll be away so planners avoid giving you new parts then. Any parts you already have stay yours until a planner replaces you.'));
 	assert.deepEqual(rows(), [
 		[range, 'Both meetings', 'Break', 'Remove'],
 		[friendly('2030-03-05'), 'Midweek meeting only', 'Recorded in WordPress.'],

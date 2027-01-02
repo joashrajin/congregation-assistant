@@ -10,6 +10,15 @@ import { readFile } from 'node:fs/promises';
 
 /** What ./core gained when the shared web UI builders moved into it, what draws the Overview and More since, the drafts of the schedules, the groups that take turns, the request to look at the family's emergency info, and the weekends with a livestream. */
 export const SHARED_UI_BUILDER_EXPORTS = Object.freeze([
+	'AWAY_CLASH_ALREADY_NOTIFIED_TEXT',
+	'AWAY_CLASH_ASK',
+	'AWAY_CLASH_BODY',
+	'AWAY_CLASH_CANT_DO_LABEL',
+	'AWAY_CLASH_HOSPITALITY_TEXT',
+	'AWAY_CLASH_TITLE',
+	'AWAY_CLASH_TOO_SOON_TEXT',
+	'AWAY_DATES_INTRO_TEXT',
+	'AWAY_DATES_SAVED_TEXT',
 	'COMING_UP_FIRST',
 	'DRAFT_BADGE',
 	'FIELD_SERVICE_GROUP_TURNS_WORDING',
@@ -20,7 +29,9 @@ export const SHARED_UI_BUILDER_EXPORTS = Object.freeze([
 	'SCHEDULE_DRAFT_NAMES',
 	'SCHEDULE_PUBLISH_UNCERTAIN_TEXT',
 	'TOP_NOTICES',
+	'awayClashesAfterNotice',
 	'awayDatesAddForm',
+	'awayDatesClashWarning',
 	'awayDatesPeriodList',
 	'awayDaysLabel',
 	'classifySchedulePublishFailure',
