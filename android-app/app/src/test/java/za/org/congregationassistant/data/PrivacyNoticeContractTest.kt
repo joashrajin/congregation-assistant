@@ -389,7 +389,7 @@ class PrivacyNoticeContractTest {
     }
 
     @Test
-    fun `the app shows the notice before the connected app, and both loads apply a fresh answer`() {
+    fun `the app shows the notice before the connected app, and both loads and the first answers apply a fresh one`() {
         val app = source("CongregationAssistantApp.kt")
         val opened = app.substringAfter("private fun OpenedApp(").substringBefore("\n}\n")
         val gate = opened.indexOf("PrivacyNoticeScreen(")
@@ -404,7 +404,9 @@ class PrivacyNoticeContractTest {
 
         val viewModel = source("ui/AppViewModel.kt")
         val load = viewModel.substringAfter("private suspend fun loadConnectedDataNow(")
-        assertEquals(2, Regex("privacyNotice = privacyNoticeAfterProfile\\(").findAll(load).count())
+        assertEquals(3, Regex("privacyNotice = privacyNoticeAfterProfile\\(").findAll(load).count())
+        val early = viewModel.substringAfter("private suspend fun showFirstAnswers(").substringBefore("\n    }\n")
+        assertTrue(early.contains("privacyNotice = privacyNoticeAfterProfile("))
         // Nothing is confirmed while a disconnect (which holds `loading`) is running: the
         // button is off, and a tap that still got through is dropped.
         val acknowledge = viewModel.substringAfter("fun acknowledgePrivacyNotice() {").substringBefore("viewModelScope.launch")
