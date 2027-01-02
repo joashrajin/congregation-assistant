@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.350
+Stable tag: 0.1.351
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -627,6 +627,12 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.351 =
+
+* Add the Hall Bridge REST API (`clm-hall-bridge/v1`), encrypted `clm-migration-v1` CLI export, and a **Hall Bridge** tab in **Privacy & Access** for pairing, linking congregations by stable ID, and disconnecting partners.
+* Hardened Hall Bridge pairing, storage, and signing: reject conflicting active peer IDs (`409`), fail closed (`503`) on unreadable peer or pairing stores, persist peers before consuming pairing codes, return `501` when no push handler is registered, emit cleared cleaning week tombstones, validate outbound HTTPS partner URLs, use atomic nonce replay protection, and verify HMAC signatures against the full subfolder request path.
+* Hardened `wp clm export-migration` with capability checks, private non-web-root non-symlink path validation, exclusive `0600` file creation, and audit logging with rollback cleanup, and updated exported bundles to include `meetingParts`, real `sourceSite` and `roleKind` values, `meetingWeeks`, device metadata, and `deferredModules` counts.
+
 = 0.1.350 =
 
 * **Less waiting in WordPress and the apps:** Field Service Meetings, Group Visits, the Service Schedule, Cart Witnessing, Public Talks and the group list as a PDF open without waiting for a large save by somebody else or for the hourly job. Shepherding does too, for the Coordinator and in WordPress. Who may see what is still checked every time.
@@ -706,8 +712,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 = 0.1.342 =
 
 * When an overseer saves a family or its emergency details, what the family itself or another overseer saved meanwhile is no longer replaced. The save is refused with a message, in WordPress, in the web app and in the Android app, and what was typed stays on the screen to copy.
-
-= 0.1.341 =
-
-* A public talk's private notes are no longer erased when a visiting speaker's name, congregation or email is corrected, in WordPress or from a phone.
-* In the web app, correcting a visiting speaker's name or congregation no longer removes the publisher who hosts them.
