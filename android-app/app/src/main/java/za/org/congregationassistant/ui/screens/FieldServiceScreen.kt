@@ -149,6 +149,30 @@ internal fun fieldServiceRowRemindStatus(
     }
 }
 
+/**
+ * The publishers of [reports] whose cards say [status]: READY for "Remind all missing", NO_APP for
+ * "Copy no-app list". Whoever has a report typed here ([rows]) or just saved ([savedRows]) is left
+ * out: it was handed in, though WordPress may not have it yet.
+ */
+internal fun fieldServiceReportsWithRemindStatus(
+    status: FieldServiceRemindStatus,
+    month: FieldServiceMonth,
+    reports: List<FieldServiceReport>,
+    canWrite: Boolean,
+    remindedKeys: Set<String>,
+    rows: Map<String, EditableReport>,
+    savedRows: Set<String>,
+): List<FieldServiceReport> = reports.filter { report ->
+    report.participantId !in savedRows &&
+        rows[report.participantId]?.sameAsLoaded() != false &&
+        fieldServiceRowRemindStatus(
+            month = month,
+            report = report,
+            canWrite = canWrite,
+            remindedInSession = fieldServiceRemindKey(month.year, month.month, report.participantId) in remindedKeys,
+        ) == status
+}
+
 internal const val GROUP_REPORTS_SCREEN_LOCK_TITLE = "Set a screen lock"
 internal const val GROUP_REPORTS_SCREEN_LOCK_MESSAGE =
     "Your group's reports show on this phone only while it has a screen lock. " +
@@ -470,6 +494,8 @@ fun FieldServiceScreen(
     onOwnOpened: () -> Unit = {},
     /** Participant IDs whose reminder nudge is currently being sent. */
     remindingParticipantIds: Set<String> = emptySet(),
+    /** Whether "Remind all missing" is being sent; the reminder of one card does not count. */
+    bulkReminding: Boolean = false,
     /** Period-scoped keys ("YYYY-M:participantId") reminded in the last 24 hours. */
     remindedParticipantKeys: Set<String> = emptySet(),
     /** Sends a one-tap report reminder nudge for one unreported publisher. */
@@ -692,41 +718,40 @@ fun FieldServiceScreen(
             else -> sections.own + if (showOtherGroups) sections.others else emptyList()
         }
     }
-    val visibleReadyReports = remember(visible, month, canWrite, remindedParticipantKeys, onRemindPublishers) {
-        if (month == null || onRemindPublishers == null) {
+    val withRemindStatus: (FieldServiceRemindStatus) -> List<FieldServiceReport> = { status ->
+        if (month == null) {
             emptyList()
         } else {
-            visible.flatMap { it.reports }.filter { report ->
-                val remindKey = fieldServiceRemindKey(month.year, month.month, report.participantId)
-                fieldServiceRowRemindStatus(
-                    month = month,
-                    report = report,
-                    canWrite = canWrite,
-                    remindedInSession = remindKey in remindedParticipantKeys,
-                ) == FieldServiceRemindStatus.READY
-            }
+            fieldServiceReportsWithRemindStatus(
+                status = status,
+                month = month,
+                reports = visible.flatMap { it.reports },
+                canWrite = canWrite,
+                remindedKeys = remindedParticipantKeys,
+                rows = editableById,
+                savedRows = savedRows,
+            )
         }
     }
-    val visibleNoAppReports = remember(visible, month, canWrite, remindedParticipantKeys) {
-        if (month == null || !canWrite) {
-            emptyList()
-        } else {
-            visible.flatMap { it.reports }.filter { report ->
-                val remindKey = fieldServiceRemindKey(month.year, month.month, report.participantId)
-                fieldServiceRowRemindStatus(
-                    month = month,
-                    report = report,
-                    canWrite = canWrite,
-                    remindedInSession = remindKey in remindedParticipantKeys,
-                ) == FieldServiceRemindStatus.NO_APP
-            }
-        }
+    val canRemindAll = onRemindPublishers != null
+    val visibleReadyReports = remember(
+        visible, month, canWrite, remindedParticipantKeys, editableById, savedRows, canRemindAll,
+    ) {
+        if (canRemindAll) withRemindStatus(FieldServiceRemindStatus.READY) else emptyList()
     }
-    val bulkReminding = remember(visibleReadyReports, remindingParticipantIds) {
-        visibleReadyReports.any { it.participantId in remindingParticipantIds }
+    val visibleNoAppReports = remember(visible, month, canWrite, remindedParticipantKeys, editableById, savedRows) {
+        withRemindStatus(FieldServiceRemindStatus.NO_APP)
     }
-    var bulkRemindConfirmOpen by remember { mutableStateOf(false) }
-    var noAppCopyStatus by remember(month?.year, month?.month) { mutableStateOf<String?>(null) }
+    val remindingAny = visibleReadyReports.any { it.participantId in remindingParticipantIds }
+    var bulkRemindConfirmOpen by remember(month?.year, month?.month) { mutableStateOf(false) }
+    // A confirmation with nobody left to remind is over: it must not come back for other people.
+    LaunchedEffect(visibleReadyReports.isEmpty()) {
+        if (visibleReadyReports.isEmpty()) bulkRemindConfirmOpen = false
+    }
+    // "Copied" is about the list as it was: another month, filter or search starts afresh.
+    var noAppCopyStatus by remember(month?.year, month?.month, visibleNoAppReports.map { it.participantId }) {
+        mutableStateOf<String?>(null)
+    }
     val context = LocalContext.current
     if (bulkRemindConfirmOpen && month != null && visibleReadyReports.isNotEmpty()) {
         val count = visibleReadyReports.size
@@ -976,7 +1001,7 @@ fun FieldServiceScreen(
                                 if (visibleReadyReports.isNotEmpty()) {
                                     OutlinedButton(
                                         onClick = { bulkRemindConfirmOpen = true },
-                                        enabled = !bulkReminding && !saving && !loading,
+                                        enabled = !bulkReminding && !remindingAny && !saving && !loading,
                                         modifier = Modifier.testTag(FIELD_SERVICE_BULK_REMIND_TAG),
                                     ) {
                                         Text(
