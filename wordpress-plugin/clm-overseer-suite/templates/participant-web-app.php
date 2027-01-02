@@ -14,7 +14,7 @@ namespace CLM\OverseerSuite;
 
 defined( 'ABSPATH' ) || exit;
 
-$version = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.350';
+$version = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.351';
 
 try {
 	$nonce              = Participant_Web_App::csp_nonce();
@@ -138,6 +138,7 @@ try {
 			</div>
 
 			<div data-clm-install-details="ios-safari">
+				<p class="clm-app-help"><?php esc_html_e( 'iPhone and iPad keep Safari and Home Screen apps separate. Add this icon first so your saved connection stays on your Home Screen.', 'clm-overseer-suite' ); ?></p>
 				<p class="clm-app-help"><?php esc_html_e( 'Requires iOS or iPadOS 16.4 or newer in Safari.', 'clm-overseer-suite' ); ?></p>
 				<ol class="clm-app-steps">
 					<li>
@@ -153,9 +154,9 @@ try {
 						</span>
 					</li>
 					<li><?php esc_html_e( 'If Open as Web App is shown, leave it on, then tap Add.', 'clm-overseer-suite' ); ?></li>
-					<li><?php esc_html_e( 'Open the new Cong. Assistant icon before entering a connection code.', 'clm-overseer-suite' ); ?></li>
+					<li><?php esc_html_e( 'Open the new Cong. Assistant icon to scan a pairing QR code or paste your connect link.', 'clm-overseer-suite' ); ?></li>
 				</ol>
-				<p class="clm-app-help"><?php esc_html_e( 'Using another browser on iPhone or iPad? Copy this address and open it in Safari to add the Home Screen icon.', 'clm-overseer-suite' ); ?></p>
+				<p class="clm-app-help"><?php esc_html_e( 'Using another browser on iPhone or iPad? Copy this address below and open it in Safari to add the Home Screen icon.', 'clm-overseer-suite' ); ?></p>
 			</div>
 
 			<div data-clm-install-details="ios-other" hidden>
@@ -194,7 +195,29 @@ try {
 
 		<section id="clm-pairing-panel" class="clm-app-card" aria-labelledby="clm-pairing-title" hidden>
 			<h2 id="clm-pairing-title"><?php esc_html_e( 'Connect this device', 'clm-overseer-suite' ); ?></h2>
-			<p><?php esc_html_e( 'Ask an administrator for a connection code. A participant code shows only your assignments; an administrator code opens the administrator sections matching those responsibilities.', 'clm-overseer-suite' ); ?></p>
+			<p><?php esc_html_e( 'Scan a pairing QR code, paste a connect link, or enter a connection code from an administrator.', 'clm-overseer-suite' ); ?></p>
+			<div id="clm-qr-scan-actions" class="clm-pairing-scan-actions">
+				<button id="clm-scan-qr-btn" class="clm-install-btn clm-install-btn--primary" type="button">
+					<svg class="clm-install-btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 7V5a1 1 0 0 1 1-1h2m10 0h2a1 1 0 0 1 1 1v2m0 10v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M8 8h3v3H8zm5 0h3v3h-3zM8 13h3v3H8zm5 2h3m-1.5-2v4"/></svg>
+					<span><?php esc_html_e( 'Scan pairing QR code', 'clm-overseer-suite' ); ?></span>
+				</button>
+			</div>
+			<div id="clm-qr-scanner" class="clm-qr-scanner" hidden>
+				<div class="clm-qr-viewport">
+					<video id="clm-qr-video" class="clm-qr-video" playsinline muted autoplay></video>
+				</div>
+				<p id="clm-qr-status" class="clm-app-help" role="status" aria-live="polite"><?php esc_html_e( 'Point the camera at the pairing QR code.', 'clm-overseer-suite' ); ?></p>
+				<button id="clm-qr-cancel" class="clm-install-btn clm-install-btn--secondary" type="button"><?php esc_html_e( 'Cancel scanning', 'clm-overseer-suite' ); ?></button>
+			</div>
+			<div id="clm-pairing-confirm" class="clm-pairing-confirm" hidden>
+				<h3 id="clm-pairing-confirm-title"><?php esc_html_e( 'Participant connection', 'clm-overseer-suite' ); ?></h3>
+				<p id="clm-pairing-confirm-host" class="clm-pairing-confirm-host"></p>
+				<p class="clm-app-help"><?php esc_html_e( 'Check that this is your congregation’s website before you connect.', 'clm-overseer-suite' ); ?></p>
+				<div class="clm-pairing-confirm-actions">
+					<button id="clm-pairing-confirm-btn" class="clm-install-btn clm-install-btn--primary" type="button"><?php esc_html_e( 'Confirm and connect', 'clm-overseer-suite' ); ?></button>
+					<button id="clm-pairing-confirm-cancel" class="clm-install-btn clm-install-btn--secondary" type="button"><?php esc_html_e( 'Cancel', 'clm-overseer-suite' ); ?></button>
+				</div>
+			</div>
 			<form id="clm-pairing-form" class="clm-app-form">
 				<label for="clm-pairing-code"><?php esc_html_e( 'Connection code', 'clm-overseer-suite' ); ?></label>
 				<input
@@ -212,7 +235,7 @@ try {
 					aria-describedby="clm-pairing-code-help"
 					required
 				>
-				<p id="clm-pairing-code-help" class="clm-app-help"><?php esc_html_e( '12 characters. Capitals and dashes don’t matter. To paste a copied code, press and hold in the box, then tap Paste.', 'clm-overseer-suite' ); ?></p>
+				<p id="clm-pairing-code-help" class="clm-app-help"><?php esc_html_e( 'To paste a copied code or link, press and hold in the box, then tap Paste. Capitals and dashes don’t matter.', 'clm-overseer-suite' ); ?></p>
 				<button type="submit"><?php esc_html_e( 'Connect securely', 'clm-overseer-suite' ); ?></button>
 			</form>
 			<div id="clm-connection-recovery" class="clm-app-form clm-app-card--warning" hidden>

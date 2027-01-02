@@ -258,7 +258,19 @@ test('iPhone and iPad browsers get the dedicated web-app guidance card with seco
 	// When clipboard is unavailable on iOS, clicking Copy link selects the read-only input.
 	await iphone.element('clm-connect-ios-copy').listeners.click();
 	assert.equal(iphone.element('clm-connect-ios-input').selected, true);
-	assert.equal(iphone.element('clm-connect-ios-status').textContent, 'Select and copy the link above to send it to your Android phone.');
+	assert.equal(iphone.element('clm-connect-ios-status').textContent, 'Select and copy the link above, then paste it in the Home Screen app.');
+
+	// An administrator link reveals the iOS administrator notice and strips the hash.
+	const adminHash = new URL(fixture.combined.createdAdminLink.url).hash;
+	const adminIphone = page({
+		hash: adminHash,
+		userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) Safari/604.1',
+		maxTouchPoints: 5,
+		clipboard: null
+	});
+	assert.equal(adminIphone.element('clm-connect-ios').hidden, false);
+	assert.equal(adminIphone.element('clm-connect-ios-admin').hidden, false);
+	assert.deepEqual(adminIphone.history.calls, [[null, '', '/clm/connect/']]);
 });
 
 test('changed links and unavailable sites get a plain explanation without rendering a QR code or copy field', () => {

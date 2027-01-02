@@ -766,8 +766,9 @@ final class Participant_Web_App {
 	 * Send response headers shared by every participant-app resource.
 	 *
 	 * @param bool $revalidatable Whether the resource allows private ETag revalidation.
+	 * @param bool $allow_camera  Whether the resource may request same-origin camera access (QR pairing).
 	 */
-	private static function send_common_security_headers( bool $revalidatable = false ): void {
+	private static function send_common_security_headers( bool $revalidatable = false, bool $allow_camera = false ): void {
 		if ( $revalidatable ) {
 			header( 'Cache-Control: private, no-cache', true );
 			header( 'Vary: Accept-Encoding', true );
@@ -782,7 +783,8 @@ final class Participant_Web_App {
 		header( 'X-Frame-Options: DENY', true );
 		header( 'Cross-Origin-Opener-Policy: same-origin', true );
 		header( 'Cross-Origin-Resource-Policy: same-origin', true );
-		header( 'Permissions-Policy: camera=(), geolocation=(), microphone=(), payment=(), usb=()', true );
+		$camera_policy = $allow_camera ? 'camera=(self)' : 'camera=()';
+		header( 'Permissions-Policy: ' . $camera_policy . ', geolocation=(), microphone=(), payment=(), usb=()', true );
 		if ( Security_Hardening::request_is_https() ) {
 			header( 'Strict-Transport-Security: max-age=31536000', true );
 		}
@@ -796,7 +798,7 @@ final class Participant_Web_App {
 	 */
 	private static function send_resource_headers( string $resource_name, string $etag = '' ): void {
 		$revalidatable = self::is_revalidatable_resource( $resource_name );
-		self::send_common_security_headers( $revalidatable );
+		self::send_common_security_headers( $revalidatable, self::RESOURCE_APP === $resource_name );
 		if ( $revalidatable && '' !== $etag ) {
 			header( 'ETag: ' . $etag, true );
 		}

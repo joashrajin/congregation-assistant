@@ -7,6 +7,7 @@ import {
 	clockDisagreesWithSite,
 	createFilterStatusRegion,
 	createPdfShareController,
+	decodeQrFromImageData,
 	deliverPdf,
 	deviceIsoDate,
 	enrollmentClaimDecision,
@@ -81,6 +82,7 @@ import {
 	noticeFingerprint,
 	openedNoticesNow,
 	parseCongregationMessages,
+	parseConnectLinkUrl,
 	parseHallDuties,
 	parseNextPublicTalk,
 	parseOwnNotices,
@@ -424,6 +426,17 @@ if (root) {
 	const installDetailElements = Array.from(document.querySelectorAll("[data-clm-install-details]"));
 	const pairingPanel = document.querySelector("#clm-pairing-panel");
 	const connectedPanel = document.querySelector("#clm-connected-panel");
+	const qrScanActions = document.querySelector("#clm-qr-scan-actions");
+	const scanQrButton = document.querySelector("#clm-scan-qr-btn");
+	const qrScannerPanel = document.querySelector("#clm-qr-scanner");
+	const qrVideo = document.querySelector("#clm-qr-video");
+	const qrStatus = document.querySelector("#clm-qr-status");
+	const qrCancelButton = document.querySelector("#clm-qr-cancel");
+	const pairingConfirmPanel = document.querySelector("#clm-pairing-confirm");
+	const pairingConfirmTitle = document.querySelector("#clm-pairing-confirm-title");
+	const pairingConfirmHost = document.querySelector("#clm-pairing-confirm-host");
+	const pairingConfirmButton = document.querySelector("#clm-pairing-confirm-btn");
+	const pairingConfirmCancelButton = document.querySelector("#clm-pairing-confirm-cancel");
 	const pairingForm = document.querySelector("#clm-pairing-form");
 	const recoveryPanel = document.querySelector("#clm-connection-recovery");
 	const overviewContent = document.querySelector("#clm-overview-content");
@@ -1151,7 +1164,7 @@ if (root) {
 				detail.hidden = !shown.includes(String(detail.dataset?.clmInstallDetails || "-"));
 			}
 		}
-		const showCopy = shown.includes("ios-other") || shown.includes("desktop-other");
+		const showCopy = shown.includes("ios-safari") || shown.includes("ios-other") || shown.includes("desktop-other");
 		if (installCopyActions instanceof HTMLElement) {
 			installCopyActions.hidden = !showCopy;
 		}
@@ -2521,7 +2534,7 @@ if (root) {
 		return withoutInvisibleMarks(payload);
 	}
 
-	async function pair(pairingCode) {
+	async function pair(pairingCode, { preferAdmin = false } = {}) {
 		const owner = encodeBase64url(crypto.getRandomValues(new Uint8Array(18)));
 		const keys = await createVerifiedKeyMaterial(owner);
 		let session = null;
@@ -2544,23 +2557,24 @@ if (root) {
 				referrerPolicy: "no-referrer",
 				signal: controller.signal,
 			};
-			const pairBodies = [
-				participantPairRequestBody(
-					pairingCode,
-					keys.publicKeySpki,
-					root.dataset.appVersion
-				),
-				{
-					pairingCode,
-					pairingVersion: 2,
-					mode: "admin",
-					publicKey: keys.publicKeySpki,
-					deviceName: "Administrator web app",
-					platform: "web",
-					appVersion: String(root.dataset.appVersion || "unknown").slice(0, 40),
-				},
-			];
-			let retriedAsAdmin = false;
+			const participantBody = participantPairRequestBody(
+				pairingCode,
+				keys.publicKeySpki,
+				root.dataset.appVersion
+			);
+			const adminBody = {
+				pairingCode,
+				pairingVersion: 2,
+				mode: "admin",
+				publicKey: keys.publicKeySpki,
+				deviceName: "Administrator web app",
+				platform: "web",
+				appVersion: String(root.dataset.appVersion || "unknown").slice(0, 40),
+			};
+			const pairBodies = preferAdmin
+				? [adminBody, participantBody]
+				: [participantBody, adminBody];
+			let retriedAlternateMode = false;
 			for (const pairBody of pairBodies) {
 				try {
 					pairingRequestDispatched = true;
@@ -2572,13 +2586,13 @@ if (root) {
 					session = validateSession(await responseJson(response, 201));
 					break;
 				} catch (error) {
-					// An administrator code is rejected for the participant
-					// mode without consuming the grant, so retry once as admin
-					// before treating the code as invalid.
-					if (retriedAsAdmin || error?.status !== 401 || error?.code !== "clm_invalid_pairing") {
+					// A code for the other mode is rejected without consuming
+					// the grant, so retry once in the alternate mode before
+					// treating the code as invalid.
+					if (retriedAlternateMode || error?.status !== 401 || error?.code !== "clm_invalid_pairing") {
 						throw error;
 					}
-					retriedAsAdmin = true;
+					retriedAlternateMode = true;
 				}
 			}
 			const stored = {
@@ -11096,6 +11110,10 @@ if (root) {
 		if (installPanel instanceof HTMLElement) installPanel.hidden = isStandalone();
 		if (pairingPanel instanceof HTMLElement) pairingPanel.hidden = !isStandalone() || connected || launching;
 		if (connectedPanel instanceof HTMLElement) connectedPanel.hidden = !isConnected;
+		if (isConnected || !isStandalone() || launching) {
+			stopQrScanner();
+			clearConnectLinkConfirmation();
+		}
 		renderParticipantSubtitle(isConnected);
 		syncBrowserBar();
 	}
@@ -11146,6 +11164,11 @@ if (root) {
 	function showConnectionRecovery(candidate = null) {
 		unusableConnectionCandidate = candidate;
 		const active = Boolean(candidate);
+		if (active) {
+			stopQrScanner();
+			clearConnectLinkConfirmation();
+		}
+		if (qrScanActions instanceof HTMLElement) qrScanActions.hidden = active;
 		if (pairingForm instanceof HTMLFormElement) pairingForm.hidden = active;
 		if (recoveryPanel instanceof HTMLElement) recoveryPanel.hidden = !active;
 	}
@@ -11983,20 +12006,276 @@ if (root) {
 		}
 	}
 
-	// The code in what was typed or pasted, in its canonical form: the code
-	// alone, or the whole message WordPress's "Copy address and code" or the
-	// Coordinator's phone makes, whose "Connection code:" line (or, in Android's
-	// and older messages, "One-time code:" line) is read. Invisible marks a
-	// messaging app may add are dropped first, also for a cached core that does
-	// not drop them itself.
-	// A message pasted into the box loses its line breaks there, so a code after
-	// "Connection code:" or "One-time code:" is read up to its own length:
-	// XXXX-XXXX-XXXX with its dashes, 12 characters standing alone, or an older
-	// 43-character code standing alone. Every match is tried, so wording added
-	// above the message is passed over, and the rest of the line, as read before
-	// plugin 0.1.231, comes last. Null when the text holds no code (for example
-	// the address).
+	let pendingConnectLink = null;
+	let qrMediaStream = null;
+	let qrScanTimer = null;
+	let qrScanGeneration = 0;
+
+	function expectedConnectOriginAndPath() {
+		try {
+			const endpoint = secureApiRoot();
+			return {
+				origin: endpoint.origin,
+				restPath: endpoint.pathname.replace(/\/+$/, ""),
+			};
+		} catch {
+			return {
+				origin: String(window.location?.origin || ""),
+				restPath: "",
+			};
+		}
+	}
+
+	function connectLinkIn(text) {
+		const { origin, restPath } = expectedConnectOriginAndPath();
+		return parseConnectLinkUrl(text, origin, restPath);
+	}
+
+	function stopQrScanner() {
+		qrScanGeneration += 1;
+		if (qrScanTimer !== null) {
+			window.clearTimeout(qrScanTimer);
+			qrScanTimer = null;
+		}
+		if (qrMediaStream) {
+			const tracks = typeof qrMediaStream.getTracks === "function" ? qrMediaStream.getTracks() : [];
+			for (const track of tracks) {
+				try {
+					track.stop();
+				} catch {
+					// Ignore track cleanup errors.
+				}
+			}
+			qrMediaStream = null;
+		}
+		if (qrVideo && "srcObject" in qrVideo) {
+			try {
+				qrVideo.srcObject = null;
+			} catch {
+				// Ignore video cleanup errors.
+			}
+		}
+		if (qrScannerPanel instanceof HTMLElement) qrScannerPanel.hidden = true;
+		if (qrScanActions instanceof HTMLElement && !unusableConnectionCandidate) {
+			qrScanActions.hidden = false;
+		}
+	}
+
+	function clearConnectLinkConfirmation() {
+		pendingConnectLink = null;
+		if (pairingConfirmPanel instanceof HTMLElement) pairingConfirmPanel.hidden = true;
+		if (pairingConfirmHost instanceof HTMLElement) pairingConfirmHost.textContent = "";
+	}
+
+	function showConnectLinkConfirmation(link) {
+		stopQrScanner();
+		pendingConnectLink = link;
+		if (pairingConfirmTitle instanceof HTMLElement) {
+			pairingConfirmTitle.textContent = link.admin
+				? "Administrator connection"
+				: "Participant connection";
+		}
+		if (pairingConfirmHost instanceof HTMLElement) {
+			pairingConfirmHost.textContent = `Connects to ${link.host}`;
+		}
+		if (pairingConfirmPanel instanceof HTMLElement) {
+			pairingConfirmPanel.hidden = false;
+		}
+		if (pairingConfirmButton instanceof HTMLElement) {
+			focusElement(pairingConfirmButton);
+		}
+	}
+
+	function runPairingAttempt(code, { preferAdmin = false } = {}) {
+		setBusy(true);
+		setMessage("Connecting securely…");
+		return Promise.resolve()
+			.then(() => pair(code, { preferAdmin }))
+			.then(() => {
+				clearConnectLinkConfirmation();
+				if (pairingCodeBox instanceof HTMLInputElement) pairingCodeBox.value = "";
+				// A new connection: offered notifications again, and turned on without
+				// asking if this device already allows them.
+				webPushController.forgetOfferDismissal();
+				webPushController.freshConnection = true;
+				return loadAssignments();
+			})
+			.catch(async (error) => {
+				if (await offerConnectionRecovery()) return;
+				setMessage(error instanceof Error ? error.message : "The web app could not connect.", "error", true);
+			})
+			.finally(() => setBusy(false));
+	}
+
+	async function createNativeQrDetector() {
+		const Detector = globalThis.BarcodeDetector;
+		if (typeof Detector !== "function") return null;
+		try {
+			if (typeof Detector.getSupportedFormats === "function") {
+				const formats = await Detector.getSupportedFormats();
+				if (!Array.isArray(formats) || !formats.includes("qr_code")) return null;
+			}
+			return new Detector({ formats: ["qr_code"] });
+		} catch {
+			return null;
+		}
+	}
+
+	function handleScannedQrText(rawText) {
+		const link = connectLinkIn(rawText);
+		if (link?.status === "wrong-site") {
+			stopQrScanner();
+			clearConnectLinkConfirmation();
+			setMessage("This QR code is for a different website and cannot be used here.", "error", true);
+			return true;
+		}
+		if (link?.status === "valid") {
+			showConnectLinkConfirmation(link);
+			setMessage("QR code scanned. Confirm the website below to connect.");
+			return true;
+		}
+		const code = pairingCodeIn(rawText);
+		if (code !== null) {
+			const host = String(window.location?.host || expectedConnectOriginAndPath().origin.replace(/^https:\/\//i, ""));
+			showConnectLinkConfirmation({
+				status: "valid",
+				code,
+				host,
+				restPath: expectedConnectOriginAndPath().restPath,
+				admin: false,
+			});
+			setMessage("QR code scanned. Confirm the website below to connect.");
+			return true;
+		}
+		if (qrStatus instanceof HTMLElement) {
+			qrStatus.textContent = "That QR code is not a Congregation Assistant pairing code. Point the camera at a pairing QR code.";
+		}
+		return false;
+	}
+
+	async function startQrScanner() {
+		clearConnectLinkConfirmation();
+		const getUserMedia = navigator?.mediaDevices?.getUserMedia;
+		if (typeof getUserMedia !== "function") {
+			setMessage("Camera scanning is not available in this browser. Paste a connect link or enter the 12-character code below.", "error", true);
+			if (pairingCodeBox instanceof HTMLInputElement) focusElement(pairingCodeBox);
+			return;
+		}
+		const generation = qrScanGeneration + 1;
+		stopQrScanner();
+		qrScanGeneration = generation;
+		if (qrScanActions instanceof HTMLElement) qrScanActions.hidden = true;
+		if (qrScannerPanel instanceof HTMLElement) qrScannerPanel.hidden = false;
+		if (qrStatus instanceof HTMLElement) {
+			qrStatus.textContent = "Starting camera…";
+		}
+		let stream;
+		try {
+			stream = await getUserMedia.call(navigator.mediaDevices, {
+				video: { facingMode: { ideal: "environment" } },
+				audio: false,
+			});
+		} catch (error) {
+			stopQrScanner();
+			const name = String(error?.name || "");
+			if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError") {
+				setMessage("Camera access was denied. Allow camera access or paste a connect link or 12-character code below.", "error", true);
+			} else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+				setMessage("No camera was found on this device. Paste a connect link or enter the 12-character code below.", "error", true);
+			} else {
+				setMessage("The camera could not be started. Paste a connect link or enter the 12-character code below.", "error", true);
+			}
+			if (pairingCodeBox instanceof HTMLInputElement) focusElement(pairingCodeBox);
+			return;
+		}
+		if (qrScanGeneration !== generation) {
+			const tracks = typeof stream.getTracks === "function" ? stream.getTracks() : [];
+			for (const track of tracks) {
+				try { track.stop(); } catch { /* ignore */ }
+			}
+			return;
+		}
+		qrMediaStream = stream;
+		if (qrVideo) {
+			qrVideo.srcObject = stream;
+			if (typeof qrVideo.play === "function") {
+				try {
+					await qrVideo.play();
+				} catch {
+					// Some WebViews start playback automatically once srcObject is attached.
+				}
+			}
+		}
+		if (qrStatus instanceof HTMLElement) {
+			qrStatus.textContent = "Point the camera at the pairing QR code.";
+		}
+		const detector = await createNativeQrDetector();
+		let canvas = null;
+		let context = null;
+
+		const scanFrame = async () => {
+			if (qrScanGeneration !== generation || !qrMediaStream) return;
+			try {
+				let decoded = null;
+				if (detector && qrVideo && (qrVideo.readyState ?? 2) >= 2) {
+					try {
+						const hits = await detector.detect(qrVideo);
+						if (Array.isArray(hits)) {
+							for (const hit of hits) {
+								if (typeof hit?.rawValue === "string" && hit.rawValue.trim()) {
+									decoded = hit.rawValue;
+									break;
+								}
+							}
+						}
+					} catch {
+						// Fall through to local JS decoder if native detection fails on a frame.
+					}
+				}
+				if (decoded === null && qrVideo && (qrVideo.videoWidth ?? 0) > 0 && (qrVideo.videoHeight ?? 0) > 0) {
+					if (!canvas) {
+						canvas = document.createElement("canvas");
+						context = typeof canvas.getContext === "function"
+							? canvas.getContext("2d", { willReadFrequently: true })
+							: null;
+					}
+					if (canvas && context) {
+						const maxDim = 640;
+						const scale = Math.min(1, maxDim / Math.max(qrVideo.videoWidth, qrVideo.videoHeight));
+						const w = Math.max(21, Math.round(qrVideo.videoWidth * scale));
+						const h = Math.max(21, Math.round(qrVideo.videoHeight * scale));
+						if (canvas.width !== w) canvas.width = w;
+						if (canvas.height !== h) canvas.height = h;
+						context.drawImage(qrVideo, 0, 0, w, h);
+						const imageData = context.getImageData(0, 0, w, h);
+						decoded = decodeQrFromImageData(imageData.data, w, h);
+					}
+				}
+				if (qrScanGeneration !== generation) return;
+				if (decoded !== null && handleScannedQrText(decoded)) {
+					return;
+				}
+			} catch {
+				// Ignore transient frame read errors while camera warms up.
+			}
+			if (qrScanGeneration === generation && qrMediaStream) {
+				qrScanTimer = window.setTimeout(scanFrame, 250);
+			}
+		};
+		qrScanTimer = window.setTimeout(scanFrame, 150);
+	}
+
+	// The code in what was typed or pasted, in its canonical form: a validated
+	// same-origin connect link, the code alone, or the whole message WordPress's
+	// "Copy address and code" or the Coordinator's phone makes, whose
+	// "Connection code:" line (or, in Android's and older messages, "One-time
+	// code:" line) is read. Invisible marks a messaging app may add are dropped
+	// first, also for a cached core that does not drop them itself.
 	function pairingCodeIn(text) {
+		const link = connectLinkIn(text);
+		if (link !== null) {
+			return link.status === "valid" ? link.code : null;
+		}
 		const visible = String(text ?? "").replace(/\p{Cf}/gu, "").trim();
 		const marked = [...visible.matchAll(/(?:connection|one-time) code:\s*([0-9A-Za-z]{4}\s*[\p{Pd}\u2212]\s*[0-9A-Za-z]{4}\s*[\p{Pd}\u2212]\s*[0-9A-Za-z]{4}|[0-9A-Za-z]{12}(?![0-9A-Za-z])|[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-]))/giu)]
 			.map((match) => match[1]);
@@ -12019,17 +12298,71 @@ if (root) {
 		return code.length === 12 ? code.match(/.{4}/g).join("-") : code;
 	}
 
+	if (scanQrButton instanceof HTMLElement) {
+		scanQrButton.addEventListener("click", () => {
+			startQrScanner();
+		});
+	}
+	if (qrCancelButton instanceof HTMLElement) {
+		qrCancelButton.addEventListener("click", () => {
+			stopQrScanner();
+			if (scanQrButton instanceof HTMLElement) focusElement(scanQrButton);
+		});
+	}
+	if (pairingConfirmButton instanceof HTMLElement) {
+		pairingConfirmButton.addEventListener("click", () => {
+			if (!pendingConnectLink) return;
+			const target = pendingConnectLink;
+			runPairingAttempt(target.code, { preferAdmin: target.admin });
+		});
+	}
+	if (pairingConfirmCancelButton instanceof HTMLElement) {
+		pairingConfirmCancelButton.addEventListener("click", () => {
+			clearConnectLinkConfirmation();
+			if (pairingCodeBox instanceof HTMLInputElement) pairingCodeBox.value = "";
+			setMessage("Connection cancelled.");
+			if (scanQrButton instanceof HTMLElement) focusElement(scanQrButton);
+			else if (pairingCodeBox instanceof HTMLInputElement) focusElement(pairingCodeBox);
+		});
+	}
+	window.addEventListener("pagehide", () => {
+		stopQrScanner();
+	});
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState === "hidden") stopQrScanner();
+	});
+
 	// Pasting into the box (press and hold, then Paste) fills in the code alone,
-	// also from a whole message. There is no Paste button here: when a page reads
-	// text copied in another app, iOS first shows a Paste button of its own, so
-	// ours needed two taps (removed in plugin 0.1.327). Text without a code is pasted
-	// as usual, and Connect says what is wrong with it.
+	// also from a whole message or connect link. There is no Paste button here:
+	// when a page reads text copied in another app, iOS first shows a Paste
+	// button of its own, so ours needed two taps (removed in plugin 0.1.327).
+	// Text without a code is pasted as usual, and Connect says what is wrong.
 	const pairingCodeBox = pairingForm instanceof HTMLFormElement ? pairingForm.elements.namedItem("pairingCode") : null;
 	if (pairingCodeBox instanceof HTMLInputElement) {
 		pairingCodeBox.addEventListener("paste", (event) => {
-			const code = pastedPairingCode(event.clipboardData?.getData("text/plain"));
+			const raw = event.clipboardData?.getData("text/plain");
+			const link = connectLinkIn(raw);
+			if (link?.status === "wrong-site") {
+				event.preventDefault();
+				clearConnectLinkConfirmation();
+				setMessage("This connect link is for a different website and cannot be used here.", "error", true);
+				return;
+			}
+			if (link?.status === "valid") {
+				event.preventDefault();
+				pairingCodeBox.value = link.code;
+				if (pairingConfirmPanel instanceof HTMLElement) {
+					showConnectLinkConfirmation(link);
+					setMessage("Connect link pasted. Confirm the website below to connect.");
+				} else {
+					setMessage("Code pasted.");
+				}
+				return;
+			}
+			const code = pastedPairingCode(raw);
 			if (code === null) return;
 			event.preventDefault();
+			clearConnectLinkConfirmation();
 			pairingCodeBox.value = code;
 			// A polite status, so VoiceOver confirms it while focus stays in the box.
 			setMessage("Code pasted.");
@@ -12041,32 +12374,35 @@ if (root) {
 			event.preventDefault();
 			const input = pairingForm.elements.namedItem("pairingCode");
 			const rawCode = input instanceof HTMLInputElement ? input.value : "";
-			setBusy(true);
-			setMessage("Connecting securely…");
-			Promise.resolve()
-				.then(() => {
-					const code = pairingCodeIn(rawCode);
-					if (code !== null) return code;
-					// A whole message pasted into the box (pressed and held, then
-					// Paste) that holds no code says so; a mistyped code is asked again.
-					throw new Error(/one-time code|https?:\/\//i.test(rawCode)
+			const link = connectLinkIn(rawCode);
+			if (link?.status === "wrong-site") {
+				clearConnectLinkConfirmation();
+				setMessage("This connect link is for a different website and cannot be used here.", "error", true);
+				return;
+			}
+			if (link?.status === "valid") {
+				if (pairingConfirmPanel instanceof HTMLElement) {
+					showConnectLinkConfirmation(link);
+					setMessage("Confirm the website below to connect.");
+				} else {
+					runPairingAttempt(link.code, { preferAdmin: link.admin });
+				}
+				return;
+			}
+			const code = pairingCodeIn(rawCode);
+			if (code === null) {
+				// A whole message pasted into the box (pressed and held, then
+				// Paste) that holds no code says so; a mistyped code is asked again.
+				setMessage(
+					/one-time code|https?:\/\//i.test(rawCode)
 						? "No one-time code was found in what was pasted. Copy the whole message and paste it again, or type the 12 characters."
-						: "Enter the 12-character code from your administrator.");
-				})
-				.then((code) => pair(code))
-				.then(() => {
-					if (input instanceof HTMLInputElement) input.value = "";
-					// A new connection: offered notifications again, and turned on without
-					// asking if this device already allows them.
-					webPushController.forgetOfferDismissal();
-					webPushController.freshConnection = true;
-					return loadAssignments();
-				})
-				.catch(async (error) => {
-					if (await offerConnectionRecovery()) return;
-					setMessage(error instanceof Error ? error.message : "The web app could not connect.", "error", true);
-				})
-				.finally(() => setBusy(false));
+						: "Enter the 12-character code from your administrator.",
+					"error",
+					true
+				);
+				return;
+			}
+			runPairingAttempt(code);
 		});
 	}
 

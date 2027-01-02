@@ -130,7 +130,8 @@ test('Admin Web App and WordPress templates standardize on Connection code', () 
 	assert.ok(adminWebAppSource.includes(`link.clientType === "web" ? "${copy.webCodeLabel}"`));
 	assert.ok(adminWebAppSource.includes(`element("p", "clm-help", "${copy.webCodeLabel}")`));
 	assert.ok(participantTemplateSource.includes(`esc_html_e( '${copy.webCodeLabel}', 'clm-overseer-suite' )`));
-	assert.ok(connectLinkTemplateSource.includes('ask an administrator for a connection code.'));
+	assert.ok(!connectLinkTemplateSource.includes('ask an administrator for a connection code.'));
+	assert.ok(!connectLinkTemplateSource.includes('Connect links are for the Android app'));
 	assert.ok(!connectLinkTemplateSource.includes('iPhone/iPad code'));
 });
 

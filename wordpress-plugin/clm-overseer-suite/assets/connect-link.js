@@ -317,8 +317,8 @@
 	const text = function (name, fb) { return (config && config.getAttribute(name)) || fb; };
 	const agentData = navigator.userAgentData;
 	const platform = detectPlatform(navigator.userAgent, agentData && agentData.platform, navigator.maxTouchPoints);
-	const fwdCopied = text('data-copied-forward', 'Link copied. Send it to your Android phone.');
-	const fwdFallback = text('data-copy-fallback-forward', 'Select and copy the link above to send it to your Android phone.');
+	const fwdCopied = text('data-copied-forward', 'Link copied. Send it to your phone or iPad.');
+	const fwdFallback = text('data-copy-fallback-forward', 'Select and copy the link above to send it to your phone or iPad.');
 
 	function setupDesktopCard() {
 		if (parsed.admin) show('clm-connect-desktop-admin');
@@ -328,7 +328,8 @@
 	}
 
 	if (platform === 'ios') {
-		wireCopy(byId('clm-connect-ios-copy'), byId('clm-connect-ios-input'), null, byId('clm-connect-ios-status'), link, fwdCopied, fwdFallback);
+		if (parsed.admin) show('clm-connect-ios-admin');
+		wireCopy(byId('clm-connect-ios-copy'), byId('clm-connect-ios-input'), null, byId('clm-connect-ios-status'), link, text('data-copied-ios', 'Link copied. Open the Home Screen app and paste it.'), text('data-copy-fallback-ios', 'Select and copy the link above, then paste it in the Home Screen app.'));
 		show('clm-connect-ios');
 		return;
 	}
