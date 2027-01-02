@@ -174,7 +174,10 @@ import {
 	validateWebPushStatus,
 	NOTIFICATION_OFFER_DISMISSED_KEY,
 	NOTIFICATION_OFFER_KINDS,
+	AWAY_DATES_INTRO_TEXT,
+	AWAY_DATES_SAVED_TEXT,
 	awayDatesAddForm,
+	awayDatesClashWarning,
 	awayDatesPeriodList,
 	createNotificationOfferController,
 	notificationOfferAfterStatus,
@@ -3698,6 +3701,8 @@ if (root) {
 			validation.sync(text, kind, control, related);
 			if (text) problem.focus?.();
 		};
+		const afterNotice = element("div", "clm-dialog-after-notice");
+		afterNotice.hidden = true;
 		const cancel = element("button", "clm-button", "Close");
 		cancel.type = "button";
 		const close = () => {
@@ -3710,8 +3715,9 @@ if (root) {
 				backdrop.clmSaving = Math.max(0, (backdrop.clmSaving || 0) + (on ? 1 : -1));
 				cancel.disabled = backdrop.clmSaving > 0;
 			},
+			afterNotice,
 		});
-		overlay.append(problem, cancel);
+		overlay.append(problem, afterNotice, cancel);
 		backdrop.append(overlay);
 		host.append(backdrop);
 		participantDialogBackdrop = backdrop;
@@ -3853,12 +3859,39 @@ if (root) {
 				saving = on;
 				dialog.saving(on);
 				for (const button of body.querySelectorAll("button")) button.disabled = on;
+				for (const button of dialog.afterNotice.querySelectorAll("button")) button.disabled = on;
+			};
+
+			const setClashes = (clashes) => {
+				dialog.afterNotice.replaceChildren();
+				const warning = awayDatesClashWarning(document, clashes, {
+					formatDate: (iso) => formatSiteDate(iso, currentOverview?.timezone || "UTC", false),
+					onCantDo: (clash) => {
+						if (!clash.noticeTarget || !currentSelfService) return;
+						const overviewItem = currentOverview?.items?.find((item) => item.id === clash.noticeTarget) || {
+							id: clash.noticeTarget,
+							title: clash.label,
+							roleLabel: clash.label,
+							occurrenceDate: clash.date,
+							askLabel: "Can\u2019t do this part?",
+						};
+						const until = currentSelfService.noticeTargets?.[clash.noticeTarget]?.until
+							|| shiftIsoDate(clash.date, -(currentSelfService.noticeMinDays || 3));
+						openParticipantNoticeDialog(overviewItem, until, null);
+					},
+				});
+				if (warning) {
+					dialog.afterNotice.append(warning);
+					dialog.afterNotice.hidden = false;
+				} else {
+					dialog.afterNotice.hidden = true;
+				}
 			};
 
 			const drawAway = (data) => {
 				body.replaceChildren();
 				body.append(
-					element("p", "clm-help", "Tell schedulers which dates you are unavailable."),
+					element("p", "clm-help", AWAY_DATES_INTRO_TEXT),
 					awayDatesPeriodList(document, data.periods, {
 						confirmInline: true,
 						formatDate: (iso) => formatSiteDate(iso, currentOverview?.timezone || "UTC", false),
@@ -3866,6 +3899,7 @@ if (root) {
 							if (saving) return;
 							setSaving(true);
 							setDialogError("");
+							setClashes([]);
 							try {
 								const raw = await selfServiceRequest("POST", "away-dates/remove", { key: period.key }, "Away dates could not be removed.");
 								if (raw === null) return;
@@ -3885,11 +3919,14 @@ if (root) {
 						if (saving) return;
 						setSaving(true);
 						setDialogError("");
+						setClashes([]);
 						try {
 							const raw = await selfServiceRequest("POST", "away-dates", payload, "Away dates could not be saved.");
 							if (raw === null) return;
-							drawAway(parseAwayDates(raw));
-							setDialogError("Away dates saved.", "success");
+							const parsed = parseAwayDates(raw);
+							drawAway(parsed);
+							setDialogError(AWAY_DATES_SAVED_TEXT, "success");
+							setClashes(parsed.clashes);
 						} catch (error) {
 							setDialogError(errorText(error, "Away dates could not be saved."));
 						} finally {

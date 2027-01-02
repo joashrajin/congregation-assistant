@@ -1027,6 +1027,18 @@ data class AwayDates(
     val maxLengthDays: Int,
     val latestStart: String,
     val noteMaxLength: Int,
+    /** Non-blocking clashes returned when saving an overlapping away period (plugin 0.1.351 and later). */
+    val clashes: List<AwayClash> = emptyList(),
+)
+
+/** A published assignment that overlaps a newly saved away period. */
+data class AwayClash(
+    val date: String,
+    val label: String,
+    val noticeTarget: String? = null,
+    val canNotify: Boolean = false,
+    val alreadyNotified: Boolean = false,
+    val isHospitalityHost: Boolean = false,
 )
 
 data class AwayPeriod(

@@ -8276,6 +8276,37 @@ export function parseAwayDates(response) {
 			addedInApp: raw.addedInApp,
 		});
 	});
+	const rawClashes = response.clashes === undefined || response.clashes === null ? [] : response.clashes;
+	if (!Array.isArray(rawClashes) || rawClashes.length > 1000) {
+		throw new Error("Invalid away clashes.");
+	}
+	const clashes = rawClashes.map((raw) => {
+		if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+			throw new Error("Invalid away clash.");
+		}
+		if (typeof raw.date !== "string" || !isValidIsoDate(raw.date)) {
+			throw new Error("Invalid away clash date.");
+		}
+		const label = boundedCleanSingleLine(raw.label, "away clash label", 200, false);
+		let noticeTarget = null;
+		if (raw.noticeTarget !== null && raw.noticeTarget !== undefined) {
+			if (typeof raw.noticeTarget !== "string" || !validNoticeTarget(raw.noticeTarget)) {
+				throw new Error("Invalid away clash target.");
+			}
+			noticeTarget = raw.noticeTarget;
+		}
+		const isHospitalityHost = raw.isHospitalityHost === true;
+		const alreadyNotified = raw.alreadyNotified === true;
+		const canNotify = raw.canNotify === true && !isHospitalityHost && !alreadyNotified && noticeTarget !== null;
+		return Object.freeze({
+			date: raw.date,
+			label,
+			noticeTarget,
+			canNotify,
+			alreadyNotified,
+			isHospitalityHost,
+		});
+	});
 	return Object.freeze({
 		today: response.today,
 		periods: Object.freeze(periods),
@@ -8283,6 +8314,7 @@ export function parseAwayDates(response) {
 		maxLengthDays: response.maxLengthDays,
 		latestStart: response.latestStart,
 		noteMaxLength: response.noteMaxLength,
+		clashes: Object.freeze(clashes),
 	});
 }
 
@@ -12476,6 +12508,67 @@ export function awayDatesPeriodList(
 		list.append(row);
 	}
 	return list;
+}
+
+export const AWAY_DATES_INTRO_TEXT = "Add the days you\u2019ll be away so planners avoid giving you new parts then. Any parts you already have stay yours until a planner replaces you.";
+export const AWAY_DATES_SAVED_TEXT = "Away dates saved.";
+export const AWAY_CLASH_TITLE = "Parts already assigned on these dates";
+export const AWAY_CLASH_BODY = "Your away dates are saved, but you are still assigned to these parts until a planner replaces you.";
+export const AWAY_CLASH_HOSPITALITY_TEXT = "If you can\u2019t host the visiting speaker, withdraw your hospitality on that talk.";
+export const AWAY_CLASH_ALREADY_NOTIFIED_TEXT = "Notice already sent.";
+export const AWAY_CLASH_TOO_SOON_TEXT = "Too soon to notify in the app. Tell whoever schedules this part directly.";
+export const AWAY_CLASH_CANT_DO_LABEL = "Can\u2019t do this part?";
+
+/**
+ * Non-blocking warning panel listing parts already assigned on saved away dates.
+ *
+ * @param {Document} doc The page document.
+ * @param {readonly {date: string, label: string, noticeTarget: string|null, canNotify: boolean, alreadyNotified: boolean, isHospitalityHost: boolean}[]} clashes
+ * @param {{
+ *   formatDate?: (iso: string) => string,
+ *   onCantDo?: ((clash: {date: string, label: string, noticeTarget: string|null, canNotify: boolean, alreadyNotified: boolean, isHospitalityHost: boolean}) => void)|null,
+ * }} [options]
+ * @returns {HTMLElement|null}
+ */
+export function awayDatesClashWarning(
+	doc,
+	clashes,
+	{
+		formatDate = (iso) => iso,
+		onCantDo = null,
+	} = {}
+) {
+	if (!Array.isArray(clashes) || clashes.length === 0) return null;
+	const panel = overviewNode(doc, "section", "clm-app-notice clm-app-notice--warning clm-away-clashes");
+	panel.setAttribute("role", "status");
+	panel.dataset.clmAwayClashes = "true";
+	panel.append(
+		overviewNode(doc, "h3", "clm-section-title", AWAY_CLASH_TITLE),
+		overviewNode(doc, "p", "clm-help", AWAY_CLASH_BODY)
+	);
+	const list = overviewNode(doc, "div", "clm-away-clash-list");
+	for (const clash of clashes) {
+		const row = overviewNode(doc, "article", "clm-app-card clm-away-clash-row");
+		const dateText = formatDate(clash.date);
+		row.append(overviewNode(doc, "strong", "", `${dateText} \u2014 ${clash.label}`));
+		if (clash.isHospitalityHost) {
+			row.append(overviewNode(doc, "p", "clm-help", AWAY_CLASH_HOSPITALITY_TEXT));
+		} else if (clash.alreadyNotified) {
+			row.append(overviewNode(doc, "p", "clm-help", AWAY_CLASH_ALREADY_NOTIFIED_TEXT));
+		} else if (clash.canNotify && clash.noticeTarget && typeof onCantDo === "function") {
+			const button = overviewNode(doc, "button", "clm-button", AWAY_CLASH_CANT_DO_LABEL);
+			button.type = "button";
+			button.dataset.clmAwayClashTarget = clash.noticeTarget;
+			button.setAttribute("aria-label", accessibleLabel(AWAY_CLASH_CANT_DO_LABEL, `${clash.label} on ${dateText}`));
+			button.addEventListener("click", () => onCantDo(clash));
+			row.append(button);
+		} else {
+			row.append(overviewNode(doc, "p", "clm-help", AWAY_CLASH_TOO_SOON_TEXT));
+		}
+		list.append(row);
+	}
+	panel.append(list);
+	return panel;
 }
 
 /**

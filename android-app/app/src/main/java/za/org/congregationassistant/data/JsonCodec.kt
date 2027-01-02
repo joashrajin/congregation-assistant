@@ -1181,6 +1181,29 @@ object JsonCodec {
             maxLengthDays = maxLengthDays,
             latestStart = validatedDate(json.requiredString("latestStart", "latest away start"), "latest away start").toString(),
             noteMaxLength = noteMaxLength,
+            clashes = awayClashList(json.optionalArray("clashes")),
+        )
+    }
+
+    private fun awayClashList(array: JSONArray): List<AwayClash> {
+        require(array.length() <= 1_000) { "Too many away clashes" }
+        return List(array.length()) { index -> array.optJSONObject(index)?.let(::awayClashOrNull) }.filterNotNull()
+    }
+
+    private fun awayClashOrNull(clash: JSONObject): AwayClash? {
+        val date = clash.nullableString("date")?.let(::dateOrNull)?.toString() ?: return null
+        val label = clash.optionalBoundedText("label", 200)?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        val target = clash.nullableString("noticeTarget")?.takeIf(NOTICE_TARGET_PATTERN::matches)
+        val isHospitalityHost = clash.opt("isHospitalityHost") == true
+        val alreadyNotified = clash.opt("alreadyNotified") == true
+        val canNotify = clash.opt("canNotify") == true && !isHospitalityHost && !alreadyNotified && target != null
+        return AwayClash(
+            date = date,
+            label = label,
+            noticeTarget = target,
+            canNotify = canNotify,
+            alreadyNotified = alreadyNotified,
+            isHospitalityHost = isHospitalityHost,
         )
     }
 

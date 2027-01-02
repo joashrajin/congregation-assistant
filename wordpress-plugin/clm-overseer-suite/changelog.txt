@@ -4,6 +4,11 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.351 =
+
+* **Away dates:** adding dates when you will be away now saves straight away even when you already have parts scheduled on those days. Your existing parts stay yours until a planner replaces you, and the app shows a warning listing each overlapping part with a **Can’t do this part?** button to tell the planner (or tells you to withdraw your hospitality on that talk).
+* Goes with Android app 0.103.0. Older apps keep working. The database does not change.
+
 = 0.1.350 =
 
 * **Less waiting in WordPress and the apps:** Field Service Meetings, Group Visits, the Service Schedule, Cart Witnessing, Public Talks and the group list as a PDF open without waiting for a large save by somebody else or for the hourly job. Shepherding does too, for the Coordinator and in WordPress. Who may see what is still checked every time.

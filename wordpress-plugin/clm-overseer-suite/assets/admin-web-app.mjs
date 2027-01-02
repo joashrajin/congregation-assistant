@@ -6177,7 +6177,12 @@ export async function mountAdminShell(handover) {
 		// A page opened before an update holds a core without the shared builders: this shell's own copies then.
 		const buildPeriodList = newerCoreFunction("awayDatesPeriodList") || legacyAwayDatesPeriodList;
 		const buildAddForm = newerCoreFunction("awayDatesAddForm") || legacyAwayDatesAddForm;
+		const buildClashWarning = newerCoreFunction("awayDatesClashWarning");
+		const shiftDate = newerCoreFunction("shiftIsoDate");
 		const daysLabel = newerCoreFunction("awayDaysLabel") || legacyAwayDaysLabel;
+		const introText = typeof coreNamespace.AWAY_DATES_INTRO_TEXT === "string"
+			? coreNamespace.AWAY_DATES_INTRO_TEXT
+			: "Add the days you\u2019ll be away so planners avoid giving you new parts then. Any parts you already have stay yours until a planner replaces you.";
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", "Away dates"));
 			const body = element("div", "clm-dialog-stack");
@@ -6206,10 +6211,10 @@ export async function mountAdminShell(handover) {
 				}
 			};
 
-			const drawAwayContent = (data) => {
+			const drawAwayContent = (data, clashes = []) => {
 				body.replaceChildren();
 				body.append(
-					element("p", "clm-help", "Tell schedulers which dates you are unavailable."),
+					element("p", "clm-help", introText),
 					buildPeriodList(document, data.periods, {
 						formatDate: friendlyDate,
 						onRemove: (period, range) => {
@@ -6254,7 +6259,7 @@ export async function mountAdminShell(handover) {
 						try {
 							const updated = parseAway(await client.request("POST", "away-dates", { body: payload }));
 							// Closed meanwhile (an alert opened the Inbox): nothing is drawn.
-							if (state.dialog === overlay) drawAwayContent(updated);
+							if (state.dialog === overlay) drawAwayContent(updated, updated.clashes || []);
 							message("Away dates saved.", "success");
 							toast("Away dates saved.", "success");
 						} catch (error) {
@@ -6270,6 +6275,25 @@ export async function mountAdminShell(handover) {
 					},
 				});
 				if (addSection) body.append(addSection);
+				if (buildClashWarning && Array.isArray(clashes) && clashes.length > 0) {
+					const warning = buildClashWarning(document, clashes, {
+						formatDate: friendlyDate,
+						onCantDo: (clash) => {
+							if (!clash.noticeTarget || !state.overviewSelfService) return;
+							const overviewItem = state.overview?.items?.find((item) => item.id === clash.noticeTarget) || {
+								id: clash.noticeTarget,
+								title: clash.label,
+								roleLabel: clash.label,
+								occurrenceDate: clash.date,
+								askLabel: "Can\u2019t do this part?",
+							};
+							const until = state.overviewSelfService.noticeTargets?.[clash.noticeTarget]?.until
+								|| (shiftDate ? shiftDate(clash.date, -(state.overviewSelfService.noticeMinDays || 3)) : clash.date);
+							openSendNoticeDialog(overviewItem, until);
+						},
+					});
+					if (warning) body.append(warning);
+				}
 			};
 
 			if (shown) {

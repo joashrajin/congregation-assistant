@@ -484,7 +484,6 @@ private val SELF_SERVICE_MESSAGE_CODES = setOf(
     "clm_away_start_too_far",
     "clm_away_period_exists",
     "clm_away_period_limit",
-    "clm_away_period_clashes",
     "clm_away_period_not_yours",
     "clm_away_dates_unreadable",
     "clm_notice_too_late",

@@ -1062,7 +1062,7 @@ encode as:
 | `GET /my-public-talk-outlines`, `POST /my-public-talk-outlines` | `assignments:self` | The signed-in approved speaker only, and only while suggestions are on. POST `{outlineIds}` replaces their pending suggestion and does not change the schedule |
 | `POST /public-talks/{id}/delete` | `public-talks:swap` | Delete a talk as WordPress's Delete does: `{"expectedVersion": n}` (the talk's `rowVersion` the phone showed). Answers `{"success": true}`; 409 `clm_version_conflict` when the talk changed since, 404 `clm_not_found` when it is gone. Since plugin 0.1.176, WordPress reads the phone and the duty again under the access lock first, so a phone revoked meanwhile deletes nothing (401). Since plugin 0.1.175 (app 0.26.0); an older plugin answers 404 `rest_no_route` |
 | `GET /away-dates` | `assignments:self` | The linked publisher's current and upcoming away dates (since plugin 0.1.177) |
-| `POST /away-dates` | `assignments:self` | Add an away period: exactly `{start, end, days, note}`. Answers 201 with the away dates; 409 `away_period_clashes` when it covers a part the publisher already holds |
+| `POST /away-dates` | `assignments:self` | Add an away period: exactly `{start, end, days, note}`. Answers 200 with the away dates plus an additive `clashes` list (`{date, label, noticeTarget, canNotify, alreadyNotified, isHospitalityHost}`) for any overlapping published parts; existing parts are never unassigned |
 | `POST /away-dates/remove` | `assignments:self` | Remove an away period the publisher added in the app: exactly `{key}`, the period's `key` from `GET /away-dates` |
 | `POST /assignment-notices` | `assignments:self` | Tell whoever schedules a part that the publisher can't do it: exactly `{target, reason}`. Answers 201 with `{notices}` |
 | `POST /assignment-notices/{id}/withdraw` | `assignments:self` | Withdraw the publisher's own open notice ("I can do it after all" in the Android app) while its part is at least 7 days after the congregation's today; later: 409 `notice_too_late`. Since plugin 0.1.181; before that any open notice could be withdrawn |
@@ -1444,18 +1444,20 @@ checks the period exactly as WordPress does, and also refuses:
 - a start before today (400 `away_start_past`), or more than two years ahead
   (400 `away_start_too_far`);
 - more than 366 days (400 `away_period_too_long`);
-- the same start, end and days again (409 `away_period_exists`);
-- a period covering a part the publisher already holds that the absence would
-  rule them out of, by the schedulers' own rules: a midweek part on its
-  meeting's actual date, a support duty on the meetings its role covers, a
-  public-talk role (hosting a visiting speaker too) on the weekend meeting day,
-  and a field-service lead only for an absence from both meetings. Cancelled meetings and talks don't
-  count, nor does a Bible Study part kept aside during a circuit visit or
-  the opening and concluding comments that come with being chairman. The
-  refusal (409 `away_period_clashes`) names up to four parts and says to
-  choose other dates, or to tell the scheduler with "Can't do this part?";
-  once the part is given to someone else, those days can be added. A host
-  withdraws the hospitality on the talk instead.
+- the same start, end and days again (409 `away_period_exists`).
+
+Since plugin 0.1.351, a period covering a part the publisher already holds is
+saved immediately instead of being refused, and the HTTP 200 response includes
+an additive `clashes` list (soonest first) computed by the schedulers' own
+rules: a midweek part on its meeting's actual date, a support duty on the
+meetings its role covers, a public-talk role (hosting a visiting speaker too)
+on the weekend meeting day, and a field-service lead only for an absence from
+both meetings. Cancelled meetings and talks don't count, nor does a Bible Study
+part kept aside during a circuit visit or the opening and concluding comments
+that come with being chairman. Each clash entry carries `{date, label,
+noticeTarget, canNotify, alreadyNotified, isHospitalityHost}`. Existing
+published assignments are never unassigned or altered; publishers can open
+"Can't do this part?" for eligible clashes or withdraw hospitality on the talk.
 
 An unreadable availability record answers 409 `away_dates_unreadable`
 instead of showing no away dates. Periods are stored in the encrypted

@@ -439,6 +439,12 @@ private fun ConnectedDialogs(viewModel: AppViewModel) {
             onRemove = viewModel::removeAwayDate,
             onRetry = viewModel::reloadAwayDates,
             onDismiss = viewModel::closeAwayDates,
+            ownAssignments = state.ownAssignments,
+            noticeSaving = state.noticeSaving,
+            noticeError = state.noticeError,
+            noticeSentCount = state.noticeSentCount,
+            onSendNotice = viewModel::sendAssignmentNotice.takeIf { state.canUseAwayDates() },
+            onClearNoticeError = viewModel::clearNoticeError,
         )
     }
     val programmeData = state.publicTalkProgramme?.programme

@@ -7,6 +7,7 @@ import { assertButtonsLabelInName } from "./support/label-in-name-guard.mjs";
 import {
 	accessibleLabel,
 	awayDatesAddForm,
+	awayDatesClashWarning,
 	awayDatesPeriodList,
 	awayDaysLabel,
 	canonicalJson,
@@ -6019,6 +6020,119 @@ describe("shared UI builders", () => {
 			form.querySelector("textarea").value = "  Away for trip  ";
 			form.dispatchEvent(new Event("submit", { cancelable: true }));
 			expect(submitted).toEqual([{ start: "2030-05-10", end: "2030-05-12", days: "weekend", note: "Away for trip" }]);
+		});
+
+		it("parses optional clashes on parseAwayDates and defaults to empty when absent", () => {
+			const withoutClashes = parseAwayDates({
+				today: "2030-01-07",
+				periods: [],
+				canAdd: true,
+				maxLengthDays: 366,
+				latestStart: "2032-01-07",
+				noteMaxLength: 200,
+			});
+			expect(withoutClashes.clashes).toEqual([]);
+
+			const withClashes = parseAwayDates({
+				today: "2030-01-07",
+				periods: [],
+				canAdd: true,
+				maxLengthDays: 366,
+				latestStart: "2032-01-07",
+				noteMaxLength: 200,
+				clashes: [
+					{
+						date: "2030-01-10",
+						label: "Starting a conversation",
+						noticeTarget: "meeting:a-1",
+						canNotify: true,
+						alreadyNotified: false,
+						isHospitalityHost: false,
+					},
+					{
+						date: "2030-01-13",
+						label: "Hospitality host",
+						noticeTarget: null,
+						canNotify: false,
+						alreadyNotified: false,
+						isHospitalityHost: true,
+					},
+				],
+			});
+			expect(withClashes.clashes).toEqual([
+				{
+					date: "2030-01-10",
+					label: "Starting a conversation",
+					noticeTarget: "meeting:a-1",
+					canNotify: true,
+					alreadyNotified: false,
+					isHospitalityHost: false,
+				},
+				{
+					date: "2030-01-13",
+					label: "Hospitality host",
+					noticeTarget: null,
+					canNotify: false,
+					alreadyNotified: false,
+					isHospitalityHost: true,
+				},
+			]);
+		});
+
+		it("renders non-blocking clash warning rows for eligible, notified, too-soon, and hospitality clashes", () => {
+			expect(awayDatesClashWarning(document, [])).toBeNull();
+			const clicked = [];
+			const warning = awayDatesClashWarning(
+				document,
+				[
+					{
+						date: "2030-01-10",
+						label: "Starting a conversation",
+						noticeTarget: "meeting:a-1",
+						canNotify: true,
+						alreadyNotified: false,
+						isHospitalityHost: false,
+					},
+					{
+						date: "2030-01-13",
+						label: "Chairman",
+						noticeTarget: "talk:t-1:chairman",
+						canNotify: false,
+						alreadyNotified: true,
+						isHospitalityHost: false,
+					},
+					{
+						date: "2030-01-09",
+						label: "Weekday group lead",
+						noticeTarget: "service:v-1",
+						canNotify: false,
+						alreadyNotified: false,
+						isHospitalityHost: false,
+					},
+					{
+						date: "2030-01-13",
+						label: "Hospitality host",
+						noticeTarget: null,
+						canNotify: false,
+						alreadyNotified: false,
+						isHospitalityHost: true,
+					},
+				],
+				{
+					formatDate: (iso) => iso,
+					onCantDo: (clash) => clicked.push(clash.noticeTarget),
+				}
+			);
+			expect(warning.textContent).toContain("Parts already assigned on these dates");
+			expect(warning.textContent).toContain("Your away dates are saved, but you are still assigned to these parts until a planner replaces you.");
+			expect(warning.textContent).toContain("Notice already sent.");
+			expect(warning.textContent).toContain("Too soon to notify in the app. Tell whoever schedules this part directly.");
+			expect(warning.textContent).toContain("If you can’t host the visiting speaker, withdraw your hospitality on that talk.");
+			const buttons = [...warning.querySelectorAll("button")];
+			expect(buttons).toHaveLength(1);
+			expect(buttons[0].textContent).toBe("Can’t do this part?");
+			buttons[0].click();
+			expect(clicked).toEqual(["meeting:a-1"]);
 		});
 
 		it("labels Remove buttons with date ranges when confirmInline is false", () => {

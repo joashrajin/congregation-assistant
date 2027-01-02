@@ -16,14 +16,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * A publisher can add their own away dates from the app, before they are
- * scheduled: an absence covering a date where they already hold a part it
- * would rule them out of is refused, using the schedulers' own rules (a
- * weekend-only absence doesn't clash with a midweek part, and field-service
- * leads only count absences from both meetings). Dates already scheduled stay
- * as they are: the publisher can tell the scheduler with a "can't do this
- * part" notice, and once the part is given to someone else those days can be
- * added.
+ * A publisher can add their own away dates from the app at any time so
+ * schedulers see unavailability before assigning new parts. If an absence
+ * covers a date where they already hold a part it would rule them out of
+ * (using the schedulers' own rules: a weekend-only absence doesn't clash with
+ * a midweek part, and field-service leads only count absences from both
+ * meetings), the away period is still saved immediately and the overlapping
+ * parts are returned as non-blocking clashes. Existing published parts are
+ * never unassigned or altered; the publisher can send a "can't do this part"
+ * notice for eligible clashes or withdraw hospitality on a talk.
  *
  * Periods are stored exactly as WordPress stores them, through the same
  * validation. The publisher can remove only the periods they added in the
@@ -38,9 +39,6 @@ final class Away_Self_Service {
 
 	/** Most assignment rows one clash check reads per schedule. */
 	private const CLASH_ROW_LIMIT = 1000;
-
-	/** Most clashing parts named in the refusal. */
-	private const CLASH_NAMES = 4;
 
 	/** A clash that is hosting a visiting speaker, named as on the Overview. */
 	private const HOST_LABEL = 'Hospitality host';
@@ -85,12 +83,12 @@ final class Away_Self_Service {
 	}
 
 	/**
-	 * Add one away period, unless it covers a part the publisher already has.
+	 * Add one away period, returning any overlapping published parts as non-blocking clashes.
 	 *
 	 * @param string              $participant_id The device's publisher.
 	 * @param array<string,mixed> $input          Exactly start, end, days and note.
-	 * @return array<string,mixed> The away dates after the change.
-	 * @throws Domain_Error When the period is invalid, already saved, or clashes with a part.
+	 * @return array<string,mixed> The away dates after the change, plus an additive `clashes` list.
+	 * @throws Domain_Error When the period is invalid or already saved.
 	 */
 	public static function add( string $participant_id, array $input ): array {
 		Input::assert_exact_keys( $input, array( 'start', 'end', 'days', 'note' ), 'away period' );
@@ -119,10 +117,11 @@ final class Away_Self_Service {
 		if ( $period['start'] > self::shift( $today, self::MAX_START_AHEAD_DAYS ) ) {
 			throw new Domain_Error( 'Away dates in the app can start at most two years ahead.', 400, 'away_start_too_far' );
 		}
+		$clashes = array();
 		Access::with_provisioning_lock(
-			static function () use ( $participant_id, $period ): void {
+			static function () use ( $participant_id, $period, &$clashes ): void {
 				Db::transaction(
-					static function () use ( $participant_id, $period ): void {
+					static function () use ( $participant_id, $period, &$clashes ): void {
 						$row   = Participants::lock_for_self_service( $participant_id );
 						$state = Participants::self_away_state( $row );
 						foreach ( $state['periods'] as $existing ) {
@@ -136,11 +135,7 @@ final class Away_Self_Service {
 						if ( count( $state['periods'] ) >= Participants::MAX_AWAY_PERIODS ) {
 							throw new Domain_Error( 'You have too many away dates saved. Ask the secretary to remove old ones.', 409, 'away_period_limit' );
 						}
-						$clashes = self::clashes( $participant_id, $period['start'], $period['end'], $period['days'] );
-						if ( array() !== $clashes ) {
-							// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Domain validation exceptions are serialized as JSON, not rendered as HTML.
-							throw new Domain_Error( self::clash_message( $clashes ), 409, 'away_period_clashes' );
-						}
+						$clashes   = self::clashes( $participant_id, $period['start'], $period['end'], $period['days'] );
 						$periods   = $state['periods'];
 						$periods[] = $period;
 						Participants::write_self_away_periods( $row, $periods, array_merge( $state['addedInApp'], array( true ) ) );
@@ -150,7 +145,7 @@ final class Away_Self_Service {
 				);
 			}
 		);
-		return self::overview( $participant_id );
+		return self::overview( $participant_id ) + array( 'clashes' => $clashes );
 	}
 
 	/**
@@ -216,7 +211,8 @@ final class Away_Self_Service {
 	 * @param string $start          First day away.
 	 * @param string $end            Last day away.
 	 * @param string $days           both, midweek or weekend.
-	 * @return list<array{date:string,label:string}> Soonest first.
+	 * @return array Soonest first.
+	 * @phpstan-return list<array{date:string,label:string,noticeTarget:?string,canNotify:bool,alreadyNotified:bool,isHospitalityHost:bool}>
 	 * @throws \RuntimeException When the parts cannot be read safely.
 	 */
 	public static function clashes( string $participant_id, string $start, string $end, string $days ): array {
@@ -301,8 +297,10 @@ final class Away_Self_Service {
 			if ( $away( $calendar['effectiveMeeting'], 'midweek' ) ) {
 				$title     = trim( Schedule::assignment_title( (string) $row['role'], (string) $row['title'] ) );
 				$clashes[] = array(
-					'date'  => (string) $calendar['effectiveMeeting'],
-					'label' => '' === $title ? 'Midweek meeting' : $title,
+					'date'              => (string) $calendar['effectiveMeeting'],
+					'label'             => '' === $title ? 'Midweek meeting' : $title,
+					'noticeTarget'      => 'meeting:' . (string) $row['id'],
+					'isHospitalityHost' => false,
 				);
 			}
 		}
@@ -316,14 +314,18 @@ final class Away_Self_Service {
 			$label      = null === $definition ? $role : (string) $definition['label'];
 			if ( Support_Roles::applies_to( $role, 'midweek' ) && $away( $calendar['effectiveMeeting'], 'midweek' ) ) {
 				$clashes[] = array(
-					'date'  => (string) $calendar['effectiveMeeting'],
-					'label' => $label,
+					'date'              => (string) $calendar['effectiveMeeting'],
+					'label'             => $label,
+					'noticeTarget'      => 'support:' . (string) $row['id'] . ':midweek',
+					'isHospitalityHost' => false,
 				);
 			}
 			if ( Support_Roles::applies_to( $role, 'weekend' ) && $away( $calendar['weekend'], 'weekend' ) ) {
 				$clashes[] = array(
-					'date'  => (string) $calendar['weekend'],
-					'label' => $label,
+					'date'              => (string) $calendar['weekend'],
+					'label'             => $label,
+					'noticeTarget'      => 'support:' . (string) $row['id'] . ':weekend',
+					'isHospitalityHost' => false,
 				);
 			}
 		}
@@ -345,8 +347,10 @@ final class Away_Self_Service {
 			) as $row ) {
 				$kind      = (string) $row['kind'];
 				$clashes[] = array(
-					'date'  => (string) $row['assignment_date'],
-					'label' => is_array( $service_kinds[ $kind ] ?? null ) ? (string) ( $service_kinds[ $kind ]['label'] ?? $kind ) : $kind,
+					'date'              => (string) $row['assignment_date'],
+					'label'             => is_array( $service_kinds[ $kind ] ?? null ) ? (string) ( $service_kinds[ $kind ]['label'] ?? $kind ) : $kind,
+					'noticeTarget'      => Service_Schedule::CART_GROUP === $kind ? null : 'service:' . (string) $row['id'],
+					'isHospitalityHost' => false,
 				);
 			}
 		}
@@ -394,8 +398,10 @@ final class Away_Self_Service {
 			) {
 				if ( (string) ( $row[ $role . '_participant_id' ] ?? '' ) === $participant_id && ! in_array( $role, $waiting, true ) && ( 'speaker' !== $role || null === $parts ) ) {
 					$clashes[] = array(
-						'date'  => $date,
-						'label' => $label,
+						'date'              => $date,
+						'label'             => $label,
+						'noticeTarget'      => 'talk:' . (string) $row['id'] . ':' . $role,
+						'isHospitalityHost' => false,
 					);
 				}
 			}
@@ -426,39 +432,51 @@ final class Away_Self_Service {
 			$date = (string) $row['date'];
 			if ( ! isset( $not_held[ (string) $row['id'] ] ) && Public_Talks::is_weekend_date( $date ) && $away( $date, 'weekend' ) ) {
 				$clashes[] = array(
-					'date'  => $date,
-					'label' => self::HOST_LABEL,
+					'date'              => $date,
+					'label'             => self::HOST_LABEL,
+					'noticeTarget'      => null,
+					'isHospitalityHost' => true,
 				);
 			}
 		}
 
+		if ( array() === $clashes ) {
+			return array();
+		}
+
+		$notified_targets = array();
+		foreach ( Assignment_Notices::own( $participant_id )['notices'] as $notice ) {
+			if ( is_string( $notice['target'] ?? null ) ) {
+				$notified_targets[ $notice['target'] ] = true;
+			}
+		}
+		$today  = Input::today();
 		$unique = array();
 		foreach ( $clashes as $clash ) {
-			$unique[ $clash['date'] . '|' . $clash['label'] ] = $clash;
+			$target = $clash['noticeTarget'];
+			if ( is_string( $target ) && null === Assignment_Notices::parse_target( $target ) ) {
+				$target = null;
+			}
+			$already_notified = is_string( $target ) && isset( $notified_targets[ $target ] );
+			$last_notice_date = is_string( $target ) ? Assignment_Notices::last_notice_date( $clash['date'] ) : null;
+			$can_notify       = ! $clash['isHospitalityHost']
+				&& ! $already_notified
+				&& is_string( $target )
+				&& null !== $last_notice_date
+				&& $today <= $last_notice_date;
+
+			$key            = $clash['date'] . '|' . $clash['label'] . '|' . ( $target ?? '' );
+			$unique[ $key ] = array(
+				'date'              => $clash['date'],
+				'label'             => $clash['label'],
+				'noticeTarget'      => $target,
+				'canNotify'         => $can_notify,
+				'alreadyNotified'   => $already_notified,
+				'isHospitalityHost' => $clash['isHospitalityHost'],
+			);
 		}
 		ksort( $unique, SORT_STRING );
 		return array_values( $unique );
-	}
-
-	/**
-	 * The refusal that names the clashing parts.
-	 *
-	 * @param list<array{date:string,label:string}> $clashes Clashing parts, soonest first.
-	 */
-	private static function clash_message( array $clashes ): string {
-		$named = array();
-		foreach ( array_slice( $clashes, 0, self::CLASH_NAMES ) as $clash ) {
-			$day     = \DateTimeImmutable::createFromFormat( '!Y-m-d', $clash['date'], new \DateTimeZone( 'UTC' ) );
-			$named[] = ( false === $day ? $clash['date'] : $day->format( 'D j M' ) ) . ' (' . $clash['label'] . ')';
-		}
-		$more = count( $clashes ) - count( $named );
-		$list = implode( ', ', $named ) . ( $more > 0 ? sprintf( ' and %d more', $more ) : '' );
-		// A host withdraws on the talk itself; the Overview's button is for the other parts.
-		$hosting = in_array( self::HOST_LABEL, array_column( $clashes, 'label' ), true );
-		$others  = array() !== array_diff( array_column( $clashes, 'label' ), array( self::HOST_LABEL ) );
-		return 'You already have parts on these dates: ' . $list . '. Choose other dates.'
-			. ( $others ? ' If you can’t do one of those parts, tap “Can’t do this part?” on it in the Overview; once they’ve given it to someone else, you can add those days.' : '' )
-			. ( $hosting ? ' If you can’t host the visiting speaker, withdraw your hospitality on that talk first.' : '' );
 	}
 
 	/**

@@ -33,6 +33,7 @@ import za.org.congregationassistant.ui.components.startupMeterAtLoadStart
 import za.org.congregationassistant.data.AdminPairingBlockReason
 import za.org.congregationassistant.data.ApiException
 import za.org.congregationassistant.data.AssignmentSlot
+import za.org.congregationassistant.data.AwayClash
 import za.org.congregationassistant.data.BackgroundCredentialAccessState
 import za.org.congregationassistant.data.Candidate
 import za.org.congregationassistant.data.CredentialDeviceLockedException
@@ -1315,6 +1316,8 @@ data class AwayDatesUiState(
     val saveError: String? = null,
     /** What the last add or remove did; the app's own banner is behind this screen. */
     val saved: String? = null,
+    /** Non-blocking clashes returned by the last away-dates save. */
+    val clashes: List<AwayClash> = emptyList(),
     /** Away dates added from this screen so far; the add form clears when this changes. */
     val addedCount: Int = 0,
 )
@@ -6705,15 +6708,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Add an away period. WordPress refuses one that covers a part the
-     * publisher already has, and says which.
+     * Add an away period. WordPress saves it immediately and returns any
+     * overlapping published parts as non-blocking clashes.
      */
     fun addAwayDate(request: AwayPeriodRequest) {
         val current = state.awayDates ?: return
         if (current.saving || current.loading) return
         val session = api.currentSession() ?: return
         if (blockInsecureAdminAccess(session.mode)) return
-        state = state.copy(awayDates = current.copy(saving = true, saveError = null, saved = null))
+        state = state.copy(awayDates = current.copy(saving = true, saveError = null, saved = null, clashes = emptyList()))
         viewModelScope.launch {
             val result = captureRequest { api.addAwayDate(request) }
             result.exceptionOrNull()?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
@@ -6726,7 +6729,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                             dates = it,
                             saving = false,
                             error = null,
-                            saved = "Your away dates were saved.",
+                            saved = "Away dates saved.",
+                            clashes = it.clashes,
                             addedCount = open.addedCount + 1,
                         ),
                     )
@@ -6744,7 +6748,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (current.dates?.periods?.none { it.key == key && it.addedInApp } != false) return
         val session = api.currentSession() ?: return
         if (blockInsecureAdminAccess(session.mode)) return
-        state = state.copy(awayDates = current.copy(saving = true, saveError = null, saved = null))
+        state = state.copy(awayDates = current.copy(saving = true, saveError = null, saved = null, clashes = emptyList()))
         viewModelScope.launch {
             val result = captureRequest { api.removeAwayDate(key) }
             result.exceptionOrNull()?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
@@ -6753,7 +6757,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             state = result.fold(
                 onSuccess = {
                     state.copy(
-                        awayDates = open.copy(dates = it, saving = false, error = null, saved = "The away dates were removed."),
+                        awayDates = open.copy(dates = it, saving = false, error = null, saved = "The away dates were removed.", clashes = emptyList()),
                     )
                 },
                 onFailure = { state.copy(awayDates = open.copy(saving = false, saveError = readable(it))) },
@@ -6788,7 +6792,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun sendAssignmentNotice(target: String, reason: String) {
         if (state.noticeSaving) return
         val selfService = state.ownAssignments?.selfService ?: return
-        if (target !in selfService.noticeTargets) return
+        val inAwayClashes = state.awayDates?.clashes?.any { it.noticeTarget == target && it.canNotify && !it.alreadyNotified } == true
+        if (target !in selfService.noticeTargets && !inAwayClashes) return
         val session = api.currentSession() ?: return
         if (blockInsecureAdminAccess(session.mode)) return
         state = state.copy(noticeSaving = true, noticeError = null)
@@ -6801,10 +6806,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             // changed (409): reload, which can close the dialog, so say why on the screen as well.
             val stale = (result.exceptionOrNull() as? ApiException)?.status.let { it == 404 || it == 409 }
             state = if (notices != null) {
+                val sentTargets = notices.map { it.target }.toSet()
                 state.copy(
                     noticeSaving = false,
                     noticeSentCount = state.noticeSentCount + 1,
                     ownAssignments = state.ownAssignments.withOwnNotices(notices),
+                    awayDates = state.awayDates?.let { away ->
+                        away.copy(
+                            clashes = away.clashes.map { clash ->
+                                if (clash.noticeTarget != null && clash.noticeTarget in sentTargets) {
+                                    clash.copy(canNotify = false, alreadyNotified = true)
+                                } else {
+                                    clash
+                                }
+                            },
+                        )
+                    },
                     notice = "Sent. They can see that you can't do this part.",
                     error = null,
                 )

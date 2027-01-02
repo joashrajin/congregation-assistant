@@ -590,8 +590,7 @@ final class Mobile_Routes {
 			'POST',
 			'assignments:self',
 			static fn( \WP_REST_Request $request ) => Controller::run(
-				static fn(): array => Mobile::add_away_date( Controller::body( $request, array( 'start', 'end', 'days', 'note' ), 4096 ) ),
-				201
+				static fn(): array => Mobile::add_away_date( Controller::body( $request, array( 'start', 'end', 'days', 'note' ), 4096 ) )
 			)
 		);
 		self::mobile_route(

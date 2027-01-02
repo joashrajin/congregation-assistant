@@ -4599,17 +4599,18 @@ try {
 		'note'  => $note,
 	);
 
-	// The whole week, both meetings: refused, naming both parts.
-	$self_message = $self_refused(
-		static fn() => \CLM\OverseerSuite\Domain\Away_Self_Service::add( $self_ada, $self_period( $self_monday->format( 'Y-m-d' ), $self_sunday, 'both' ) ),
-		'away_period_clashes'
-	);
-	if ( ! str_contains( $self_message, 'Starting a conversation' ) || ! str_contains( $self_message, 'Chairman' ) ) {
-		$fail( 'the away-date refusal did not name both clashing parts: ' . $self_message );
+	// The whole week, both meetings: saved immediately with both clashing parts returned.
+	$self_overlap = \CLM\OverseerSuite\Domain\Away_Self_Service::add( $self_ada, $self_period( $self_monday->format( 'Y-m-d' ), $self_sunday, 'both' ) );
+	$self_labels  = array_column( $self_overlap['clashes'] ?? array(), 'label' );
+	if ( ! in_array( 'Starting a conversation', $self_labels, true ) || ! in_array( 'Chairman', $self_labels, true ) ) {
+		$fail( 'the away-date save did not return both clashing parts: ' . wp_json_encode( $self_overlap['clashes'] ?? array() ) );
 	}
-	if ( ! str_contains( $self_message, 'once they’ve given it to someone else, you can add those days' ) || str_contains( $self_message, 'first' ) ) {
-		$fail( 'the away-date refusal suggests a notice frees the dates: ' . $self_message );
+	$self_overlap_key = \CLM\OverseerSuite\Domain\Participants::away_period_key( $self_period( $self_monday->format( 'Y-m-d' ), $self_sunday, 'both' ) );
+	if ( ! in_array( $self_overlap_key, array_column( $self_overlap['periods'], 'key' ), true ) ) {
+		$fail( 'the overlapping away period was not saved immediately.' );
 	}
+	// Remove the overlapping smoke period before the remaining checks.
+	\CLM\OverseerSuite\Domain\Away_Self_Service::remove( $self_ada, array( 'key' => $self_overlap_key ) );
 	// A cancelled talk is no clash.
 	$wpdb->update( $self_talks_table, array( 'status' => 'cancelled' ), array( 'id' => $self_talk ) );
 	$self_cancelled_clashes = \CLM\OverseerSuite\Domain\Away_Self_Service::clashes( $self_ada, $self_sunday, $self_sunday, 'weekend' );
