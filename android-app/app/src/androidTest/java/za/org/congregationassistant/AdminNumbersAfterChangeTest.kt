@@ -272,6 +272,27 @@ class AdminNumbersAfterChangeTest {
     }
 
     @Test
+    fun missingReportsOpenedDuringARefresh_showWhatThatRefreshBrings() {
+        connect("field-service:read")
+        val viewModel = showApp()
+        waitFor("the numbers") { viewModel.state.adminOverview.read == AdminOverviewRead.ANSWERED }
+        val before = requireNotNull(viewModel.state.fieldService)
+        val askedBefore = asked("field-service")
+
+        // The same month is opened from the Overview while a refresh is reading it again.
+        hold("field-service")
+        instrumentation.runOnMainSync { viewModel.refresh() }
+        waitFor("the refresh to ask for the reports") { asked("field-service") == askedBefore + 1 }
+        composeRule.onNodeWithTag(adminNeedTag(AdminNeedKind.REPORTS_MISSING)).performScrollTo().performClick()
+        waitFor("the reports") { viewModel.state.tab == AppTab.FIELD_SERVICE }
+        release("field-service")
+        waitFor("the refresh to end") { !viewModel.state.loading && !viewModel.state.fieldServiceLoading }
+        assertTrue("The reports must be the ones just read", viewModel.state.fieldService !== before)
+        assertEquals(before.month to before.year, viewModel.state.fieldServiceMonthValue to viewModel.state.fieldServiceYear)
+        assertEquals("and need no second read", askedBefore + 1, asked("field-service"))
+    }
+
+    @Test
     fun aHallWeekSavedWithoutAnAnswer_isNotShownAsItWasAndIsReadAgainAsMoreOpens() {
         val viewModel = showApp()
         openMore(viewModel)

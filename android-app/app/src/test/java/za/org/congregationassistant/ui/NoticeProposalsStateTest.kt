@@ -64,6 +64,8 @@ class NoticeProposalsStateTest {
         // The saved copy says nothing about it, and an older plugin has no list.
         val elderPhone = phone(DeviceMode.PARTICIPANT, board(canPropose = true), held)
         assertNull(elderPhone.copy(messagesFromSavedCopy = true).noticeApprovals())
+        // Nor is it known whose list it would be before the app's first load has ended.
+        assertNull(elderPhone.copy(startupLoad = true, profile = null).noticeApprovals())
         listOf(refused(404, "rest_no_route"), refused(403, "clm_forbidden")).forEach { error ->
             val after = held.copy(boardVersion = "v1", takingBack = listOf(NoticeTakenBack(own, null))).afterFailedRead(error)
             assertEquals(NoticeProposalsUiState(unavailable = true), after)
@@ -295,7 +297,7 @@ class NoticeProposalsStateTest {
         val read = body("fun refreshNoticeProposals(")
         val asks = read.indexOf("api.noticeProposals()")
         listOf(
-            "if (state.messages?.hasProposals != true || state.messagesFromSavedCopy) return",
+            "if (state.messages?.hasProposals != true || state.messagesFromSavedCopy || state.publisherNotKnownYet()) return",
             "if (state.noticeProposals.saving) return",
             "blockInsecureAdminAccess(session.mode)",
         ).forEach { assertTrue(it, read.indexOf(it) in 0 until asks) }

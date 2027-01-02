@@ -34,6 +34,7 @@ API31_EXECUTED_TESTS = {
             "anApplicationOfTheirOwn_countsInRequestsAsItIsSentAndTakenBack",
             "attendanceSavedHere_isNoLongerToEnterThoughTheNumbersCouldNotBeReadAgain",
             "changeOverseerFromARequest_opensOnItsOwnScreenOnlyAndGoesBackToRequests",
+            "missingReportsOpenedDuringARefresh_showWhatThatRefreshBrings",
             "whatTheLastLoadDidNotGet_isReadAgainOnceAsMoreOpens",
             "whileTheFirstLoadGoesOn_theOverviewIsStillCheckingAndAMonthAskedForIsReadAsItEnds",
         }
@@ -45,6 +46,7 @@ API31_EXECUTED_TESTS = {
             "attendanceFirst_itsLoadEndingLeavesTheMarkUntilTheAssignmentsArrive",
             "firstAnswers_aLoginEndedBeforeTheRestArrivesLeavesNothingOnTheScreen",
             "firstAnswers_aPrivacyNoticeThatWaitsComesBeforeThem",
+            "firstAnswers_nothingIsSaidToBeAssignedUntilTheHallCleaningIsKnown",
             "firstAnswers_theAppOpensWithThemWhileTheRestOfTheLoadIsOnItsWay",
             "firstLoad_showsTheMarkAndLoadingLineUntilTheAssignmentsArrive",
             "firstLoadFailing_aRefreshShowsThePlainLoadingLineNotTheMark",
@@ -608,8 +610,8 @@ API31_EXECUTED_TESTS = {
         }
     ),
 }
-EXPECTED_TOTAL_TESTS = 392
-EXPECTED_API31_PASSED_TESTS = 386
+EXPECTED_TOTAL_TESTS = 394
+EXPECTED_API31_PASSED_TESTS = 388
 RESULT_PUBLICATION_TIMEOUT_SECONDS = 15.0
 RESULT_PUBLICATION_POLL_SECONDS = 0.1
 RESULT_PUBLICATION_SETTLE_SECONDS = 0.5

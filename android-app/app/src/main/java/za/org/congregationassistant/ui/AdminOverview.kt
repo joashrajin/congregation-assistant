@@ -298,6 +298,8 @@ internal fun adminNeeds(state: AppUiState, today: LocalDate, reportsHiddenFor: Y
         sources += if (count == null && known == AdminNeedsKnown.ALL) AdminNeedsKnown.SOME else known
     }
 
+    // The app's first load can show its schedule before the rest has been answered.
+    if (state.startupLoad) sources += AdminNeedsKnown.CHECKING
     val route = when (state.adminOverview.read) {
         // Nothing is on its way to a phone whose screens were emptied (it has no screen lock).
         AdminOverviewRead.NOT_YET ->

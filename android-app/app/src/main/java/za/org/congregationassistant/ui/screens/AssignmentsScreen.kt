@@ -100,6 +100,8 @@ internal fun AssignmentsScreen(
     publicTalkSaving: Boolean = false,
     /** The hall cleaning plan; the Overview says when the publisher's group has a duty this week or next week. */
     hallDuties: HallDutyPlan? = null,
+    /** That plan is still on its way, so it is not known yet that nothing is assigned. */
+    hallDutiesLoading: Boolean = false,
     /**
      * The schedule this phone already holds; with nothing assigned, the Overview has the
      * next midweek meeting from it. Required, like [siteToday], so a call site can't lose it
@@ -370,7 +372,8 @@ internal fun AssignmentsScreen(
                         comingUpSection(
                             title = OWN_WEEK_HEADING,
                             note = when {
-                                overview == null && loading -> assignmentsLoadMessage(loading = true)
+                                loading && (overview == null || (hallDutiesLoading && comingUp.isEmpty())) ->
+                                    assignmentsLoadMessage(loading = true)
                                 overview != null && comingUp.isEmpty() -> EMPTY_OVERVIEW_DETAIL
                                 else -> null
                             },
@@ -389,6 +392,7 @@ internal fun AssignmentsScreen(
                         comingUp = comingUp,
                         today = today,
                         loading = loading,
+                        hallDutiesLoading = hallDutiesLoading,
                         onRetry = onRefresh,
                         actions = comingUpActions,
                     )
@@ -489,10 +493,12 @@ private fun NextPartHeader(
     comingUp: List<ComingUpItem>,
     today: LocalDate?,
     loading: Boolean,
+    hallDutiesLoading: Boolean,
     onRetry: () -> Unit,
     actions: ComingUpActions,
 ) {
-    if (overview == null || today == null) {
+    val nothingYet = loading && hallDutiesLoading && part == null && comingUp.none(ComingUpItem::hasOwnPart)
+    if (overview == null || today == null || nothingYet) {
         OverviewHeader(
             eyebrow = NEXT_PART_HEADING,
             title = null,

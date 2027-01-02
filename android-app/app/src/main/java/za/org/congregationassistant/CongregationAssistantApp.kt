@@ -1234,6 +1234,7 @@ private fun ConnectedSessionApp(
                         loading = state.loading,
                         startupPhase = firstLoad,
                         onStartupScreenShown = viewModel::markStartupScreenShown,
+                        hallDutiesLoading = state.startupLoad && state.hallDuties == null,
                         onRefresh = viewModel::refresh,
                         onOpenReport = {
                             trail = trail.opening(AppTab.FIELD_SERVICE, from = AppTab.ASSIGNMENTS)
@@ -1476,7 +1477,7 @@ private fun ConnectedSessionApp(
                     month = state.fieldService,
                     year = fieldServiceYear(state),
                     monthValue = fieldServiceMonthValue(state),
-                    loading = state.loading || state.fieldServiceLoading,
+                    loading = state.loading || state.fieldServiceLoading || viewModel.fieldServiceAwaited,
                     saving = state.fieldServiceSaving,
                     // A field-service scope on an administrator phone; on a publisher phone,
                     // WordPress's groupLeader for a group's overseer or assistant.

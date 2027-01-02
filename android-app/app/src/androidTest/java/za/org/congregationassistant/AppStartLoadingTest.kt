@@ -171,6 +171,10 @@ class AppStartLoadingTest {
     @Volatile
     private var privacyNoticeWaits = false
 
+    /** While set, Ruth has no part anywhere. */
+    @Volatile
+    private var nothingAssigned = false
+
     /** While set, WordPress refuses this phone's login, and its renewal. */
     @Volatile
     private var loginEnded = false
@@ -201,6 +205,7 @@ class AppStartLoadingTest {
         restGate = null
         loginEnded = false
         privacyNoticeWaits = false
+        nothingAssigned = false
         assignmentsFailing = false
         instrumentation.runOnMainSync {
             shown = null
@@ -350,6 +355,23 @@ class AppStartLoadingTest {
         waitFor("the load to end") { !viewModel.state.loading }
         composeRule.onNodeWithTag(PRIVACY_NOTICE_SCREEN_TAG).assertIsDisplayed()
         composeRule.onAllNodesWithText(NEXT_PART_HEADING).assertCountEquals(0)
+    }
+
+    @Test
+    fun firstAnswers_nothingIsSaidToBeAssignedUntilTheHallCleaningIsKnown() {
+        nothingAssigned = true
+        val rest = CompletableDeferred<Unit>().also { restGate = it }
+        showApp()
+        val viewModel = showNewViewModel()
+        waitFor("the first answers") { viewModel.state.ownAssignments != null }
+        waitFor("the mark to go") { !exists(STARTUP_LOADING_TAG) }
+        composeRule.onNodeWithText(LOADING_LINE).assertIsDisplayed()
+        composeRule.onAllNodesWithText(NOTHING_COMING_UP).assertCountEquals(0)
+
+        rest.complete(Unit)
+        waitFor("the load to end") { !viewModel.state.loading }
+        composeRule.onNodeWithText(NOTHING_COMING_UP).assertIsDisplayed()
+        composeRule.onAllNodesWithText(LOADING_LINE).assertCountEquals(0)
     }
 
     @Test
@@ -987,10 +1009,10 @@ class AppStartLoadingTest {
                         .put("today", 0)
                         .put("restOfWeek", 0)
                         .put("thisWeek", 0)
-                        .put("upcoming", 1)
+                        .put("upcoming", if (nothingAssigned) 0 else 1)
                         .put("past", 0)
                         .put("cancelled", 0)
-                        .put("total", 1),
+                        .put("total", if (nothingAssigned) 0 else 1),
                 )
                 .put(
                     "items",
@@ -1012,6 +1034,7 @@ class AppStartLoadingTest {
                     ),
                 ),
         )
+        .apply { if (nothingAssigned) getJSONObject("overview").put("items", JSONArray()) }
         .toString()
 
     /** Compose's MotionDurationScale, which the tests set as Android's animation setting would. */
@@ -1022,6 +1045,7 @@ class AppStartLoadingTest {
     private companion object {
         val LOADING_LINE = assignmentsLoadMessage(loading = true)
         val NOT_AVAILABLE_LINE = assignmentsLoadMessage(loading = false)
+        const val NOTHING_COMING_UP = "Nothing coming up"
         const val FRAME_TAG = "startup-frame"
         const val SCREEN_TAG = "startup-screen"
         const val SERVER = "https://example.org/wp-json/clm-mobile/v1"

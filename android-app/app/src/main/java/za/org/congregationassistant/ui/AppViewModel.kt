@@ -2964,6 +2964,9 @@ internal fun OwnAssignments.withScheduleContext(schedule: Schedule): OwnAssignme
     )
 }
 
+/** The first load shows its first answers, and the profile, which says whose phone this is, comes with its end. */
+internal fun AppUiState.publisherNotKnownYet(): Boolean = startupLoad && profile == null
+
 /** What the first load shows before it ends (see [planFirstAnswers]). */
 internal data class FirstAnswers(
     val schedule: Schedule?,
@@ -4065,6 +4068,27 @@ internal fun fieldServiceRequest(state: AppUiState, thisMonth: YearMonth): Field
 }
 
 /**
+ * The month that stays picked (or that none is) once a full load's [answer], asked for as [ask], is
+ * shown; null when it is not to be shown. Another month may have been picked while the load was on
+ * its way: reports of that very month are its answer as well, and any others would take its place.
+ */
+internal fun AppUiState.fieldServiceAnswerPicked(
+    ask: FieldServiceRequest,
+    answer: FieldServiceMonth?,
+    thisMonth: YearMonth,
+): FieldServiceAnswerMonth? {
+    val now = fieldServiceRequest(this, thisMonth).picked
+    return when {
+        now == null || now == ask.picked -> FieldServiceAnswerMonth(ask.picked)
+        answer != null && now == answer.month to answer.year -> FieldServiceAnswerMonth(now)
+        else -> null
+    }
+}
+
+/** See [fieldServiceAnswerPicked]. */
+internal data class FieldServiceAnswerMonth(val picked: Pair<Int, Int>?)
+
+/**
  * The state as a report alert about [month] of [year] opens a group leader's Field service page:
  * that month is picked, as with the arrows, so the report it is about shows. Reports typed and
  * not saved yet keep their month (the alert's then waits for the arrows).
@@ -4303,7 +4327,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * The group's month was asked for while a read of it, a save or a full load was under way:
      * it is read once that is over (see [readPendingGroupMonth]), not skipped.
      */
-    private var groupMonthReadPending = false
+    private var groupMonthReadPending by androidx.compose.runtime.mutableStateOf(false)
+
+    /** The Field service page has no month yet and one is still to be asked for: nothing has failed. */
+    internal val fieldServiceAwaited: Boolean
+        get() = groupMonthReadPending && state.fieldService == null
 
     /**
      * Counts territory servant changes: each servant write as it starts, and each servant state
@@ -6211,8 +6239,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * failure shows on the board itself, which stays usable without it.
      */
     fun refreshNoticeProposals() {
-        // Under the saved copy it is not known what this phone may do; the load on its way comes back here.
-        if (state.messages?.hasProposals != true || state.messagesFromSavedCopy) return
+        // Under the saved copy it is not known what this phone may do, nor under the first answers
+        // whose phone it is; the load on its way comes back here.
+        if (state.messages?.hasProposals != true || state.messagesFromSavedCopy || state.publisherNotKnownYet()) return
         // What is being sent is answered with the whole list.
         if (state.noticeProposals.saving) return
         val session = api.currentSession() ?: return
@@ -13135,11 +13164,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         loadedSchedule != null -> loadedSchedule
                         else -> state.schedule
                     }
-                    // Another month was picked while this load was on its way: that one is read as it
-                    // ends ([readPendingGroupMonth]), and this answer doesn't take its place.
-                    val fieldServiceAnswer = fieldServiceResult.takeIf {
-                        fieldServiceRequest(state, YearMonth.now()).picked == fieldServiceAsk.picked
-                    }
+                    // Null when another month was picked while this load was on its way: that one is
+                    // read as it ends ([readPendingGroupMonth]).
+                    val fieldServiceMonth = state.fieldServiceAnswerPicked(fieldServiceAsk, fieldServiceResult?.getOrNull(), YearMonth.now())
+                    val fieldServiceAnswer = fieldServiceResult.takeIf { fieldServiceMonth != null }
+                    if (fieldServiceResult != null && fieldServiceMonth == null) groupMonthReadPending = true
                     // As withFullLoadFieldService keeps it below: it says whether a phone without a schedule arranges meetings.
                     val fieldServiceAfterLoad = when {
                         !fieldServicePermitted || fieldServiceAuthorizationLost -> null
@@ -13211,14 +13240,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         ),
                         savedParticipantId = state.savedParticipantId.takeIf { loadedProfile == null },
                         schedule = scheduleAfterLoad,
-                        scheduleRevision = if (scheduleLoaded && firstShown?.schedule == null) {
+                        scheduleRevision = if (scheduleLoaded && (firstShown?.schedule == null || state.schedule == null)) {
                             nextScheduleRevision(state.scheduleRevision)
                         } else {
                             state.scheduleRevision
                         },
                         ownAssignments = when {
                             !assignmentsPermitted -> null
-                            olderAssignments || firstShown?.assignments != null -> state.ownAssignments
+                            olderAssignments || (firstShown?.assignments != null && state.ownAssignments != null) -> state.ownAssignments
                             contextualAssignmentsResult?.isSuccess == true ->
                                 contextualAssignmentsResult.getOrNull()
                             else -> state.ownAssignments.afterFailedRead(loadedProfile)
@@ -13332,7 +13361,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     ).withFullLoadFieldService(
                         allowed = fieldServicePermitted && !fieldServiceAuthorizationLost,
                         answer = fieldServiceAnswer,
-                        picked = fieldServiceAsk.picked,
+                        picked = fieldServiceMonth?.picked,
                         drafts = fieldServiceDraftState,
                     ).withNumbersRead(
                         *numbersLoaded(
@@ -13950,14 +13979,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             deviceSecure = deviceSecure,
             savedParticipantId = state.savedParticipantId.takeIf { profileResult.isFailure },
             schedule = loadedSchedule ?: state.schedule,
-            scheduleRevision = if (scheduleLoaded && firstShown?.schedule == null) {
+            scheduleRevision = if (scheduleLoaded && (firstShown?.schedule == null || state.schedule == null)) {
                 nextScheduleRevision(state.scheduleRevision)
             } else {
                 state.scheduleRevision
             },
             ownAssignments = when {
                 assignmentsRequest == null -> null
-                olderAssignments || firstShown?.assignments != null -> state.ownAssignments
+                olderAssignments || (firstShown?.assignments != null && state.ownAssignments != null) -> state.ownAssignments
                 loadedAssignments != null -> loadedAssignments
                 else -> state.ownAssignments.afterFailedRead(profileResult.getOrNull())
             },

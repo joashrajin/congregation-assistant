@@ -274,6 +274,24 @@ class MobileContractPolicyTest {
     }
 
     @Test
+    fun `a full load's reports never take the place of a month picked while it was on its way`() {
+        val november = YearMonth.of(2026, 11)
+        fun reports(month: Int) = FieldServiceMonth(month, 2026, emptyList())
+        fun picking(month: Int) = AppUiState(fieldServiceYear = 2026, fieldServiceMonthValue = month, fieldServicePickedIn = november)
+        val latest = FieldServiceRequest(null, null)
+        val september = FieldServiceRequest(9 to 2026, 9 to 2026)
+        // Nothing was picked meanwhile.
+        assertEquals(FieldServiceAnswerMonth(null), AppUiState().fieldServiceAnswerPicked(latest, reports(10), november))
+        assertEquals(FieldServiceAnswerMonth(9 to 2026), picking(9).fieldServiceAnswerPicked(september, reports(9), november))
+        // Another month was: what the load brought is not it, and nor is a failure.
+        assertNull(picking(8).fieldServiceAnswerPicked(latest, reports(10), november))
+        assertNull(picking(8).fieldServiceAnswerPicked(september, reports(9), november))
+        assertNull(picking(8).fieldServiceAnswerPicked(latest, null, november))
+        // "Reports missing" picked the month that the load had asked for anyway.
+        assertEquals(FieldServiceAnswerMonth(10 to 2026), picking(10).fieldServiceAnswerPicked(latest, reports(10), november))
+    }
+
+    @Test
     fun `an answer keeps a pick in force and otherwise follows WordPress`() {
         val november = FieldServiceMonth(11, 2026, emptyList())
         val pickedState = AppUiState(fieldServiceYear = 2026, fieldServiceMonthValue = 11, fieldServicePickedIn = YearMonth.of(2026, 11))
