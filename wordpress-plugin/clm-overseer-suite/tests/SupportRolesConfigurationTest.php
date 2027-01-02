@@ -76,7 +76,7 @@ final class SupportRolesConfigurationTest extends TestCase {
 		self::assertTrue( Support_Roles::applies_to( 'welcomehost', 'midweek' ) );
 		self::assertFalse( Support_Roles::applies_to( 'welcomehost', 'weekend' ) );
 		self::assertTrue( Support_Roles::applies_to( 'soundControl1', 'weekend' ) );
-		self::assertContains( 'hallAttendant', Support_Roles::applicable_stored_ids( 'weekend' ) );
+		self::assertTrue( Support_Roles::applies_to( 'hallAttendant', 'weekend' ) );
 		self::assertSame( 'removedCustomRole', Support_Roles::stored_id( 'removedCustomRole' ) );
 
 		$this->expectException( Domain_Error::class );

@@ -4447,9 +4447,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (state.connectionReading) openingRevealed = true
         }
         // The connection is read off the main thread; the start-up view shows if it takes a while.
-        viewModelScope.launch {
-            openConnection(withContext(Dispatchers.IO) { readConnectionAtOpen() })
-        }
+        // It is opened in a later turn of the main thread ([Dispatchers.Main], not the scope's own
+        // immediate one): a read that ends at once would otherwise open it inside this constructor,
+        // before the properties below exist.
+        val connectionAtOpen = viewModelScope.async(Dispatchers.IO) { readConnectionAtOpen() }
+        viewModelScope.launch(Dispatchers.Main) { openConnection(connectionAtOpen.await()) }
     }
 
     /** What the app reads before it can show anything of the connection: Keystore and disk only. */
@@ -11885,28 +11887,34 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (next != state.notificationAccess) state = state.copy(notificationAccess = next)
     }
 
-    fun beginSwap(part: MeetingPart, slot: AssignmentSlot) {
-        if (state.loading) return
-        if (blockInsecureAdminAccess(state.session?.mode)) return
-        if (!requireFreshAdminData()) return
-        if (!hasCurrentScope("schedule:swap")) return
+    private fun canBeginSwap(scope: String): Boolean {
+        if (state.loading) return false
+        if (blockInsecureAdminAccess(state.session?.mode)) return false
+        if (!requireFreshAdminData()) return false
+        if (!hasCurrentScope(scope)) return false
         if (!canUseMobileAdminChanges(state.schedule)) {
             state = state.copy(error = MOBILE_ADMIN_UPDATE_MESSAGE, notice = null)
-            return
+            return false
         }
-        if (!slot.canChange && !(slot.canClear && slot.assignment != null)) return
-        val target = meetingSwapTarget(part, slot)
+        return true
+    }
+
+    private fun openSwapSheet(
+        target: SwapTarget,
+        loadCandidates: Boolean = true,
+        load: suspend () -> (SwapUiState) -> SwapUiState,
+    ) {
         state = state.copy(
-            swap = SwapUiState(target = target, loading = slot.canChange),
+            swap = SwapUiState(target = target, loading = loadCandidates),
             error = null,
             notice = null,
         )
-        if (!slot.canChange) return
+        if (!loadCandidates) return
         viewModelScope.launch {
             try {
                 if (adminAccess.blocksOnceAsked(state.session?.mode)) return@launch
-                val candidates = api.candidates(part.id, slot.role, slot.classroom)
-                updateSwapIfCurrent(target.key) { it.copy(candidates = candidates, loading = false) }
+                val update = load()
+                updateSwapIfCurrent(target.key, update)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -11916,39 +11924,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun beginServiceSwap(assignment: ServiceAssignment) {
-        if (state.loading) return
-        if (blockInsecureAdminAccess(state.session?.mode)) return
-        if (!requireFreshAdminData()) return
-        if (!hasCurrentScope("service-schedule:swap")) return
-        if (!canUseMobileAdminChanges(state.schedule)) {
-            state = state.copy(error = MOBILE_ADMIN_UPDATE_MESSAGE, notice = null)
-            return
+    fun beginSwap(part: MeetingPart, slot: AssignmentSlot) {
+        if (!canBeginSwap("schedule:swap")) return
+        if (!slot.canChange && !(slot.canClear && slot.assignment != null)) return
+        openSwapSheet(meetingSwapTarget(part, slot), loadCandidates = slot.canChange) {
+            val candidates = api.candidates(part.id, slot.role, slot.classroom)
+            return@openSwapSheet { it.copy(candidates = candidates, loading = false) }
         }
+    }
+
+    fun beginServiceSwap(assignment: ServiceAssignment) {
+        if (!canBeginSwap("service-schedule:swap")) return
         if (assignment.expectedToken == null) {
             state = state.copy(error = MOBILE_SERVICE_STATE_MESSAGE, notice = null)
             return
         }
         if (!assignment.canEdit && !assignment.canClear) return
-        val target = serviceSwapTarget(assignment)
-        state = state.copy(
-            swap = SwapUiState(target = target, loading = assignment.canEdit),
-            error = null,
-            notice = null,
-        )
-        if (!assignment.canEdit) return
-
-        viewModelScope.launch {
-            try {
-                if (adminAccess.blocksOnceAsked(state.session?.mode)) return@launch
-                val candidates = api.serviceCandidates(assignment.kind, assignment.date)
-                updateSwapIfCurrent(target.key) { it.copy(candidates = candidates, loading = false) }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                if (returnToPairingIfConnectionWasCleared(error)) return@launch
-                updateSwapIfCurrent(target.key) { it.copy(loading = false, error = readable(error)) }
-            }
+        openSwapSheet(serviceSwapTarget(assignment), loadCandidates = assignment.canEdit) {
+            val candidates = api.serviceCandidates(assignment.kind, assignment.date)
+            return@openSwapSheet { it.copy(candidates = candidates, loading = false) }
         }
     }
 
@@ -11958,43 +11952,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun openSupportSwap(target: SwapTarget) {
         val weekId = target.supportWeekId ?: return
-        if (state.loading) return
-        if (blockInsecureAdminAccess(state.session?.mode)) return
-        if (!requireFreshAdminData()) return
-        if (!hasCurrentScope("support-roster:swap")) return
-        if (!canUseMobileAdminChanges(state.schedule)) {
-            state = state.copy(error = MOBILE_ADMIN_UPDATE_MESSAGE, notice = null)
-            return
-        }
-        state = state.copy(
-            swap = SwapUiState(target = target, loading = target.allowChange),
-            error = null,
-            notice = null,
-        )
-        if (!target.allowChange) return
-        viewModelScope.launch {
-            try {
-                if (adminAccess.blocksOnceAsked(state.session?.mode)) return@launch
-                val candidates = api.supportCandidates(weekId, target.role)
-                updateSwapIfCurrent(target.key) { it.copy(candidates = candidates, loading = false) }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                if (returnToPairingIfConnectionWasCleared(error)) return@launch
-                updateSwapIfCurrent(target.key) { it.copy(loading = false, error = readable(error)) }
-            }
+        if (!canBeginSwap("support-roster:swap")) return
+        openSwapSheet(target, loadCandidates = target.allowChange) {
+            val candidates = api.supportCandidates(weekId, target.role)
+            return@openSwapSheet { it.copy(candidates = candidates, loading = false) }
         }
     }
 
     fun beginPublicTalkSwap(talk: PublicTalk, role: String) {
-        if (state.loading) return
-        if (blockInsecureAdminAccess(state.session?.mode)) return
-        if (!requireFreshAdminData()) return
-        if (!hasCurrentScope("public-talks:swap")) return
-        if (!canUseMobileAdminChanges(state.schedule)) {
-            state = state.copy(error = MOBILE_ADMIN_UPDATE_MESSAGE, notice = null)
-            return
-        }
+        if (!canBeginSwap("public-talks:swap")) return
         if (!talk.actionStateValid) {
             state = state.copy(
                 error = "Refresh the schedule before changing this public-talk assignment.",
@@ -12009,51 +11975,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             )
             return
         }
-        val target = publicTalkSwapTarget(talk, role)
-        state = state.copy(swap = SwapUiState(target = target), error = null, notice = null)
-        viewModelScope.launch {
-            try {
-                if (adminAccess.blocksOnceAsked(state.session?.mode)) return@launch
-                val candidates = api.publicTalkCandidates(talk.id, role)
-                updateSwapIfCurrent(target.key) { it.copy(candidates = candidates, loading = false) }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                if (returnToPairingIfConnectionWasCleared(error)) return@launch
-                updateSwapIfCurrent(target.key) { it.copy(loading = false, error = readable(error)) }
-            }
+        openSwapSheet(publicTalkSwapTarget(talk, role)) {
+            val candidates = api.publicTalkCandidates(talk.id, role)
+            return@openSwapSheet { it.copy(candidates = candidates, loading = false) }
         }
     }
 
     /** Another brother conducts the Watchtower study on that one weekend, or the regular conductor again. */
     fun beginConductorSwap(weekend: WeekendMeeting) {
-        if (state.loading) return
-        if (blockInsecureAdminAccess(state.session?.mode)) return
-        if (!requireFreshAdminData()) return
-        if (!hasCurrentScope("public-talks:swap")) return
-        if (!canUseMobileAdminChanges(state.schedule)) {
-            state = state.copy(error = MOBILE_ADMIN_UPDATE_MESSAGE, notice = null)
-            return
-        }
+        if (!canBeginSwap("public-talks:swap")) return
         if (state.schedule?.canManagePublicTalks != true) {
             state = state.copy(error = CONDUCTOR_NOT_ALLOWED_MESSAGE, notice = null)
             return
         }
-        val target = conductorSwapTarget(weekend)
-        state = state.copy(swap = SwapUiState(target = target), error = null, notice = null)
-        viewModelScope.launch {
-            try {
-                if (adminAccess.blocksOnceAsked(state.session?.mode)) return@launch
-                val choices = api.conductorChoices(weekend.date)
-                // Who conducts, and the version a change is checked against, as WordPress has them now.
-                val now = conductorSwapTarget(weekend.copy(conductor = choices.conductor))
-                updateSwapIfCurrent(target.key) { it.copy(target = now, candidates = choices.candidates, loading = false) }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                if (returnToPairingIfConnectionWasCleared(error)) return@launch
-                updateSwapIfCurrent(target.key) { it.copy(loading = false, error = readable(error)) }
-            }
+        openSwapSheet(conductorSwapTarget(weekend)) {
+            val choices = api.conductorChoices(weekend.date)
+            // Who conducts, and the version a change is checked against, as WordPress has them now.
+            val now = conductorSwapTarget(weekend.copy(conductor = choices.conductor))
+            return@openSwapSheet { it.copy(target = now, candidates = choices.candidates, loading = false) }
         }
     }
 

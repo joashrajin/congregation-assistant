@@ -415,8 +415,9 @@ test('Directory: no inline Refresh button; topbar refresh preserves search text 
 
 	assert.equal(harness.content.querySelector('input[aria-label="Search publishers"]').value, 'Miller');
 	assert.equal(harness.content.querySelector('select[aria-label="Filter by group"]').value, '2');
-	assert.ok(harness.content.textContent.includes('Updated Miller'), 'fresh server data rendered');
-	assert.ok(!harness.content.textContent.includes('Alice Miller'), 'group filter still excludes Group 1');
+	const visibleNames = Array.from(harness.content.querySelectorAll('.clm-ops-list .clm-ops-card:not([hidden]) .clm-ops-card-title')).map((el) => el.textContent);
+	assert.ok(visibleNames.includes('Updated Miller'), 'fresh server data rendered');
+	assert.ok(!visibleNames.includes('Alice Miller'), 'group filter still excludes Group 1');
 });
 
 test('Emergency: no inline Refresh button; topbar refresh preserves group filter and active Deletion requests sub-view', async (t) => {

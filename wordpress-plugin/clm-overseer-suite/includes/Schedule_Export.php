@@ -23,18 +23,17 @@ final class Schedule_Export {
 	/** Exception code (409, written out where it is thrown) of a student slip that the schedule no longer has as it was asked for. */
 	public const SLIP_CHANGED = 409;
 
-	private const MAX_ROWS                 = 5000;
-	private const MAX_EXPORT_BYTES         = 33554432;
-	private const MAX_ARCHIVE_SOURCE_BYTES = 12582912;
-	private const COLOR_TREASURES          = 'BE8900';
-	private const COLOR_MINISTRY           = '575A5D';
-	private const COLOR_LIVING             = '7E0024';
-	private const COLOR_DRAFT              = '9B1C1C';
-	private const TABLE_WIDTH              = 11088;
-	private const COL_TIME                 = 700;
-	private const COL_TITLE                = 3900;
-	private const COL_NAME                 = 6488;
-	private const MONTH_NAMES              = array(
+	private const MAX_ROWS         = 5000;
+	private const MAX_EXPORT_BYTES = 33554432;
+	private const COLOR_TREASURES  = 'BE8900';
+	private const COLOR_MINISTRY   = '575A5D';
+	private const COLOR_LIVING     = '7E0024';
+	private const COLOR_DRAFT      = '9B1C1C';
+	private const TABLE_WIDTH      = 11088;
+	private const COL_TIME         = 700;
+	private const COL_TITLE        = 3900;
+	private const COL_NAME         = 6488;
+	private const MONTH_NAMES      = array(
 		1  => 'January',
 		2  => 'February',
 		3  => 'March',
@@ -628,29 +627,29 @@ final class Schedule_Export {
 	 * @param array{congregation:string,month:int,year:int,classroomCount?:int,weeks:list<array<string,mixed>>} $document Schedule.
 	 */
 	private static function html( array $document ): string {
-		$congregation       = self::html_escape( $document['congregation'] );
-		$congregation_upper = self::html_escape( strtoupper( $document['congregation'] ) );
+		$congregation       = Exports::html( $document['congregation'] );
+		$congregation_upper = Exports::html( strtoupper( $document['congregation'] ) );
 		$classroom_count    = self::document_classroom_count( $document );
 		$classrooms         = Schedule::active_classrooms( $classroom_count );
 		$style              = self::html_style( $classroom_count );
 		$body               = '';
 		foreach ( $document['weeks'] as $week ) {
 			$month_label = self::schedule_month_label( $week );
-			$header      = '<div class="week-header"><div class="cong">' . $congregation_upper . '</div><div class="schedule">Midweek Meeting Schedule: ' . self::html_escape( $month_label ) . '</div>' . self::html_draft_line( $week );
+			$header      = '<div class="week-header"><div class="cong">' . $congregation_upper . '</div><div class="schedule">Midweek Meeting Schedule: ' . Exports::html( $month_label ) . '</div>' . self::html_draft_line( $week );
 			if ( null !== $week['noMeetingLabel'] ) {
-				$body .= '<div class="week">' . $header . '<div class="date">Date: ' . self::html_escape( self::display_week_date( $week ) ) . '</div></div>'
-					. '<div class="no-meeting"><div class="no-meeting-title">No meeting</div><div class="no-meeting-label">' . self::html_escape( (string) $week['noMeetingLabel'] ) . '</div></div></div>';
+				$body .= '<div class="week">' . $header . '<div class="date">Date: ' . Exports::html( self::display_week_date( $week ) ) . '</div></div>'
+					. '<div class="no-meeting"><div class="no-meeting-title">No meeting</div><div class="no-meeting-label">' . Exports::html( (string) $week['noMeetingLabel'] ) . '</div></div></div>';
 				continue;
 			}
 
 			$chairman       = self::chairman_name( $week, true );
 			$counselor_line = self::html_counselor_line( $week, $classroom_count );
 			$body          .= '<div class="week">' . $header
-				. '<div class="meeting-type">Life and Ministry Meeting</div><div class="date">Date: ' . self::html_escape( self::display_week_date( $week ) ) . '</div>'
-				. '<div class="chairman">CHAIRMAN: ' . self::html_escape( $chairman ) . '</div>'
+				. '<div class="meeting-type">Life and Ministry Meeting</div><div class="date">Date: ' . Exports::html( self::display_week_date( $week ) ) . '</div>'
+				. '<div class="chairman">CHAIRMAN: ' . Exports::html( $chairman ) . '</div>'
 				. $counselor_line
 				. '</div>'
-				. '<div class="bible-reading">' . self::html_escape( (string) $week['bibleReading'] ) . '</div>';
+				. '<div class="bible-reading">' . Exports::html( (string) $week['bibleReading'] ) . '</div>';
 
 			$groups      = self::part_groups( $week['parts'] );
 			$start_times = self::start_times( $week['parts'] );
@@ -666,7 +665,7 @@ final class Schedule_Export {
 				if ( array() === $groups[ $key ] ) {
 					continue;
 				}
-				$body        .= '<div class="section-banner ' . $definition[1] . '">' . self::html_escape( $definition[0] ) . '</div>';
+				$body        .= '<div class="section-banner ' . $definition[1] . '">' . Exports::html( $definition[0] ) . '</div>';
 				$by_classroom = false;
 				foreach ( $groups[ $key ] as $part ) {
 					if ( ! $by_classroom && self::starts_classroom_rows( $part, $classroom_count ) ) {
@@ -693,7 +692,7 @@ final class Schedule_Export {
 	private static function html_draft_line( array $week ): string {
 		return empty( $week['draft'] )
 			? ''
-			: '<div class="date draft" style="color:#' . self::COLOR_DRAFT . '">' . self::html_escape( Exports::DRAFT_LINE ) . '</div>';
+			: '<div class="date draft" style="color:#' . self::COLOR_DRAFT . '">' . Exports::html( Exports::DRAFT_LINE ) . '</div>';
 	}
 
 	/**
@@ -727,7 +726,7 @@ final class Schedule_Export {
 			return '';
 		}
 		$segments = self::counselor_header_segments( $week, $classroom_count, true );
-		return '<div class="counselors">' . self::html_escape( implode( ' · ', $segments ) ) . '</div>';
+		return '<div class="counselors">' . Exports::html( implode( ' · ', $segments ) ) . '</div>';
 	}
 
 	/**
@@ -738,7 +737,7 @@ final class Schedule_Export {
 	private static function html_classroom_header_row( array $classrooms ): string {
 		$cells = '';
 		foreach ( $classrooms as $classroom ) {
-			$cells .= '<span class="classroom-cell">' . self::html_escape( self::short_classroom_label( $classroom ) ) . '</span>';
+			$cells .= '<span class="classroom-cell">' . Exports::html( self::short_classroom_label( $classroom ) ) . '</span>';
 		}
 		return '<div class="classroom-header"><span class="part-time"></span><span class="part-title">&nbsp;</span><span class="part-classrooms">' . $cells . '</span></div>';
 	}
@@ -764,11 +763,11 @@ final class Schedule_Export {
 				// A later part that is for everyone is given in the main hall.
 				$cells .= '<span class="classroom-cell">' . ( $is_student || 'main' === $classroom ? self::html_name_cell( $part, $chairman, $classroom, ! $is_student ) : '' ) . '</span>';
 			}
-			return '<div class="' . $class . '"><span class="part-time">' . self::html_escape( $time ) . '</span><span class="part-title">'
-				. self::html_escape( (string) $part['title'] ) . $duration . '</span><span class="part-classrooms">' . $cells . '</span></div>';
+			return '<div class="' . $class . '"><span class="part-time">' . Exports::html( $time ) . '</span><span class="part-title">'
+				. Exports::html( (string) $part['title'] ) . $duration . '</span><span class="part-classrooms">' . $cells . '</span></div>';
 		}
-		return '<div class="' . $class . '"><span class="part-time">' . self::html_escape( $time ) . '</span><span class="part-title">'
-			. self::html_escape( (string) $part['title'] ) . $duration . '</span><span class="part-name">' . self::html_name_cell( $part, $chairman ) . '</span></div>';
+		return '<div class="' . $class . '"><span class="part-time">' . Exports::html( $time ) . '</span><span class="part-title">'
+			. Exports::html( (string) $part['title'] ) . $duration . '</span><span class="part-name">' . self::html_name_cell( $part, $chairman ) . '</span></div>';
 	}
 
 	/**
@@ -789,12 +788,12 @@ final class Schedule_Export {
 			return '<span class="pending">— Pending</span>';
 		}
 		$prefix = null !== $resolved['label'] && $include_label
-			? '<span class="name-label">' . self::html_escape( $resolved['label'] ) . ': </span>'
+			? '<span class="name-label">' . Exports::html( $resolved['label'] ) . ': </span>'
 			: '';
 		$suffix = null !== $resolved['suffix']
-			? ' <span class="name-label">' . self::html_escape( $resolved['suffix'] ) . '</span>'
+			? ' <span class="name-label">' . Exports::html( $resolved['suffix'] ) . '</span>'
 			: '';
-		return $prefix . '<span class="name-bold">' . self::html_escape( $resolved['name'] ) . '</span>' . $suffix;
+		return $prefix . '<span class="name-bold">' . Exports::html( $resolved['name'] ) . '</span>' . $suffix;
 	}
 
 	/**
@@ -964,12 +963,12 @@ final class Schedule_Export {
 	 * @return string Escaped card markup.
 	 */
 	private static function slip_card_html( array $slip ): string {
-		$congregation = self::html_escape( strtoupper( self::slip_text( (string) ( $slip['congregation'] ?? '' ), 60 ) ) );
-		$date         = self::html_escape( (string) ( $slip['date'] ?? '' ) );
+		$congregation = Exports::html( strtoupper( self::slip_text( (string) ( $slip['congregation'] ?? '' ), 60 ) ) );
+		$date         = Exports::html( (string) ( $slip['date'] ?? '' ) );
 		// Keep text bounded so both 4-up and single-slip cards remain on one page.
-		$student     = self::html_escape( self::slip_text( (string) ( $slip['student'] ?? '________' ), 60 ) );
-		$assistant   = is_string( $slip['assistant'] ?? null ) ? self::html_escape( self::slip_text( $slip['assistant'], 60 ) ) : null;
-		$title       = self::html_escape( self::slip_text( (string) ( $slip['title'] ?? '' ), 90 ) );
+		$student     = Exports::html( self::slip_text( (string) ( $slip['student'] ?? '________' ), 60 ) );
+		$assistant   = is_string( $slip['assistant'] ?? null ) ? Exports::html( self::slip_text( $slip['assistant'], 60 ) ) : null;
+		$title       = Exports::html( self::slip_text( (string) ( $slip['title'] ?? '' ), 90 ) );
 		$part_number = (int) ( $slip['partNumber'] ?? 0 );
 		$duration    = isset( $slip['duration'] ) && is_int( $slip['duration'] )
 			? ' (' . $slip['duration'] . '&nbsp;min.)'
@@ -986,7 +985,7 @@ final class Schedule_Export {
 			$options          = array();
 			foreach ( Schedule::active_classrooms( $classroom_count ) as $room ) {
 				$checked   = $room === $active_classroom ? '&#9745;' : '&#9744;';
-				$options[] = '<span class="slip-room-opt' . ( $room === $active_classroom ? ' slip-room-active' : '' ) . '">' . $checked . ' ' . self::html_escape( Schedule::classroom_label( $room ) ) . '</span>';
+				$options[] = '<span class="slip-room-opt' . ( $room === $active_classroom ? ' slip-room-active' : '' ) . '">' . $checked . ' ' . Exports::html( Schedule::classroom_label( $room ) ) . '</span>';
 			}
 			$classroom_row = '<div class="slip-location"><div class="slip-label">To be given in:</div><div class="slip-rooms">' . implode( ' ', $options ) . '</div></div>';
 		}
@@ -1099,14 +1098,14 @@ final class Schedule_Export {
 			$body .= self::pdf_header_row( $week, $document['congregation'], $classroom_count );
 			if ( null !== $week['noMeetingLabel'] ) {
 				$body .= '<tr class="spacer"><td colspan="' . $total_cols . '">&nbsp;</td></tr><tr class="no-meeting"><td colspan="' . $total_cols . '"><div class="no-meeting-title">NO MEETING</div><div class="no-meeting-label">'
-					. self::html_escape( (string) $week['noMeetingLabel'] ) . '</div></td></tr></table></div>';
+					. Exports::html( (string) $week['noMeetingLabel'] ) . '</div></td></tr></table></div>';
 				continue;
 			}
 
 			$chairman    = self::chairman_name( $week, false );
 			$groups      = self::part_groups( $week['parts'] );
 			$start_times = self::start_times( $week['parts'] );
-			$body       .= '<tr class="bible-reading"><td colspan="' . $total_cols . '">' . self::html_escape( (string) $week['bibleReading'] ) . '</td></tr>';
+			$body       .= '<tr class="bible-reading"><td colspan="' . $total_cols . '">' . Exports::html( (string) $week['bibleReading'] ) . '</td></tr>';
 			foreach ( $groups['intro'] as $part ) {
 				$body .= self::pdf_part_row( $part, $chairman, $start_times[ (string) $part['id'] ] ?? '', $classrooms, $col_widths );
 			}
@@ -1119,7 +1118,7 @@ final class Schedule_Export {
 				if ( array() === $groups[ $key ] ) {
 					continue;
 				}
-				$body        .= '<tr class="section"><td colspan="' . $total_cols . '" style="color:#' . $definition[1] . '">' . self::html_escape( $definition[0] ) . '</td></tr>';
+				$body        .= '<tr class="section"><td colspan="' . $total_cols . '" style="color:#' . $definition[1] . '">' . Exports::html( $definition[0] ) . '</td></tr>';
 				$by_classroom = false;
 				foreach ( $groups[ $key ] as $part ) {
 					if ( ! $by_classroom && self::starts_classroom_rows( $part, $classroom_count ) ) {
@@ -1195,18 +1194,18 @@ final class Schedule_Export {
 	private static function pdf_header_row( array $week, string $congregation, int $classroom_count = 1 ): string {
 		$total_cols  = 2 + max( 1, $classroom_count );
 		$month_label = self::schedule_month_label( $week );
-		$out         = '<tr class="header"><td colspan="' . $total_cols . '"><div class="cong">' . self::html_escape( strtoupper( $congregation ) ) . '</div><div class="schedule-title">MIDWEEK MEETING SCHEDULE: '
-			. self::html_escape( $month_label ) . '</div>' . self::html_draft_line( $week );
+		$out         = '<tr class="header"><td colspan="' . $total_cols . '"><div class="cong">' . Exports::html( strtoupper( $congregation ) ) . '</div><div class="schedule-title">MIDWEEK MEETING SCHEDULE: '
+			. Exports::html( $month_label ) . '</div>' . self::html_draft_line( $week );
 		if ( null === $week['noMeetingLabel'] ) {
 			$out .= '<div class="meeting-type">Life and Ministry Meeting</div>';
 		}
-		$out .= '<div class="date">Date: ' . self::html_escape( self::display_week_date( $week ) ) . '</div>';
+		$out .= '<div class="date">Date: ' . Exports::html( self::display_week_date( $week ) ) . '</div>';
 		if ( null === $week['noMeetingLabel'] ) {
 			$chairman = self::chairman_name( $week, false );
-			$out     .= '<div class="chairman">CHAIRMAN: ' . self::html_escape( '' !== $chairman ? $chairman : '________' ) . '</div>';
+			$out     .= '<div class="chairman">CHAIRMAN: ' . Exports::html( '' !== $chairman ? $chairman : '________' ) . '</div>';
 			if ( $classroom_count > 1 ) {
 				$segments = self::counselor_header_segments( $week, $classroom_count, true );
-				$out     .= '<div class="counselors">' . self::html_escape( implode( ' · ', $segments ) ) . '</div>';
+				$out     .= '<div class="counselors">' . Exports::html( implode( ' · ', $segments ) ) . '</div>';
 			}
 		}
 		return $out . '</td></tr>';
@@ -1221,7 +1220,7 @@ final class Schedule_Export {
 	private static function pdf_classroom_subheader_row( array $classrooms, array $col_widths ): string {
 		$cells = '<td width="' . $col_widths['time'] . '"></td><td width="' . $col_widths['title'] . '"></td>';
 		foreach ( $classrooms as $classroom ) {
-			$cells .= '<td width="' . $col_widths['room'] . '">' . self::html_escape( self::short_classroom_label( $classroom ) ) . '</td>';
+			$cells .= '<td width="' . $col_widths['room'] . '">' . Exports::html( self::short_classroom_label( $classroom ) ) . '</td>';
 		}
 		return '<tr class="classroom-subheader">' . $cells . '</tr>';
 	}
@@ -1241,7 +1240,7 @@ final class Schedule_Export {
 		$classroom_count = count( $classrooms );
 		$col_widths    ??= self::pdf_column_widths( $classroom_count );
 		$time            = 'prayer' === $part['partType'] ? 'Prayer' : $start_time;
-		$title           = self::html_escape( (string) $part['title'] );
+		$title           = Exports::html( (string) $part['title'] );
 		$duration        = 'prayer' !== $part['partType'] && null !== $part['duration']
 			? ' <span class="part-duration">(' . (int) $part['duration'] . '&nbsp;min.)</span>'
 			: '';
@@ -1253,17 +1252,17 @@ final class Schedule_Export {
 				// A later part that is for everyone is given in the main hall.
 				$cells .= '<td class="room-name" width="' . $col_widths['room'] . '">' . ( $is_student || 'main' === $classroom ? self::pdf_name_cell( $part, $chairman, $classroom, ! $is_student ) : '' ) . '</td>';
 			}
-			return '<tr class="' . $class . '"><td class="time" width="' . $col_widths['time'] . '">' . self::html_escape( $time )
+			return '<tr class="' . $class . '"><td class="time" width="' . $col_widths['time'] . '">' . Exports::html( $time )
 				. '</td><td class="title" width="' . $col_widths['title'] . '">' . $title . $duration . '</td>' . $cells . '</tr>';
 		}
 		$name = self::pdf_name_cell( $part, $chairman );
 		if ( 1 === $classroom_count && self::uses_paired_name_layout( $part ) ) {
-			return '<tr class="' . $class . '"><td class="time" width="9.5%">' . self::html_escape( $time )
+			return '<tr class="' . $class . '"><td class="time" width="9.5%">' . Exports::html( $time )
 				. '</td><td class="paired-details" colspan="2" width="90.5%"><table class="paired-layout"><tr><td class="title">'
 				. $title . $duration . '</td><td class="name">' . $name . '</td></tr></table></td></tr>';
 		}
 		$colspan = $classroom_count > 1 ? ' colspan="' . $classroom_count . '"' : '';
-		return '<tr class="' . $class . '"><td class="time" width="' . $col_widths['time'] . '">' . self::html_escape( $time )
+		return '<tr class="' . $class . '"><td class="time" width="' . $col_widths['time'] . '">' . Exports::html( $time )
 			. '</td><td class="title" width="' . $col_widths['title'] . '">' . $title . $duration
 			. '</td><td class="name"' . $colspan . ' width="' . $col_widths['span'] . '">' . $name . '</td></tr>';
 	}
@@ -1286,12 +1285,12 @@ final class Schedule_Export {
 			return '<span class="pending">&mdash; Pending</span>';
 		}
 		$prefix = null !== $resolved['label'] && $include_label
-			? '<span class="name-label">' . self::html_escape( $resolved['label'] ) . ': </span>'
+			? '<span class="name-label">' . Exports::html( $resolved['label'] ) . ': </span>'
 			: '';
 		$suffix = null !== $resolved['suffix']
-			? ' <span class="name-label">' . self::html_escape( $resolved['suffix'] ) . '</span>'
+			? ' <span class="name-label">' . Exports::html( $resolved['suffix'] ) . '</span>'
 			: '';
-		return $prefix . '<span class="name-bold">' . self::html_escape( $resolved['name'] ) . '</span>' . $suffix;
+		return $prefix . '<span class="name-bold">' . Exports::html( $resolved['name'] ) . '</span>' . $suffix;
 	}
 
 	/**
@@ -1314,7 +1313,7 @@ final class Schedule_Export {
 		$document_xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' . $body . '</w:body></w:document>';
 		$styles       = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>';
 
-		return self::zip(
+		return Exports::zip(
 			array(
 				'[Content_Types].xml'          => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>',
 				'_rels/.rels'                  => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
@@ -1959,68 +1958,6 @@ final class Schedule_Export {
 	private static function docx_run( string $text, bool $bold = false, bool $italic = false, int $size = 20, string $color = '000000' ): string {
 		$format = '<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/>' . ( $bold ? '<w:b/>' : '' ) . ( $italic ? '<w:i/>' : '' )
 			. '<w:color w:val="' . $color . '"/><w:sz w:val="' . $size . '"/><w:szCs w:val="' . $size . '"/>';
-		return '<w:r><w:rPr>' . $format . '</w:rPr><w:t xml:space="preserve">' . self::xml_escape( $text ) . '</w:t></w:r>';
-	}
-
-	/**
-	 * Build the bounded DOCX ZIP archive in memory.
-	 *
-	 * @param array<string,string> $files Archive entries.
-	 * @return string ZIP bytes.
-	 * @throws \RuntimeException When source bounds or compression fail.
-	 */
-	private static function zip( array $files ): string {
-		if ( array_sum( array_map( 'strlen', $files ) ) > self::MAX_ARCHIVE_SOURCE_BYTES ) {
-			throw new \RuntimeException( 'Meeting schedule archive source is too large.' );
-		}
-		$local    = '';
-		$central  = '';
-		$offset   = 0;
-		$now      = getdate();
-		$dos_time = ( ( $now['hours'] & 0x1f ) << 11 ) | ( ( $now['minutes'] & 0x3f ) << 5 ) | ( (int) ( $now['seconds'] / 2 ) & 0x1f );
-		$dos_date = ( ( ( max( 1980, $now['year'] ) - 1980 ) & 0x7f ) << 9 ) | ( ( $now['mon'] & 0x0f ) << 5 ) | ( $now['mday'] & 0x1f );
-		foreach ( $files as $name => $data ) {
-			$compressed = gzdeflate( $data, 6 );
-			if ( ! is_string( $compressed ) ) {
-				throw new \RuntimeException( 'Meeting schedule archive compression failed.' );
-			}
-			$crc          = crc32( $data );
-			$local_header = pack( 'VvvvvvVVVvv', 0x04034b50, 20, 0, 8, $dos_time, $dos_date, $crc, strlen( $compressed ), strlen( $data ), strlen( $name ), 0 );
-			$local       .= $local_header . $name . $compressed;
-			$central     .= pack( 'VvvvvvvVVVvvvvvVV', 0x02014b50, 20, 20, 0, 8, $dos_time, $dos_date, $crc, strlen( $compressed ), strlen( $data ), strlen( $name ), 0, 0, 0, 0, 0, $offset ) . $name;
-			$offset      += strlen( $local_header ) + strlen( $name ) + strlen( $compressed );
-		}
-		return $local . $central . pack( 'VvvvvVVv', 0x06054b50, 0, 0, count( $files ), count( $files ), strlen( $central ), strlen( $local ), 0 );
-	}
-
-	/**
-	 * Escape XML-compatible text for HTML.
-	 *
-	 * @param string $value Source text.
-	 * @return string Escaped text.
-	 */
-	private static function html_escape( string $value ): string {
-		return htmlspecialchars( self::xml_text( $value ), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8' );
-	}
-
-	/**
-	 * Escape XML-compatible text for WordprocessingML.
-	 *
-	 * @param string $value Source text.
-	 * @return string Escaped text.
-	 */
-	private static function xml_escape( string $value ): string {
-		return htmlspecialchars( self::xml_text( $value ), ENT_QUOTES | ENT_SUBSTITUTE | ENT_XML1, 'UTF-8' );
-	}
-
-	/**
-	 * Remove code points forbidden by XML 1.0.
-	 *
-	 * @param string $value Source text.
-	 * @return string XML-compatible text.
-	 */
-	private static function xml_text( string $value ): string {
-		$clean = preg_replace( '/[^\x09\x0A\x0D\x20-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u', '', $value );
-		return is_string( $clean ) ? $clean : '';
+		return '<w:r><w:rPr>' . $format . '</w:rPr><w:t xml:space="preserve">' . Exports::xml( $text ) . '</w:t></w:r>';
 	}
 }

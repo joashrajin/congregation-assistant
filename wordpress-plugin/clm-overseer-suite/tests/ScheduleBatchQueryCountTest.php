@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use CLM\OverseerSuite\Capabilities;
+use CLM\OverseerSuite\Domain\Domain_Error;
 use CLM\OverseerSuite\Domain\Schedule;
 use PHPUnit\Framework\TestCase;
 
@@ -236,6 +237,108 @@ final class ScheduleBatchQueryCountTest extends TestCase {
 		self::assertSame( 1, $this->countStatementsMatching( '/INSERT INTO wp_clm_assignments\b/i' ) );
 		self::assertSame( 1, $this->countStatementsMatching( '/SELECT a\.participant_id,\s*MAX\(a\.created_at\) AS last_assigned_date/i' ) );
 		self::assertSame( 1, $this->countStatementsMatching( '/UPDATE wp_clm_participants SET last_assigned_date = CASE id/i' ) );
+	}
+
+	public function test_auto_assign_month_batches_participant_locks_and_reuses_week_history(): void {
+		$april_weeks = array(
+			'week-apr-1' => 'APRIL 1-7',
+			'week-apr-2' => 'APRIL 8-14',
+			'week-apr-3' => 'APRIL 15-21',
+			'week-apr-4' => 'APRIL 22-28',
+			'week-apr-5' => 'APRIL 29-MAY 5',
+		);
+		foreach ( $april_weeks as $week_id => $label ) {
+			$this->week( $week_id, $label, 4 );
+			$this->part( $week_id . '-p1', $week_id, 1, 'Treasures Talk', 'treasuresTalk', 'treasures' );
+			$this->part( $week_id . '-p2', $week_id, 2, 'Spiritual Gems', 'spiritualGems', 'treasures' );
+			$this->part( $week_id . '-p3', $week_id, 3, 'Bible Reading', 'bibleReading', 'treasures' );
+			$this->part( $week_id . '-p4', $week_id, 4, 'Starting a Conversation', 'startingConversation', 'ministry', true );
+			$this->part( $week_id . '-p5', $week_id, 5, 'Living as Christians', 'livingPart', 'christianLife' );
+			$this->part( $week_id . '-p6', $week_id, 6, 'Congregation Bible Study', 'cbs', 'christianLife' );
+		}
+
+		for ( $i = 1; $i <= 40; $i++ ) {
+			$this->person( sprintf( 'pub-%02d', $i ) );
+		}
+
+		// 1. Run auto_assign_month() across all 5 weeks and verify bounded SQL counts.
+		$token                = Schedule::month_revisions( 4, 2030 )['stateToken'];
+		$this->db->statements = array();
+		$result               = Schedule::auto_assign_month(
+			array(
+				'month'         => 4,
+				'year'          => 2030,
+				'expectedToken' => $token,
+			)
+		);
+		self::assertSame( 35, $result['assigned'] );
+		self::assertSame( 0, $result['skipped'] );
+
+		$single_participant_queries = $this->countStatementsMatching( '/FROM wp_clm_participants WHERE id = /i' );
+		$batch_lock_queries         = $this->countStatementsMatching( '/SELECT \* FROM wp_clm_participants WHERE id IN \(.*ORDER BY BINARY id FOR UPDATE/is' );
+		$three_year_history_scans   = $this->countStatementsMatching( '/SELECT id,week_date,month,year FROM wp_clm_meeting_weeks\s+WHERE year BETWEEN/i' );
+		$recency_week_scans         = $this->countStatementsMatching( '/SELECT id,week_date,month,year FROM wp_clm_meeting_weeks ORDER BY year,month,id LIMIT 3001/i' );
+
+		self::assertSame( 0, $single_participant_queries );
+		self::assertSame( 5, $batch_lock_queries );
+		self::assertSame( 1, $three_year_history_scans );
+		self::assertSame( 1, $recency_week_scans );
+
+		$month_assignments = $this->aprilAssignmentsSnapshot();
+		self::assertCount( 35, $month_assignments );
+
+		// 2. Reset the month and run standalone week-by-week revisioned_auto_assign()
+		// without shared week history to verify identical cross-week assignments.
+		Schedule::reset_month_assignments(
+			array(
+				'month'         => 4,
+				'year'          => 2030,
+				'expectedToken' => (string) $result['stateToken'],
+			)
+		);
+		foreach ( array_keys( $april_weeks ) as $week_id ) {
+			Schedule::revisioned_auto_assign( $week_id );
+		}
+		self::assertSame( $month_assignments, $this->aprilAssignmentsSnapshot() );
+	}
+
+	public function test_with_week_revision_throws_404_on_missing_participant(): void {
+		$this->part( 'feb-talk', self::FIRST, 1, 'Treasures Talk', 'treasuresTalk', 'treasures' );
+
+		try {
+			Schedule::set_assignment_slot(
+				array(
+					'meetingPartId' => 'feb-talk',
+					'role'          => 'speaker',
+					'participantId' => 'missing-publisher',
+				)
+			);
+			self::fail( 'Expected Domain_Error 404 when assigning a missing participant.' );
+		} catch ( Domain_Error $error ) {
+			self::assertSame( 404, $error->status() );
+			self::assertSame( 'not_found', $error->error_code() );
+		}
+	}
+
+	/**
+	 * @return array<string,string>
+	 */
+	private function aprilAssignmentsSnapshot(): array {
+		$rows = $this->db->get_results(
+			"SELECT a.meeting_part_id, a.classroom, a.role, a.participant_id
+			 FROM wp_clm_assignments a
+			 INNER JOIN wp_clm_meeting_parts p ON p.id = a.meeting_part_id
+			 INNER JOIN wp_clm_meeting_weeks w ON w.id = p.meeting_week_id
+			 WHERE w.month = 4 AND w.year = 2030
+			 ORDER BY a.meeting_part_id, a.classroom, a.role",
+			ARRAY_A
+		);
+		$out  = array();
+		foreach ( $rows as $row ) {
+			$key         = $row['meeting_part_id'] . '|' . $row['classroom'] . '|' . $row['role'];
+			$out[ $key ] = (string) $row['participant_id'];
+		}
+		return $out;
 	}
 
 	private function part( string $id, string $week, int $number, string $title, string $type, string $section, bool $assistant = false ): void {

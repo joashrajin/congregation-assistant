@@ -126,26 +126,6 @@ final class Territory_Allocation_Cycles {
 	}
 
 	/**
-	 * Return bounded cycle summaries in the manager's static and allocation scope.
-	 *
-	 * @param string|null $territory_id   Optional territory filter.
-	 * @param bool        $include_history Whether one archived-cycle page is included.
-	 * @param int         $history_offset  Zero-based archived-cycle offset.
-	 * @param int         $history_limit   Archived-cycle page size.
-	 * @return list<array<string,mixed>>
-	 * @throws \RuntimeException When cycle rows cannot be read safely.
-	 * @throws Domain_Error When the bounded result limit is exceeded.
-	 */
-	public static function summaries(
-		?string $territory_id = null,
-		bool $include_history = false,
-		int $history_offset = 0,
-		int $history_limit = self::HISTORY_DEFAULT_LIMIT
-	): array {
-		return self::dashboard( $territory_id, $include_history, $history_offset, $history_limit )['cycles'];
-	}
-
-	/**
 	 * Return the progress-dashboard envelope with a site-local completion date.
 	 *
 	 * @param string|null $territory_id   Optional territory filter.

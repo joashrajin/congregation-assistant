@@ -73,8 +73,6 @@ final class CryptoTest extends TestCase {
 		$raw = '0123456789abcdefghijklmnopqrstuvwxyz_-TOKEN';
 
 		self::assertNotSame(Crypto::token_hash($raw, 'invite'), Crypto::token_hash($raw, 'session'));
-		self::assertTrue(Crypto::token_matches($raw, Crypto::token_hash($raw, 'invite'), 'invite'));
-		self::assertFalse(Crypto::token_matches($raw, Crypto::token_hash($raw, 'invite'), 'session'));
 	}
 
 	public function test_key_decoder_rejects_passphrases(): void {

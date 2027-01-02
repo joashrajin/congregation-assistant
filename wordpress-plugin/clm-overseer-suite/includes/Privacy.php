@@ -887,13 +887,7 @@ final class Privacy {
 	 * @throws \RuntimeException When table availability cannot be determined.
 	 */
 	private static function table_exists( string $table ): bool {
-		global $wpdb;
-		Db::clear_error();
-		$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
-		if ( Db::has_error() ) {
-			throw new \RuntimeException( 'Plugin table availability could not be verified.' );
-		}
-		return $table === $found;
+		return Db::table_exists( $table, cached: false, throw_on_error: true );
 	}
 
 	/**

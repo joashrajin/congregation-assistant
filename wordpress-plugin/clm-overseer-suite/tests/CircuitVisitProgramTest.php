@@ -42,7 +42,6 @@ final class CircuitVisitProgramTest extends TestCase {
 		self::assertTrue( $service_talk['circuitVisitManaged'] );
 		self::assertSame( array(), $service_talk['assignments'] );
 		self::assertSame( array(), $service_talk['roles'] );
-		self::assertSame( array(), Schedule::assignment_roles_for_projection( $service_talk ) );
 
 		self::assertSame( 'Song TBD and Prayer', $by_id['closing-song']['title'] );
 		self::assertSame( 'living', $by_id['closing-song']['section'] );

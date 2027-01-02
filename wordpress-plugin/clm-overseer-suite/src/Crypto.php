@@ -277,27 +277,6 @@ final class Crypto {
 	}
 
 	/**
-	 * Compare a raw public credential with a stored domain-separated hash.
-	 *
-	 * @param string $raw_token   Raw public credential.
-	 * @param string $stored_hash Stored hexadecimal hash.
-	 * @param string $purpose     Stable credential purpose.
-	 *
-	 * @return bool Whether the credential matches.
-	 * @throws CryptoException When token-key configuration is invalid.
-	 */
-	public static function token_matches(
-		string $raw_token,
-		string $stored_hash,
-		string $purpose = 'generic'
-	): bool {
-		if ( ! preg_match( '/^[a-f0-9]{64}$/i', $stored_hash ) ) {
-			return false;
-		}
-		return hash_equals( strtolower( $stored_hash ), self::token_hash( $raw_token, $purpose ) );
-	}
-
-	/**
 	 * Return the validated data-encryption root key.
 	 *
 	 * @return string Exactly 32 decoded key bytes.
