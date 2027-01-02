@@ -4,6 +4,11 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.353 =
+
+* Add `wp clm import-migration` (`CLM\OverseerSuite\Migration_Import`) to dry-run or atomically import encrypted `clm-migration-v1` bundles exported from Congregation Assistant Platform (`/workspace/export`), with strict envelope/key/schema/role-plan validation, symlink and web-root path checks, owner-only key-file enforcement, and audit logging without secrets (`migration.bundle_imported`).
+* Existing `CLM_TOKEN_KEY` carryover remains manual outside the bundle so connected mobile devices can keep authenticating without re-pairing. Newly inserted participants default to gender `M` because `clm-migration-v1` does not export gender and should be reviewed in WordPress; existing participants keep their stored gender on update.
+
 = 0.1.351 =
 
 * Add the Hall Bridge REST API (`clm-hall-bridge/v1`), encrypted `clm-migration-v1` CLI export, and a **Hall Bridge** tab in **Privacy & Access** for pairing, linking congregations by stable ID, and disconnecting partners.
