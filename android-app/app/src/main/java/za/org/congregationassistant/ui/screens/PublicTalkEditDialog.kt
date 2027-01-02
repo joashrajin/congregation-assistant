@@ -969,15 +969,18 @@ internal fun PublicTalkCreateDialog(
                         PeopleLoadingOrFailed(people?.takeIf { it.date == chosenDate }, enabled = !saving) {
                             onDateChosen(chosenDate, true)
                         }
-                    } else if (!draft.visiting) {
-                        TalkPersonChoices(
-                            candidates = offered.speakers,
-                            chosen = chosenSpeaker,
-                            optional = false,
-                            nobodyFree = "No local elder or ministerial servant is free on this date. Choose another date, or a visiting speaker.",
-                            enabled = !saving,
-                            onChoose = { speakerId = it },
-                        )
+                    } else {
+                        RecentDutyHelp(offered.speakers + offered.chairmen + offered.readers)
+                        if (!draft.visiting) {
+                            TalkPersonChoices(
+                                candidates = offered.speakers,
+                                chosen = chosenSpeaker,
+                                optional = false,
+                                nobodyFree = "No local elder or ministerial servant is free on this date. Choose another date, or a visiting speaker.",
+                                enabled = !saving,
+                                onChoose = { speakerId = it },
+                            )
+                        }
                     }
                     SpeakerNeedsToggles(draft, saving) { draft = it }
                     val hostChoices = offered?.hospitalityHosts.orEmpty()
@@ -1170,6 +1173,7 @@ internal fun VisitPeopleDialog(
                         onLoadPeople(start.date, true)
                     }
                 } else {
+                    RecentDutyHelp(offered.chairmen + offered.readers)
                     SectionHeading("Chairman (optional)")
                     TalkPersonChoices(
                         candidates = offered.chairmen,
@@ -1580,15 +1584,24 @@ private fun PeopleLoadingOrFailed(people: PublicTalkPeopleChoices?, enabled: Boo
     }
 }
 
-/** What to note under a brother's name: a support duty that Sunday, last week's assignment, and recency history. */
+/** What to note under a brother's name: what he does that day, last week's assignment, and his weekend duties. */
 internal fun talkCandidateNote(candidate: Candidate): String? =
-    buildList {
-        candidate.blockedReason?.let(::add)
-        candidate.dutyNote?.let(::add)
-        if (candidate.onSupportRoster) add(ON_SUPPORT_ROSTER_NOTE)
-        if (candidate.workedPreviousWeek) add("Had an assignment last week")
-        addAll(candidateHistoryLines(candidate))
-    }.joinToString(". ").ifEmpty { null }
+    (
+        listOfNotNull(
+            candidate.blockedReason,
+            candidate.dutyNote,
+            ON_SUPPORT_ROSTER_NOTE.takeIf { candidate.onSupportRoster },
+            "Had an assignment last week".takeIf { candidate.workedPreviousWeek },
+        ) + recentDutyLines(candidate)
+        ).joinToString(". ").ifEmpty { null }
+
+/** What the dates under the names count, once above the lists. */
+@Composable
+private fun RecentDutyHelp(candidates: List<Candidate>) {
+    recentDutyHelp(candidates)?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 
 /** One duty's choices; an optional duty may be left for the schedule. */
 @Composable

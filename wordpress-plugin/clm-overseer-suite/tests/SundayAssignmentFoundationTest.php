@@ -687,13 +687,10 @@ final class SundayAssignmentFoundationTest extends TestCase {
 		);
 		self::assertSame(
 			array(
-				'id'                  => 'participant-1',
-				'name'                => 'Test Brother',
-				'groupId'             => 7,
-				'groupLabel'          => 'Group 7',
-				'lastAssignedDate'    => null,
-				'lastAssignedForRole' => null,
-				'recentCount'         => 0,
+				'id'         => 'participant-1',
+				'name'       => 'Test Brother',
+				'groupId'    => 7,
+				'groupLabel' => 'Group 7',
 			),
 			$projection
 		);

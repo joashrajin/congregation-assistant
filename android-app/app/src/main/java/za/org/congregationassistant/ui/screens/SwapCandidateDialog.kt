@@ -111,43 +111,55 @@ internal fun swapCurrentText(target: SwapTarget): String = "Currently assigned: 
 internal fun swapChooseHeading(target: SwapTarget): String =
     if (target.currentDisplayName == null) "Choose a name" else "Choose a replacement"
 
-/** The lines under a candidate's name, in WordPress's words; none for what was not in the six months. */
+/** The lines under a candidate's name for a midweek part, in WordPress's words; none for what was not in the six months. */
 internal fun candidateHistoryLines(candidate: Candidate): List<String> {
     val history = candidate.history ?: return emptyList()
-    return buildList {
-        history.lastOnPart?.let { add("Last on this part: ${shortDate(it)}") }
+    return listOfNotNull(
+        history.lastOnPart?.let { "Last on this part: ${shortDate(it)}" },
         history.partner?.lastDate?.let { lastDate ->
             val date = shortDate(lastDate)
             val name = history.partner.name.ifEmpty { "the same partner" }
-            add("With $name: ${if (history.partner.count > 1) "${history.partner.count} times, last $date" else date}")
-        }
-        if (history.hasRecency) {
-            val count = history.recentCount ?: 0
-            add(
-                history.lastAssignedDate?.let { "Last assigned: ${shortDate(it)} ($count recent)" }
-                    ?: "Not assigned in the last 6 months (0 recent)",
-            )
-            val roleDate = history.lastAssignedForRole
-            if (roleDate != null && roleDate != history.lastAssignedDate) {
-                add("Last in this role: ${shortDate(roleDate)}")
-            }
-        }
-    }
+            "With $name: ${if (history.partner.count > 1) "${history.partner.count} times, last $date" else date}"
+        },
+    )
 }
 
 /** What the dates mean, and a missing one; null where there are none to explain. */
 internal fun candidateHistoryHelp(candidates: List<Candidate>): String? {
     val known = candidates.mapNotNull(Candidate::history).ifEmpty { return null }
-    if (known.any { it.hasMidweek }) {
-        // Nothing about a partner while nobody has the other half: that would read as "never together".
-        return if (known.any { it.partner != null }) {
-            "The dates for “Last on this part” and for the same partner go back six months. No date: not in that time."
-        } else {
-            "The dates for “Last on this part” go back six months. No date: not in that time."
-        }
+    // Nothing about a partner while nobody has the other half: that would read as "never together".
+    return if (known.any { it.partner != null }) {
+        "The dates for “Last on this part” and for the same partner go back six months. No date: not in that time."
+    } else {
+        "The dates for “Last on this part” go back six months. No date: not in that time."
     }
-    return "The dates and recent counts go back six months."
 }
+
+/** The lines under a brother's name for a weekend or a support duty, in WordPress's words. */
+internal fun recentDutyLines(candidate: Candidate): List<String> {
+    val duty = candidate.recentDuty ?: return emptyList()
+    return listOfNotNull(
+        duty.lastDate?.let { "Last ${if (duty.weekend) "weekend" else "support"} duty: ${shortDate(it)}" },
+        duty.lastInRole?.takeIf { it != duty.lastDate }?.let { "Last in this role: ${shortDate(it)}" },
+        (if (duty.weekend) "Has a weekend duty the next weekend" else "Has a support duty the next week").takeIf { duty.nextWeek },
+    )
+}
+
+/** What those dates count; null where there are none to explain. */
+internal fun recentDutyHelp(candidates: List<Candidate>): String? {
+    val duty = candidates.firstNotNullOfOrNull(Candidate::recentDuty) ?: return null
+    return if (duty.weekend) {
+        "“Last weekend duty” is the last one in the six months before this meeting: the talk, chairman, reader, a prayer or hosting. " +
+            "Midweek parts, talks in other congregations and conducting the Watchtower study do not count. No date: none in that time."
+    } else {
+        "“Last support duty” is the last one in the six months before that week. Parts in the meetings do not count. " +
+            "No date: none in that time."
+    }
+}
+
+/** What a name's earlier parts and duties say under it. Whoever has the duty now is not compared with the others. */
+internal fun swapCandidateLines(candidate: Candidate, isCurrent: Boolean): List<String> =
+    candidateHistoryLines(candidate) + if (isCurrent) emptyList() else recentDutyLines(candidate)
 
 internal fun swapReviewTitle(target: SwapTarget): String = "Review: ${target.title}"
 
@@ -440,7 +452,8 @@ fun SwapCandidateDialog(
                                         "Select one name. You will review the change before it is saved.",
                                         style = MaterialTheme.typography.bodyLarge,
                                     )
-                                    candidateHistoryHelp(state.candidates)?.let {
+                                    val datesHelp = candidateHistoryHelp(state.candidates) ?: recentDutyHelp(state.candidates)
+                                    datesHelp?.let {
                                         Text(it, style = MaterialTheme.typography.bodyMedium)
                                     }
                                 }
@@ -567,7 +580,7 @@ internal fun SwapCandidateChoice(
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val historyLines = candidateHistoryLines(candidate)
+    val historyLines = swapCandidateLines(candidate, isCurrent)
     val candidateDescription = buildString {
         append(candidate.displayName)
         when {

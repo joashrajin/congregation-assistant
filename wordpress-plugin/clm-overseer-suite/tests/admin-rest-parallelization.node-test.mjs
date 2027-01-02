@@ -498,11 +498,12 @@ test('bootstrapped uiPreferences cuts Field Service, Service Schedule, Support R
 	await waitFor(() => ssPage.requests.some((r) => r.path === 'service-schedule' && r.query.month === '8'), 'Service Schedule August switch');
 	assert.equal(ssPage.requests.filter((r) => r.path === 'ui-preferences').length, 0);
 
-	// 3. Support Roster: starts support + directory + groups + revisions in wave 1; month switch issues zero ui-preferences calls.
+	// 3. Support Roster: starts support + directory + groups + revisions + candidates in wave 1; month switch issues zero ui-preferences calls.
 	const supMain = deferred();
 	const supDir = deferred();
 	const supGroups = deferred();
 	const supRev = deferred();
+	const supCandidates = deferred();
 	const supWave = [];
 	let supSecondLoad = false;
 	const supPage = startConsole(t, {
@@ -528,11 +529,16 @@ test('bootstrapped uiPreferences cuts Field Service, Service Schedule, Support R
 				if (!supSecondLoad) { supWave.push(request.path); return supRev.promise; }
 				return json({ assignmentCount: 0, autoFillCount: 0, stateToken: 's'.repeat(64), revisions: [] });
 			}
+			if (request.path === 'support/candidates') {
+				if (!supSecondLoad) { supWave.push(request.path); return supCandidates.promise; }
+				return json({ weeks: {} });
+			}
 			return null;
 		}
 	});
-	await waitFor(() => supWave.length === 4, 'Support Roster wave-1 concurrent fetches');
-	assert.deepEqual(new Set(supWave), new Set(['support', 'participants/directory', 'groups', 'support/revisions']));
+	await waitFor(() => supWave.length === 5, 'Support Roster wave-1 concurrent fetches');
+	assert.deepEqual(new Set(supWave), new Set(['support', 'participants/directory', 'groups', 'support/revisions', 'support/candidates']));
+	supCandidates.resolve(json({ weeks: {} }));
 	supMain.resolve(json({ weeks: [] }));
 	supDir.resolve(json({ participants: [] }));
 	supGroups.resolve(json({ groups: [{ id: 1, label: 'Group 1', active: true }] }));

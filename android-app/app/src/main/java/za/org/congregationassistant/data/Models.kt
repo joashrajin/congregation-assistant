@@ -2222,6 +2222,8 @@ data class Candidate(
     val onSupportRoster: Boolean = false,
     /** For a midweek part; null for any other duty, and from a plugin older than 0.1.316. */
     val history: CandidateHistory? = null,
+    /** For a weekend or a support duty; null for any other duty, and from a plugin older than 0.1.351. */
+    val recentDuty: RecentDuty? = null,
     /**
      * What he does that day that keeps him from this duty: nobody is both the Watchtower conductor
      * and the chairman or the reader. WordPress refuses it too.
@@ -2233,22 +2235,12 @@ data class Candidate(
     val regularConductor: Boolean = false,
 )
 
-/** What a candidate did in the six months before a meeting (midweek part history or weekend/support recency). */
+/** What a candidate did in the six months before the meeting a midweek part is in. */
 data class CandidateHistory(
     /** When this kind of part was last theirs in this role; null when not in that time. */
-    val lastOnPart: String? = null,
+    val lastOnPart: String?,
     /** Null while nobody has the other half of a part for two. */
-    val partner: CandidatePartner? = null,
-    /** Whether midweek part history fields were present on the response. */
-    val hasMidweek: Boolean = true,
-    /** Whether weekend/support recency fields were present on the response. */
-    val hasRecency: Boolean = false,
-    /** Most recent assignment date in this domain within the six-month lookback window. */
-    val lastAssignedDate: String? = null,
-    /** Most recent assignment date for this specific role within the six-month lookback window. */
-    val lastAssignedForRole: String? = null,
-    /** Count of assignments in this domain within the six-month lookback window. */
-    val recentCount: Int? = null,
+    val partner: CandidatePartner?,
 )
 
 /** How often a candidate had a part together with the person on the other half now, either way round. */
@@ -2257,6 +2249,17 @@ data class CandidatePartner(
     val name: String,
     val count: Int,
     val lastDate: String?,
+)
+
+/** A brother's duties of one kind in the six months before a meeting, and whether he has one the week after. */
+data class RecentDuty(
+    /** Weekend duties; otherwise support duties. */
+    val weekend: Boolean,
+    /** Null when he had none in that time. */
+    val lastDate: String?,
+    /** The last one in the role somebody is chosen for. */
+    val lastInRole: String?,
+    val nextWeek: Boolean,
 )
 
 /** Who may give, chair and read at a new public talk on one date. */

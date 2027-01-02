@@ -1,0 +1,122 @@
+{
+	"about": "The last four keys of each candidate for a weekend duty (GET /public-talks/{id}/candidates, and every list of GET /public-talks/speakers) and for a support duty (GET /support-roster/candidates), the order of the names, and the words WordPress, the web app and Android show. Both lists are of a duty that somebody has already: currentId. Nothing is said about him.",
+	"weekend": {
+		"date": "2026-02-08",
+		"role": "chairman",
+		"currentId": "p-fred",
+		"answer": {
+			"candidates": [
+				{
+					"id": "p-dan",
+					"displayName": "Dan Delta",
+					"workedPreviousWeek": false,
+					"onSupportRoster": false,
+					"conductsWatchtower": false,
+					"alsoConductsWatchtower": false,
+					"lastAssignedDate": null,
+					"lastAssignedForRole": null,
+					"recentCount": 0,
+					"weekendDutyNextWeek": false
+				},
+				{
+					"id": "p-fred",
+					"displayName": "Fred Foxtrot",
+					"workedPreviousWeek": false,
+					"onSupportRoster": false,
+					"conductsWatchtower": false,
+					"alsoConductsWatchtower": false,
+					"lastAssignedDate": "2025-10-05",
+					"lastAssignedForRole": "2025-10-05",
+					"recentCount": 1,
+					"weekendDutyNextWeek": false
+				},
+				{
+					"id": "p-ben",
+					"displayName": "Ben Beta",
+					"workedPreviousWeek": false,
+					"onSupportRoster": false,
+					"conductsWatchtower": false,
+					"alsoConductsWatchtower": false,
+					"lastAssignedDate": "2026-01-11",
+					"lastAssignedForRole": "2025-11-02",
+					"recentCount": 2,
+					"weekendDutyNextWeek": false
+				},
+				{
+					"id": "p-adam",
+					"displayName": "Adam Alpha",
+					"workedPreviousWeek": false,
+					"onSupportRoster": false,
+					"conductsWatchtower": false,
+					"alsoConductsWatchtower": false,
+					"lastAssignedDate": null,
+					"lastAssignedForRole": null,
+					"recentCount": 0,
+					"weekendDutyNextWeek": true
+				},
+				{
+					"id": "p-eli",
+					"displayName": "Eli Echo",
+					"workedPreviousWeek": false,
+					"onSupportRoster": true,
+					"conductsWatchtower": false,
+					"alsoConductsWatchtower": false,
+					"lastAssignedDate": "2026-02-01",
+					"lastAssignedForRole": "2026-02-01",
+					"recentCount": 1,
+					"weekendDutyNextWeek": true
+				}
+			]
+		},
+		"lines": {
+			"p-dan": [],
+			"p-fred": [],
+			"p-ben": ["Last weekend duty: 11 Jan 2026", "Last in this role: 2 Nov 2025"],
+			"p-adam": ["Has a weekend duty the next weekend"],
+			"p-eli": ["Last weekend duty: 1 Feb 2026", "Has a weekend duty the next weekend"]
+		},
+		"help": "“Last weekend duty” is the last one in the six months before this meeting: the talk, chairman, reader, a prayer or hosting. Midweek parts, talks in other congregations and conducting the Watchtower study do not count. No date: none in that time."
+	},
+	"support": {
+		"weekId": "wk-target",
+		"role": "platform",
+		"currentId": "p-eli",
+		"answer": {
+			"candidates": [
+				{
+					"id": "p-dan",
+					"displayName": "Dan Delta",
+					"groupId": 1,
+					"lastAssignedDate": null,
+					"lastAssignedForRole": null,
+					"recentCount": 0,
+					"supportDutyNextWeek": false
+				},
+				{
+					"id": "p-ben",
+					"displayName": "Ben Beta",
+					"groupId": 1,
+					"lastAssignedDate": "2026-01-15",
+					"lastAssignedForRole": "2025-11-06",
+					"recentCount": 2,
+					"supportDutyNextWeek": false
+				},
+				{
+					"id": "p-adam",
+					"displayName": "Adam Alpha",
+					"groupId": 1,
+					"lastAssignedDate": "2025-11-06",
+					"lastAssignedForRole": null,
+					"recentCount": 1,
+					"supportDutyNextWeek": true
+				}
+			]
+		},
+		"lines": {
+			"p-dan": [],
+			"p-ben": ["Last support duty: 15 Jan 2026", "Last in this role: 6 Nov 2025"],
+			"p-adam": ["Last support duty: 6 Nov 2025", "Has a support duty the next week"]
+		},
+		"help": "“Last support duty” is the last one in the six months before that week. Parts in the meetings do not count. No date: none in that time."
+	}
+}

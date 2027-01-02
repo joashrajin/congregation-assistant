@@ -219,6 +219,7 @@ final class RoleAuthorizationMatrixTest extends TestCase {
 			array('/schedule/months', 'GET', array(Capabilities::ROLE_COORDINATOR, Capabilities::ROLE_SECRETARY)),
 			array('/schedule/compare', 'GET', array(Capabilities::ROLE_COORDINATOR, Capabilities::ROLE_SECRETARY)),
 			array('/support', 'GET', array(Capabilities::ROLE_COORDINATOR)),
+			array('/support/candidates', 'GET', array(Capabilities::ROLE_COORDINATOR)),
 			array('/territories', 'GET', array(Capabilities::ROLE_COORDINATOR, Capabilities::ROLE_SERVICE_OVERSEER)),
 			array('/territories/(?P<id>[A-Za-z0-9_-]{1,64})/road-lookup', 'POST', array(Capabilities::ROLE_COORDINATOR, Capabilities::ROLE_SERVICE_OVERSEER)),
 			array('/territories/assigned', 'GET', array(Capabilities::ROLE_COORDINATOR, Capabilities::ROLE_SERVICE_OVERSEER, Capabilities::ROLE_GROUP_OVERSEER)),

@@ -13599,13 +13599,11 @@
 					.catch((error) => ({ data: null, error }))
 				: Promise.resolve({ data: null, error: null }),
 			displayPeriod ? loadDraft() : null,
+			// Only says who was busy and who comes first: without it every brother is offered, by name.
 			displayPeriod && !readOnly
-				? api(`support/candidates?month=${encodeURIComponent(displayPeriod.month)}&year=${encodeURIComponent(displayPeriod.year)}`)
-					.then((candidateData) => candidateData)
-					.catch(() => null)
-				: Promise.resolve(null)
+				? api(`support/candidates?month=${displayPeriod.month}&year=${displayPeriod.year}`).catch(() => null)
+				: null
 		]);
-		const supportCandidatesByWeek = candidateResult?.weeks && typeof candidateResult.weeks === 'object' ? candidateResult.weeks : {};
 		const pendingTarget = !supportArchiveView ? consumePendingNoticeTarget() : null;
 		const supportTargetMatch = pendingTarget ? /^support:([^:]+):(midweek|weekend)$/.exec(pendingTarget.target) : null;
 		const weeks = listOf(data, 'weeks');
@@ -13786,45 +13784,30 @@
 				const roleDates = [held.midweek ? week.meetingDate : '', held.weekend ? week.weekendDate : '']
 					.map((date) => String(date || ''))
 					.filter(Boolean);
+				// The brothers approved for this role, in the server's order; whoever has it stays in the list.
+				const offered = candidateResult?.weeks?.[week.id]?.[role];
+				const candidateById = new Map((Array.isArray(offered) ? offered : []).map((candidate) => [String(candidate.id), candidate]));
 				// A leave date is the inclusive last day: offer only the brothers still in the
 				// congregation on all of those dates (without dates, today decides).
 				const rolePeople = malePeople.filter((person) => {
+					if (Array.isArray(offered) && !candidateById.has(String(person.id)) && String(person.id) !== String(current)) return false;
 					const leaveDate = participantSiteDate(person?.leaveDate);
 					if (!leaveDate) return true;
 					return roleDates.length ? roleDates.every((date) => date <= leaveDate) : !today || leaveDate >= today;
 				});
-				const serverRoleCandidates = Array.isArray(supportCandidatesByWeek?.[String(week.id)]?.[role])
-					? supportCandidatesByWeek[String(week.id)][role]
-					: [];
-				const serverCandidateOrder = new Map();
-				const serverCandidateMeta = new Map();
-				serverRoleCandidates.forEach((candidate, index) => {
-					const cid = String(candidate?.id || '');
-					if (!cid) return;
-					serverCandidateOrder.set(cid, index);
-					serverCandidateMeta.set(cid, candidate);
-				});
-				if (serverCandidateOrder.size > 0) {
-					rolePeople.sort((left, right) => {
-						const leftRank = serverCandidateOrder.has(String(left.id)) ? serverCandidateOrder.get(String(left.id)) : Number.MAX_SAFE_INTEGER;
-						const rightRank = serverCandidateOrder.has(String(right.id)) ? serverCandidateOrder.get(String(right.id)) : Number.MAX_SAFE_INTEGER;
-						if (leftRank !== rightRank) return leftRank - rightRank;
-						return fullName(left).localeCompare(fullName(right));
-					});
-				}
-				const supportOptionLabel = (person) => {
-					const meta = serverCandidateMeta.get(String(person.id));
-					const base = fullName(person);
-					if (!meta) return base;
-					const cues = [];
-					const recency = candidateRecencySummary(meta);
-					if (recency) cues.push(recency);
-					if (meta.away === true) cues.push('Away');
-					if (meta.sameWeekConflict === true) cues.push(meta.conflictReason || 'Same-week conflict');
-					return cues.length ? `${base} — ${cues.join(' · ')}` : base;
+				const order = new Map([...candidateById.keys()].map((id, index) => [id, index]));
+				const place = (person) => order.get(String(person.id)) ?? order.size;
+				rolePeople.sort((left, right) => place(left) - place(right));
+				const optionLabel = (person) => {
+					const candidate = candidateById.get(String(person.id));
+					return [
+						fullName(person),
+						[recentDutyText(candidate), candidate?.away ? 'Away' : '', candidate?.conflictReason].filter(Boolean).join(' · ')
+					].filter(Boolean).join(' — ');
 				};
-				const rolePersonIds = new Set(rolePeople.map((person) => String(person.id)));
-				const roleOptions = [['', 'Unassigned'], ...rolePeople.map((person) => [person.id, supportOptionLabel(person)])];
+				const personById = new Map(rolePeople.map((person) => [String(person.id), person]));
+				const rolePersonIds = new Set(personById.keys());
+				const roleOptions = [['', 'Unassigned'], ...rolePeople.map((person) => [person.id, fullName(person)])];
 				// Once those meetings have all happened, a retained name is history, so its
 				// label doesn't invite clearing it.
 				const rolePast = Boolean(today) && roleDates.length > 0 && roleDates.every((date) => date < today);
@@ -13843,58 +13826,46 @@
 				picker.dataset.savedValue = String(current);
 				state.controls.push(picker);
 				const slot = div({ class: 'clm-support-slot' }, picker);
-				const warning = node('p', {
-					class: 'clm-inline-note clm-support-warning',
-					role: 'status',
-					'aria-live': 'polite',
-					hidden: true
-				});
-				warning.id = `clm-support-warning-${week.id}-${role}`;
 				const waits = draftBadge();
 				waits.id = `clm-support-draft-${week.id}-${role}`;
-				const syncDescribedBy = () => {
-					const ids = [];
-					if (state.drafts.has(role)) ids.push(waits.id);
-					if (!warning.hidden) ids.push(warning.id);
+				const warning = node('p', { class: 'clm-inline-note', role: 'status', 'aria-live': 'polite' });
+				warning.id = `clm-support-warning-${week.id}-${role}`;
+				const describe = () => {
+					const ids = [waits, warning].filter((note) => note.parentNode).map((note) => note.id);
 					if (ids.length) picker.setAttribute('aria-describedby', ids.join(' '));
 					else picker.removeAttribute('aria-describedby');
 				};
-				const updateSlotWarning = (selectedId) => {
-					const meta = selectedId ? serverCandidateMeta.get(String(selectedId)) : null;
-					const parts = [];
-					if (meta?.away === true) parts.push('Warning: away on this meeting date');
-					if (meta?.sameWeekConflict === true) parts.push(`Warning: ${meta.conflictReason || 'same-week conflict'}`);
-					if (parts.length) {
-						warning.textContent = parts.join('. ');
-						warning.hidden = false;
-						if (!warning.isConnected) slot.append(warning);
-					} else {
-						warning.textContent = '';
-						warning.hidden = true;
-						warning.remove();
-					}
-					syncDescribedBy();
-				};
 				const markDraft = () => {
-					if (state.drafts.has(role)) {
-						slot.append(waits);
-					} else {
-						waits.remove();
+					if (state.drafts.has(role)) slot.append(waits);
+					else waits.remove();
+					describe();
+				};
+				// The closed picker shows the chosen option, so that one is the name alone; what speaks
+				// against him stands under it.
+				const showChosen = () => {
+					for (const option of picker.options) {
+						const person = personById.get(option.value);
+						if (person) option.textContent = option.value === picker.value ? fullName(person) : optionLabel(person);
 					}
-					syncDescribedBy();
+					const candidate = candidateById.get(picker.value);
+					const against = [candidate?.away ? 'away on this meeting date' : '', candidate?.conflictReason].filter(Boolean);
+					warning.textContent = against.map((reason) => `Warning: ${reason}`).join('. ');
+					if (against.length) slot.append(warning);
+					else warning.remove();
+					describe();
 				};
 				markDraft();
-				updateSlotWarning(current);
+				showChosen();
 				picker.addEventListener('change', () => {
 					const requestedValue = picker.value;
-					updateSlotWarning(requestedValue);
+					showChosen();
 					picker.disabled = true;
 					state.prepare.disabled = true;
 					state.pending += 1;
 					state.queue = state.queue.then(async () => {
 						if (state.failed) {
 							picker.value = picker.dataset.savedValue;
-							updateSlotWarning(picker.dataset.savedValue);
+							showChosen();
 							return;
 						}
 						try {
@@ -13910,10 +13881,17 @@
 							clearSupportAutoFillReport();
 							notice(`${roleLabel} updated for ${weekLabel}.`);
 						} catch (error) {
+							state.failed = true;
 							picker.value = picker.dataset.savedValue;
-							updateSlotWarning(picker.dataset.savedValue);
+							showChosen();
 							const saveError = error?.message || `The ${roleLabel} assignment could not be saved.`;
-							notice(`${saveError} Choose another brother or resolve the away period or conflict, then try again.`, 'error', true);
+							try {
+								await renderSupport();
+								notice(`${saveError} The roster was reloaded from WordPress.`, 'error');
+							} catch (reloadError) {
+								const reloadDetail = reloadError?.message ? ` ${reloadError.message}` : '';
+								showError(new Error(`${saveError} The roster could not be reloaded.${reloadDetail}`), () => renderSupport().catch(fail));
+							}
 						} finally {
 							state.pending -= 1;
 							if (picker.isConnected && !state.previewing && !autoAssignPending) picker.disabled = false;
@@ -14208,6 +14186,7 @@
 			]),
 			...(draftBar ? [draftBar.element] : []),
 			...(revisionWarning ? [revisionWarning] : []),
+			...(Object.keys(candidateResult?.weeks || {}).length ? [p(supportDutyHelp, 'clm-muted')] : []),
 			rosterTable
 		);
 		if (pendingTarget) {
@@ -14234,27 +14213,34 @@
 		}
 	}
 
-	function formatShortRecencyDate(iso) {
-		const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(String(iso || ''));
-		if (!match) return '';
-		const monthIndex = Number(match[2]) - 1;
-		const monthName = 'JanFebMarAprMayJunJulAugSepOctNovDec'.slice(monthIndex * 3, monthIndex * 3 + 3);
-		return `${Number(match[3])} ${monthName} ${Number(match[1])}`;
+	/** Which duties the server sent a candidate's dates of: 'weekend' or 'support'; undefined where it sent none. */
+	function recentDutyKind(candidate) {
+		return ['weekend', 'support'].find((name) => typeof candidate?.[`${name}DutyNextWeek`] === 'boolean');
 	}
 
-	function candidateRecencySummary(candidate) {
-		if (!candidate || typeof candidate !== 'object') return '';
-		const hasRecency = Object.hasOwn(candidate, 'lastAssignedDate') || Object.hasOwn(candidate, 'recentCount');
-		if (!hasRecency) return '';
-		const lastDate = formatShortRecencyDate(candidate.lastAssignedDate);
-		const roleDate = formatShortRecencyDate(candidate.lastAssignedForRole);
-		const count = Number.isInteger(candidate.recentCount) && candidate.recentCount >= 0 ? candidate.recentCount : 0;
-		const parts = [
-			lastDate ? `Last assigned: ${lastDate} (${count} recent)` : 'Not assigned in the last 6 months (0 recent)'
-		];
-		if (roleDate && roleDate !== lastDate) parts.push(`Last in this role: ${roleDate}`);
-		return parts.join(' · ');
+	/**
+	 * His last duty in the six months before the meeting, and one the week after, as the server
+	 * sent them for a list of weekend duties or of support duties; '' where it sent none.
+	 */
+	function recentDutyText(candidate) {
+		const kind = recentDutyKind(candidate);
+		if (!kind) return '';
+		const day = (iso) => {
+			const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(String(iso || ''));
+			return match ? `${Number(match[3])} ${'JanFebMarAprMayJunJulAugSepOctNovDec'.slice(match[2] * 3 - 3, match[2] * 3)} ${match[1]}` : '';
+		};
+		const last = day(candidate.lastAssignedDate);
+		const lastInRole = day(candidate.lastAssignedForRole);
+		return [
+			last ? `Last ${kind} duty: ${last}` : '',
+			lastInRole && lastInRole !== last ? `Last in this role: ${lastInRole}` : '',
+			candidate[`${kind}DutyNextWeek`] ? (kind === 'weekend' ? 'Has a weekend duty the next weekend' : 'Has a support duty the next week') : ''
+		].filter(Boolean).join(' · ');
 	}
+
+	/** What those dates count, in the web app's and Android's words. */
+	const weekendDutyHelp = '“Last weekend duty” is the last one in the six months before this meeting: the talk, chairman, reader, a prayer or hosting. Midweek parts, talks in other congregations and conducting the Watchtower study do not count. No date: none in that time.';
+	const supportDutyHelp = '“Last support duty” is the last one in the six months before that week. Parts in the meetings do not count. No date: none in that time.';
 
 	function talkAssigneeBaseLabel(label) {
 		return String(label || 'Current assignee').replace(/(?: — retained; review eligibility)+$/u, '');
@@ -14269,14 +14255,13 @@
 			if (!id || seen.has(id) || excludedIds.has(id)) continue;
 			seen.add(id);
 			const group = String(candidate?.groupLabel || '').trim();
-			const recency = candidateRecencySummary(candidate);
-			const recencyNote = recency ? ` — ${recency}` : '';
+			// Not for whoever has the duty: the closed list shows his name, and it is this duty that counts.
+			const recent = id === current ? '' : recentDutyText(candidate);
 			// He may still take the duty; the support roster then needs someone else.
 			const supportNote = candidate?.onSupportRoster === true ? ' — on the support roster this Sunday' : '';
 			// As the chairman or the reader he is refused; as the local speaker he may do both.
 			const conductorNote = candidate?.conductsWatchtower === true || candidate?.alsoConductsWatchtower === true ? ' — conducts the Watchtower study that day' : '';
-			const attrs = candidate?.conductsWatchtower === true && id !== current ? { disabled: true } : {};
-			options.push([id, `${fullName(candidate) || 'Unnamed participant'}${group ? ` — ${group}` : ''}${recencyNote}${supportNote}${conductorNote}`, attrs]);
+			options.push([id, `${fullName(candidate) || 'Unnamed participant'}${group ? ` — ${group}` : ''}${recent ? ` — ${recent}` : ''}${supportNote}${conductorNote}`]);
 		}
 		if (current && !seen.has(current) && !excludedIds.has(current)) {
 			options.push([current, `${talkAssigneeBaseLabel(selectedName)} — retained; review eligibility`]);
@@ -14679,7 +14664,9 @@
 			const id = String(control.value || '');
 			if (id) labels.set(id, talkAssigneeBaseLabel(control.selectedOptions[0]?.textContent));
 		};
+		const dutyHelp = p(weekendDutyHelp, 'clm-muted');
 		const syncAssignmentOptions = () => {
+			dutyHelp.hidden = !Object.values(candidatePools).flat().some((candidate) => recentDutyKind(candidate));
 			rememberLabel(localSpeakerControl);
 			rememberLabel(chairmanControl);
 			rememberLabel(readerControl);
@@ -14734,7 +14721,7 @@
 		mediaNotesControl.addEventListener('change', rememberSpeakerDetails);
 		staysControl.addEventListener('change', rememberSpeakerDetails);
 		hospitalityHostControl.addEventListener('change', () => {
-			rememberLabel(hospitalityHostControl);
+			syncAssignmentOptions();
 			rememberSpeakerDetails();
 		});
 		const applySpeakerMode = () => {
@@ -14766,7 +14753,7 @@
 			...children
 		]);
 		const talkCheck = (control, label) => node('label', { class: 'clm-talk-check' }, [control, ` ${label}`]);
-		// One button: applyKind() puts it under the lists that show.
+		// One button and one help text: applyKind() puts them under the lists that show.
 		const refreshChoicesButton = button('Refresh assignment choices', () => refreshTalkCandidates().catch((error) => notice(error.message, 'error')), true);
 		const outlineErrorSlot = div({ class: 'clm-inline-retry-slot' });
 		// Always there, empty or not: a screen reader reads only what is added to a box it already knows.
@@ -14928,7 +14915,7 @@
 					section.disabled = !shown;
 				}
 			}
-			(livestream ? livestreamFooter : talkFooter).append(refreshChoicesButton);
+			(livestream ? livestreamFooter : talkFooter).append(dutyHelp, refreshChoicesButton);
 			for (const option of statusControl.options) {
 				option.disabled = livestream && !['planned', 'cancelled'].includes(option.value);
 			}
@@ -15235,6 +15222,7 @@
 		]);
 		const content = div({ class: 'clm-visit-people-dialog' }, [
 			summaryBox,
+			[...chairmenPool, ...readersPool].some((candidate) => recentDutyKind(candidate)) ? p(weekendDutyHelp, 'clm-muted') : null,
 			div({}, [
 				field('Chairman (optional)', chairmanControl),
 				[...chairmenPool, ...readersPool].some((candidate) => candidate?.conductsWatchtower === true)

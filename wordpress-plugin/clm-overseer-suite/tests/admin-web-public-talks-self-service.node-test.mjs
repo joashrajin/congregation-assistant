@@ -450,7 +450,7 @@ test('Admin Public Talks exports Schedule PDF, manages Away talks + PDF, and Pro
 });
 
 /** The Public talks section of a Coordinator's phone, with one local talk to edit; `programme` answers the catalogue. */
-async function openTalks(t, programme, answerSave = () => json({ ok: true })) {
+async function openTalks(t, programme, answerSave = () => json({ ok: true }), people = () => json({ candidates: [{ id: 'spk-1', displayName: 'Elder One' }], chairmen: [], readers: [] })) {
 	const calls = [];
 	const talk = {
 		id: 'talk-planned', date: '2027-03-07', isLocal: true, speakerParticipantId: 'spk-1', speakerName: 'Elder One', talkNumber: 12,
@@ -463,7 +463,7 @@ async function openTalks(t, programme, answerSave = () => json({ ok: true })) {
 			if (route === 'me') return json({ deviceId, mode: 'admin', scopes: ['schedule:read', 'public-talks:candidates', 'public-talks:swap'], wpRole: 'clm_coordinator', wpRoleLabel: 'Coordinator', isAdministrator: false, participant: null });
 			if (route === 'schedule') return json({ from: '2026-12-23', to: '2027-03-23', today: '2026-12-23', publicTalks: [talk] });
 			if (route === 'public-talk-programme') return programme();
-			if (route === 'public-talks/speakers') return json({ candidates: [{ id: 'spk-1', displayName: 'Elder One' }], chairmen: [], readers: [] });
+			if (route === 'public-talks/speakers') return people();
 			if (route === 'public-talks/talk-planned/details' && method === 'PUT') return answerSave();
 			return json({}, 404);
 		},
@@ -569,6 +569,38 @@ test('a new talk: an outline is chosen from the list with its dates, and a repea
 	assert.equal(page.history(), '');
 	assert.equal(page.note(), null);
 	assert.equal(page.field('Talk number (optional)').hasAttribute('aria-describedby'), false);
+});
+
+test('a new talk: the lists say when each brother last had a weekend duty, and the note under them does not repeat it', async (t) => {
+	const { weekend } = JSON.parse(readFileSync(new URL('../../../contracts/fixtures/mobile-recent-duties-v1.json', import.meta.url), 'utf8'));
+	const rows = weekend.answer.candidates;
+	let people = { candidates: rows, chairmen: rows, readers: rows };
+	const page = await openTalks(t, () => json({ outlines: [] }), undefined, () => json(people));
+	const open = async () => {
+		page.button('Add talk').click();
+		await waitFor(() => page.dialog()?.querySelector('option[value="p-ben"]'), 'the brothers');
+	};
+	const shown = () => [...page.dialog().querySelectorAll('p')].filter((p) => !p.closest('[hidden]')).map((p) => p.textContent);
+	await open();
+	const lists = [...page.dialog().querySelectorAll('select')].filter((select) => select.querySelector('option[value="p-ben"]'));
+	assert.equal(lists.length, 3);
+	// Nobody has the duty yet, so Fred's last one is said too.
+	const text = { ...weekend.lines, 'p-fred': ['Last weekend duty: 5 Oct 2025'] };
+	for (const select of lists) {
+		assert.deepEqual(
+			[...select.options].filter((option) => option.value).map((option) => option.textContent),
+			rows.map(({ id, displayName }) => [displayName, text[id].join(' · ')].filter(Boolean).join(' — '))
+		);
+	}
+	assert.equal(shown().filter((line) => line === weekend.help).length, 1);
+	assert.deepEqual(shown().filter((line) => line.includes('Eli Echo')), ['Eli Echo — On the support roster this Sunday']);
+	page.press('Cancel');
+
+	// An older plugin sends no dates: the names alone, and nothing to explain.
+	people = { candidates: [{ id: 'p-ben', displayName: 'Ben Beta' }], chairmen: [], readers: [] };
+	await open();
+	assert.equal(page.dialog().querySelector('option[value="p-ben"]').textContent, 'Ben Beta');
+	assert.ok(!shown().includes(weekend.help));
 });
 
 test('a talk being edited does not count itself, the note stops no save, and the catalogue is read again each time', async (t) => {
