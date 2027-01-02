@@ -831,8 +831,8 @@ test('a revoke refused after an alert opened the Inbox is still said there, and 
 	const posted = harness.notices.length;
 	// Used on another phone meanwhile.
 	Object.assign(overview.links[0], { status: 'used', usedAt: '2030-01-01 12:30:00' });
-	answer(refusal(409, 'connect_link_used', 'This link was already used. To remove that phone, disconnect it under Connected devices.'));
-	const text = 'The connect link could not be revoked. This link was already used. To remove that phone, disconnect it under Connected devices.';
+	answer(refusal(409, 'connect_link_used', 'This link was already used. To remove that device, disconnect it under Connected devices.'));
+	const text = 'The connect link could not be revoked. This link was already used. To remove that device, disconnect it under Connected devices.';
 	await waitFor(() => harness.notices.slice(posted).some((notice) => notice.text === text), 'the refusal said');
 	assert.deepEqual(harness.notices.slice(posted), [{ text, kind: 'error', focus: false }]);
 	assert.equal(harness.toast().textContent, text);
@@ -1085,14 +1085,14 @@ test('revoking the link just made takes its card away, and a refused revoke show
 	await typeName();
 	await waitFor(() => harness.dialog() === null && harness.idle(), 'dialog closed');
 	assert.equal(harness.toast().textContent, 'That link was already used, so there is nothing to revoke.');
-	assert.ok(harness.content.textContent.includes('The phone is connected.'));
+	assert.ok(harness.content.textContent.includes('The device is connected.'));
 	assert.equal(harness.pageButton('Revoke'), undefined, 'nothing left to revoke');
 });
 
 test('a refused revoke keeps the card of the link just made while the link still works, and takes it away once it is used', async (t) => {
 	const overview = structuredClone(connectFixture.overview);
 	const linkId = overview.links[0].id;
-	const used = 'This link was already used. To remove that phone, disconnect it under Connected devices.';
+	const used = 'This link was already used. To remove that device, disconnect it under Connected devices.';
 	let usedMeanwhile = false;
 	const harness = await mountShell(t, {
 		wpRole: 'clm_secretary',

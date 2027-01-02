@@ -317,19 +317,20 @@
 	const text = function (name, fb) { return (config && config.getAttribute(name)) || fb; };
 	const agentData = navigator.userAgentData;
 	const platform = detectPlatform(navigator.userAgent, agentData && agentData.platform, navigator.maxTouchPoints);
-	const fwdCopied = text('data-copied-forward', 'Link copied. Send it to your phone or iPad.');
-	const fwdFallback = text('data-copy-fallback-forward', 'Select and copy the link above to send it to your phone or iPad.');
+	const fwdCopied = text('data-copied-forward', 'Link copied.');
+	const fwdFallback = text('data-copy-fallback-forward', 'Select and copy the link above.');
 
 	function setupDesktopCard() {
-		if (parsed.admin) show('clm-connect-desktop-admin');
+		show(parsed.admin ? 'clm-connect-desktop-admin' : 'clm-connect-desktop-publisher');
 		if (renderQrSvg(byId('clm-connect-qr'), link, text('data-qr-label', 'Pairing QR code for Congregation Assistant'))) show('clm-connect-qr-frame');
 		wireCopy(byId('clm-connect-desktop-copy'), byId('clm-connect-desktop-input'), null, byId('clm-connect-desktop-status'), link, fwdCopied, fwdFallback);
 		show('clm-connect-desktop');
 	}
 
 	if (platform === 'ios') {
-		if (parsed.admin) show('clm-connect-ios-admin');
-		wireCopy(byId('clm-connect-ios-copy'), byId('clm-connect-ios-input'), null, byId('clm-connect-ios-status'), link, text('data-copied-ios', 'Link copied. Open the Home Screen app and paste it.'), text('data-copy-fallback-ios', 'Select and copy the link above, then paste it in the Home Screen app.'));
+		// The web app cannot use an administrator's link, so it is not offered for copying.
+		if (parsed.admin) { show('clm-connect-ios-admin'); return; }
+		wireCopy(byId('clm-connect-ios-copy'), byId('clm-connect-ios-input'), null, byId('clm-connect-ios-status'), link, text('data-copied-ios', 'Link copied.'), text('data-copy-fallback-ios', 'Select and copy the link above.'));
 		show('clm-connect-ios');
 		return;
 	}

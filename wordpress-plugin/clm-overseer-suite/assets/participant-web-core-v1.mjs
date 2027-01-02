@@ -14738,7 +14738,7 @@ const QR_ECC_BLOCKS = [
 	// V14
 	[[24, 4, 40, 5, 41], [30, 3, 115, 1, 116], [24, 11, 12, 5, 13], [20, 11, 16, 5, 17]],
 	// V15
-	[[24, 5, 41, 5, 42], [22, 5, 87, 1, 88], [30, 11, 12, 7, 13], [30, 5, 24, 7, 25]],
+	[[24, 5, 41, 5, 42], [22, 5, 87, 1, 88], [24, 11, 12, 7, 13], [30, 5, 24, 7, 25]],
 ];
 
 const QR_FORMAT_DECODE_TABLE = (() => {
@@ -15394,18 +15394,107 @@ function qrComputeHomography(src, dst) {
 	return b;
 }
 
-function qrSampleGrid(bits, w, h, dim, tl, tr, bl, br) {
+/**
+ * A finder pattern's width along the line towards another finder, in pixels: dark 1, light 1,
+ * dark 3, light 1, dark 1 modules. Measured along that line, so a turned code is measured right.
+ * NaN when the line doesn't cross such a pattern.
+ */
+function qrFinderWidthTowards(bits, w, h, from, to) {
+	const distance = Math.hypot(to.x - from.x, to.y - from.y);
+	const dx = (to.x - from.x) / distance;
+	const dy = (to.y - from.y) / distance;
+	const edge = (sign) => {
+		let dark = true;
+		let changes = 0;
+		for (let step = 0.5; step < distance; step += 0.5) {
+			const x = Math.floor(from.x + sign * step * dx);
+			const y = Math.floor(from.y + sign * step * dy);
+			if (x < 0 || x >= w || y < 0 || y >= h) return NaN;
+			if ((bits[y * w + x] === 1) !== dark) {
+				dark = !dark;
+				// Out of the centre, into the ring, out of the ring.
+				if (++changes === 3) return step;
+			}
+		}
+		return NaN;
+	};
+	return edge(1) + edge(-1);
+}
+
+/** The modules between two finder centres, or NaN. */
+function qrModulesBetween(bits, w, h, a, b) {
+	const width = (qrFinderWidthTowards(bits, w, h, a, b) + qrFinderWidthTowards(bits, w, h, b, a)) / 2;
+	return (Math.hypot(b.x - a.x, b.y - a.y) * 7) / width;
+}
+
+/**
+ * Places near the far corner that look like the bottom-right alignment pattern (a dark ring of
+ * 5x5 modules around a light one around a dark one), best first. A phone is never held quite
+ * parallel to the screen, and this fourth point is what shows how far it is tilted.
+ */
+function qrFindAlignmentCenters(bits, w, h, dim, tl, tr, bl) {
+	const across = { x: (tr.x - tl.x) / (dim - 7), y: (tr.y - tl.y) / (dim - 7) };
+	const down = { x: (bl.x - tl.x) / (dim - 7), y: (bl.y - tl.y) / (dim - 7) };
+	const expected = {
+		x: tl.x + (dim - 10) * (across.x + down.x),
+		y: tl.y + (dim - 10) * (across.y + down.y),
+	};
+	const moduleSize = (Math.hypot(across.x, across.y) + Math.hypot(down.x, down.y)) / 2;
+	const template = [];
+	for (let row = -2; row <= 2; row++) {
+		for (let col = -2; col <= 2; col++) {
+			template.push({
+				x: col * across.x + row * down.x,
+				y: col * across.y + row * down.y,
+				dark: Math.max(Math.abs(row), Math.abs(col)) === 1 ? 0 : 1,
+			});
+		}
+	}
+	const reach = Math.min(8, (dim - 7) / 3) * moduleSize;
+	const stride = Math.max(1, moduleSize / 4);
+	const spots = [];
+	for (let y = expected.y - reach; y <= expected.y + reach; y += stride) {
+		for (let x = expected.x - reach; x <= expected.x + reach; x += stride) {
+			let wrong = 0;
+			for (const point of template) {
+				const px = Math.floor(x + point.x);
+				const py = Math.floor(y + point.y);
+				if (px < 0 || px >= w || py < 0 || py >= h || bits[py * w + px] !== point.dark) {
+					if (++wrong > 5) break;
+				}
+			}
+			if (wrong <= 5) spots.push({ x, y, wrong });
+		}
+	}
+	spots.sort((a, b) => a.wrong - b.wrong);
+	const centers = [];
+	while (spots.length > 0 && centers.length < 4) {
+		const best = spots[0];
+		const near = spots.filter((spot) => spot.wrong === best.wrong && Math.hypot(spot.x - best.x, spot.y - best.y) <= moduleSize);
+		centers.push({
+			x: near.reduce((sum, spot) => sum + spot.x, 0) / near.length,
+			y: near.reduce((sum, spot) => sum + spot.y, 0) / near.length,
+		});
+		for (let i = spots.length - 1; i >= 0; i--) {
+			if (Math.hypot(spots[i].x - best.x, spots[i].y - best.y) <= 2 * moduleSize) spots.splice(i, 1);
+		}
+	}
+	return centers;
+}
+
+/** Read the modules, with the fourth point [far] lying [farInset] modules in from the far corner. */
+function qrSampleGrid(bits, w, h, dim, tl, tr, bl, far, farInset) {
 	const src = [
 		[3.5, 3.5],
 		[dim - 3.5, 3.5],
 		[3.5, dim - 3.5],
-		[dim - 3.5, dim - 3.5],
+		[dim - farInset, dim - farInset],
 	];
 	const dst = [
 		[tl.x, tl.y],
 		[tr.x, tr.y],
 		[bl.x, bl.y],
-		[br.x, br.y],
+		[far.x, far.y],
 	];
 	const H = qrComputeHomography(src, dst);
 	if (!H) return null;
@@ -15436,23 +15525,27 @@ export function decodeQrFromImageData(rgba, width, height) {
 	if (!finders) return null;
 
 	const { tl, tr, bl } = finders;
-	const avgMod = (tl.mod + tr.mod + bl.mod) / 3;
-	const distTop = Math.hypot(tr.x - tl.x, tr.y - tl.y);
-	const distLeft = Math.hypot(bl.x - tl.x, bl.y - tl.y);
-	const rawDim = Math.round((distTop + distLeft) / (2 * avgMod)) + 7;
+	const modules = [
+		qrModulesBetween(bits, width, height, tl, tr),
+		qrModulesBetween(bits, width, height, tl, bl),
+	].filter(Number.isFinite);
+	if (modules.length === 0) return null;
+	const rawDim = modules.reduce((sum, count) => sum + count, 0) / modules.length + 7;
 	const snapped = Math.min(77, Math.max(21, Math.round((rawDim - 17) / 4) * 4 + 17));
-	const br = { x: tr.x + bl.x - tl.x, y: tr.y + bl.y - tl.y };
+	const parallelogram = { x: tr.x + bl.x - tl.x, y: tr.y + bl.y - tl.y };
 
-	const dimsToTry = [snapped];
-	if (snapped - 4 >= 21) dimsToTry.push(snapped - 4);
-	if (snapped + 4 <= 77) dimsToTry.push(snapped + 4);
-
-	for (const dim of dimsToTry) {
-		const matrix = qrSampleGrid(bits, width, height, dim, tl, tr, bl, br);
-		if (!matrix) continue;
-		const decoded = qrDecodeMatrix(matrix, dim);
-		if (decoded !== null) return decoded;
+	// A wrong size or fourth point never decodes: the error correction refuses it.
+	for (const dim of [snapped, snapped - 4, snapped + 4, snapped - 8, snapped + 8]) {
+		if (dim < 21 || dim > 77) continue;
+		const corners = dim >= 25
+			? qrFindAlignmentCenters(bits, width, height, dim, tl, tr, bl).map((far) => [far, 6.5])
+			: [];
+		corners.push([parallelogram, 3.5]);
+		for (const [far, farInset] of corners) {
+			const matrix = qrSampleGrid(bits, width, height, dim, tl, tr, bl, far, farInset);
+			const decoded = matrix && qrDecodeMatrix(matrix, dim);
+			if (decoded) return decoded;
+		}
 	}
 	return null;
 }
-

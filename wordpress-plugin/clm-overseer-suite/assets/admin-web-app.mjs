@@ -1626,15 +1626,18 @@ export function connectNoun(clientType, kind) {
 }
 
 /**
- * What a listed link or code is, as its card says (as on Android): "Android link",
- * "iPhone/iPad code", or "Administrator Android link (Secretary)". Null when neither is known.
+ * What a listed link or code is, as its card says (as on Android): "Connect link",
+ * "Connection code", or "Administrator Android link (Secretary)". An administrator's link works
+ * only on an Android phone; a publisher's also in the web app. Null when neither is known.
  *
  * @param {{clientType?: string, kind?: string, roleLabel?: string|null}} link A listed row.
  * @returns {string|null}
  */
 export function connectLinkKindLabel(link) {
-	const device = link.clientType === "web" ? "Connection code" : link.clientType === "other" ? null : "Android link";
-	if (link.kind !== "administrator") return device;
+	const administrator = link.kind === "administrator";
+	const linkLabel = administrator ? "Android link" : "Connect link";
+	const device = link.clientType === "web" ? "Connection code" : link.clientType === "other" ? null : linkLabel;
+	if (!administrator) return device;
 	const role = typeof link.roleLabel === "string" && link.roleLabel.trim() !== "" ? ` (${link.roleLabel.trim()})` : "";
 	return `${["Administrator", device].filter(Boolean).join(" ")}${role}`;
 }
@@ -19357,7 +19360,7 @@ export async function mountAdminShell(handover) {
 							? [
 								element("p", "", "Make a link or a code for one person and send it by WhatsApp, SMS or email."),
 								element("p", "", "A link is for an Android phone: when they open it and confirm, the app connects as them."),
-								element("p", "", "A code is for an iPhone or iPad: they open the web app’s address and enter the code there."),
+								element("p", "", "A code is for an iPhone or iPad: they open the web app’s address and enter the code there. A publisher can also paste a link there."),
 							]
 							: [element("p", "", "Make a link for one person and send it by WhatsApp, SMS or email. When they open it on their Android phone and confirm, the app connects as them.")]),
 						element("p", "clm-help", `An administrator’s ${offerCodes ? "link or code" : "link"} (the Coordinator, the Secretary, the Service Overseer or a Group Overseer who coordinates public talks) is made on an Android administrator phone or on the Mobile App page in WordPress.`),
@@ -19410,14 +19413,14 @@ export async function mountAdminShell(handover) {
 							}
 							if (link.status === "used") {
 								const when = link.usedAt ? (formatTime ? formatTime(link.usedAt) : link.usedAt) : "already";
-								return `Used ${when}. ${link.clientType === "web" ? "The web app is connected." : "The phone is connected."}`;
+								return `Used ${when}. ${link.clientType === "web" ? "The web app is connected." : "The device is connected."}`;
 							}
 							if (link.status === "revoked") {
 								return `Revoked${link.revokedByName ? ` by ${link.revokedByName}` : ""}. It no longer works.`;
 							}
 							return "Expired without being used.";
 						})();
-						// What it is ("Android link", "iPhone/iPad code", "Administrator Android link (Secretary)"),
+						// What it is ("Connect link", "Connection code", "Administrator Android link (Secretary)"),
 						// once the plugin says so.
 						const kindLabel = combined || withCodes ? connectLinkKindLabel(link) : null;
 						card.append(

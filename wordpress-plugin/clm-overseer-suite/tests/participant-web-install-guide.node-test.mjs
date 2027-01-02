@@ -545,8 +545,7 @@ test('iOS Safari clears #clm-app-message and shows only Safari Home Screen steps
 		assert.equal(elements.intros['ios-other'].hidden, true);
 		assert.equal(elements.details['ios-other'].hidden, true);
 		assert.equal(elements.details.android.hidden, true);
-		assert.equal(elements.installCopyActions.hidden, false);
-		assert.equal(elements.installCopyButton.classList.contains('clm-install-btn--secondary'), true);
+		assert.equal(elements.installCopyActions.hidden, true);
 		assert.equal(elements.installPromptActions.hidden, true);
 	} finally {
 		await harness.close();

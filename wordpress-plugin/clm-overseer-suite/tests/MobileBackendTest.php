@@ -9315,7 +9315,7 @@ final class MobileBackendTest extends TestCase {
 			self::fail('A used connect link was revoked.');
 		} catch (Domain_Error $error) {
 			self::assertSame('connect_link_used', $error->error_code());
-			self::assertSame('This link was already used. To remove that phone, disconnect it under Connected devices.', $error->getMessage());
+			self::assertSame('This link was already used. To remove that device, disconnect it under Connected devices.', $error->getMessage());
 		}
 		// The phone calls its own list App connections, so its refusal names both places.
 		try {
@@ -9324,7 +9324,7 @@ final class MobileBackendTest extends TestCase {
 		} catch (Domain_Error $error) {
 			self::assertSame(409, $error->status());
 			self::assertSame('connect_link_used', $error->error_code());
-			self::assertSame('This link was already used. To remove that phone, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.', $error->getMessage());
+			self::assertSame('This link was already used. To remove that device, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.', $error->getMessage());
 		}
 		self::assertNull($this->protocolDb->grant['revoked_at']);
 
@@ -10008,41 +10008,29 @@ final class MobileBackendTest extends TestCase {
 	}
 
 	/**
-	 * An administrator connect link can also pair the iPhone/iPad web app in
-	 * administrator mode when redeemed from a same-origin browser request.
+	 * An administrator's link is made for an Android phone, which the app checks
+	 * for a screen lock. The web app is refused in either mode, nothing is used
+	 * up, and the phone it was made for still connects. Administrators' iPhones
+	 * and iPads are connected with a web code.
 	 */
-	public function test_an_administrator_connect_link_pairs_the_web_app_as_that_administrator(): void {
+	public function test_an_administrator_connect_link_never_connects_the_web_app(): void {
 		$fixture = $this->connectLinksFixture();
 		$this->seedConnectPeople(Capabilities::ROLE_SECRETARY);
 
-		$created = $this->onAdminPhone(static fn (): array => Mobile::device_create_connect_link($fixture['combined']['adminLinkRequest']));
-		$code    = $this->connectLinkCode($created['url']);
-		$plan    = (new ReflectionMethod(Mobile::class, 'admin_pairing_plan'))->invoke(null, $GLOBALS['clm_test_users'][17]);
-
-		// Publisher mode and non-same-origin web requests are refused without consuming the link.
-		$this->assertCodeRefused($code, 'web', 'participant');
-		try {
-			Mobile::pair($this->pairingInput($code, 'web', 'admin'), $this->webPairRequest('https://other.example', 'same-origin'));
-			self::fail('An administrator connect link paired a cross-origin web request.');
-		} catch (Domain_Error $error) {
-			self::assertSame('invalid_pairing', $error->error_code());
-			self::assertSame(401, $error->status());
+		foreach (
+			array(
+				'made on a phone'   => fn (): array => $this->onAdminPhone(static fn (): array => Mobile::device_create_connect_link($fixture['combined']['adminLinkRequest'])),
+				'made in WordPress' => static fn (): array => Mobile::create_connect_link($fixture['combined']['adminLinkRequest']),
+			) as $made => $create
+		) {
+			$code = $this->connectLinkCode($create()['url']);
+			foreach (array('participant', 'admin') as $mode) {
+				$this->assertCodeRefused($code, 'web', $mode);
+			}
+			self::assertNull($this->protocolDb->grant['consumed_at'], $made);
+			Mobile::pair($this->pairingInput($code, 'android', 'admin'));
+			self::assertSame('android', $this->protocolDb->lastDeviceInsert['platform'], $made);
 		}
-		self::assertNull($this->protocolDb->grant['consumed_at']);
-
-		$credentials = Mobile::pair($this->pairingInput($code, 'web', 'admin'), $this->webPairRequest('https://example.test', 'same-origin'));
-		self::assertSame('admin', $credentials['mode']);
-		self::assertSame($plan['scopes'], $credentials['scopes']);
-		self::assertSame('web', $this->protocolDb->lastDeviceInsert['platform']);
-		self::assertSame('admin', $this->protocolDb->lastDeviceInsert['mode']);
-		self::assertSame(17, $this->protocolDb->lastDeviceInsert['wp_user_id']);
-		$redeemed = $this->auditRows('mobile.connect_link.redeem');
-		self::assertCount(1, $redeemed);
-		self::assertStringContainsString('"kind":"admin:web"', (string) $redeemed[0]['metadata']);
-		// Single-use: cannot be replayed on web or Android.
-		$this->assertCodeRefused($code, 'web', 'admin');
-		$this->assertCodeRefused($code, 'android', 'admin');
-		self::assertSame(1, $this->protocolDb->deviceInsertCount);
 	}
 
 	/**

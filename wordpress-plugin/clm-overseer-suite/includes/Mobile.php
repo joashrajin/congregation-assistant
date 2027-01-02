@@ -2338,8 +2338,9 @@ final class Mobile {
 	 * - 'android': a link to the connect page that carries a 256-bit code
 	 *   after "#". An app before 0.64.0 checks the answer's four keys exactly.
 	 * - 'web' (since plugin 0.1.230): a 12-character code for the web app and
-	 *   the web app's address. The Android app cannot use it, nor the web app a
-	 *   link.
+	 *   the web app's address. The Android app cannot use it. The web app can
+	 *   also use a publisher's link, but never an administrator's (see
+	 *   is_cross_platform_connect_link_grant()).
 	 *
 	 * Since plugin 0.1.230 the person decides the kind (connect_person()): a
 	 * publisher gets a participant grant, an administrator an administrator
@@ -2660,7 +2661,7 @@ final class Mobile {
 						throw new Domain_Error(
 							$web
 								? 'This code was already used. To remove that iPhone or iPad, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.'
-								: 'This link was already used. To remove that phone, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.',
+								: 'This link was already used. To remove that device, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.',
 							409,
 							'connect_link_used'
 						);
@@ -2668,7 +2669,7 @@ final class Mobile {
 					throw new Domain_Error(
 						$web
 							? 'This code was already used. To remove that iPhone or iPad, disconnect it under Connected devices.'
-							: 'This link was already used. To remove that phone, disconnect it under Connected devices.',
+							: 'This link was already used. To remove that device, disconnect it under Connected devices.',
 						409,
 						'connect_link_used'
 					);
@@ -3996,8 +3997,8 @@ final class Mobile {
 				) : 0;
 				// A link or a phone-made web code, a publisher's or (since plugin
 				// 0.1.230) an administrator's; the grant contract above already
-				// verified its platform and mode, and resolved participant scopes
-				// for the redeeming client platform.
+				// verified its mode and platform. The entry names the app that used
+				// it, so a publisher's link made as "android" may be used as "web".
 				if ( $connect_link && false === Audit::log(
 					'mobile.connect_link.redeem',
 					'mobile_pairing',
@@ -12513,17 +12514,20 @@ final class Mobile {
 	}
 
 	/**
-	 * Whether a stored pairing grant is a cross-platform connect link.
+	 * Whether a stored pairing grant is a publisher's connect link, which the
+	 * iPhone/iPad web app may use as well as the Android app.
 	 *
-	 * Connect links (source 'link' with client_type 'android') carry the
-	 * 256-bit URL fragment token and can be redeemed by either the Android app
-	 * or the iPhone/iPad web app. Short 12-character web codes (client_type
-	 * 'web') remain web-only.
+	 * An administrator's link stays with the Android app: it is made for a phone
+	 * that the app checks for a screen lock and whose key the hardware keeps,
+	 * and a browser has neither. An administrator's iPhone or iPad is connected
+	 * with a web code, which its maker chose for that device. A 12-character web
+	 * code stays with the web app, and WordPress's Android code with Android.
 	 *
 	 * @param array<string,mixed> $grant Stored pairing grant.
 	 */
 	private static function is_cross_platform_connect_link_grant( array $grant ): bool {
 		return 'link' === (string) ( $grant['source'] ?? '' )
+			&& 'participant' === (string) ( $grant['mode'] ?? '' )
 			&& 'android' === (string) ( $grant['client_type'] ?? '' );
 	}
 

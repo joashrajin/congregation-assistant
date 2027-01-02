@@ -18,6 +18,8 @@ const APP_SCRIPT_PATH = new URL('../assets/participant-web-app.mjs', import.meta
 const APP_TEMPLATE_PATH = new URL('../templates/participant-web-app.php', import.meta.url);
 
 const fixture = JSON.parse(await readFile(FIXTURE_PATH, 'utf8'));
+const phpCodes = JSON.parse(await readFile(new URL('./support/qr-codes-from-php.json', import.meta.url), 'utf8')).codes;
+const coreSource = await readFile(new URL('../assets/participant-web-core-v1.mjs', import.meta.url), 'utf8');
 const connectScriptSource = await readFile(CONNECT_SCRIPT_PATH, 'utf8');
 
 function loadConnectLinkApi() {
@@ -66,6 +68,88 @@ function renderQrRgba(qr, { scale = 6, margin = 4, rotate = 0, flipModules = [] 
 	}
 	return { rgba, width: dim, height: dim };
 }
+
+/**
+ * A photo of the code as a phone held at an angle sees it: a pinhole camera, 480x640, with the code
+ * 300 pixels wide, tilted (degrees) about the two axes and turned in the picture.
+ */
+function photographQr(qr, { tiltX = 0, tiltY = 0, turn = 0, codeWidth = 300, width = 480, height = 640 } = {}) {
+	const radians = (degrees) => (degrees * Math.PI) / 180;
+	const distance = 3;
+	const focal = codeWidth * distance;
+	const inSpace = (x, y) => {
+		const c = [Math.cos(radians(turn)), Math.cos(radians(tiltX)), Math.cos(radians(tiltY))];
+		const s = [Math.sin(radians(turn)), Math.sin(radians(tiltX)), Math.sin(radians(tiltY))];
+		const flatX = x * c[0] - y * s[0];
+		const flatY = x * s[0] + y * c[0];
+		const depth = flatY * s[1];
+		return [flatX * c[2] + depth * s[2], flatY * c[1], depth * c[2] - flatX * s[2]];
+	};
+	const across = inSpace(1, 0);
+	const down = inSpace(0, 1);
+	const n = qr.size;
+	const rgba = new Uint8ClampedArray(width * height * 4).fill(255);
+	const shade = (px, py) => {
+		const u = (px - width / 2) / focal;
+		const v = (py - height / 2) / focal;
+		const a = across[0] - u * across[2];
+		const b = down[0] - u * down[2];
+		const c = across[1] - v * across[2];
+		const d = down[1] - v * down[2];
+		const det = a * d - b * c;
+		const x = Math.floor((((u * d - b * v) * distance) / det + 0.5) * n);
+		const y = Math.floor((((a * v - c * u) * distance) / det + 0.5) * n);
+		if (x >= 0 && y >= 0 && x < n && y < n) return qr.modules[y][x] === 1 ? 20 : 245;
+		return x >= -4 && y >= -4 && x < n + 4 && y < n + 4 ? 245 : 190;
+	};
+	for (let y = 0; y < height; y++) {
+		for (let x = 0; x < width; x++) {
+			const value = (shade(x + 0.25, y + 0.25) + shade(x + 0.75, y + 0.25) + shade(x + 0.25, y + 0.75) + shade(x + 0.75, y + 0.75)) / 4;
+			rgba.fill(value, (y * width + x) * 4, (y * width + x) * 4 + 3);
+		}
+	}
+	return { rgba, width, height };
+}
+
+test('a phone held at an angle to the screen still reads the code', () => {
+	const api = loadConnectLinkApi();
+	for (const url of [fixture.link, fixture.combined.createdAdminLink.url]) {
+		const qr = api.encodeQr(url);
+		for (const tilt of [3, 5, 8, 12, 16, 20]) {
+			for (const view of [{ tiltX: tilt }, { tiltX: -tilt }, { tiltY: tilt }, { tiltY: -tilt }, { tiltX: tilt * 0.7, tiltY: -tilt * 0.7, turn: 8 }]) {
+				const { rgba, width, height } = photographQr(qr, view);
+				assert.equal(decodeQrFromImageData(rgba, width, height), url, JSON.stringify(view));
+			}
+		}
+	}
+});
+
+test('a code turned any way in the picture is read', () => {
+	const qr = loadConnectLinkApi().encodeQr(fixture.link);
+	for (let turn = 0; turn < 360; turn += 9) {
+		const { rgba, width, height } = photographQr(qr, { turn, tiltX: 4 });
+		assert.equal(decodeQrFromImageData(rgba, width, height), fixture.link, `turned ${turn} degrees`);
+	}
+});
+
+test('codes drawn by another encoder are read, from the smallest to the largest', () => {
+	assert.deepEqual(phpCodes.map((code) => `${code.version}-${code.level}`), ['7-M', '9-Q', '1-L', '15-H']);
+	for (const code of phpCodes) {
+		const modules = code.rows.map((row) => [...row].flatMap((digit) => [8, 4, 2, 1].map((bit) => (parseInt(digit, 16) & bit ? 1 : 0))).slice(0, code.size));
+		const { rgba, width, height } = renderQrRgba({ size: code.size, modules }, { scale: 4 });
+		assert.equal(decodeQrFromImageData(rgba, width, height), code.text, `${code.version}-${code.level}`);
+	}
+});
+
+test('every error-correction entry adds up to its version’s codewords', () => {
+	const table = vm.runInNewContext(/const QR_ECC_BLOCKS = (\[[\s\S]*?\n\]);/.exec(coreSource)[1]);
+	const codewords = [0, 26, 44, 70, 100, 134, 172, 196, 242, 292, 346, 404, 466, 532, 581, 655];
+	for (let version = 1; version <= 15; version++) {
+		for (const [ecPerBlock, count1, data1, count2, data2] of table[version]) {
+			assert.equal((count1 + count2) * ecPerBlock + count1 * data1 + count2 * data2, codewords[version], `version ${version}`);
+		}
+	}
+});
 
 test('parseConnectLinkUrl validates same-origin publisher and administrator connect links', () => {
 	const origin = 'https://example.test';
@@ -149,7 +233,7 @@ test('participant-web-app.php and participant-web-app.mjs expose QR scanner, sit
 	const template = await readFile(APP_TEMPLATE_PATH, 'utf8');
 	const appSource = await readFile(APP_SCRIPT_PATH, 'utf8');
 
-	// Template includes primary Scan pairing QR code button, scanner box, and site confirmation card.
+	// Template includes the Scan pairing QR code button, scanner box, and site confirmation card.
 	for (const id of [
 		'clm-scan-qr-btn',
 		'clm-qr-scanner',
@@ -158,6 +242,7 @@ test('participant-web-app.php and participant-web-app.mjs expose QR scanner, sit
 		'clm-qr-cancel',
 		'clm-pairing-confirm',
 		'clm-pairing-confirm-title',
+		'clm-pairing-confirm-help',
 		'clm-pairing-confirm-host',
 		'clm-pairing-confirm-btn',
 		'clm-pairing-confirm-cancel'
@@ -165,11 +250,11 @@ test('participant-web-app.php and participant-web-app.mjs expose QR scanner, sit
 		assert.ok(template.includes(`id="${id}"`), `Missing #${id} in participant-web-app.php`);
 	}
 
-	// Primary button appears before the manual code form in #clm-pairing-panel.
-	assert.ok(
-		template.indexOf('id="clm-scan-qr-btn"') < template.indexOf('id="clm-pairing-form"'),
-		'Scan pairing QR code button should precede the manual code form'
-	);
+	// People are sent a code or a link, so the box for it comes first and scanning after it.
+	assert.ok(template.indexOf('id="clm-pairing-form"') < template.indexOf('id="clm-scan-qr-btn"'));
+	// VoiceOver reads what is being confirmed with the button, which gets the focus.
+	assert.ok(template.includes('role="group" aria-labelledby="clm-pairing-confirm-title"'));
+	assert.ok(template.includes('aria-describedby="clm-pairing-confirm-title clm-pairing-confirm-host clm-pairing-confirm-help"'));
 
 	// Script wires BarcodeDetector, local canvas decoder fallback, camera teardown, and site confirmation.
 	assert.ok(appSource.includes('parseConnectLinkUrl'));
@@ -217,7 +302,7 @@ function createElementStub({ hidden = false, dataset = {}, value = '' } = {}) {
 				await fn(event);
 			}
 		},
-		focus() {},
+		focus() { globalThis.document.activeElement = this; },
 		select() {},
 		setSelectionRange() {},
 		play() { return Promise.resolve(); },
@@ -300,12 +385,12 @@ async function mountPairingApp({
 		pairingCode: createElementStub(),
 		pairingButton: createElementStub(),
 		scanQrBtn: createElementStub(),
+		scanActions: createElementStub(),
 		qrScanner: createElementStub({ hidden: true }),
 		qrVideo: createElementStub(),
 		qrStatus: createElementStub(),
 		qrCancel: createElementStub(),
 		pairingConfirm: createElementStub({ hidden: true }),
-		pairingConfirmTitle: createElementStub(),
 		pairingConfirmHost: createElementStub(),
 		pairingConfirmBtn: createElementStub(),
 		pairingConfirmCancel: createElementStub(),
@@ -327,12 +412,12 @@ async function mountPairingApp({
 		['#clm-pairing-code', els.pairingCode],
 		['#clm-pairing-submit', els.pairingButton],
 		['#clm-scan-qr-btn', els.scanQrBtn],
+		['#clm-qr-scan-actions', els.scanActions],
 		['#clm-qr-scanner', els.qrScanner],
 		['#clm-qr-video', els.qrVideo],
 		['#clm-qr-status', els.qrStatus],
 		['#clm-qr-cancel', els.qrCancel],
 		['#clm-pairing-confirm', els.pairingConfirm],
-		['#clm-pairing-confirm-title', els.pairingConfirmTitle],
 		['#clm-pairing-confirm-host', els.pairingConfirmHost],
 		['#clm-pairing-confirm-btn', els.pairingConfirmBtn],
 		['#clm-pairing-confirm-cancel', els.pairingConfirmCancel],
@@ -489,7 +574,8 @@ test('pasting a same-origin connect link shows site confirmation and pairs with 
 		});
 		assert.equal(els.pairingConfirm.hidden, false);
 		assert.equal(els.pairingConfirmHost.textContent, 'Connects to example.test');
-		assert.equal(els.pairingConfirmTitle.textContent, 'Participant connection');
+		assert.equal(els.pairingForm.hidden, true, 'Connect securely would skip the confirmation');
+		assert.equal(els.scanActions.hidden, true);
 		assert.equal(fetchCalls.length, 0, 'Must not pair before user confirms');
 
 		await els.pairingConfirmBtn.dispatchEvent({ type: 'click' });
@@ -504,29 +590,154 @@ test('pasting a same-origin connect link shows site confirmation and pairs with 
 		await harness.close();
 	}
 
-	// Valid administrator connect link (&m=a) shows admin confirmation and pairs in admin mode first.
-	const adminHarness = await mountPairingApp();
+});
+
+/** Wait until [done], at most about a second. */
+async function until(done) {
+	for (let i = 0; i < 60 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 15));
+}
+
+function pasteInto(els, text) {
+	return els.pairingCode.dispatchEvent({
+		type: 'paste',
+		preventDefault() {},
+		clipboardData: { getData: () => text }
+	});
+}
+
+// An administrator's link is made for an Android phone with a screen lock, and WordPress refuses it here.
+test('an administrator’s link is refused in the web app and its code is never sent', async () => {
+	const harness = await mountPairingApp();
 	try {
-		const { els, fetchCalls } = adminHarness;
-		await els.pairingCode.dispatchEvent({
-			type: 'paste',
-			preventDefault() {},
-			clipboardData: { getData: () => fixture.combined.createdAdminLink.url }
-		});
-		assert.equal(els.pairingConfirm.hidden, false);
-		assert.equal(els.pairingConfirmTitle.textContent, 'Administrator connection');
-		assert.equal(els.pairingConfirmHost.textContent, 'Connects to example.test');
-		await els.pairingConfirmBtn.dispatchEvent({ type: 'click' });
-		for (let i = 0; i < 20 && !fetchCalls.some((c) => c.url.endsWith('/pair')); i++) {
-			await new Promise((r) => setTimeout(r, 15));
-		}
-		const adminPairCall = fetchCalls.find((c) => c.url.endsWith('/pair'));
-		assert.ok(adminPairCall, `Expected admin /pair fetch, message=${els.message.textContent}`);
-		const adminBody = JSON.parse(adminPairCall.init.body);
-		assert.equal(adminBody.pairingCode, fixture.combined.adminCode);
-		assert.equal(adminBody.mode, 'admin');
+		const { els, fetchCalls } = harness;
+		const refused = 'This connect link is for an administrator’s Android phone. For an iPhone or iPad, ask for a connection code.';
+		await pasteInto(els, fixture.combined.createdAdminLink.url);
+		assert.equal(els.message.textContent, refused);
+		assert.equal(els.pairingConfirm.hidden, true);
+		assert.equal(els.pairingCode.value, '');
+
+		// Typed, or put in the box without a paste event: the same answer.
+		els.message.textContent = '';
+		els.pairingCode.value = fixture.combined.createdAdminLink.url;
+		await els.pairingForm.dispatchEvent({ type: 'submit', preventDefault() {} });
+		await new Promise((resolve) => setTimeout(resolve, 40));
+		assert.equal(els.message.textContent, refused);
+		assert.equal(els.pairingConfirm.hidden, true);
+		assert.equal(fetchCalls.length, 0);
 	} finally {
-		await adminHarness.close();
+		await harness.close();
+	}
+});
+
+test('while the device connects, Confirm and Cancel do nothing, and a dead link goes back to the code box', async () => {
+	let answer;
+	const answered = new Promise((resolve) => { answer = resolve; });
+	const harness = await mountPairingApp({ fetchImpl: () => answered });
+	try {
+		const { els, fetchCalls } = harness;
+		const pairCalls = () => fetchCalls.filter((call) => call.url.endsWith('/pair')).length;
+		await pasteInto(els, fixture.link);
+		const controls = [els.scanQrBtn, els.pairingConfirmBtn, els.pairingConfirmCancel];
+		await els.pairingConfirmBtn.dispatchEvent({ type: 'click' });
+		assert.deepEqual(controls.map((control) => control.disabled), [true, true, true]);
+		await els.pairingConfirmBtn.dispatchEvent({ type: 'click' });
+		await els.pairingConfirmCancel.dispatchEvent({ type: 'click' });
+		await until(() => pairCalls() > 0);
+		await new Promise((resolve) => setTimeout(resolve, 60));
+		assert.equal(pairCalls(), 1);
+		assert.equal(els.message.textContent, 'Connecting securely…');
+		assert.equal(els.pairingConfirm.hidden, false);
+
+		answer({ ok: false, status: 401, headers: { get: () => 'application/json' }, json: async () => ({ code: 'clm_invalid_pairing', message: 'The pairing code is invalid or expired.' }) });
+		await until(() => !els.pairingConfirmBtn.disabled);
+		assert.deepEqual(controls.map((control) => control.disabled), [false, false, false]);
+		assert.equal(els.pairingConfirm.hidden, true);
+		assert.equal(els.pairingForm.hidden, false);
+		assert.equal(els.message.textContent, 'The pairing code is invalid or expired.');
+
+		// Cancel works again once nothing is under way.
+		await pasteInto(els, fixture.link);
+		assert.equal(els.pairingConfirm.hidden, false);
+		await els.pairingConfirmCancel.dispatchEvent({ type: 'click' });
+		assert.equal(els.message.textContent, 'Connection cancelled.');
+		assert.equal(els.pairingConfirm.hidden, true);
+		assert.equal(els.pairingForm.hidden, false);
+	} finally {
+		await harness.close();
+	}
+});
+
+/** Scan [text] with the phone's own detector and return the page's elements. */
+async function scanned(text, check) {
+	let stopped = 0;
+	class Detector {
+		static async getSupportedFormats() { return ['qr_code']; }
+		async detect() { return [{ rawValue: text }]; }
+	}
+	const harness = await mountPairingApp({
+		barcodeDetector: Detector,
+		mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() { stopped += 1; } }] }) }
+	});
+	try {
+		harness.els.qrVideo.readyState = 4;
+		await harness.els.scanQrBtn.dispatchEvent({ type: 'click' });
+		await new Promise((resolve) => setTimeout(resolve, 60));
+		check({ ...harness, stopped });
+	} finally {
+		await harness.close();
+	}
+}
+
+test('a scanned code this web app can’t use says what to ask for, and the camera stops', async () => {
+	// The square WordPress shows with a one-time code for an Android phone (Mobile.php's payload).
+	const payload = { version: 2, server: fixture.server, pairingCode: fixture.code, mode: 'participant', clientType: 'android' };
+	for (const [text, expected] of [
+		[JSON.stringify(payload), 'This QR code works only in the Android app. For an iPhone or iPad, ask for a connection code.'],
+		[JSON.stringify({ ...payload, server: 'https://other.example/wp-json/clm-mobile/v1' }), 'This QR code is for a different website and cannot be used here.'],
+		[fixture.combined.createdAdminLink.url, 'This QR code is for an administrator’s Android phone. For an iPhone or iPad, ask for a connection code.']
+	]) {
+		await scanned(text, ({ els, fetchCalls, stopped }) => {
+			assert.equal(els.message.textContent, expected);
+			assert.equal(stopped, 1);
+			assert.equal(els.qrScanner.hidden, true);
+			assert.equal(els.pairingConfirm.hidden, true);
+			assert.equal(els.pairingForm.hidden, false);
+			assert.equal(fetchCalls.length, 0);
+		});
+	}
+	// Somebody else's code: the camera stays on, and only the camera is shown.
+	await scanned('https://example.org/menu', ({ els, stopped }) => {
+		assert.match(els.qrStatus.textContent, /^That is not a pairing QR code\./);
+		assert.equal(stopped, 0);
+		assert.equal(els.qrScanner.hidden, false);
+		assert.equal(els.pairingForm.hidden, true);
+		assert.equal(els.scanActions.hidden, true);
+	});
+});
+
+test('Cancel while the phone asks about the camera stays cancelled, whatever the answer', async () => {
+	for (const allowed of [true, false]) {
+		let answer;
+		let stopped = 0;
+		const harness = await mountPairingApp({
+			mediaDevices: { getUserMedia: () => new Promise((resolve, reject) => { answer = allowed ? resolve : reject; }) }
+		});
+		try {
+			const { els } = harness;
+			els.scanQrBtn.dispatchEvent({ type: 'click' });
+			assert.equal(els.qrScanner.hidden, false);
+			await els.qrCancel.dispatchEvent({ type: 'click' });
+			answer(allowed
+				? { getTracks: () => [{ stop() { stopped += 1; } }] }
+				: Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }));
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			assert.equal(stopped, allowed ? 1 : 0);
+			assert.equal(els.qrScanner.hidden, true);
+			assert.equal(els.pairingForm.hidden, false);
+			assert.equal(els.message.textContent, '');
+		} finally {
+			await harness.close();
+		}
 	}
 });
 
@@ -564,7 +775,7 @@ test('QR scanner uses BarcodeDetector when available, stops tracks, and opens si
 
 test('QR scanner falls back to local canvas decodeQrFromImageData when BarcodeDetector is absent', async () => {
 	const api = loadConnectLinkApi();
-	const rendered = renderQrRgba(api.encodeQr(fixture.combined.createdAdminLink.url), { scale: 5, margin: 4 });
+	const rendered = renderQrRgba(api.encodeQr(fixture.link), { scale: 5, margin: 4 });
 	let tracksStopped = 0;
 	const harness = await mountPairingApp({
 		barcodeDetector: undefined,
@@ -587,7 +798,6 @@ test('QR scanner falls back to local canvas decodeQrFromImageData when BarcodeDe
 		assert.equal(tracksStopped, 1, 'Camera track must be stopped after canvas fallback decode');
 		assert.equal(els.qrScanner.hidden, true);
 		assert.equal(els.pairingConfirm.hidden, false);
-		assert.equal(els.pairingConfirmTitle.textContent, 'Administrator connection');
 		assert.equal(els.pairingConfirmHost.textContent, 'Connects to example.test');
 	} finally {
 		await harness.close();
@@ -608,7 +818,8 @@ test('QR scanner handles camera permission denial and unsupported browsers with 
 		await deniedHarness.els.scanQrBtn.dispatchEvent({ type: 'click' });
 		await new Promise((r) => setTimeout(r, 20));
 		assert.equal(deniedHarness.els.qrScanner.hidden, true);
-		assert.match(deniedHarness.els.message.textContent, /Camera access was denied/i);
+		assert.equal(deniedHarness.els.pairingForm.hidden, false);
+		assert.match(deniedHarness.els.message.textContent, /The camera isn’t allowed/);
 	} finally {
 		await deniedHarness.close();
 	}
@@ -618,7 +829,7 @@ test('QR scanner handles camera permission denial and unsupported browsers with 
 		await unsupportedHarness.els.scanQrBtn.dispatchEvent({ type: 'click' });
 		await new Promise((r) => setTimeout(r, 20));
 		assert.equal(unsupportedHarness.els.qrScanner.hidden, true);
-		assert.match(unsupportedHarness.els.message.textContent, /Camera scanning is not available/i);
+		assert.match(unsupportedHarness.els.message.textContent, /The camera can’t be used here/);
 	} finally {
 		await unsupportedHarness.close();
 	}

@@ -226,6 +226,7 @@ test('a 0.1.230 list: the section offers links and codes, and the rows say what 
 	assert.ok(text.includes('Send a connect link or code'));
 	assert.ok(text.includes('A link is for an Android phone'));
 	assert.ok(text.includes('A code is for an iPhone or iPad'));
+	assert.ok(text.includes('A publisher can also paste a link there.'));
 	assert.ok(text.includes('Each works once and stops working after 24 hours.'));
 	assert.ok(harness.pageButton('Connect someone'), 'one action makes either');
 	assert.equal(harness.pageButton('Create a link'), undefined);
@@ -235,13 +236,13 @@ test('a 0.1.230 list: the section offers links and codes, and the rows say what 
 	const rows = harness.cards().map((card) => [...card.querySelectorAll('p.clm-help')][0]?.textContent);
 	assert.deepEqual(rows, [
 		'Administrator Android link (Secretary)',
-		'Android link',
+		'Connect link',
 		'Connection code',
-		'Android link',
-		'Android link',
-		'Android link',
+		'Connect link',
+		'Connect link',
+		'Connect link',
 	]);
-	assert.ok(harness.cards()[3].textContent.includes('The phone is connected.'));
+	assert.ok(harness.cards()[3].textContent.includes('The device is connected.'));
 });
 
 test('administrators and people WordPress refuses are listed but cannot be chosen, each with the reason', async (t) => {
@@ -376,7 +377,7 @@ test('an older plugin (no webCodes) is sent exactly {participantId}, and nothing
 	assert.ok(text.includes('Send a connect link'));
 	assert.ok(harness.pageButton('Create a link'));
 	assert.equal(harness.pageButton('Connect someone'), undefined);
-	assert.equal(text.includes('Android link'), false, 'rows as before');
+	assert.equal(/Android link|Connect link/.test(text), false, 'rows as before');
 	await choosePerson(harness, 'participant-1', false);
 	assert.equal(harness.dialogTitle(), 'Who is the link for?');
 	harness.dialogButton('Create link').click();

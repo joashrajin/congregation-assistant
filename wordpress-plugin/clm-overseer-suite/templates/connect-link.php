@@ -89,6 +89,7 @@ $clm_connect_host   = (string) wp_parse_url( home_url( '/' ), PHP_URL_HOST );
 		.inline-link { color: var(--accent); font-weight: 500; text-underline-offset: 2px; }
 		.steps { margin: 0 0 1rem; padding-left: 1.35rem; }
 		.steps li { margin-bottom: 0.5rem; }
+		.steps .copy-row { margin-top: 0.5rem; }
 		.steps li:last-child { margin-bottom: 0; }
 		.footer-note { text-align: center; margin-top: 1.5rem; }
 		a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -128,48 +129,63 @@ $clm_connect_host   = (string) wp_parse_url( home_url( '/' ), PHP_URL_HOST );
 
 		<section id="clm-connect-desktop" class="card" hidden>
 			<div class="center">
-				<h2><?php esc_html_e( 'Scan with your phone or iPad', 'clm-overseer-suite' ); ?></h2>
-				<p class="muted"><?php esc_html_e( 'Open Congregation Assistant on your phone or iPad, choose Scan pairing QR code, and point the camera at this code.', 'clm-overseer-suite' ); ?></p>
-				<p id="clm-connect-desktop-admin" class="muted" hidden><?php esc_html_e( 'This link connects the app as an administrator. On Android, update Congregation Assistant to the latest version first and make sure the phone has Android 10 or newer with a screen lock.', 'clm-overseer-suite' ); ?></p>
+				<div id="clm-connect-desktop-publisher" hidden>
+					<h2><?php esc_html_e( 'Scan with your phone or iPad', 'clm-overseer-suite' ); ?></h2>
+					<p class="muted"><?php esc_html_e( 'Open Congregation Assistant on your phone or iPad, choose Scan pairing QR code, and point the camera at this code.', 'clm-overseer-suite' ); ?></p>
+					<p class="muted small">
+						<?php
+						printf(
+							/* translators: %s: link to the Congregation Assistant web app */
+							esc_html__( 'On an iPhone or iPad, first open the %s in Safari and add it to the Home Screen.', 'clm-overseer-suite' ),
+							'<a class="inline-link" href="' . esc_url( $clm_app_url ) . '">' . esc_html__( 'Congregation Assistant web app', 'clm-overseer-suite' ) . '</a>'
+						);
+						?>
+					</p>
+				</div>
+				<div id="clm-connect-desktop-admin" hidden>
+					<h2><?php esc_html_e( 'Scan with your Android phone', 'clm-overseer-suite' ); ?></h2>
+					<p class="muted"><?php esc_html_e( 'Open Congregation Assistant on your Android phone, choose Scan pairing QR code, and point the camera at this code.', 'clm-overseer-suite' ); ?></p>
+					<p class="muted"><?php esc_html_e( 'This link connects the app as an administrator. Update Congregation Assistant to the latest version first: older versions cannot open this link. The phone needs Android 10 or newer and a screen lock (PIN, pattern or password).', 'clm-overseer-suite' ); ?></p>
+					<p class="muted small"><?php esc_html_e( 'This link does not work on an iPhone or iPad. Ask whoever sent it for a connection code instead.', 'clm-overseer-suite' ); ?></p>
+				</div>
 				<div id="clm-connect-qr-frame" class="qr-frame" hidden>
 					<div id="clm-connect-qr"></div>
 				</div>
 			</div>
 			<hr class="divider">
 			<div>
-				<h3><?php esc_html_e( 'Or send this link to your phone or iPad', 'clm-overseer-suite' ); ?></h3>
+				<h3><?php esc_html_e( 'Or send the link to that device', 'clm-overseer-suite' ); ?></h3>
 				<div class="copy-row">
 					<input id="clm-connect-desktop-input" class="link-input" type="text" readonly autocomplete="off" spellcheck="false" aria-label="<?php esc_attr_e( 'Connect link', 'clm-overseer-suite' ); ?>">
 					<button id="clm-connect-desktop-copy" class="button secondary inline-copy" type="button"><?php esc_html_e( 'Copy link', 'clm-overseer-suite' ); ?></button>
 				</div>
 				<p id="clm-connect-desktop-status" class="muted small status" role="status" aria-live="polite"></p>
-				<p class="muted small">
-					<?php
-					printf(
-						/* translators: %s: link to the Congregation Assistant web app */
-						esc_html__( 'Using an iPhone or iPad? Add the %s to your Home Screen, then scan this QR code or paste the link.', 'clm-overseer-suite' ),
-						'<a class="inline-link" href="' . esc_url( $clm_app_url ) . '">' . esc_html__( 'Congregation Assistant web app', 'clm-overseer-suite' ) . '</a>'
-					);
-					?>
-				</p>
 			</div>
 		</section>
 
 		<section id="clm-connect-ios" class="card" hidden>
 			<h2><?php esc_html_e( 'Connect on iPhone or iPad', 'clm-overseer-suite' ); ?></h2>
-			<p><?php esc_html_e( 'iPhone and iPad keep Safari and Home Screen apps separate. Copy this connect link first, then paste it into the Cong. Assistant icon on your Home Screen so your saved login stays intact.', 'clm-overseer-suite' ); ?></p>
-			<p id="clm-connect-ios-admin" class="muted" hidden><?php esc_html_e( 'This link connects the web app as an administrator.', 'clm-overseer-suite' ); ?></p>
-			<div class="copy-row">
-				<input id="clm-connect-ios-input" class="link-input" type="text" readonly autocomplete="off" spellcheck="false" aria-label="<?php esc_attr_e( 'Connect link', 'clm-overseer-suite' ); ?>">
-				<button id="clm-connect-ios-copy" class="button inline-copy" type="button"><?php esc_html_e( 'Copy link', 'clm-overseer-suite' ); ?></button>
-			</div>
-			<p id="clm-connect-ios-status" class="muted small status" role="status" aria-live="polite"></p>
 			<ol class="steps">
-				<li><?php esc_html_e( 'Tap Copy link above.', 'clm-overseer-suite' ); ?></li>
-				<li><?php esc_html_e( 'If you already have the Cong. Assistant icon on your Home Screen, open it, press and hold in the code box, and tap Paste.', 'clm-overseer-suite' ); ?></li>
-				<li><?php esc_html_e( 'No Home Screen icon yet? Tap Open the web app below, add it to your Home Screen in Safari, then open the new icon and paste the link.', 'clm-overseer-suite' ); ?></li>
+				<li>
+					<?php esc_html_e( 'Tap Copy link.', 'clm-overseer-suite' ); ?>
+					<div class="copy-row">
+						<input id="clm-connect-ios-input" class="link-input" type="text" readonly autocomplete="off" spellcheck="false" aria-label="<?php esc_attr_e( 'Connect link', 'clm-overseer-suite' ); ?>">
+						<button id="clm-connect-ios-copy" class="button inline-copy" type="button"><?php esc_html_e( 'Copy link', 'clm-overseer-suite' ); ?></button>
+					</div>
+					<p id="clm-connect-ios-status" class="muted small status" role="status" aria-live="polite"></p>
+				</li>
+				<li><?php esc_html_e( 'Open Cong. Assistant from your Home Screen.', 'clm-overseer-suite' ); ?></li>
+				<li><?php esc_html_e( 'Press and hold in the code box, then tap Paste.', 'clm-overseer-suite' ); ?></li>
 			</ol>
+			<hr class="divider">
+			<p><?php esc_html_e( 'No icon yet? Open the web app in Safari and add it to your Home Screen first. Then tap the link in your message again.', 'clm-overseer-suite' ); ?></p>
 			<p><a id="clm-connect-ios-app" class="button secondary" href="<?php echo esc_url( $clm_app_url ); ?>"><?php esc_html_e( 'Open the web app', 'clm-overseer-suite' ); ?></a></p>
+		</section>
+
+		<section id="clm-connect-ios-admin" class="card" hidden>
+			<h2><?php esc_html_e( 'This link is for an Android phone', 'clm-overseer-suite' ); ?></h2>
+			<p><?php esc_html_e( 'It connects an administrator and works only in the Android app. For an iPhone or iPad, ask whoever sent it for a connection code.', 'clm-overseer-suite' ); ?></p>
+			<p><a class="button secondary" href="<?php echo esc_url( $clm_app_url ); ?>"><?php esc_html_e( 'Open the web app', 'clm-overseer-suite' ); ?></a></p>
 		</section>
 
 		<section id="clm-connect-invalid" class="card" hidden>
@@ -194,11 +210,11 @@ $clm_connect_host   = (string) wp_parse_url( home_url( '/' ), PHP_URL_HOST );
 		data-store="<?php echo esc_url( Mobile::ANDROID_STORE_URL ); ?>"
 		data-qr-label="<?php esc_attr_e( 'Pairing QR code for Congregation Assistant', 'clm-overseer-suite' ); ?>"
 		data-copied="<?php esc_attr_e( 'Link copied. Paste it in the app under Advanced.', 'clm-overseer-suite' ); ?>"
-		data-copied-forward="<?php esc_attr_e( 'Link copied. Send it to your phone or iPad.', 'clm-overseer-suite' ); ?>"
-		data-copied-ios="<?php esc_attr_e( 'Link copied. Open the Cong. Assistant icon on your Home Screen and paste it.', 'clm-overseer-suite' ); ?>"
+		data-copied-forward="<?php esc_attr_e( 'Link copied. Send it to the device you want to connect.', 'clm-overseer-suite' ); ?>"
+		data-copied-ios="<?php esc_attr_e( 'Link copied. Now open Cong. Assistant from your Home Screen.', 'clm-overseer-suite' ); ?>"
 		data-copy-fallback="<?php esc_attr_e( 'Select and copy the link below, then paste it in the app under Advanced.', 'clm-overseer-suite' ); ?>"
-		data-copy-fallback-forward="<?php esc_attr_e( 'Select and copy the link above to send it to your phone or iPad.', 'clm-overseer-suite' ); ?>"
-		data-copy-fallback-ios="<?php esc_attr_e( 'Select and copy the link above, then paste it in the Cong. Assistant Home Screen app.', 'clm-overseer-suite' ); ?>"
+		data-copy-fallback-forward="<?php esc_attr_e( 'Select and copy the link above, then send it to the device you want to connect.', 'clm-overseer-suite' ); ?>"
+		data-copy-fallback-ios="<?php esc_attr_e( 'Select and copy the link above, then open Cong. Assistant from your Home Screen.', 'clm-overseer-suite' ); ?>"
 	></div>
 	<?php if ( is_string( $clm_connect_script ) ) : ?>
 		<script nonce="<?php echo esc_attr( $clm_connect_nonce ); ?>">

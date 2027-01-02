@@ -307,7 +307,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.connectLinkItems(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    "A code is for an iPhone or iPad: they open the web app’s address and enter the code there.",
+                    "A code is for an iPhone or iPad: they open the web app’s address and enter the code there. " +
+                        "A publisher can also paste a link there.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             } else {
@@ -589,17 +590,19 @@ internal fun connectLinkRevokeWarning(link: ConnectLink, status: String): Revoke
 }
 
 /**
- * What each recent one is, as its card says: its device ("Android link", "iPhone/iPad code") and,
- * for an administrator's, so ("Administrator Android link (Secretary)"). Null when neither is known
- * (kinds from a newer plugin).
+ * What each recent one is, as its card says: "Connect link" or "Connection code" and, for an
+ * administrator's, so ("Administrator Android link (Secretary)"). An administrator's link works
+ * only on an Android phone; a publisher's also in the iPhone/iPad web app. Null when neither is
+ * known (kinds from a newer plugin).
  */
 internal fun connectLinkKindLabel(link: ConnectLink): String? {
+    val administrator = link.kind == ConnectKind.ADMINISTRATOR
     val device = when (link.clientType) {
-        ConnectClientType.ANDROID -> "Android link"
+        ConnectClientType.ANDROID -> if (administrator) "Android link" else "Connect link"
         ConnectClientType.WEB -> "Connection code"
         ConnectClientType.OTHER -> null
     }
-    if (link.kind != ConnectKind.ADMINISTRATOR) return device
+    if (!administrator) return device
     return listOfNotNull("Administrator", device).joinToString(" ") + link.roleLabel.roleSuffix()
 }
 
@@ -1131,7 +1134,7 @@ internal fun connectLinkStatusLabel(
         "Not used yet. Works until ${connectLinkTimeLabel(link.expiresAt, zone, is24Hour, locale)}."
     ConnectLinkStatus.USED ->
         "Used ${link.usedAt?.let { connectLinkTimeLabel(it, zone, is24Hour, locale) } ?: "already"}. " +
-            if (link.clientType == ConnectClientType.WEB) "The web app is connected." else "The phone is connected."
+            if (link.clientType == ConnectClientType.WEB) "The web app is connected." else "The device is connected."
     ConnectLinkStatus.REVOKED ->
         "Revoked${link.revokedByName?.let { " by $it" }.orEmpty()}. It no longer works."
     ConnectLinkStatus.EXPIRED -> "Expired without being used."

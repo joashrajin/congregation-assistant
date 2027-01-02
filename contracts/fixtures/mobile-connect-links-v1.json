@@ -415,7 +415,7 @@
     "notes": [
       "kind is decided only by WordPress: administrator when the publisher is linked (User_Links) to an account whose congregation role is Coordinator, Secretary or Service Overseer and admin_pairing_plan() accepts it; publisher otherwise (including old Group Overseer accounts, unless he holds a valid Public Talk Coordinator duty, which makes him an administrator with the role label Group Overseer).",
       "An administrator grant carries that account's administrator scopes, plus the publisher's own scopes through the link, exactly as WordPress's administrator codes do.",
-      "An administrator Android link adds m=a to the connect page fragment; the connect page passes mode=admin in the app link; the Android app (0.64.0+) pairs in administrator mode. Without m=a a link is a publisher link, as before.",
+      "An administrator Android link adds m=a to the connect page fragment; the connect page passes mode=admin in the app link; the Android app (0.64.0+) pairs in administrator mode. Without m=a a link is a publisher link, as before. A publisher link may also be redeemed once by the same-origin iPhone/iPad web app (platform web, the web participant scopes); an administrator link never is (401 invalid_pairing, not used up).",
       "The iPhone/iPad web app tries publisher, then administrator, with the same code, so a web code needs no marker; adminShareText has the same format as iphoneShareText, and adminShareTextFromAndroid as iphoneShareTextFromAndroid."
     ]
   }

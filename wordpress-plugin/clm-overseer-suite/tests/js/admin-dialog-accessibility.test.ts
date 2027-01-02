@@ -858,11 +858,12 @@ describe("administrator dialog accessibility", () => {
 				["Only the Coordinator can connect another administrator's app.", "Chris Coordinator — Group 2 · Administrator (Coordinator)"],
 			]);
 			expect(person.getAttribute("aria-describedby")).toBe("clm-connect-link-unavailable-people");
-			expect(dialog.textContent).toContain("The link connects the participant Android app");
+			expect(dialog.textContent).toContain("The link connects the Android app, or the web app on an iPhone or iPad");
 			person.value = "participant-3";
 			person.dispatchEvent(new Event("change"));
 			expect(dialog.textContent).toContain("This is an administrator link: it connects the Android app as Sam Secretary (Secretary)");
 			expect(dialog.textContent).toContain("Update Congregation Assistant to the latest version first: older versions cannot open an administrator link.");
+			expect(dialog.textContent).toContain("The link does not work on an iPhone or iPad.");
 			buttonNamed("Create link", dialog).click();
 
 			const ready = await waitForElement<HTMLElement>('.clm-dialog[aria-label="Administrator link ready"]');

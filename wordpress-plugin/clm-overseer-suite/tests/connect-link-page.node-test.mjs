@@ -6,6 +6,14 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const source = readFileSync(new URL('../assets/connect-link.js', import.meta.url), 'utf8');
+const template = readFileSync(new URL('../templates/connect-link.php', import.meta.url), 'utf8');
+
+/** The page's own sentence for a data attribute, so a wrong or missing one fails here. */
+function sentence(name) {
+	const found = new RegExp(`\\s${name}="<\\?php esc_attr_e\\( '([^']+)', 'clm-overseer-suite' \\); \\?>"`).exec(template);
+	assert.ok(found, `connect-link.php has no ${name}`);
+	return found[1];
+}
 const fixture = JSON.parse(readFileSync(new URL('../../../contracts/fixtures/mobile-connect-links-v1.json', import.meta.url), 'utf8'));
 const code = fixture.code;
 const server = fixture.server;
@@ -52,11 +60,10 @@ function page({ hash, userAgent = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chro
 						'data-server': serverAttribute,
 						'data-package': 'com.congregation_assistant',
 						'data-store': 'https://play.google.com/store/apps/details?id=com.congregation_assistant',
-						'data-qr-label': 'Pairing QR code for Congregation Assistant',
-						'data-copied': 'Link copied. Paste it in the app under Advanced.',
-						'data-copied-forward': 'Link copied. Send it to your Android phone.',
-						'data-copy-fallback': 'Select and copy the link below, then paste it in the app under Advanced.',
-						'data-copy-fallback-forward': 'Select and copy the link above to send it to your Android phone.'
+						...Object.fromEntries([
+							'data-qr-label', 'data-copied', 'data-copied-forward', 'data-copied-ios',
+							'data-copy-fallback', 'data-copy-fallback-forward', 'data-copy-fallback-ios'
+						].map((attribute) => [attribute, sentence(attribute)]))
 					}[name] ?? null;
 				},
 				addEventListener(type, listener) { this.listeners[type] = listener; }
@@ -207,6 +214,7 @@ test('desktop browsers get a local QR code, copyable link input, and no Android 
 		clipboard
 	});
 	assert.equal(desktop.element('clm-connect-desktop').hidden, false);
+	assert.equal(desktop.element('clm-connect-desktop-publisher').hidden, false);
 	assert.equal(desktop.element('clm-connect-desktop-admin').hidden, true);
 	assert.equal(desktop.element('clm-connect-ready').hidden, true);
 	assert.equal(desktop.element('clm-connect-ios').hidden, true);
@@ -223,16 +231,17 @@ test('desktop browsers get a local QR code, copyable link input, and no Android 
 	desktop.element('clm-connect-desktop-copy').listeners.click();
 	await new Promise((resolve) => setTimeout(resolve, 0));
 	assert.deepEqual(copied, [`https://example.test/clm/connect/${hash}`]);
-	assert.equal(desktop.element('clm-connect-desktop-status').textContent, 'Link copied. Send it to your Android phone.');
+	assert.equal(desktop.element('clm-connect-desktop-status').textContent, 'Link copied. Send it to the device you want to connect.');
 
-	// An administrator link also reveals the administrator notice on desktop.
+	// An administrator's link works only on an Android phone, and the page says so.
 	const adminHash = new URL(fixture.combined.createdAdminLink.url).hash;
 	const adminDesktop = page({ hash: adminHash, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0', maxTouchPoints: 0 });
 	assert.equal(adminDesktop.element('clm-connect-desktop').hidden, false);
 	assert.equal(adminDesktop.element('clm-connect-desktop-admin').hidden, false);
+	assert.equal(adminDesktop.element('clm-connect-desktop-publisher').hidden, true);
 });
 
-test('iPhone and iPad browsers get the dedicated web-app guidance card with secondary copy', async () => {
+test('iPhone and iPad browsers get the steps to paste the link in the web app', async () => {
 	const api = load();
 	assert.equal(api.detectPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1', '', 5), 'ios');
 	assert.equal(api.detectPlatform('Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1', '', 5), 'ios');
@@ -258,9 +267,10 @@ test('iPhone and iPad browsers get the dedicated web-app guidance card with seco
 	// When clipboard is unavailable on iOS, clicking Copy link selects the read-only input.
 	await iphone.element('clm-connect-ios-copy').listeners.click();
 	assert.equal(iphone.element('clm-connect-ios-input').selected, true);
-	assert.equal(iphone.element('clm-connect-ios-status').textContent, 'Select and copy the link above, then paste it in the Home Screen app.');
+	assert.equal(iphone.element('clm-connect-ios-status').textContent, 'Select and copy the link above, then open Cong. Assistant from your Home Screen.');
+	assert.equal(iphone.element('clm-connect-ios-admin').hidden, true);
 
-	// An administrator link reveals the iOS administrator notice and strips the hash.
+	// The web app refuses an administrator's link, so the page doesn't offer to copy it.
 	const adminHash = new URL(fixture.combined.createdAdminLink.url).hash;
 	const adminIphone = page({
 		hash: adminHash,
@@ -268,7 +278,8 @@ test('iPhone and iPad browsers get the dedicated web-app guidance card with seco
 		maxTouchPoints: 5,
 		clipboard: null
 	});
-	assert.equal(adminIphone.element('clm-connect-ios').hidden, false);
+	assert.equal(adminIphone.element('clm-connect-ios').hidden, true);
+	assert.equal(adminIphone.element('clm-connect-ios-input').value, '');
 	assert.equal(adminIphone.element('clm-connect-ios-admin').hidden, false);
 	assert.deepEqual(adminIphone.history.calls, [[null, '', '/clm/connect/']]);
 });
