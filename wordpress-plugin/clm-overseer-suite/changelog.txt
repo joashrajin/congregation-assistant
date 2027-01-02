@@ -6,7 +6,13 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 = 0.1.351 =
 
-* **Field service:** overseers can send reminders to all visible missing publishers in one step (`Remind all missing`) with confirmation, and copy a plain-text follow-up list of publishers without the app (`Copy no-app list`), in WordPress, the iPhone/iPad web app, and the Android app. Unsaved report edits stay intact.
+* **Field service:** an overseer can remind everybody on the page whose report is missing in one step (**Remind all missing**), after a confirmation, in WordPress, the web app and the Android app. Whoever has a report typed there or just saved is left out, and what is typed for others stays. **Copy no-app list** copies the names of those without a report and without the app, to ask them yourself.
+* If sending reminders fails before anybody was told, they can be sent again at once instead of after 24 hours.
+* **Choosing a brother for a weekend or support duty:** the list now says when he last had one, for example "Last weekend duty: 12 Jan 2026". It starts with those who are free and had none for the longest time; a brother who has one the week after comes later and says so. The Support roster page in WordPress offers only the brothers approved for each role. Auto-fill chooses as before.
+* **Away dates:** they are now saved also when you already have parts on those days. Your parts stay yours until a planner replaces you. The app then lists those parts, each with **Can't do this part?** to tell whoever schedules it. Older Android apps, and web pages opened before the update, can't show that list; they still refuse such dates and name the part.
+* **Connect links also work on iPhone and iPad for publishers:** copy the link and paste it in the web app on the Home Screen. The app shows the website first and connects after you confirm. Each link still works once. An administrator's link still works only on an Android phone; for an iPhone or iPad, make a connection code.
+* **Scan a QR code in the web app:** when a connect link is open on a computer, the web app on an iPhone or iPad can read its QR code with the camera. The pictures are read on the device and are not saved or sent.
+* Opening a connect link on an iPhone or iPad now shows three short steps.
 * Goes with Android app 0.103.0. Older apps keep working. The database does not change.
 
 = 0.1.350 =
