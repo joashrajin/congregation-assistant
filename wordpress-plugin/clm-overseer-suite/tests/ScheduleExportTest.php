@@ -590,6 +590,52 @@ final class ScheduleExportTest extends TestCase {
 		}
 	}
 
+	public function test_schedule_export_reuses_exports_helpers_and_strips_forbidden_xml_code_points(): void {
+		$reflection = new ReflectionClass( Schedule_Export::class );
+		foreach ( array( 'zip', 'html_escape', 'xml_escape', 'xml_text' ) as $method ) {
+			self::assertFalse( $reflection->hasMethod( $method ), 'Schedule_Export should not duplicate ' . $method . '().' );
+		}
+		self::assertFalse( $reflection->hasConstant( 'MAX_ARCHIVE_SOURCE_BYTES' ) );
+
+		$original = $GLOBALS['wpdb'];
+		$path     = '';
+		try {
+			$db                         = $this->database();
+			$db->result_sets[0][0]['bible_reading'] = "PSALMS\x00\x0B\x1F 1 & <2>";
+			$GLOBALS['wpdb']            = $db;
+			$html_export                = Schedule_Export::build( array( 1, 2 ), 7, 2030, 'html' );
+			self::assertStringContainsString( 'PSALMS 1 &amp; &lt;2&gt;', $html_export['bytes'] );
+			self::assertStringNotContainsString( "\x00", $html_export['bytes'] );
+			self::assertStringNotContainsString( "\x0B", $html_export['bytes'] );
+			self::assertStringNotContainsString( "\x1F", $html_export['bytes'] );
+
+			$db                         = $this->database();
+			$db->result_sets[0][0]['bible_reading'] = "PSALMS\x00\x0B\x1F 1 & <2>";
+			$GLOBALS['wpdb']            = $db;
+			$docx_export                = Schedule_Export::build( array( 1, 2 ), 7, 2030, 'docx' );
+
+			$temporary = tempnam( sys_get_temp_dir(), 'clm-s140-xml-' );
+			self::assertIsString( $temporary );
+			$path = $temporary;
+			self::assertNotFalse( file_put_contents( $path, $docx_export['bytes'] ) );
+			$zip = new ZipArchive();
+			self::assertTrue( $zip->open( $path, ZipArchive::CHECKCONS ) === true );
+			$xml = $zip->getFromName( 'word/document.xml' );
+			$zip->close();
+			self::assertIsString( $xml );
+			self::assertStringContainsString( 'PSALMS 1 &amp; &lt;2&gt;', $xml );
+			self::assertStringNotContainsString( "\x00", $xml );
+			self::assertStringNotContainsString( "\x0B", $xml );
+			self::assertStringNotContainsString( "\x1F", $xml );
+			self::assertNotFalse( simplexml_load_string( $xml ) );
+		} finally {
+			$GLOBALS['wpdb'] = $original;
+			if ( '' !== $path && is_file( $path ) ) {
+				unlink( $path );
+			}
+		}
+	}
+
 	public function test_builds_valid_portrait_s140_pdf_with_schedule_text(): void {
 		$original = $GLOBALS['wpdb'];
 		try {

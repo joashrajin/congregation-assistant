@@ -18,6 +18,7 @@ final class GroupRosterStreamLockWpdb {
 	public string $last_error = '';
 	public int $insert_id     = 1;
 	public bool $lock_held    = false;
+	public bool $in_snapshot  = false;
 	public bool $fail_audit   = false;
 	/** @var list<string> */
 	public array $events = array();
@@ -50,6 +51,25 @@ final class GroupRosterStreamLockWpdb {
 		);
 	}
 
+	public function query( string $query ): int {
+		if ( 'START TRANSACTION' === $query ) {
+			$this->in_snapshot = true;
+			$this->events[]    = 'snapshot.start';
+			return 1;
+		}
+		if ( 'COMMIT' === $query ) {
+			$this->in_snapshot = false;
+			$this->events[]    = 'snapshot.commit';
+			return 1;
+		}
+		if ( 'ROLLBACK' === $query ) {
+			$this->in_snapshot = false;
+			$this->events[]    = 'snapshot.rollback';
+			return 1;
+		}
+		return 1;
+	}
+
 	public function get_var( string $query ): mixed {
 		if ( str_contains( $query, 'DATABASE()' ) ) {
 			return $this->dbname;
@@ -64,13 +84,13 @@ final class GroupRosterStreamLockWpdb {
 			$this->events[]  = 'lock.release';
 			return '1';
 		}
-		$this->events[] = ( $this->lock_held ? 'locked' : 'unlocked' ) . '.read.var';
+		$this->events[] = ( $this->in_snapshot ? 'snapshot' : 'outside' ) . '.read.var';
 		return null;
 	}
 
 	/** @return list<string> */
 	public function get_col( string $query ): array {
-		$this->events[] = ( $this->lock_held ? 'locked' : 'unlocked' ) . '.read.col';
+		$this->events[] = ( $this->in_snapshot ? 'snapshot' : 'outside' ) . '.read.col';
 		if ( str_contains( $query, 'wp_clm_groups' ) || str_contains( $query, 'wp_clm_overseer_groups' ) ) {
 			return array_map( 'strval', $this->group_ids );
 		}
@@ -80,7 +100,7 @@ final class GroupRosterStreamLockWpdb {
 	/** @return array<int,array<string,mixed>> */
 	public function get_results( string $query, mixed $output = null ): array {
 		unset( $output );
-		$this->events[] = ( $this->lock_held ? 'locked' : 'unlocked' ) . '.read.results';
+		$this->events[] = ( $this->in_snapshot ? 'snapshot' : 'outside' ) . '.read.results';
 		if ( str_contains( $query, 'wp_clm_groups' ) ) {
 			return $this->groups;
 		}
@@ -93,7 +113,7 @@ final class GroupRosterStreamLockWpdb {
 	/** @return array<string,mixed>|null */
 	public function get_row( string $query, mixed $output = null ): ?array {
 		unset( $output );
-		$this->events[] = ( $this->lock_held ? 'locked' : 'unlocked' ) . '.read.row';
+		$this->events[] = ( $this->in_snapshot ? 'snapshot' : 'outside' ) . '.read.row';
 		if ( str_contains( $query, 'wp_clm_group_builder_plans' ) ) {
 			return $this->builder_draft_row;
 		}
@@ -103,7 +123,7 @@ final class GroupRosterStreamLockWpdb {
 	/** @param array<string,mixed> $data */
 	public function insert( string $table, array $data, mixed $format = null ): int|false {
 		unset( $format );
-		$this->events[] = ( $this->lock_held ? 'locked' : 'unlocked' ) . '.audit.insert';
+		$this->events[] = ( $this->in_snapshot ? 'snapshot' : 'outside' ) . '.audit.insert';
 		if ( $this->fail_audit ) {
 			return false;
 		}
@@ -617,7 +637,7 @@ final class GroupRosterExportTest extends TestCase {
 		self::assertContains( 'revision', $allowed_metadata );
 	}
 
-	public function test_stream_build_is_serialized_with_a_fresh_access_read(): void {
+	public function test_stream_build_uses_lock_free_fresh_access_read_and_snapshot(): void {
 		$stream_source   = $this->method_source( Exports::class, 'stream' );
 		$prepare_source  = $this->method_source( Exports::class, 'prepare_group_roster_stream_export' );
 		$snapshot_source = $this->method_source( Exports::class, 'prepare_group_roster_snapshot' );
@@ -629,23 +649,22 @@ final class GroupRosterExportTest extends TestCase {
 		self::assertIsInt( $dispatch );
 		self::assertTrue( $type_check < $dispatch );
 
-		// Inside prepare_group_roster_stream_export(), Access::with_provisioning_lock() wraps
-		// permission refresh + snapshot capture, then closes before rendering and audit logging.
-		$lock     = strpos( $prepare_source, 'Access::with_provisioning_lock(' );
-		$refresh  = strpos( $prepare_source, 'Access::refresh_current_user_permission( Capabilities::EXPORT_GROUP_DATA )' );
-		$snapshot = strpos( $prepare_source, 'return self::prepare_group_roster_snapshot(', is_int( $refresh ) ? $refresh : 0 );
-		$lock_end = strpos( $prepare_source, "\t\t);", is_int( $snapshot ) ? $snapshot : 0 );
-		$render   = strpos( $prepare_source, 'Group_Roster_Export::render_snapshot(', is_int( $lock_end ) ? $lock_end : 0 );
-		$audit    = strpos( $prepare_source, 'self::audit_stream_export(', is_int( $render ) ? $render : 0 );
-		self::assertIsInt( $lock );
-		self::assertIsInt( $refresh );
+		// Inside prepare_group_roster_stream_export(), fresh read authorization + read-only snapshot
+		// capture run without acquiring the global provisioning lock, then close before rendering and audit logging.
+		self::assertStringNotContainsString( 'Access::with_provisioning_lock(', $prepare_source );
+		$fresh_read = strpos( $prepare_source, 'Access::with_fresh_read_permission(' );
+		$read_tx    = strpos( $prepare_source, 'Db::read_snapshot(', is_int( $fresh_read ) ? $fresh_read : 0 );
+		$snapshot   = strpos( $prepare_source, 'self::prepare_group_roster_snapshot(', is_int( $read_tx ) ? $read_tx : 0 );
+		$render     = strpos( $prepare_source, 'Group_Roster_Export::render_snapshot(', is_int( $snapshot ) ? $snapshot : 0 );
+		$audit      = strpos( $prepare_source, 'self::audit_stream_export(', is_int( $render ) ? $render : 0 );
+		self::assertIsInt( $fresh_read );
+		self::assertIsInt( $read_tx );
 		self::assertIsInt( $snapshot );
-		self::assertIsInt( $lock_end );
 		self::assertIsInt( $render );
 		self::assertIsInt( $audit );
-		self::assertTrue( $lock < $refresh && $refresh < $snapshot && $snapshot < $lock_end && $lock_end < $render && $render < $audit );
+		self::assertTrue( $fresh_read < $read_tx && $read_tx < $snapshot && $snapshot < $render && $render < $audit );
 
-		// Inside the locked snapshot helper, authorization, nonce check, and all three snapshot readers run without rendering or auditing.
+		// Inside the snapshot helper, authorization, nonce check, and all three snapshot readers run without rendering or auditing.
 		$auth  = strpos( $snapshot_source, 'self::authorize_context(' );
 		$nonce = strpos( $snapshot_source, 'wp_verify_nonce(' );
 		self::assertIsInt( $auth );
@@ -830,18 +849,21 @@ final class GroupRosterExportTest extends TestCase {
 				self::assertStringStartsWith( '%PDF-', $export['bytes'] );
 				self::assertStringContainsString( '%%EOF', $export['bytes'] );
 				self::assertFalse( $db->lock_held );
+				self::assertFalse( $db->in_snapshot );
+				self::assertNotContains( 'lock.acquire', $db->events );
+				self::assertNotContains( 'lock.release', $db->events );
 
-				$acquire_index = array_search( 'lock.acquire', $db->events, true );
-				$release_index = array_search( 'lock.release', $db->events, true );
-				$audit_index   = array_search( 'unlocked.audit.insert', $db->events, true );
-				self::assertIsInt( $acquire_index );
-				self::assertIsInt( $release_index );
+				$start_index  = array_search( 'snapshot.start', $db->events, true );
+				$commit_index = array_search( 'snapshot.commit', $db->events, true );
+				$audit_index  = array_search( 'outside.audit.insert', $db->events, true );
+				self::assertIsInt( $start_index );
+				self::assertIsInt( $commit_index );
 				self::assertIsInt( $audit_index );
-				self::assertTrue( $acquire_index < $release_index && $release_index < $audit_index );
+				self::assertTrue( $start_index < $commit_index && $commit_index < $audit_index );
 
-				foreach ( $db->events as $event ) {
-					self::assertStringStartsNotWith( 'unlocked.read.', $event, 'No database reads may occur after releasing the provisioning lock.' );
-					self::assertNotSame( 'locked.audit.insert', $event, 'Audit::log() must run after releasing the provisioning lock.' );
+				foreach ( array_slice( $db->events, $commit_index + 1 ) as $event ) {
+					self::assertStringStartsNotWith( 'outside.read.', $event, 'No database reads may occur after closing the read-only snapshot.' );
+					self::assertNotSame( 'snapshot.audit.insert', $event, 'Audit::log() must run after closing the read-only snapshot.' );
 				}
 
 				self::assertCount( 1, $db->inserts );
@@ -868,7 +890,8 @@ final class GroupRosterExportTest extends TestCase {
 				self::assertSame( 'Required audit write failed.', $error->getMessage() );
 			}
 			self::assertFalse( $db->lock_held );
-			self::assertContains( 'unlocked.audit.insert', $db->events );
+			self::assertFalse( $db->in_snapshot );
+			self::assertContains( 'outside.audit.insert', $db->events );
 		} finally {
 			Access::refresh_user_group_cache( $user_id );
 			if ( null === $original_user_id ) {

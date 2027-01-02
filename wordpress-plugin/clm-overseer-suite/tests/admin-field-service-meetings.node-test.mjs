@@ -1562,14 +1562,34 @@ test('"Change and restore" says what happens to this date only', async (t) => {
 /** Records what the page downloads: jsdom has neither object URLs nor navigation. */
 function captureDownloads(page) {
 	const downloads = [];
+	const revokedUrls = [];
+	const revokeTimers = [];
+	const originalSetTimeout = page.window.setTimeout.bind(page.window);
+	page.window.setTimeout = (fn, delay, ...args) => {
+		if (delay === 60000) {
+			revokeTimers.push({ fn, delay });
+			return revokeTimers.length;
+		}
+		return originalSetTimeout(fn, delay, ...args);
+	};
 	page.window.URL.createObjectURL = (blob) => {
 		downloads.push({ blob });
 		return 'blob:https://example.test/fsm';
 	};
-	page.window.URL.revokeObjectURL = () => {};
-	page.window.HTMLAnchorElement.prototype.click = function click() {
-		Object.assign(downloads.at(-1), { fileName: this.download, href: this.href });
+	page.window.URL.revokeObjectURL = (url) => {
+		revokedUrls.push(url);
 	};
+	page.window.HTMLAnchorElement.prototype.click = function click() {
+		Object.assign(downloads.at(-1), {
+			fileName: this.download,
+			href: this.href,
+			ariaHidden: this.getAttribute('aria-hidden'),
+			tabIndex: this.getAttribute('tabindex'),
+			connectedDuringClick: this.isConnected
+		});
+	};
+	downloads.revokedUrls = revokedUrls;
+	downloads.revokeTimers = revokeTimers;
 	return downloads;
 }
 
@@ -1603,6 +1623,15 @@ test('Export PDF offers this month and the next five, asks for the chosen months
 	assert.equal(downloads[0].fileName, example.fileName);
 	assert.equal(downloads[0].blob.type, 'application/pdf');
 	assert.equal(downloads[0].blob.size, pdf.length);
+	assert.equal(downloads[0].ariaHidden, 'true');
+	assert.equal(downloads[0].tabIndex, '-1');
+	assert.equal(downloads[0].connectedDuringClick, true);
+	assert.equal(page.document.body.querySelector('a[download]'), null, 'temporary anchor is removed after click');
+	assert.equal(downloads.revokeTimers.length, 1);
+	assert.equal(downloads.revokeTimers[0].delay, 60000);
+	assert.deepEqual(downloads.revokedUrls, []);
+	downloads.revokeTimers[0].fn();
+	assert.deepEqual(downloads.revokedUrls, ['blob:https://example.test/fsm']);
 	assert.equal(page.mount.querySelector('.notice-success p').textContent, 'The field service meetings PDF has been downloaded.');
 	assert.equal(page.writes().length, 0, 'an export changes nothing');
 	assert.equal(loads(page), 2, 'the page is not loaded again: only the PDF was asked for');
@@ -1650,6 +1679,8 @@ test('a PDF that cannot be prepared says so in the dialog, with the server’s s
 	reply = () => json({ fileName: fixture.schedulePdf.fileNameOneMonth, mimeType: 'application/pdf' });
 	assert.equal(await refusal(), failed);
 	reply = () => json({ fileName: '../clm-field-service-meetings-2027-01.pdf', mimeType: 'application/pdf', pdf: 'JVBERi0=' });
+	assert.equal(await refusal(), failed);
+	reply = () => json({ fileName: fixture.schedulePdf.fileNameOneMonth, mimeType: 'application/pdf', pdf: '%%%not-valid-base64%%%' });
 	assert.equal(await refusal(), failed);
 	reply = () => new Response('gateway timeout', { status: 504 });
 	assert.equal(await refusal(), failed);

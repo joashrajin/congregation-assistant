@@ -27,7 +27,6 @@ import za.org.congregationassistant.ui.maintenanceChangedMeanwhile
 import za.org.congregationassistant.ui.maintenanceDueText
 import za.org.congregationassistant.ui.maintenanceMonthLabel
 import za.org.congregationassistant.ui.maintenanceRefusal
-import za.org.congregationassistant.ui.navSlotFor
 import za.org.congregationassistant.ui.openedFromInbox
 import za.org.congregationassistant.ui.peopleToOffer
 import za.org.congregationassistant.ui.plannedMonth
@@ -117,7 +116,6 @@ class MaintenanceContractTest {
         assertTrue(AppTab.MAINTENANCE in shown)
         assertTrue(NavSlot.MORE in groupedNavigationSlots(shown))
         assertTrue(AppTab.MAINTENANCE in NavSlot.MORE.availableTabs(shown))
-        assertEquals(NavSlot.MORE, navSlotFor(AppTab.MAINTENANCE, shown))
 
         val kinds = fixture.getJSONObject("inbox").getJSONArray("kinds")
         val targetTab = fixture.getJSONObject("inbox").getString("targetTab")

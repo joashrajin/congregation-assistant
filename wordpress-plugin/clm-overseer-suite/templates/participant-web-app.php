@@ -14,7 +14,7 @@ namespace CLM\OverseerSuite;
 
 defined( 'ABSPATH' ) || exit;
 
-$version = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.349';
+$version = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.350';
 
 try {
 	$nonce              = Participant_Web_App::csp_nonce();
@@ -23,6 +23,7 @@ try {
 	$service_worker_url = Participant_Web_App::service_worker_url();
 	$rest_root          = Participant_Web_App::rest_root_url();
 	$script_url         = Participant_Web_App::script_url();
+	$core_url           = Participant_Web_App::core_url();
 	$stylesheet_url     = Participant_Web_App::asset_url( 'assets/participant-web-app.css' );
 	$icon_url           = Participant_Web_App::asset_url( 'assets/participant-app-icon.svg' );
 	$touch_icon_url     = Participant_Web_App::asset_url( 'assets/participant-app-icon-180.png' );
@@ -54,6 +55,8 @@ try {
 	<link rel="apple-touch-icon" sizes="180x180" href="<?php echo esc_url( $touch_icon_url ); ?>">
 	<?php // phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedStylesheet -- Standalone shell deliberately bypasses theme and unrelated plugin hooks. ?>
 	<link rel="stylesheet" href="<?php echo esc_url( add_query_arg( 'ver', rawurlencode( $version ), $stylesheet_url ) ); ?>">
+	<link rel="modulepreload" nonce="<?php echo esc_attr( $nonce ); ?>" href="<?php echo esc_url( $script_url ); ?>">
+	<link rel="modulepreload" nonce="<?php echo esc_attr( $nonce ); ?>" href="<?php echo esc_url( $core_url ); ?>">
 </head>
 <body>
 	<a class="clm-app-skip-link" href="#clm-participant-content"><?php esc_html_e( 'Skip to main content', 'clm-overseer-suite' ); ?></a>

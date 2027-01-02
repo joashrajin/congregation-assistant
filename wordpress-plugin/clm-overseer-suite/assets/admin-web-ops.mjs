@@ -1614,6 +1614,8 @@ async function renderFieldService(container, ctx, h) {
 
   refreshNoticeBtn.addEventListener('click', function () {
     guardNavigation(function () {
+      // Nothing is asked while a save is on its way: keep what was typed meanwhile.
+      if (saving) captureAdminEdits();
       load();
     }, true);
   });
@@ -2279,6 +2281,7 @@ async function renderFieldService(container, ctx, h) {
   if (refreshButton) {
     refreshButton.addEventListener('click', function () {
       guardNavigation(function () {
+        if (saving) captureAdminEdits();
         load();
       }, true);
     });
@@ -3011,7 +3014,7 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
     ));
     // No one left to put typed reports back on: forget this month's.
     if (typed) restoreTyped(typed, period, []);
-    // A filter showing nobody must still be able to save what was typed on hidden cards.
+    // What was typed before the list came back empty can still be saved.
     return {
       editors: [],
       save: canWrite && carried && carried.size > 0 ? doSave : null,

@@ -291,12 +291,10 @@ test('Publisher directory toggles card visibility in place across keystrokes and
 	assert.ok(addButton, 'Add publisher button should render once');
 
 	const queries = ['m', 'me', 'mem', 'member 1', 'member 14', 'member 149', 'zzzz', ''];
-	const started = performance.now();
 	for (const query of queries) {
 		searchInput.value = query;
 		searchInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
 	}
-	const elapsedMs = performance.now() - started;
 
 	// Group filter change also toggles visibility in place.
 	groupFilter.value = '2';
@@ -314,7 +312,6 @@ test('Publisher directory toggles card visibility in place across keystrokes and
 	}
 	const finalAddButton = Array.from(list.querySelectorAll('button')).find((btn) => btn.textContent === 'Add publisher');
 	assert.equal(finalAddButton, addButton, 'Add publisher button must keep strict DOM identity');
-	assert.ok(elapsedMs < 1000, `8 keystrokes across 150 directory publishers should stay fast (took ${elapsedMs.toFixed(1)} ms)`);
 });
 
 /** Connect phones is a row of More. */

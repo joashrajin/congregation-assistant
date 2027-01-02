@@ -347,6 +347,26 @@ outcome is unknown, and retries with the same token; only the plugin's own
 connection. Reusing a public key for a second live device is
 rejected.
 
+Since plugin 0.1.349 a login check that WordPress could not finish, because a
+read or write in the database failed, answers `503 clm_mobile_auth_unavailable`
+instead of that refusal. Access is refused all the same and nothing is revoked.
+When the failure is in the request counters themselves, the answer is the
+`429 clm_rate_limited` described below, which keeps the login too. `401 clm_mobile_auth_failed` means that the
+check was finished: no such login, a wrong signature, a request number that was
+used before, or a person or account that may no longer use the device. For an
+administrator's device WordPress looks a second time, without its cached copy
+of the account, before it refuses. A check that was not finished gives back the
+device's allowances it had taken. Apps need no change: every Android version
+since the recovery above (plugin 0.1.148), and the web app since plugin
+0.1.149, keeps its login on a 503 and tries again.
+
+Two renewals with the same token can meet when a phone gives up waiting for the
+first and sends a second. If the first one was just stored and nobody has used
+its login, the second gets that same 503 and the next try is an ordinary
+recovery. A request that was under way during a renewal does not close the
+recovery window, and a renewal whose COMMIT went to a replaced database
+connection is answered with a 500, because it may not have been stored.
+
 The web app writes its signing and encryption keys to IndexedDB, reads them
 back, and exercises both keys before it consumes the one-time grant. This is a
 real persistence round trip in the running app, not a guarantee against later
@@ -851,7 +871,7 @@ cannot use up the budget for reading or for renewing the phone's credentials. Th
 before inserting the one-use nonce or invoking the endpoint, and fails closed
 with HTTP 429 if its lock or state is unavailable. Successful requests, nonce
 replays, lifecycle denials, and signed retired-token reuse all consume the
-allowance for their class; the first proven retired-token reuse still revokes
+allowance for their class (a check that the database could not finish does not); the first proven retired-token reuse still revokes
 the device. A second per-device failure ceiling separately limits repeated
 expired, revoked, under-scoped, or inactive-target requests. Report and
 schedule PDFs (the field service meetings PDF among them) keep their own
