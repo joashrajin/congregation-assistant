@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.352
+Stable tag: 0.1.354
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -627,12 +627,17 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
-= 0.1.352 =
+= 0.1.354 =
 
 * **One connect link for Android, iPhone, and iPad:** connect links now work in the iPhone and iPad web app as well as the Android app, keeping web same-origin checks, single-use redemption, and web participant permissions intact. 12-character connection codes keep working as a manual fallback.
 * **Scan pairing QR code in the web app:** the Home Screen web app can scan a pairing QR code directly using the device camera with a local on-device decoder, confirm the site address before connecting, or accept a pasted connect link.
 * **Clearer iPhone and iPad setup:** opening a connect link on iPhone or iPad now guides you to copy the link and paste it into the Home Screen app instead of hitting a dead end, and the Safari Home Screen install guide explains why the Home Screen app is required and offers a one-tap copy button.
 * Works with existing Android apps. The database does not change.
+
+= 0.1.353 =
+
+* Add `wp clm import-migration` (`CLM\OverseerSuite\Migration_Import`) to dry-run or atomically import encrypted `clm-migration-v1` bundles exported from Congregation Assistant Platform (`/workspace/export`), with strict envelope/key/schema/role-plan validation, symlink and web-root path checks, owner-only key-file enforcement, and audit logging without secrets (`migration.bundle_imported`).
+* Existing `CLM_TOKEN_KEY` carryover remains manual outside the bundle so connected mobile devices can keep authenticating without re-pairing. Newly inserted participants default to gender `M` because `clm-migration-v1` does not export gender and should be reviewed in WordPress; existing participants keep their stored gender on update.
 
 = 0.1.351 =
 
@@ -711,7 +716,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * The administrator web app shows the Overview sooner after it starts.
 * With a keyboard or a screen reader, the focus stays where you were when a page or dialog is drawn again, and what was saved is said inside the dialog.
 * Goes with Android app 0.100.0 and earlier. The database does not change.
-
-= 0.1.343 =
-
-* Retiring or deactivating a service group no longer blocks the midweek and support months that its people have a part in. Their parts go to the group each of them is in now, as when groups are combined, so names stay visible and the month can still be assigned, cleared, auto-filled and printed. For a month that is already blocked: activate the old group and deactivate it once more.
