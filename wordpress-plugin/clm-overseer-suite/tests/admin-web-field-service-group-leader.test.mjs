@@ -1136,7 +1136,8 @@ describe('Group overseer: one-tap Remind action', () => {
 			kind: 'success',
 		});
 		expect(bulkBtn.hidden).toBe(true);
-		expect(copyBtn.textContent.trim()).toBe('Copy no-app list (2)');
+		// Martha's report is typed, so only Elena is left to ask.
+		expect(copyBtn.textContent.trim()).toBe('Copy no-app list (1)');
 	});
 
 	it('copies plain-text no-app list and shows manual copy fallback when clipboard fails', async () => {
@@ -1159,9 +1160,7 @@ describe('Group overseer: one-tap Remind action', () => {
 
 		await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
 		const copied = writeText.mock.calls[0][0];
-		expect(copied).toContain('Field-service report reminder (November 2026):');
-		expect(copied).toContain('- Martha Lindqvist');
-		expect(copied).not.toContain('Sipho Zulu');
+		expect(copied).toBe('No report yet for November 2026, and no app: ask them yourself.\n- Martha Lindqvist');
 		expect(calls.messages).toContainEqual({ text: 'Copied no-app list (1).', kind: 'success' });
 
 		writeText.mockRejectedValueOnce(new Error('denied'));
@@ -1170,5 +1169,193 @@ describe('Group overseer: one-tap Remind action', () => {
 		expect(container.querySelector('[data-clm-no-app-fallback="1"] textarea').value).toBe(copied);
 		expect(calls.messages).toContainEqual({ text: 'Automatic copying is unavailable. Copy the list manually.', kind: 'info' });
 	});
-});
 
+	const missingRow = (participantId, firstName, lastName, remindStatus = 'ready') => ({
+		...clone(fixture.leaderList.reports[1]),
+		participantId,
+		canRemind: remindStatus === 'ready',
+		remindStatus,
+		participant: { firstName, lastName },
+	});
+	/** His list with these missing rows; onRemind answers POST /field-service/remind, onList each read after the first. */
+	async function mountMissing(rows, onRemind, onList = null, overrides = {}) {
+		const list = clone(fixture.leaderList);
+		list.reports = [list.reports[0], ...rows];
+		let reads = 0;
+		const made = leaderContext({
+			request: vi.fn(async (method, path, options) => {
+				made.calls.requests.push({ method, path, options });
+				if (method === 'POST') return onRemind(options.body);
+				reads += 1;
+				if (reads > 1 && onList) return onList(options);
+				return clone(list);
+			}),
+			...overrides,
+		});
+		const container = await mount(made.ctx);
+		return {
+			container,
+			calls: made.calls,
+			list,
+			bulk: container.querySelector('[data-clm-bulk-remind="1"]'),
+			copy: container.querySelector('[data-clm-copy-no-app="1"]'),
+			bar: container.querySelector('.clm-ops-bulk-remind-bar'),
+			posts: () => made.calls.requests.filter((call) => call.method === 'POST').map((call) => call.options.body),
+			reads: () => made.calls.requests.filter((call) => call.method === 'GET').length,
+		};
+	}
+	function sendToAll(page) {
+		page.bulk.click();
+		document.querySelector('[data-clm-bulk-remind-confirm="1"]').click();
+	}
+	const answerAll = (status) => (body) => ({
+		sent: status === 'sent' ? body.participantIds.length : 0,
+		skipped: 0,
+		rateLimited: 0,
+		results: body.participantIds.map((participantId) => ({ participantId, status })),
+	});
+
+	it('leaves out whose report is typed but not sent yet', async () => {
+		const page = await mountMissing(
+			[missingRow('p-sipho', 'Sipho', 'Zulu'), missingRow('p-naledi', 'Naledi', 'Khoza'), missingRow('p-martha', 'Martha', 'Lindqvist', 'no_app')],
+			answerAll('sent'),
+		);
+		expect(page.bulk.textContent).toBe('Remind all missing (2)');
+		const sipho = cardFor(page.container, 'Sipho Zulu').querySelector('input[type="checkbox"]');
+		tick(sipho);
+		expect(page.bulk.textContent).toBe('Remind all missing (1)');
+		tick(cardFor(page.container, 'Martha Lindqvist').querySelector('input[type="checkbox"]'));
+		expect(page.copy.hidden).toBe(true);
+
+		sendToAll(page);
+		await vi.waitFor(() => expect(page.calls.messages).toContainEqual({ text: 'Reminder sent to 1 publisher.', kind: 'success' }));
+		expect(page.posts().map((body) => body.participantIds)).toEqual([['p-naledi']]);
+
+		// Taken back, he is missing again.
+		tick(sipho);
+		expect(page.bulk.textContent).toBe('Remind all missing (1)');
+	});
+
+	it('loads the month again after already reported when nothing is typed', async () => {
+		const page = await mountMissing([missingRow('p-sipho', 'Sipho', 'Zulu')], answerAll('already_reported'), () => {
+			const list = clone(fixture.leaderList);
+			list.reports[1] = { ...list.reports[1], id: 'r-sipho', ministry: true, submittedBy: 'self', canEdit: false, canRemind: undefined, remindStatus: undefined };
+			return list;
+		});
+		sendToAll(page);
+		await vi.waitFor(() => expect(page.reads()).toBe(2));
+		await vi.waitFor(() => expect(cardFor(page.container, 'Sipho Zulu').textContent).toContain('Saved'));
+		expect(page.calls.messages).toContainEqual({ text: '1 already reported.', kind: 'info' });
+		expect(page.container.querySelector('.clm-ops-refresh-notice').hidden).toBe(true);
+	});
+
+	it('says that nobody was reminded and loads the month again when somebody left the group or was deleted', async () => {
+		for (const [status, code] of [[403, 'clm_group_leader_outside_group'], [404, 'clm_participant_not_found']]) {
+			const page = await mountMissing(
+				[missingRow('p-sipho', 'Sipho', 'Zulu'), missingRow('p-gone', 'Naledi', 'Khoza'), missingRow('p-elena', 'Elena', 'Morales')],
+				() => { throw Object.assign(new Error('Refused.'), { status, code }); },
+				() => {
+					const list = clone(fixture.leaderList);
+					list.reports = [list.reports[0], missingRow('p-sipho', 'Sipho', 'Zulu'), missingRow('p-elena', 'Elena', 'Morales')];
+					return list;
+				},
+			);
+			tick(cardFor(page.container, 'Elena Morales').querySelector('input[type="checkbox"]'));
+			sendToAll(page);
+			await vi.waitFor(() => expect(error(page.container).textContent).toBe('The list has changed, so no reminder was sent. Check it and try again.'));
+			expect(page.reads()).toBe(2);
+			expect(cardFor(page.container, 'Naledi Khoza')).toBeUndefined();
+			expect(cardFor(page.container, 'Elena Morales').querySelector('input[type="checkbox"]').checked).toBe(true);
+			await vi.waitFor(() => expect(page.bulk.textContent).toBe('Remind all missing (1)'));
+			expect(page.bulk.disabled).toBe(false);
+		}
+	});
+
+	it('still says what the first batch did when a later one fails, and never that nobody was reminded after a lost answer', async () => {
+		const many = Array.from({ length: 251 }, (_, index) => missingRow(`p-${index + 1}`, 'Publisher', String(index + 1)));
+		const page = await mountMissing(many, (body) => {
+			if (body.participantIds.length === 1) throw Object.assign(new Error('WordPress could not answer.'), { status: 500, code: 'clm_internal_error' });
+			return answerAll('sent')(body);
+		});
+		sendToAll(page);
+		await vi.waitFor(() => expect(error(page.container).textContent).toContain('Reminders sent to 250 publishers. WordPress could not answer.'));
+
+		const lost = await mountMissing([missingRow('p-sipho', 'Sipho', 'Zulu')], () => { throw new TypeError('The connection was lost.'); });
+		sendToAll(lost);
+		await vi.waitFor(() => expect(error(lost.container).textContent).toBe('The connection was lost.'));
+
+		const refused = await mountMissing([missingRow('p-sipho', 'Sipho', 'Zulu')], () => { throw Object.assign(new Error('WordPress could not answer.'), { status: 500 }); });
+		sendToAll(refused);
+		await vi.waitFor(() => expect(error(refused.container).textContent).toContain('No reminder was sent. WordPress could not answer.'));
+	}, 15_000);
+
+	it('puts an answer that comes after another month was picked under the month it is for', async () => {
+		let answer = null;
+		const page = await mountMissing(
+			[missingRow('p-sipho', 'Sipho', 'Zulu')],
+			() => new Promise((done) => { answer = done; }),
+			() => {
+				const list = clone(fixture.leaderList);
+				list.month = 10;
+				list.reports.forEach((row) => { row.month = 10; });
+				return list;
+			},
+		);
+		sendToAll(page);
+		await vi.waitFor(() => expect(answer).not.toBeNull());
+		buttonNamed(page.container, 'Previous').click();
+		await vi.waitFor(() => expect(page.container.querySelector('.clm-ops-period').textContent).toBe('October 2026'));
+		await vi.waitFor(() => expect(cardFor(page.container, 'Sipho Zulu')).toBeTruthy());
+		answer({ sent: 0, skipped: 1, rateLimited: 0, results: [{ participantId: 'p-sipho', status: 'already_reported' }] });
+		await vi.waitFor(() => expect(page.calls.messages).toContainEqual({ text: 'November 2026: 1 already reported.', kind: 'info' }));
+		expect(cardFor(page.container, 'Sipho Zulu').querySelector('[data-clm-remind-status="already_reported"]')).toBeNull();
+		expect(page.container.querySelector('.clm-ops-refresh-notice').hidden).toBe(true);
+		expect(page.reads()).toBe(2);
+	});
+
+	it('marks the cards of the month loaded again meanwhile, not the ones taken off the page', async () => {
+		let answer = null;
+		let reload = null;
+		const page = await mountMissing(
+			[missingRow('p-sipho', 'Sipho', 'Zulu')],
+			() => new Promise((done) => { answer = done; }),
+			null,
+			{ registerReload: (fn) => { reload = fn; } },
+		);
+		sendToAll(page);
+		await vi.waitFor(() => expect(answer).not.toBeNull());
+		await reload();
+		answer({ sent: 1, skipped: 0, rateLimited: 0, results: [{ participantId: 'p-sipho', status: 'sent' }] });
+		await vi.waitFor(() => expect(cardFor(page.container, 'Sipho Zulu').querySelector('[data-clm-reminded="p-sipho"]')).toBeTruthy());
+		expect(page.bar.hidden).toBe(true);
+	});
+
+	it('has the buttons back after a Refresh without a connection', async () => {
+		let reload = null;
+		const page = await mountMissing(
+			[missingRow('p-sipho', 'Sipho', 'Zulu'), missingRow('p-martha', 'Martha', 'Lindqvist', 'no_app')],
+			answerAll('sent'),
+			() => { throw new TypeError('Failed to fetch'); },
+			{ registerReload: (fn) => { reload = fn; } },
+		);
+		await reload({ preserveOnNetworkError: true });
+		expect(page.reads()).toBe(2);
+		expect(page.bar.hidden).toBe(false);
+		expect(page.bulk.textContent).toBe('Remind all missing (1)');
+		expect(page.copy.textContent).toBe('Copy no-app list (1)');
+	});
+
+	it('keeps the focus in the section once the bulk button is gone', async () => {
+		const page = await mountMissing([missingRow('p-sipho', 'Sipho', 'Zulu'), missingRow('p-martha', 'Martha', 'Lindqvist', 'no_app')], answerAll('sent'));
+		page.bulk.focus();
+		sendToAll(page);
+		await vi.waitFor(() => expect(page.bulk.hidden).toBe(true));
+		expect(document.activeElement).toBe(page.copy);
+
+		const alone = await mountMissing([missingRow('p-sipho', 'Sipho', 'Zulu')], answerAll('sent'));
+		alone.bulk.focus();
+		sendToAll(alone);
+		await vi.waitFor(() => expect(alone.bar.hidden).toBe(true));
+		expect(document.activeElement).toBe(alone.container.querySelector('.clm-ops-heading'));
+	});
+});

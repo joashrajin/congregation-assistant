@@ -845,7 +845,7 @@ function openAt(target, block) {
   block.scrollIntoView({ block: 'start' });
 }
 
-function focusSectionHeading(root) {
+function focusSectionHeading(root, options) {
   if (typeof document === 'undefined') return false;
   const section = root && typeof root.closest === 'function' ? root.closest('.clm-ops-section') : null;
   const heading = (section && section.querySelector('.clm-ops-heading, h1, h2, h3'))
@@ -854,7 +854,7 @@ function focusSectionHeading(root) {
   if (!heading || !heading.isConnected || typeof heading.focus !== 'function') return false;
   if (typeof heading.closest === 'function' && heading.closest('[hidden]')) return false;
   if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
-  heading.focus();
+  heading.focus(options);
   return true;
 }
 
@@ -1731,6 +1731,7 @@ async function renderFieldService(container, ctx, h) {
     const visible = stickyBar.setState({ count: count, busy: saving });
     list.classList.toggle('clm-ops-list--has-sticky-bar', visible);
     beforeUnload.setDirty(countDirty(true) > 0);
+    syncBulkRemindBar();
   }
 
   function discardShown() {
@@ -2124,7 +2125,6 @@ async function renderFieldService(container, ctx, h) {
       countAnnouncer.cancel();
     }
     mounted.updateFilterView(visibleCount, state);
-    syncBulkRemindBar();
     syncDirtyState();
   }
 
@@ -2138,12 +2138,13 @@ async function renderFieldService(container, ctx, h) {
     return status;
   }
 
+  /** Whom the two buttons are for; not who has a report typed here or just sent: it was handed in. */
   function visibleBulkRemindEditors() {
     if (!canWrite || !mounted || !Array.isArray(mounted.editors)) return { ready: [], noApp: [] };
     const ready = [];
     const noApp = [];
     mounted.editors.forEach(function (editor) {
-      if (editor.node.hidden) return;
+      if (editor.node.hidden || editor.sent || editorDirty(editor)) return;
       const status = editorEffectiveRemindStatus(editor);
       if (status === 'ready') ready.push(editor);
       else if (status === 'no_app') noApp.push(editor);
@@ -2192,16 +2193,46 @@ async function renderFieldService(container, ctx, h) {
       if (typeof editor.setRemindBusy === 'function') editor.setRemindBusy(true);
     });
     syncBulkRemindBar();
-    const byId = new Map();
-    targets.forEach(function (editor) {
-      byId.set(String(editor.report.participantId), editor);
-    });
     const targetMonth = state.month;
     const targetYear = state.year;
+    const targetKey = periodKey(state);
+    const targetText = periodText(targetYear, targetMonth);
+    // Another month may be picked while the reminders are on their way, or this one loaded again.
+    function targetShown() {
+      return shell.wrap.isConnected && periodKey(state) === targetKey;
+    }
+    function applyStatus(pid, status) {
+      if (!mounted || mounted.period !== targetKey) return;
+      updateRawRemindStatus(pid, status === 'reminded' || status === 'no_app' ? status : null);
+      mounted.editors.forEach(function (editor) {
+        if (String(editor.report.participantId) === pid && typeof editor.applyRemindStatus === 'function') {
+          editor.applyRemindStatus(status, false);
+        }
+      });
+    }
     let totalSent = 0;
     let totalRateLimited = 0;
     let totalAlreadyReported = 0;
     let totalNoApp = 0;
+    function summary() {
+      return formatBulkRemindSummary({
+        sent: totalSent,
+        rateLimited: totalRateLimited,
+        alreadyReported: totalAlreadyReported,
+        noApp: totalNoApp,
+      });
+    }
+    // Loads the month again for the reports that came in meanwhile, unless something is typed.
+    function showReportedOnes() {
+      if (countDirty(false) === 0 && !saving) {
+        load();
+        return;
+      }
+      const reportedLabel = totalAlreadyReported === 1
+        ? "1 publisher's report is already in."
+        : totalAlreadyReported + " publishers' reports are already in.";
+      showRefreshNotice(reportedLabel + ' Your unsaved edits on other rows are kept.');
+    }
     try {
       const chunks = chunkRemindIds(targets.map(function (editor) { return editor.report.participantId; }));
       for (let i = 0; i < chunks.length; i += 1) {
@@ -2218,29 +2249,23 @@ async function renderFieldService(container, ctx, h) {
           results.forEach(function (entry) {
             const pid = entry && entry.participantId ? String(entry.participantId) : '';
             const status = entry && entry.status ? String(entry.status) : '';
-            const editor = byId.get(pid);
             const remindKey = String(targetYear) + '-' + String(targetMonth) + ':' + pid;
             if (status === 'sent') {
               totalSent += 1;
               remindedAt.set(remindKey, Date.now());
-              updateRawRemindStatus(pid, 'reminded');
-              if (editor && typeof editor.applyRemindStatus === 'function') editor.applyRemindStatus('reminded', false);
+              applyStatus(pid, 'reminded');
             } else if (status === 'rate_limited') {
               totalRateLimited += 1;
               remindedAt.set(remindKey, Date.now());
-              updateRawRemindStatus(pid, 'reminded');
-              if (editor && typeof editor.applyRemindStatus === 'function') editor.applyRemindStatus('reminded', false);
+              applyStatus(pid, 'reminded');
             } else if (status === 'already_reported') {
               totalAlreadyReported += 1;
-              updateRawRemindStatus(pid, null);
-              if (editor && typeof editor.applyRemindStatus === 'function') editor.applyRemindStatus('already_reported', false);
+              applyStatus(pid, 'already_reported');
             } else if (status === 'no_app') {
               totalNoApp += 1;
-              updateRawRemindStatus(pid, 'no_app');
-              if (editor && typeof editor.applyRemindStatus === 'function') editor.applyRemindStatus('no_app', false);
+              applyStatus(pid, 'no_app');
             } else if (status === 'self' || status === 'inactive') {
-              updateRawRemindStatus(pid, null);
-              if (editor && typeof editor.applyRemindStatus === 'function') editor.applyRemindStatus(status, false);
+              applyStatus(pid, status);
             }
           });
         } else {
@@ -2252,37 +2277,56 @@ async function renderFieldService(container, ctx, h) {
             chunk.forEach(function (pid) {
               const remindKey = String(targetYear) + '-' + String(targetMonth) + ':' + pid;
               remindedAt.set(remindKey, Date.now());
-              updateRawRemindStatus(pid, 'reminded');
-              const editor = byId.get(String(pid));
-              if (editor && typeof editor.applyRemindStatus === 'function') editor.applyRemindStatus('reminded', false);
+              applyStatus(String(pid), 'reminded');
             });
           }
         }
       }
-      if (totalAlreadyReported > 0) {
-        const reportedLabel = totalAlreadyReported === 1
-          ? "1 publisher's report is already in."
-          : totalAlreadyReported + " publishers' reports are already in.";
-        showRefreshNotice(reportedLabel + ' Your unsaved edits on other rows are kept.');
+      const kind = totalSent > 0 ? 'success' : 'info';
+      if (!targetShown()) {
+        h.showMessage(targetText + ': ' + summary(), kind);
+      } else {
+        h.showMessage(summary(), kind);
+        if (totalAlreadyReported > 0) showReportedOnes();
       }
-      h.showMessage(
-        formatBulkRemindSummary({
-          sent: totalSent,
-          rateLimited: totalRateLimited,
-          alreadyReported: totalAlreadyReported,
-          noApp: totalNoApp,
-        }),
-        totalSent > 0 ? 'success' : 'info'
-      );
     } catch (err) {
-      shell.showError(err);
+      // What an earlier part of a long list did, if there was one.
+      const earlier = totalSent + totalRateLimited + totalAlreadyReported + totalNoApp > 0 ? summary() : '';
+      const failure = remindFailure(err, earlier);
+      if (!targetShown()) {
+        h.showMessage(targetText + ': ' + failure.message, 'error');
+      } else if (remindListChanged(err)) {
+        // The same publishers would be refused again: the list shows who is there now.
+        captureAdminEdits();
+        await load();
+        if (loadedData && targetShown()) {
+          shell.showError(new Error((earlier
+            ? earlier + ' The list has changed, so the others were not reminded.'
+            : 'The list has changed, so no reminder was sent.') + ' Check it and try again.'));
+        }
+      } else {
+        if (totalAlreadyReported > 0) showReportedOnes();
+        shell.showError(failure);
+      }
     } finally {
       bulkRemindBusy = false;
       targets.forEach(function (editor) {
         if (typeof editor.setRemindBusy === 'function') editor.setRemindBusy(false);
       });
       syncBulkRemindBar();
+      keepBulkRemindFocus();
     }
+  }
+
+  /** The button that was tapped is gone or was switched off for a while: the focus stays near it. */
+  function keepBulkRemindFocus() {
+    const active = document.activeElement;
+    if (!shell.wrap.isConnected || (active && active !== document.body && active !== bulkRemindBtn)) return;
+    const next = [bulkRemindBtn, copyNoAppBtn].find(function (button) {
+      return !bulkRemindBar.hidden && !button.hidden && !button.disabled;
+    });
+    if (next) next.focus({ preventScroll: true });
+    else focusSectionHeading(shell.wrap, { preventScroll: true });
   }
 
   bulkRemindBtn.addEventListener('click', function () {
@@ -2413,7 +2457,7 @@ async function renderFieldService(container, ctx, h) {
             carried.delete(typedReportKey(shown.period, editor.report));
           });
         }
-        // Their Save button and the bar work on these cards again.
+        // Their Save button, the bar and the reminder buttons work on these cards again.
         activeSave = previous.activeSave;
         syncDirtyState();
         return;
@@ -3635,13 +3679,33 @@ export function formatBulkRemindSummary(counts) {
   return parts.length > 0 ? parts.join(', ') + '.' : 'No reminders were sent.';
 }
 
-/** Plain-text follow-up list containing only publisher display names and a generic month reminder note. */
+/** The overseer's own list of whom to ask himself; the same words in WordPress and the Android app. */
 export function formatNoAppReminderList(names, year, month) {
-  const label = periodText(year, month);
-  const bullets = names.map(function (name) { return '- ' + name; }).join('\n');
-  return 'Field-service report reminder (' + label + '):\n' +
-    'Please remember to send your field-service report for ' + label + '.\n\n' +
-    'Publishers without the app:\n' + bullets;
+  return ['No report yet for ' + periodText(year, month) + ', and no app: ask them yourself.']
+    .concat(names.map(function (name) { return '- ' + name; }))
+    .join('\n');
+}
+
+/** Somebody on the list was deleted or moved to another group since it was loaded. */
+function remindListChanged(err) {
+  return ['participant_not_found', 'group_forbidden', 'group_leader_outside_group'].indexOf(plainErrorCode(err)) !== -1;
+}
+
+/**
+ * The error of a bulk reminder to show, after what an earlier part of the list did (earlier, or
+ * ''). It says that nobody was reminded only when WordPress itself refused it: a lost answer or
+ * a gateway's error says nothing about that.
+ */
+function remindFailure(err, earlier) {
+  const message = (err && err.message) ? String(err.message) : 'Could not send reminders.';
+  const status = err && typeof err.status === 'number' ? err.status : 0;
+  const start = earlier || (status >= 400 && status <= 500 ? 'No reminder was sent.' : '');
+  const failure = new Error(start ? start + ' ' + message : message);
+  if (err) {
+    failure.status = err.status;
+    failure.code = err.code;
+  }
+  return failure;
 }
 
 /** Why WordPress reminded nobody, from the answer of POST /field-service/remind for one publisher. */

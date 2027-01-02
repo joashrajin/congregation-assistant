@@ -7091,6 +7091,12 @@ button.clm-assignment-slot:focus-visible {
 	gap: 8px;
 }
 
+/* The display above, and WordPress's own for .button, would otherwise show what is hidden. */
+.clm-field-service-bulk-actions[hidden],
+.clm-field-service-bulk-actions [hidden] {
+	display: none !important;
+}
+
 .clm-field-service-manual-copy {
 	margin: 0 0 12px;
 	padding: 10px 14px;

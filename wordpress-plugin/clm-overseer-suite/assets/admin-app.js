@@ -8584,10 +8584,20 @@
 		return parts.length ? `${parts.join(', ')}.` : 'No reminders were sent.';
 	}
 
+	// The overseer's own list of whom to ask himself; the same words in the web app and the Android app.
 	function formatFieldServiceNoAppList(names, period) {
-		const label = periodLabel(period);
-		const lines = names.map((name) => `- ${name}`).join('\n');
-		return `Field-service report reminder (${label}):\nPlease remember to send your field-service report for ${label}.\n\nPublishers without the app:\n${lines}`;
+		return [`No report yet for ${periodLabel(period)}, and no app: ask them yourself.`, ...names.map((name) => `- ${name}`)].join('\n');
+	}
+
+	// WordPress refused the reminder itself, so nobody was told. A lost answer or a gateway's error says nothing about that.
+	function fieldServiceRemindRefused(err) {
+		const status = Number(err?.status) || 0;
+		return status >= 400 && status <= 500;
+	}
+
+	// Somebody on the list was deleted or moved to another group since it was loaded.
+	function fieldServiceListChanged(err) {
+		return ['participant_not_found', 'group_forbidden', 'group_leader_outside_group'].includes(String(err?.code || '').replace(/^clm_/, ''));
 	}
 
 	let fieldServiceUnloadCleanup = null;
@@ -8609,6 +8619,7 @@
 		let selectedGroupId = null;
 		let focusTargetName = '';
 		let lastSaveMessage = '';
+		let lastSaveMessageKind = 'success';
 		// What was typed when a save was refused because a report had changed meanwhile, and the month
 		// it is for: the month is loaded again, and it goes back on every report that is still the same.
 		let typedBeforeReload = null;
@@ -9063,12 +9074,13 @@
 				manualCopyPanel.hidden = true;
 			});
 
-			const visibleReadyControllers = () => rowRemindControllers.filter((ctrl) => (
-				tableRows[ctrl.index] && !tableRows[ctrl.index].hidden && ctrl.getStatus() === 'ready'
+			// Not whose report is typed and not saved yet: it was handed in, and the progress counts it.
+			const visibleControllers = (status) => rowRemindControllers.filter((ctrl) => (
+				tableRows[ctrl.index] && !tableRows[ctrl.index].hidden && ctrl.getStatus() === status
+				&& !isRowReported(reports[ctrl.index], ctrl.index)
 			));
-			const visibleNoAppControllers = () => rowRemindControllers.filter((ctrl) => (
-				tableRows[ctrl.index] && !tableRows[ctrl.index].hidden && ctrl.getStatus() === 'no_app'
-			));
+			const visibleReadyControllers = () => visibleControllers('ready');
+			const visibleNoAppControllers = () => visibleControllers('no_app');
 			syncBulkRemindControls = () => {
 				const readyCount = visibleReadyControllers().length;
 				const noAppCount = visibleNoAppControllers().length;
@@ -9086,13 +9098,22 @@
 				const targets = visibleReadyControllers();
 				if (!targets.length) return;
 				const count = targets.length;
+				// The month these rows are for, whatever is picked while the reminders are on their way.
+				const period = { month: query.month, year: query.year };
 				const confirmed = await openConfirmDialog({
 					title: 'Remind all missing?',
-					message: `Send a field-service report reminder to ${count} ${count === 1 ? 'publisher' : 'publishers'} for ${periodLabel(query)}?`,
+					message: `Send a field-service report reminder to ${count} ${count === 1 ? 'publisher' : 'publishers'} for ${periodLabel(period)}?`,
 					confirmLabel: 'Send reminders',
 					cancelLabel: 'Cancel'
 				});
 				if (!confirmed) return;
+				await runWithBusyButtonFocus(bulkRemindBtn, () => sendBulkReminders(period), {
+					restoreIfBlurred: true,
+					fallback: () => saveFeedback
+				});
+			});
+
+			const sendBulkReminders = async (period) => {
 				const stillReady = visibleReadyControllers();
 				if (!stillReady.length) {
 					syncBulkRemindControls();
@@ -9106,14 +9127,25 @@
 				let totalRateLimited = 0;
 				let totalAlreadyReported = 0;
 				let totalNoApp = 0;
+				const summary = () => formatFieldServiceBulkRemindSummary({
+					sent: totalSent,
+					rateLimited: totalRateLimited,
+					alreadyReported: totalAlreadyReported,
+					noApp: totalNoApp
+				});
+				const showReportedNotice = () => {
+					const reportedLabel = totalAlreadyReported === 1
+						? '1 publisher\'s report is already in.'
+						: `${totalAlreadyReported} publishers' reports are already in.`;
+					showRefreshNotice(reportDirty ? `${reportedLabel} Your unsaved edits on other rows are kept.` : reportedLabel);
+				};
 				try {
 					const chunks = chunkFieldServiceIds(stillReady.map((ctrl) => ctrl.participantId));
 					for (const chunk of chunks) {
 						const result = await api('field-service/remind', {
 							method: 'POST',
 							body: JSON.stringify({
-								month: query.month,
-								year: query.year,
+								...period,
 								participantIds: chunk
 							})
 						});
@@ -9152,29 +9184,37 @@
 							}
 						}
 					}
-					if (totalAlreadyReported > 0) {
-						const reportedLabel = totalAlreadyReported === 1
-							? '1 publisher\'s report is already in.'
-							: `${totalAlreadyReported} publishers' reports are already in.`;
-						showRefreshNotice(`${reportedLabel} Your unsaved edits on other rows are kept.`);
+					const kind = totalSent > 0 ? 'success' : 'info';
+					if (!form.isConnected) {
+						notice(`${periodLabel(period)}: ${summary()}`, kind);
+					} else if (totalAlreadyReported > 0 && !reportDirty && form.getAttribute('aria-busy') !== 'true') {
+						// Nothing typed can get lost: the list is loaded again and shows those reports.
+						lastSaveMessage = summary();
+						lastSaveMessageKind = kind;
+						if (document.activeElement === document.body || form.contains(document.activeElement)) focusTargetName = 'feedback';
+						await draw().catch(fail);
+					} else {
+						if (totalAlreadyReported > 0) showReportedNotice();
+						showSaveFeedback(summary(), kind);
 					}
-					showSaveFeedback(
-						formatFieldServiceBulkRemindSummary({
-							sent: totalSent,
-							rateLimited: totalRateLimited,
-							alreadyReported: totalAlreadyReported,
-							noApp: totalNoApp
-						}),
-						totalSent > 0 ? 'success' : 'info'
-					);
 				} catch (err) {
-					showSaveFeedback(err?.message || 'Could not send reminders.', 'error', true);
+					const someAnswered = totalSent + totalRateLimited + totalAlreadyReported + totalNoApp > 0;
+					let message = err?.message || 'Could not send reminders.';
+					if (someAnswered) message = `${summary()} ${message}`;
+					else if (fieldServiceRemindRefused(err)) message = `No reminder was sent. ${message}`;
+					if (!form.isConnected) {
+						notice(`${periodLabel(period)}: ${message}`, 'error');
+					} else {
+						if (fieldServiceListChanged(err)) showRefreshNotice('The list has changed. Refresh it, then try again.');
+						else if (totalAlreadyReported > 0) showReportedNotice();
+						showSaveFeedback(message, 'error', true);
+					}
 				} finally {
 					bulkRemindBusy = false;
 					stillReady.forEach((ctrl) => ctrl.setBusy(false));
 					syncBulkRemindControls();
 				}
-			});
+			};
 
 			copyNoAppBtn.addEventListener('click', async () => {
 				if (bulkRemindBusy) return;
@@ -9354,6 +9394,7 @@
 				progressBar.setAttribute('aria-valuenow', String(reportedCount));
 				progressFill.style.width = `${percent}%`;
 				if (clearFeedback) clearSaveFeedback();
+				syncBulkRemindControls();
 			};
 
 			unreportedToggle.addEventListener('click', () => {
@@ -9379,7 +9420,6 @@
 			tableWrap.addEventListener('change', () => refreshFieldServiceState(true));
 
 			form.append(summaryStrip, manualCopyPanel, refreshNoticeBanner, tableWrap, pioneerAuxHintPopover, emptyFilterNotice, stickySaveBar);
-			syncBulkRemindControls();
 			const monthOptions = Array.from({ length: 12 }, (_, i) => [i + 1, new Date(2000, i, 1).toLocaleString(browserLocale, { month: 'long' })]);
 			const monthSelect = select('month', monthOptions, query.month, { onchange: async (event) => {
 				const nextMonth = Number(event.target.value);
@@ -9496,10 +9536,11 @@
 					: `Nothing was saved, because a report changed meanwhile.${others}`, 'error', true);
 			}
 			if (lastSaveMessage) {
-				showSaveFeedback(lastSaveMessage, 'success');
+				showSaveFeedback(lastSaveMessage, lastSaveMessageKind);
 				lastSaveMessage = '';
+				lastSaveMessageKind = 'success';
 			}
-			const focusTarget = { group: groupSelect, month: monthSelect, year: yearInput }[focusTargetName];
+			const focusTarget = { group: groupSelect, month: monthSelect, year: yearInput, feedback: saveFeedback }[focusTargetName];
 			focusTargetName = '';
 			focusTarget?.focus();
 		};

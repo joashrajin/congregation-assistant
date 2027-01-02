@@ -794,6 +794,7 @@ final class Field_Service {
 	 * @return array{sent:int,skipped:int,rateLimited:int,results:list<array{participantId:string,status:string}>}
 	 * @throws Domain_Error When the month is not the due one, a target is unauthorized, or inputs are invalid.
 	 * @throws \RuntimeException When database reads fail.
+	 * @throws \Throwable When a reminder could not be reserved or recorded: nobody was told, and nobody counts as reminded.
 	 */
 	public static function remind( int $month, int $year, array $participant_ids, bool $mobile = false, ?string $own_id = null ): array {
 		global $wpdb;
@@ -934,55 +935,63 @@ final class Field_Service {
 		$rate_limited = 0;
 		$to_notify    = array();
 		$results      = array();
+		$reserved     = array();
 
-		foreach ( $ordered_ids as $participant_id ) {
-			if ( isset( $skipped_status[ $participant_id ] ) ) {
-				++$skipped;
-				$results[] = array(
-					'participantId' => $participant_id,
-					'status'        => $skipped_status[ $participant_id ],
+		try {
+			foreach ( $ordered_ids as $participant_id ) {
+				if ( isset( $skipped_status[ $participant_id ] ) ) {
+					++$skipped;
+					$results[] = array(
+						'participantId' => $participant_id,
+						'status'        => $skipped_status[ $participant_id ],
+					);
+					continue;
+				}
+				$reservation = Abuse_Control_Store::reserve(
+					'field_service_report_nudge',
+					$participant_id . ':' . $period_label,
+					1,
+					DAY_IN_SECONDS,
+					60,
+					5
 				);
-				continue;
-			}
-			$reservation = Abuse_Control_Store::reserve(
-				'field_service_report_nudge',
-				$participant_id . ':' . $period_label,
-				1,
-				DAY_IN_SECONDS,
-				60,
-				5
-			);
-			if ( false === $reservation ) {
-				++$rate_limited;
-				$results[] = array(
+				if ( false === $reservation ) {
+					++$rate_limited;
+					$results[] = array(
+						'participantId' => $participant_id,
+						'status'        => 'rate_limited',
+					);
+					continue;
+				}
+				$reserved[ $participant_id ] = $reservation;
+				++$sent;
+				$to_notify[] = $participant_id;
+				$results[]   = array(
 					'participantId' => $participant_id,
-					'status'        => 'rate_limited',
+					'status'        => 'sent',
 				);
-				continue;
 			}
-			++$sent;
-			$to_notify[] = $participant_id;
-			$results[]   = array(
-				'participantId' => $participant_id,
-				'status'        => 'sent',
+
+			$group_ids = array_map( 'intval', array_keys( $touched_groups ) );
+			sort( $group_ids, SORT_NUMERIC );
+			Security::require_audit(
+				'field_service.remind',
+				'field_service_collection',
+				hash( 'sha256', $period_label . '|' . implode( '|', $group_ids ) ),
+				null,
+				'success',
+				array(
+					'groups'  => $group_ids,
+					'period'  => $period_label,
+					'count'   => $sent,
+					'skipped' => $skipped + $rate_limited,
+				) + self::leader_audit_metadata( $group_ids )
 			);
+		} catch ( \Throwable $error ) {
+			// Nobody was told yet, so nobody may count as reminded for the next 24 hours.
+			self::release_reminders( $reserved, $period_label );
+			throw $error;
 		}
-
-		$group_ids = array_map( 'intval', array_keys( $touched_groups ) );
-		sort( $group_ids, SORT_NUMERIC );
-		Security::require_audit(
-			'field_service.remind',
-			'field_service_collection',
-			hash( 'sha256', $period_label . '|' . implode( '|', $group_ids ) ),
-			null,
-			'success',
-			array(
-				'groups'  => $group_ids,
-				'period'  => $period_label,
-				'count'   => $sent,
-				'skipped' => $skipped + $rate_limited,
-			) + self::leader_audit_metadata( $group_ids )
-		);
 
 		// Only once the event is recorded.
 		if ( array() !== $to_notify ) {
@@ -999,6 +1008,35 @@ final class Field_Service {
 			'rateLimited' => $rate_limited,
 			'results'     => $results,
 		);
+	}
+
+	/**
+	 * Give back the 24-hour slots of a request that failed before anybody was told.
+	 *
+	 * Best effort: the caller reports its own error, and a slot that cannot be
+	 * given back ends by itself. Once the store is busy or fails, the others are
+	 * tried without waiting, so a long list cannot hold up the answer.
+	 *
+	 * @param array<string,string> $reserved     Publisher ID => reservation ID.
+	 * @param string               $period_label Report month, as YYYY-MM.
+	 */
+	private static function release_reminders( array $reserved, string $period_label ): void {
+		$lock_timeout = 5;
+		foreach ( $reserved as $participant_id => $reservation ) {
+			try {
+				Abuse_Control_Store::release(
+					'field_service_report_nudge',
+					$participant_id . ':' . $period_label,
+					$reservation,
+					1,
+					DAY_IN_SECONDS,
+					60,
+					$lock_timeout
+				);
+			} catch ( \Throwable ) {
+				$lock_timeout = 0;
+			}
+		}
 	}
 
 	/**
