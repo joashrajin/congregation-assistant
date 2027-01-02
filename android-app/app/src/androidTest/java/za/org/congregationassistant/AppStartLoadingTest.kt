@@ -159,7 +159,11 @@ class AppStartLoadingTest {
     @Volatile
     private var scheduleGate: CompletableDeferred<Unit>? = null
 
-    /** Hold everything else the first load asks for, beyond what the start screens show. */
+    /**
+     * Hold the hall cleaning plan, which the first load asks for and no start screen shows. Only
+     * this one: the phone has four requests on their way at most, in no fixed order, so four held
+     * ones could keep the first answers waiting as well.
+     */
     @Volatile
     private var restGate: CompletableDeferred<Unit>? = null
 
@@ -751,7 +755,7 @@ class AppStartLoadingTest {
                     val path = Uri.parse(request.url).path.orEmpty()
                     if (path.endsWith("/assignments")) assignmentsGate?.await()
                     if (path.endsWith("/schedule")) scheduleGate?.await()
-                    if (FIRST_ANSWERS.none(path::endsWith)) restGate?.await()
+                    if (path.endsWith("/hall-duties")) restGate?.await()
                     respond(request)
                 },
             ),
@@ -1016,8 +1020,6 @@ class AppStartLoadingTest {
     }
 
     private companion object {
-        /** The requests whose answers the start screens show. */
-        val FIRST_ANSWERS = listOf("/me", "/schedule", "/assignments", "/messages")
         val LOADING_LINE = assignmentsLoadMessage(loading = true)
         val NOT_AVAILABLE_LINE = assignmentsLoadMessage(loading = false)
         const val FRAME_TAG = "startup-frame"
