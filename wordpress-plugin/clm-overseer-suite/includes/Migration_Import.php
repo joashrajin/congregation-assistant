@@ -41,7 +41,7 @@ defined( 'ABSPATH' ) || exit;
  * Contract: congregation-assistant-platform/docs/MIGRATION-BUNDLE-V1.md, with
  * one optional field of our own, `participants[].gender` ('M' or 'F').
  *
- * @phpstan-type Options array{default_group?:string,people_file?:string,write_people_file?:string,allow_same_names?:bool}
+ * @phpstan-type Options array{default_group?:string,people_file?:string,write_people_file?:string,allow_same_names?:bool,skip_unknown?:bool}
  * @phpstan-type Person array{id:string,groupId:int|null,groupKey:string|null}
  * @phpstan-type Plan array{problems:list<string>,differences:list<string>,notes:list<string>,existing:array<string,int>,settings:array<string,mixed>,groupIds:array<string,int>,groups:array<string,string>,people:list<array<string,mixed>>,peopleRows:list<array{string,string,string}>,weeks:array<string,array<string,mixed>>,parts:list<array<string,mixed>>,names:list<array{partId:string,person:Person,role:string,createdAt:string}>}
  */
@@ -61,6 +61,8 @@ final class Migration_Import {
 
 	/** Settings row that remembers the last import, in the manner of Migration_State. */
 	private const RECORD_KEY = 'migration.bundle_import.v1';
+
+	private const DATABASE_GONE = 'The database stopped answering. Nothing was imported.';
 
 	private const UID_PATTERN      = '/\A[A-Za-z0-9_-]{8,64}\z/';
 	private const DATE_PATTERN     = '/\A\d{4}-\d{2}-\d{2}\z/';
@@ -293,7 +295,9 @@ final class Migration_Import {
 
 		$extended = array();
 		foreach ( is_array( $payload['extended'] ?? null ) ? $payload['extended'] : array() as $module => $rows ) {
-			$extended[] = self::printable_key( $module ) . ' ' . ( is_array( $rows ) ? count( $rows ) : 1 );
+			if ( array() !== $rows ) {
+				$extended[] = self::printable_key( $module ) . ' ' . ( is_array( $rows ) ? count( $rows ) : 1 );
+			}
 		}
 
 		return array(
@@ -361,7 +365,7 @@ final class Migration_Import {
 
 		$profile = self::plan_settings( $bundle['sourceSite'], $plan );
 		$people  = self::plan_people( $bundle['participants'], $options, $plan );
-		self::plan_schedule( $bundle, $profile, $people, $plan );
+		self::plan_schedule( $bundle, $profile, $people, $options, $plan );
 		foreach ( array(
 			array( $plan['people'], Capabilities::MANAGE_GROUP_MEMBERS, 'add people' ),
 			array( $plan['groups'], Capabilities::MANAGE_ACCESS, 'create groups' ),
@@ -444,14 +448,19 @@ final class Migration_Import {
 		$offered  = $labels;
 		$existing = array();
 		$names    = array();
-		foreach ( self::rows( 'SELECT id,group_id,first_name,last_name,active,is_elder,is_ministerial_servant FROM %i ORDER BY id FOR UPDATE', Tables::name( 'participants' ) ) as $row ) {
+		foreach ( self::rows( 'SELECT id,group_id,first_name,last_name,gender,active,is_elder,is_ministerial_servant FROM %i ORDER BY id FOR UPDATE', Tables::name( 'participants' ) ) as $row ) {
 			$existing[ strtolower( (string) $row['id'] ) ] = $row;
 
 			$names[ Csv_Import::name_key( $row['first_name'] . ' ' . $row['last_name'] ) ][] = (string) $row['id'];
 		}
-		foreach ( $participants as $person ) {
+		foreach ( $participants as $index => $person ) {
 			if ( null !== $person['groupLabel'] ) {
-				$offered += array( Csv_Import::name_key( $person['groupLabel'] ) => (string) $person['groupLabel'] );
+				$label = self::group_label( $person['groupLabel'] );
+
+				$participants[ $index ]['groupLabel'] = $label;
+				if ( '' !== $label ) {
+					$offered += array( Csv_Import::name_key( $label ) => $label );
+				}
 			}
 		}
 		$default = Csv_Import::name_key( $options['default_group'] ?? '' );
@@ -475,23 +484,27 @@ final class Migration_Import {
 					'groupId'  => (int) $row['group_id'],
 					'groupKey' => null,
 				);
-				$group          = null === $person['groupLabel'] ? null : ( $plan['groupIds'][ Csv_Import::name_key( $person['groupLabel'] ) ] ?? 0 );
+
+				$appointment = in_array( $person['roleKind'], self::ACCESS_ROLES, true ) ? null : $person['roleKind'];
+				$group       = null === $person['groupLabel'] ? null : ( $plan['groupIds'][ Csv_Import::name_key( $person['groupLabel'] ) ] ?? 0 );
 				self::compare(
 					'person ' . $row['id'],
 					array(
 						'name'               => Csv_Import::name_key( $person['displayName'] ) !== Csv_Import::name_key( $row['first_name'] . ' ' . $row['last_name'] ),
 						'group'              => null !== $group && $group !== (int) $row['group_id'],
 						'active'             => (int) $person['active'] !== (int) $row['active'],
-						'elder'              => 'elder' === $person['roleKind'] && 1 !== (int) $row['is_elder'],
-						'ministerialServant' => 'ministerial_servant' === $person['roleKind'] && 1 !== (int) $row['is_ministerial_servant'],
+						'gender'             => null !== $person['gender'] && $person['gender'] !== $row['gender'],
+						'elder'              => null !== $appointment && ( 'elder' === $appointment ) !== ( 1 === (int) $row['is_elder'] ),
+						'ministerialServant' => null !== $appointment && ( 'ministerial_servant' === $appointment ) !== ( 1 === (int) $row['is_ministerial_servant'] ),
 					),
 					$plan
 				);
 				continue;
 			}
 
-			$label     = null === $person['groupLabel'] ? $default : Csv_Import::name_key( $person['groupLabel'] );
-			$gender    = $person['gender'] ?? $genders[ $key ] ?? '';
+			$label = null === $person['groupLabel'] ? $default : Csv_Import::name_key( $person['groupLabel'] );
+			// The operator may have corrected the bundle in the list.
+			$gender    = $genders[ $key ] ?? $person['gender'] ?? '';
 			$split     = mb_strrpos( $person['displayName'], ' ' );
 			$same      = $names[ Csv_Import::name_key( $person['displayName'] ) ] ?? array();
 			$appointed = in_array( $person['roleKind'], array( 'elder', 'ministerial_servant' ), true );
@@ -503,7 +516,9 @@ final class Migration_Import {
 				'groupId'  => null,
 				'groupKey' => $label,
 			);
-			if ( '' === $label ) {
+			if ( '' === $label && null !== $person['groupLabel'] ) {
+				$stops['belong to a group whose name WordPress would change, because of signs like < in it. Rename the group where the bundle comes from and export again'][] = $uid;
+			} elseif ( '' === $label ) {
 				$stops['have no group. Name one for them with --default-group=<name>'][] = $uid;
 			} elseif ( isset( $ambiguous[ $label ] ) ) {
 				$stops['belong to a group whose name two active groups in WordPress have'][] = $uid;
@@ -567,11 +582,13 @@ final class Migration_Import {
 	 * @param array<string,mixed>               $bundle  Validated bundle.
 	 * @param array<string,mixed>               $profile The congregation profile as it will be.
 	 * @param array<string,array<string,mixed>> $people  From plan_people().
+	 * @param array<string,mixed>               $options Operator's choices.
 	 * @param array<string,mixed>               $plan    Plan to add to.
 	 * @phpstan-param array<string,Person> $people
+	 * @phpstan-param Options $options
 	 * @phpstan-param Plan $plan
 	 */
-	private static function plan_schedule( array $bundle, array $profile, array $people, array &$plan ): void {
+	private static function plan_schedule( array $bundle, array $profile, array $people, array $options, array &$plan ): void {
 		$now      = Input::now();
 		$weekday  = Congregation_Profile::weekday_iso( (string) $profile['midweekMeetingDay'] );
 		$archived = array_merge( Settings::archived_months( 'scheduleArchivedMonths' ), Settings::archived_months( 'supportArchivedMonths' ) );
@@ -590,6 +607,11 @@ final class Migration_Import {
 		$new    = array();
 		$labels = array();
 		$lists  = array();
+		// What WordPress has no place for: it stops the import, or --skip-unknown leaves it out.
+		$unknown       = array();
+		$unknown_weeks = array();
+		$unknown_parts = 0;
+		$unknown_names = 0;
 		foreach ( $bundle['meetingWeeks'] as $week ) {
 			$key            = strtolower( $week['weekUid'] );
 			$labels[ $key ] = sprintf( 'Week "%s" (%s)', self::printable_key( $week['weekDate'] ), $week['meetingDate'] );
@@ -608,7 +630,8 @@ final class Migration_Import {
 				continue;
 			}
 			if ( ! self::label_is_in_week( $week['weekDate'], $monday ) ) {
-				$plan['problems'][] = $labels[ $key ] . ': the heading must be a date like "JANUARY 4" or "JANUARY 4-10" in the week of the meeting date.';
+				$unknown_weeks[ $key ] = true;
+				$unknown[]             = $labels[ $key ] . ': the heading must be a date like "JANUARY 4" or "JANUARY 4-10" in the week of the meeting date.';
 				continue;
 			}
 			if ( in_array( $monday->format( 'Y-m' ), $archived, true ) ) {
@@ -616,7 +639,8 @@ final class Migration_Import {
 				continue;
 			}
 			if ( isset( $new[ $monday->format( 'Y-m-d' ) ] ) ) {
-				$plan['problems'][] = $labels[ $key ] . ': the bundle has another week with the same dates.';
+				$unknown_weeks[ $key ] = true;
+				$unknown[]             = $labels[ $key ] . ': the bundle has another week with the same dates.';
 				continue;
 			}
 			foreach ( array(
@@ -672,6 +696,11 @@ final class Migration_Import {
 				'requiresAssistant' => $part['requiresAssistant'] && 'cbs' !== $type,
 				'duration'          => $part['duration'],
 			);
+			if ( isset( $unknown_weeks[ $week_key ] ) ) {
+				++$unknown_parts;
+				$unknown_names += count( array_filter( $given ) );
+				continue;
+			}
 			if ( ! isset( $plan['weeks'][ $week_key ] ) ) {
 				if ( null === $row ) {
 					++$skipped;
@@ -705,9 +734,11 @@ final class Migration_Import {
 			}
 			$where = sprintf( '%s, part %d', $labels[ $week_key ], $part['partNumber'] );
 			try {
-				$values = Schedule::prepare_import_part( $input );
+				$values = Schedule::prepare_import_part( $input + array( 'minRating' => Workbook_Parser::rating( $type ) ) );
 			} catch ( Domain_Error $error ) {
-				$plan['problems'][] = sprintf( '%s, type "%s" in "%s": WordPress does not know this part. %s', $where, self::printable_key( $part['partType'] ), self::printable_key( $part['section'] ), $error->getMessage() );
+				++$unknown_parts;
+				$unknown_names += count( array_filter( $given ) );
+				$unknown[]      = sprintf( '%s, type "%s" in "%s": WordPress does not know this part. %s', $where, self::printable_key( $part['partType'] ), self::printable_key( $part['section'] ), $error->getMessage() );
 				continue;
 			}
 			if ( null !== $row ) {
@@ -722,6 +753,9 @@ final class Migration_Import {
 			) + $values;
 			if ( in_array( $type, Schedule::CHAIRMAN_DERIVED_TYPES, true ) ) {
 				$derived[] = array( $week_key, (string) $part['partUid'], $given[0], $where );
+				if ( null !== $given[1] ) {
+					$no_slot[] = $where;
+				}
 				continue;
 			}
 			$roles = self::roles_for( $input );
@@ -758,6 +792,15 @@ final class Migration_Import {
 					'createdAt' => $assigned_at[ $week_key ] ?? $now,
 				);
 			}
+		}
+		if ( array() !== $unknown && true === ( $options['skip_unknown'] ?? false ) ) {
+			$plan['notes'][] = sprintf( 'Left out with --skip-unknown: weeks %d, parts %d, names %d. Add what you need in WordPress.', count( $unknown_weeks ), $unknown_parts, $unknown_names );
+			foreach ( $unknown as $line ) {
+				$plan['notes'][] = 'Left out: ' . $line;
+			}
+		} elseif ( array() !== $unknown ) {
+			array_push( $plan['problems'], ...$unknown );
+			$plan['problems'][] = 'If you cannot correct these weeks and parts where the bundle comes from, --skip-unknown imports the rest without them and names each one.';
 		}
 		if ( $skipped > 0 ) {
 			$plan['notes'][] = sprintf( 'Parts not added, because WordPress already has their week or the week was not added: %d.', $skipped );
@@ -796,7 +839,9 @@ final class Migration_Import {
 			$notes[] = 'The congregation\'s own word for the public talk was not taken over.';
 		}
 		foreach ( $bundle['deferredModules'] as $module ) {
-			$notes[] = sprintf( 'Not in the import: %s, records: %d.', self::printable_key( $module['module'] ), $module['count'] );
+			if ( $module['count'] > 0 ) {
+				$notes[] = sprintf( 'Not in the import: %s, records: %d.', self::printable_key( $module['module'] ), $module['count'] );
+			}
 		}
 		if ( array() !== $bundle['extended'] ) {
 			$notes[] = sprintf( 'The bundle also holds data this import does not read: %s.', implode( ', ', $bundle['extended'] ) );
@@ -810,17 +855,25 @@ final class Migration_Import {
 	/**
 	 * Store a plan. The caller holds the plugin's locks and the transaction.
 	 *
-	 * @param array<string,mixed> $plan   Plan without problems.
-	 * @param array<string,mixed> $bundle Validated bundle.
+	 * @param array<string,mixed> $plan       Plan without problems.
+	 * @param array<string,mixed> $bundle     Validated bundle.
+	 * @param object|null         $connection Connection the transaction started on.
 	 * @phpstan-param Plan $plan
 	 * @return int Audit entry.
-	 * @throws \RuntimeException When the audit entry cannot be written.
+	 * @throws \RuntimeException When the audit entry cannot be written or the connection was replaced.
 	 */
-	private static function store( array $plan, array $bundle ): int {
+	private static function store( array $plan, array $bundle, ?object $connection ): int {
 		global $wpdb;
 		$now   = Input::now();
 		$actor = get_current_user_id();
-		$put   = static function ( string $table, array $row ) use ( $wpdb ): void {
+		// Called before every write: on a new connection there is no transaction around it.
+		$same_connection = static function () use ( $connection ): void {
+			if ( Db::connection_was_replaced( $connection ) ) {
+				throw new \RuntimeException( 'The database connection was replaced during the import.' );
+			}
+		};
+		$put             = static function ( string $table, array $row ) use ( $wpdb, $same_connection ): void {
+			$same_connection();
 			Db::clear_error();
 			Db::assert_write( $wpdb->insert( $table, $row ) );
 		};
@@ -832,6 +885,7 @@ final class Migration_Import {
 
 		$group_ids = $plan['groupIds'];
 		foreach ( $plan['groups'] as $key => $label ) {
+			$same_connection();
 			$group_ids[ $key ] = (int) Groups::create_by_operator( array( 'label' => $label ) )['id'];
 			Security::require_group( $group_ids[ $key ], Capabilities::MANAGE_GROUP_MEMBERS );
 		}
@@ -841,6 +895,13 @@ final class Migration_Import {
 			Security::lock_active_group_for_write( $group_id, Capabilities::MANAGE_GROUP_MEMBERS );
 		}
 
+		// The last turn of the people who are added. Whoever WordPress had keeps the date WordPress has.
+		$last = array();
+		foreach ( $plan['names'] as $name ) {
+			if ( 'derived' !== $name['role'] ) {
+				$last[ $name['person']['id'] ] = max( $last[ $name['person']['id'] ] ?? '', $name['createdAt'] );
+			}
+		}
 		$events = array();
 		foreach ( $plan['people'] as $person ) {
 			$id       = (string) $person['id'];
@@ -853,6 +914,7 @@ final class Migration_Import {
 					'private_payload_encrypted' => Security::encrypt_json( $person['private'], 'participant.private', $id, $group_id ),
 					'notes'                     => null,
 					'away_periods'              => null,
+					'last_assigned_date'        => $last[ $id ] ?? null,
 					'created_at'                => $now,
 					'updated_at'                => $now,
 				) + $person['data']
@@ -865,6 +927,7 @@ final class Migration_Import {
 			);
 		}
 		foreach ( array_chunk( $events, 500 ) as $chunk ) {
+			$same_connection();
 			Security::require_audit_batch( $chunk );
 		}
 
@@ -874,7 +937,6 @@ final class Migration_Import {
 		foreach ( $plan['parts'] as $part ) {
 			$put( Tables::name( 'meeting_parts' ), $part );
 		}
-		$last = array();
 		foreach ( $plan['names'] as $name ) {
 			$person = $name['person'];
 			$put(
@@ -893,12 +955,6 @@ final class Migration_Import {
 					'updated_at'      => $now,
 				)
 			);
-			if ( 'derived' !== $name['role'] ) {
-				$last[ $person['id'] ] = max( $last[ $person['id'] ] ?? '', $name['createdAt'] );
-			}
-		}
-		foreach ( $last as $id => $date ) {
-			Db::assert_write( $wpdb->query( $wpdb->prepare( 'UPDATE %i SET last_assigned_date = %s WHERE id = %s AND (last_assigned_date IS NULL OR last_assigned_date < %s)', Tables::name( 'participants' ), $date, (string) $id, $date ) ) );
 		}
 
 		$record = self::setting_row(
@@ -911,12 +967,14 @@ final class Migration_Import {
 			),
 			$now
 		);
+		$same_connection();
 		if ( null === self::import_record() ) {
 			$put( Tables::name( 'settings' ), $record );
 		} else {
 			Db::assert_write( $wpdb->update( Tables::name( 'settings' ), $record, array( 'setting_key' => self::RECORD_KEY ) ) );
 		}
 
+		$same_connection();
 		$audit_id = Audit::log(
 			'migration.bundle_imported',
 			'migration',
@@ -974,6 +1032,29 @@ final class Migration_Import {
 
 		// A database error can quote the row, so it must not reach the error log.
 		$suppressed = $wpdb->suppress_errors( true );
+		// When a connection is lost, wpdb opens a new one and repeats the query
+		// there, outside the transaction. Here it has to give up instead.
+		$retries = $wpdb->reconnect_retries ?? null;
+		if ( null !== $retries ) {
+			$wpdb->reconnect_retries = 0;
+		}
+		$stop       = static function (): never {
+			throw new \RuntimeException( self::DATABASE_GONE );
+		};
+		$give_up    = static fn(): callable => $stop;
+		add_filter( 'wp_die_handler', $give_up, PHP_INT_MAX );
+		$connection = Db::connection();
+		$all_sent   = false;
+		$import     = static function () use ( $bundle, $options, $connection, &$all_sent ): array {
+			self::require_operator();
+			$plan = self::plan( $bundle, $options );
+			if ( array() !== $plan['problems'] ) {
+				throw new \RuntimeException( "Nothing was imported.\n- " . implode( "\n- ", $plan['problems'] ) );
+			}
+			$audit_id = self::store( $plan, $bundle, $connection );
+			$all_sent = true;
+			return array( $plan, $audit_id );
+		};
 		try {
 			Import_Export::assert_transactional_destination();
 			$audit_id = null;
@@ -984,22 +1065,16 @@ final class Migration_Import {
 				}
 			} else {
 				[ $plan, $audit_id ] = Access::with_provisioning_lock(
-					static fn(): array => Support_Digest_Lock::with(
-						static fn(): array => Db::transaction(
-							static function () use ( $bundle, $options ): array {
-								self::require_operator();
-								$plan = self::plan( $bundle, $options );
-								if ( array() !== $plan['problems'] ) {
-									throw new \RuntimeException( "Nothing was imported.\n- " . implode( "\n- ", $plan['problems'] ) );
-								}
-								return array( $plan, self::store( $plan, $bundle ) );
-							}
-						)
-					)
+					static fn(): array => Support_Digest_Lock::with( static fn(): array => Db::transaction( $import ) )
 				);
 			}
 		} catch ( Transaction_State_Uncertain ) {
-			throw new \RuntimeException( 'The database did not confirm the end of the import. Look in WordPress whether it was saved before you run it again.' );
+			// Before COMMIT was sent, a lost connection takes the whole import with it.
+			throw new \RuntimeException(
+				$all_sent || null === $connection || Db::connection_was_replaced( $connection )
+					? 'The database did not confirm the end of the import. Look in WordPress whether something was saved before you run it again.'
+					: self::DATABASE_GONE
+			);
 		} catch ( Database_Write_Failed $error ) {
 			throw new \RuntimeException( sprintf( 'The database refused a record (%s). Nothing was imported.', $error->category() ) );
 		} catch ( \Throwable $error ) {
@@ -1009,6 +1084,10 @@ final class Migration_Import {
 			}
 			throw new \RuntimeException( sprintf( 'The import stopped on an unexpected error (%s). Nothing was imported.', get_class( $error ) ) );
 		} finally {
+			remove_filter( 'wp_die_handler', $give_up, PHP_INT_MAX );
+			if ( null !== $retries ) {
+				$wpdb->reconnect_retries = $retries;
+			}
 			$wpdb->suppress_errors( $suppressed );
 			Congregation_Profile::reset();
 		}
@@ -1035,7 +1114,7 @@ final class Migration_Import {
 	/**
 	 * WP-CLI handler for:
 	 * `wp clm import-migration --in=<file> (--key-env=<VAR> | --key-file=<file> | --key=<value>) [--dry-run]
-	 * [--default-group=<name>] [--people-file=<csv>] [--write-people-file=<csv>] [--allow-same-names]`.
+	 * [--default-group=<name>] [--people-file=<csv>] [--write-people-file=<csv>] [--allow-same-names] [--skip-unknown]`.
 	 *
 	 * @param array<int,string>   $args       Unused positional args.
 	 * @param array<string,mixed> $assoc_args Named options.
@@ -1043,7 +1122,7 @@ final class Migration_Import {
 	 */
 	public static function import_command( array $args = array(), array $assoc_args = array() ): void {
 		unset( $args );
-		$known = array( 'in', 'key-env', 'key-file', 'key', 'dry-run', 'default-group', 'people-file', 'write-people-file', 'allow-same-names' );
+		$known = array( 'in', 'key-env', 'key-file', 'key', 'dry-run', 'default-group', 'people-file', 'write-people-file', 'allow-same-names', 'skip-unknown' );
 		if ( array() !== array_diff( array_keys( $assoc_args ), $known ) ) {
 			\WP_CLI::error( 'Unknown option. This command knows --' . implode( ', --', $known ) . '.' );
 		}
@@ -1063,6 +1142,7 @@ final class Migration_Import {
 					'people_file'       => $text( 'people-file' ),
 					'write_people_file' => $text( 'write-people-file' ),
 					'allow_same_names'  => $flag( 'allow-same-names' ),
+					'skip_unknown'      => $flag( 'skip-unknown' ),
 				)
 			);
 		} catch ( \Throwable $error ) {
@@ -1472,6 +1552,22 @@ final class Migration_Import {
 		}
 		$last = isset( $match[4] ) ? ( '' === $match[3] ? $match[1] : $match[3] ) . ' ' . (int) $match[4] : $days[0];
 		return in_array( $match[1] . ' ' . (int) $match[2], $days, true ) && in_array( $last, $days, true );
+	}
+
+	/**
+	 * A group's name as Groups stores it, or '' when WordPress would cut something out of it.
+	 *
+	 * Two groups could have the same name after such a cut.
+	 *
+	 * @param string $label Name in the bundle.
+	 */
+	private static function group_label( string $label ): string {
+		try {
+			$stored = Input::text( $label, 120, 'label', true );
+		} catch ( Domain_Error ) {
+			return '';
+		}
+		return Csv_Import::name_key( Input::without_invisible_marks( $label, false ) ) === Csv_Import::name_key( $stored ) ? $stored : '';
 	}
 
 	/**

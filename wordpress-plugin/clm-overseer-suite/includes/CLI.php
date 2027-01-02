@@ -62,7 +62,7 @@ final class CLI {
 			array( Migration_Import::class, 'import_command' ),
 			array(
 				'shortdesc' => 'Add people, groups and midweek weeks from an encrypted clm-migration-v1 bundle. Nothing WordPress already has is changed, and phones must be connected again.',
-				'longdesc'  => "## OPTIONS\n\n--in=<file>\n: The bundle, outside the web roots.\n\n--key-file=<file>\n: File with the transfer key, mode 0600. Or --key-env=<name> for an environment variable.\n\n[--dry-run]\n: Show what would be added and what would stop the import. Nothing is changed.\n\n[--write-people-file=<csv>]\n: With --dry-run: write the list of new people, to mark each one brother or sister.\n\n[--people-file=<csv>]\n: That list, filled in. Mode 0600.\n\n[--default-group=<name>]\n: Group for new people without a group.\n\n[--allow-same-names]\n: Also add people who have the name of somebody WordPress has under another id.",
+				'longdesc'  => "## OPTIONS\n\n--in=<file>\n: The bundle, outside the web roots.\n\n--key-file=<file>\n: File with the transfer key, mode 0600. Or --key-env=<name> for an environment variable.\n\n[--dry-run]\n: Show what would be added and what would stop the import. Nothing is changed.\n\n[--write-people-file=<csv>]\n: With --dry-run: write the list of new people, to mark each one brother or sister.\n\n[--people-file=<csv>]\n: That list, filled in. Mode 0600.\n\n[--default-group=<name>]\n: Group for new people without a group.\n\n[--allow-same-names]\n: Also add people who have the name of somebody WordPress has under another id.\n\n[--skip-unknown]\n: Leave out the weeks and parts WordPress does not know, and name each one.",
 			)
 		);
 	}

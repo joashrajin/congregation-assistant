@@ -385,7 +385,8 @@ The dry run makes the same checks as the import and names everything that would
 stop it. Nothing is stored unless everything is.
 
 - **Brother or sister** is never guessed. A bundle from WordPress says it; one
-  from the platform does not, so the list is needed.
+  from the platform does not, so the list is needed. What the list says wins
+  over the bundle.
 - **Groups** are matched by name. A missing one is created. People without a
   group stop the import until you add `--default-group=<name>`.
 - **The same name** under another id stops the import, because it may be the
@@ -397,8 +398,15 @@ stop it. Nothing is stored unless everything is.
   has none stored. The days also stay when WordPress already has schedules.
 - **Midweek weeks** WordPress does not have are added with their parts and
   names. The names are a draft, also in months that are over: publish each month
-  under Meeting schedule. A part WordPress does not know stops the import and is
-  named. Weekend parts and weeks of an archived month are left out.
+  under Meeting schedule. Weekend parts and weeks of an archived month are left
+  out.
+- **Parts WordPress does not know** stop the import, and so do a week whose
+  heading is no date and a second week with the same dates. Each one is named.
+  Every part that was added by hand on the platform is of this kind (type
+  `standard`), and it cannot be changed there. Add `--skip-unknown` to import
+  everything else. The summary names what was left out; add it under Meeting
+  schedule. A later bundle does not bring these parts, because WordPress has
+  their week by then.
 - **Phones and web apps** are never taken over. Connect them again.
 - **The privacy notice** is never taken over, and neither are reports,
   attendance, notices, talks, territories, emergency records and the other

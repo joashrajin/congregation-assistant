@@ -44,6 +44,7 @@ final class MigrationImportTest extends TestCase {
 		'wpdb',
 		'clm_test_congregation_profile',
 		'clm_test_current_user_id',
+		'clm_test_filters',
 		'clm_test_now',
 		'clm_test_options',
 		'clm_test_timezone',
@@ -278,7 +279,7 @@ final class MigrationImportTest extends TestCase {
 			Migration_Import::open_bundle( $envelope, random_bytes( 32 ) );
 			self::fail( 'Expected wrong key to fail decryption.' );
 		} catch ( \RuntimeException $error ) {
-			self::assertStringContainsString( 'decrypt', strtolower( $error->getMessage() ) );
+			self::assertStringContainsString( 'invalid transfer key', $error->getMessage() );
 		}
 
 		// Tampered ciphertext.
@@ -289,8 +290,9 @@ final class MigrationImportTest extends TestCase {
 		try {
 			Migration_Import::open_bundle( $tampered_ct, $key );
 			self::fail( 'Expected tampered ciphertext to fail.' );
-		} catch ( \RuntimeException ) {
-			self::assertTrue( true );
+		} catch ( \RuntimeException $error ) {
+			// PHPUnit's own failure is a RuntimeException too.
+			self::assertStringNotContainsString( 'Expected', $error->getMessage() );
 		}
 
 		// Tampered alg (AAD mismatch).
@@ -299,8 +301,9 @@ final class MigrationImportTest extends TestCase {
 		try {
 			Migration_Import::open_bundle( $tampered_alg, $key );
 			self::fail( 'Expected tampered alg to fail.' );
-		} catch ( \RuntimeException ) {
-			self::assertTrue( true );
+		} catch ( \RuntimeException $error ) {
+			// PHPUnit's own failure is a RuntimeException too.
+			self::assertStringNotContainsString( 'Expected', $error->getMessage() );
 		}
 
 		// Non-canonical base64url padding.
@@ -309,8 +312,9 @@ final class MigrationImportTest extends TestCase {
 		try {
 			Migration_Import::open_bundle( $padded_salt, $key );
 			self::fail( 'Expected padded base64url salt to fail.' );
-		} catch ( \RuntimeException ) {
-			self::assertTrue( true );
+		} catch ( \RuntimeException $error ) {
+			// PHPUnit's own failure is a RuntimeException too.
+			self::assertStringNotContainsString( 'Expected', $error->getMessage() );
 		}
 	}
 
@@ -326,7 +330,7 @@ final class MigrationImportTest extends TestCase {
 		symlink( $target, $link );
 		try {
 			Migration_Import::import_from_file( $link, bin2hex( $key ), true );
-			self::fail( 'Expected symlink input path to be rejected.' );
+			self::fail( 'This should have been refused.' );
 		} catch ( \RuntimeException $error ) {
 			self::assertStringContainsString( 'symlink', strtolower( $error->getMessage() ) );
 		}
@@ -386,7 +390,7 @@ final class MigrationImportTest extends TestCase {
 		foreach ( $refused as $reason => $arguments ) {
 			try {
 				$resolve->invoke( null, $arguments );
-				self::fail( $reason );
+				self::fail( 'This should have been refused.' );
 			} catch ( \RuntimeException $error ) {
 				self::assertStringContainsString( $reason, $error->getMessage() );
 				self::assertStringNotContainsString( bin2hex( $this->key ), $error->getMessage() );
@@ -402,7 +406,7 @@ final class MigrationImportTest extends TestCase {
 			foreach ( array( true, false ) as $dry_run ) {
 				try {
 					Migration_Import::import_from_file( $file, bin2hex( $this->key ), $dry_run );
-					self::fail( $reason );
+					self::fail( 'This should have been refused.' );
 				} catch ( \RuntimeException $error ) {
 					self::assertStringContainsString( $reason, $error->getMessage() );
 				}
@@ -459,7 +463,7 @@ final class MigrationImportTest extends TestCase {
 			$change( $bundle );
 			try {
 				Migration_Import::validate_bundle( $bundle );
-				self::fail( $reason );
+				self::fail( 'This should have been refused.' );
 			} catch ( \RuntimeException $error ) {
 				self::assertStringContainsString( str_replace( '-01', '', $reason ), $error->getMessage() );
 			}
@@ -569,7 +573,7 @@ final class MigrationImportTest extends TestCase {
 			'2 phones and web apps were not taken over: connect them again.',
 			'field_service_reports, records: 12',
 			'emergency_records_encrypted, records: 4',
-			'fieldServiceReports 2',
+			'does not read: fieldServiceReports 2, notices 1.',
 			'Weekend parts not taken over: 2.',
 			'coordinator, secretary or group overseer in the bundle: 1.',
 			'more than two names (1), whose last word was taken as the last name: ' . self::FAY,
@@ -630,8 +634,8 @@ final class MigrationImportTest extends TestCase {
 		self::assertSame(
 			array(
 				'setting congregationName',
-				'person ' . self::BEN . ': active',
-				'person ' . self::EVA . ': name, group',
+				'person ' . self::BEN . ': active, elder',
+				'person ' . self::EVA . ': name, group, gender',
 			),
 			array_slice( $dry['differences'], 0, 3 )
 		);
@@ -695,6 +699,272 @@ final class MigrationImportTest extends TestCase {
 		} catch ( \RuntimeException $error ) {
 			self::assertStringContainsString( 'InnoDB', $error->getMessage() );
 		}
+	}
+
+	/** What the platform cannot correct can be left out, and everything that was is named. */
+	public function test_skip_unknown(): void {
+		$bundle = $this->complete_bundle();
+		$hint   = '--skip-unknown imports the rest without them';
+		// On the platform, every part that was added by hand is a "standard" one.
+		$bundle['meetingParts'][5]['partType'] = 'standard';
+		$this->assert_refused( $bundle, 'Week "DECEMBER 28" (2026-12-31), part 5, type "standard" in "ministry": WordPress does not know this part.' );
+		$this->assert_refused( $bundle, $hint );
+
+		$bundle['meetingWeeks'][1]['weekDate'] = 'Week of 4 January';
+		$bundle['meetingWeeks'][]              = array(
+			'weekUid'     => 'same-dates-0001',
+			'meetingDate' => '2026-12-30',
+		) + $bundle['meetingWeeks'][0];
+		$this->assert_refused( $bundle, 'Week "Week of 4 January" (2027-01-07): the heading' );
+		self::assertSame( array(), preg_grep( '/--skip-unknown/', $this->import( $this->complete_bundle(), true )['notes'] ) );
+
+		$options = array( 'skip_unknown' => true );
+		$dry     = $this->import( $bundle, true, $options );
+		$done    = $this->import( $bundle, false, $options );
+		self::assertSame( array(), $dry['problems'] );
+		self::assertSame( $dry['notes'], $done['notes'] );
+		self::assertSame( array( 3, 2, 7, 1, 7, 7 ), array_values( $done['added'] ) );
+		self::assertSame( array( $bundle['meetingWeeks'][0]['weekUid'] ), array_keys( $this->by_id( 'meeting_weeks' ) ) );
+		$notes = implode( "\n", $done['notes'] );
+		foreach ( array(
+			// The part with two names, and the nine parts and six names of the week in January.
+			'Left out with --skip-unknown: weeks 2, parts 10, names 8.',
+			'Left out: Week "DECEMBER 28" (2026-12-31), part 5, type "standard" in "ministry"',
+			'Left out: Week "Week of 4 January" (2027-01-07): the heading',
+			'Left out: Week "DECEMBER 28" (2026-12-30): the bundle has another week with the same dates.',
+		) as $note ) {
+			self::assertStringContainsString( $note, $notes );
+		}
+	}
+
+	/** Auto-fill must not offer a part to somebody the congregation's own ratings keep from it. */
+	public function test_parts_have_the_rating_of_their_type(): void {
+		$this->db->insert(
+			'wp_clm_settings',
+			array(
+				'setting_key'   => 'partTypeMinRatings',
+				'setting_value' => '{"gems":5,"conversation":3}',
+				'is_encrypted'  => 0,
+				'updated_by'    => 10,
+				'updated_at'    => '2026-12-31 00:00:00',
+			)
+		);
+		$this->import( $this->complete_bundle() );
+		$ratings = array_column( $this->by_id( 'meeting_parts' ), 'min_rating', 'part_type' );
+		ksort( $ratings );
+		self::assertSame(
+			array(
+				'bibleReading'    => '2',
+				'cbs'             => '5',
+				'chairman'        => '4',
+				'conversation'    => '3',
+				'gems'            => '5',
+				'localNeeds'      => '4',
+				'openingComments' => '3',
+				'talk'            => '4',
+			),
+			$ratings
+		);
+	}
+
+	/** Somebody WordPress has keeps every value, also with a name in a week that is added. */
+	public function test_existing_people_in_an_added_week(): void {
+		$this->put_group( 1, 'Riverside North' );
+		$this->put_group( 2, 'Riverside South' );
+		foreach ( array(
+			array( self::BEN, 'Ben', 'F', 1, 0 ),
+			array( self::CARL, 'Carl', 'M', 0, 1 ),
+			array( self::EVA, 'Eva', 'F', 0, 0 ),
+			array( self::ALEX, 'Alex', 'M', 1, 0 ),
+			array( '00000004-0000-4000-8000-000000000004', 'Dan', 'M', 0, 1 ),
+		) as [ $id, $name, $gender, $elder, $servant ] ) {
+			$this->put(
+				'participants',
+				array(
+					'id'                     => $id,
+					'group_id'               => in_array( $name, array( 'Carl', 'Dan' ), true ) ? 2 : 1,
+					'first_name'             => $name,
+					'last_name'              => 'Example',
+					'gender'                 => $gender,
+					'is_elder'               => $elder,
+					'is_ministerial_servant' => $servant,
+					'last_assigned_date'     => '2026-01-01 00:00:00',
+				)
+			);
+		}
+		$before = $this->by_id( 'participants' );
+		$dry    = $this->import( $this->complete_bundle(), true );
+		self::assertSame(
+			array(
+				// Alex is coordinator in the bundle, which says nothing about being an elder.
+				'person ' . self::BEN . ': gender',
+				'person 00000004-0000-4000-8000-000000000004: ministerialServant',
+			),
+			$dry['differences']
+		);
+		$this->import( $this->complete_bundle() );
+		self::assertContains( 'Spiritual Gems: speaker Carl', $this->names( '00000065-0000-4000-8000-000000000065' ) );
+		$after = $this->by_id( 'participants' );
+		self::assertSame( $before, array_intersect_key( $after, $before ) );
+		self::assertSame( '2026-12-31 00:00:00', $after[ self::FAY ]['last_assigned_date'] );
+	}
+
+	/** The operator's list corrects what the bundle says. */
+	public function test_the_people_file_wins_over_the_bundle(): void {
+		$bundle                              = $this->complete_bundle();
+		$bundle['participants'][4]['gender'] = 'M';
+
+		$list = $this->temp_dir . '/people.csv';
+		file_put_contents( $list, "id,name,gender\n" . self::EVA . ",Eva Example,sister\n" );
+		chmod( $list, 0600 );
+		$this->import( $bundle, false, array( 'people_file' => $list ) );
+		self::assertSame( self::GENDERS, array_values( array_column( $this->by_id( 'participants' ), 'gender' ) ) );
+	}
+
+	/** A group name is checked in the dry run too, and never cut: two groups could become one. */
+	public function test_group_names(): void {
+		foreach ( array( '<North>', 'North <1>' ) as $label ) {
+			$bundle                                  = $this->complete_bundle();
+			$bundle['participants'][4]['groupLabel'] = $label;
+			$this->assert_refused( $bundle, 'New people (1): they belong to a group whose name WordPress would change' );
+		}
+		// A mark nobody can see is no other group.
+		$bundle['participants'][4]['groupLabel'] = "Riverside\u{200E} North";
+		self::assertSame( 2, $this->import( $bundle )['added']['groups'] );
+		self::assertSame( array( 'Riverside North', 'Riverside South' ), array_column( $this->by_id( 'groups' ), 'label' ) );
+	}
+
+	/** What a part or a week has in the bundle and not in WordPress is said. */
+	public function test_notes_about_marks_and_names_without_a_place(): void {
+		$bundle = $this->complete_bundle();
+		foreach ( array( 'cancelled', 'circuitVisit', 'rescheduled', 'archived' ) as $index => $flag ) {
+			$bundle['meetingWeeks'][ $index % 2 ][ $flag ] = true;
+		}
+		// Opening comments with a second name, a Bible reading with one, and comments by somebody other than the chairman.
+		$bundle['meetingParts'][1]['assistantParticipantUid'] = self::GUS;
+		$bundle['meetingParts'][4]['assistantParticipantUid'] = self::GUS;
+		$bundle['meetingParts'][10]['assignedParticipantUid'] = self::GUS;
+
+		$notes = implode( "\n", $this->import( $bundle )['notes'] );
+		foreach ( array(
+			'Weeks (1) added without the mark "cancelled"',
+			'Weeks (1) added without the mark "a circuit visit"',
+			'Weeks (1) added without the mark "moved to another day"',
+			'Weeks (1) added without the mark "archived"',
+			'no place for them in WordPress (3): ',
+			'Week "DECEMBER 28" (2026-12-31), part 1;',
+			'Week "DECEMBER 28" (2026-12-31), part 4',
+			'Week "JANUARY 4" (2027-01-07), part 1',
+		) as $note ) {
+			self::assertStringContainsString( $note, $notes );
+		}
+	}
+
+	/** What is wrong in WordPress itself stops both runs. */
+	public function test_what_wordpress_has_can_stop_an_import(): void {
+		$bundle = $this->complete_bundle();
+		$this->put_group( 1, 'Riverside North' );
+		$this->put_group( 2, 'riverside  NORTH' );
+		$this->assert_refused( $bundle, 'New people (3): they belong to a group whose name two active groups in WordPress have' );
+
+		$this->db->query( "UPDATE wp_clm_groups SET label = 'Riverside South' WHERE id = 2" );
+		$this->put(
+			'participants',
+			array(
+				'id'         => self::BEN,
+				'group_id'   => 0,
+				'first_name' => 'Ben',
+				'last_name'  => 'Example',
+				'gender'     => 'M',
+			)
+		);
+		$this->assert_refused( $bundle, 'Person ' . self::BEN . ' has a part in the bundle but no group in WordPress.' );
+		$this->db->query( 'UPDATE wp_clm_participants SET group_id = 1' );
+
+		$this->put(
+			'meeting_weeks',
+			array(
+				'id'            => 'own-week',
+				'week_date'     => 'MARCH 4',
+				'bible_reading' => '',
+				'month'         => 3,
+				'year'          => 2027,
+			)
+		);
+		$this->put(
+			'meeting_parts',
+			array(
+				'id'              => $bundle['meetingParts'][4]['partUid'],
+				'meeting_week_id' => 'own-week',
+				'section'         => 'treasures',
+				'part_number'     => 4,
+				'title'           => 'Bible Reading',
+				'part_type'       => 'bibleReading',
+			)
+		);
+		$this->assert_refused( $bundle, 'part 4: WordPress already uses the id of this part in another week.' );
+	}
+
+	/** Each kind of record needs the right that its own screen needs. */
+	public function test_each_record_needs_its_right(): void {
+		$this->put_group( 1, 'Riverside North' );
+		$this->db->query( 'UPDATE wp_clm_overseer_groups SET user_id = 12' );
+		$GLOBALS['clm_test_current_user_id'] = 12;
+		foreach ( array(
+			Capabilities::MANAGE_GROUP_MEMBERS   => 'add people',
+			Capabilities::MANAGE_ACCESS          => 'create groups',
+			Capabilities::MANAGE_MEETING_PROGRAM => 'add meeting weeks',
+		) as $capability => $what ) {
+			$GLOBALS['clm_test_user_can_overrides'] = array( 12 => array_fill_keys( array( $capability, ...Capabilities::aliases_for( $capability ) ), false ) );
+			$this->forget();
+			$this->assert_refused( $this->complete_bundle(), sprintf( 'lacks %s, which is needed to %s.', $capability, $what ) );
+		}
+	}
+
+	/** A right that is taken away while the import waits for its turn no longer counts. */
+	public function test_a_right_taken_away_meanwhile(): void {
+		$before                 = $this->everything();
+		$this->db->before_query = static function ( string $sql ): void {
+			if ( 'BEGIN' === $sql ) {
+				$GLOBALS['clm_test_user_can_overrides'] = array( 10 => array( Capabilities::MANAGE_SECURITY => false ) );
+			}
+		};
+		try {
+			$this->import( $this->complete_bundle() );
+			self::fail( 'The import should have been refused.' );
+		} catch ( \RuntimeException $error ) {
+			self::assertStringContainsString( 'lacks ' . Capabilities::MANAGE_SECURITY, $error->getMessage() );
+		}
+		self::assertSame( $before, $this->everything() );
+	}
+
+	/** The file that was checked is the file that is read, and a key file belongs to the operator. */
+	public function test_the_opened_file_is_the_checked_one(): void {
+		$read = new \ReflectionMethod( Migration_Import::class, 'read_file' );
+		$file = $this->temp_dir . '/transfer.key';
+		file_put_contents( $file, 'checked' );
+		file_put_contents( $file . '.other', 'another' );
+		chmod( $file, 0600 );
+		chmod( $file . '.other', 0600 );
+		// Stand-ins for two PHP functions, in the plugin's namespace and this process only.
+		// phpcs:ignore Squiz.PHP.Eval.Discouraged
+		eval( 'namespace CLM\OverseerSuite; function posix_geteuid(): int { return \posix_geteuid() + ( $GLOBALS["clm_test_other_user"] ?? 0 ); } function fopen( string $path, string $mode ) { if ( isset( $GLOBALS["clm_test_swap"] ) ) { rename( $GLOBALS["clm_test_swap"], $path ); } return \fopen( $path, $mode ); }' );
+		self::assertSame( 'checked', $read->invoke( null, $file, 100, 'Key file', true ) );
+
+		$refused = static function ( string $reason ) use ( $read, $file ): void {
+			try {
+				$read->invoke( null, $file, 100, 'Key file', true );
+				self::fail( 'This should have been refused.' );
+			} catch ( \RuntimeException $error ) {
+				self::assertStringContainsString( $reason, $error->getMessage() );
+			}
+		};
+		$GLOBALS['clm_test_other_user'] = 1;
+		$refused( 'must belong to the account that runs this command' );
+		$GLOBALS['clm_test_other_user'] = 0;
+		$GLOBALS['clm_test_swap']       = $file . '.other';
+		$refused( 'changed while it was being opened' );
+		unset( $GLOBALS['clm_test_other_user'], $GLOBALS['clm_test_swap'] );
 	}
 
 	/** The same name under another id may be the same person typed in by hand. */
@@ -794,17 +1064,81 @@ final class MigrationImportTest extends TestCase {
 	public function test_nothing_half_done( string $table ): void {
 		$before                 = $this->everything();
 		$this->db->failWritesTo = $table;
+		$this->db->writeError   = "Data too long: 'Eva Example'";
+		$written                = 0;
+		$this->db->before_query = function ( string $sql ) use ( &$written ): void {
+			if ( 1 === preg_match( '/^\s*(?:INSERT|UPDATE)\b/', $sql ) ) {
+				++$written;
+				self::assertTrue( $this->db->suppressed, 'wpdb would put the row in the error log.' );
+				self::assertCount( 2, $this->db->locks, 'The access lock and the lock of the support lists.' );
+			}
+		};
 		try {
 			$this->import( $this->complete_bundle() );
 			self::fail( 'The refused write should have stopped the import.' );
 		} catch ( \RuntimeException $error ) {
 			self::assertStringNotContainsString( 'Example', $error->getMessage() );
 		}
+		self::assertGreaterThan( 0, $written );
+		self::assertSame( array(), $this->db->locks );
 		$this->db->failWritesTo = '';
 		self::assertSame( $before, $this->everything() );
 		self::assertFalse( $this->db->suppressed );
 		// A second try works.
 		self::assertSame( 7, $this->import( $this->complete_bundle() )['added']['participants'] );
+	}
+
+	/** A connection that is lost takes the whole import with it: wpdb must not go on with the rest on a new one. */
+	#[DataProvider( 'moments_of_loss' )]
+	public function test_a_lost_connection( string $at, string $message ): void {
+		$before                     = $this->everything();
+		$this->db->dbh              = new \stdClass();
+		$this->db->dropConnectionAt = $at;
+		try {
+			$this->import( $this->complete_bundle() );
+			self::fail( 'The import should have stopped.' );
+		} catch ( \RuntimeException $error ) {
+			self::assertStringContainsString( $message, $error->getMessage() );
+		}
+		self::assertSame( '', $this->db->dropConnectionAt, 'The connection dropped.' );
+		self::assertSame( $before, $this->everything() );
+		// Later commands connect again as always, and a second try is not refused.
+		self::assertSame( 5, $this->db->reconnect_retries );
+		self::assertFalse( has_filter( 'wp_die_handler' ) );
+		self::assertSame( 7, $this->import( $this->complete_bundle() )['added']['participants'] );
+	}
+
+	/** @return array<string,array{string,string}> */
+	public static function moments_of_loss(): array {
+		return array(
+			'looking'   => array( '/SELECT id,label FROM/', 'Nothing was imported.' ),
+			'a name'    => array( '/INSERT INTO wp_clm_assignments /', 'Nothing was imported.' ),
+			'the audit' => array( "/INSERT INTO wp_clm_audit_log .*bundle_imported/", 'Nothing was imported.' ),
+			'the end'   => array( '/^COMMIT/', 'did not confirm the end of the import' ),
+		);
+	}
+
+	/** Where WordPress connects again all the same, nothing more is written, so the bundle can be imported again. */
+	public function test_a_replaced_connection(): void {
+		foreach ( array(
+			'SELECT id,label FROM'            => 0,
+			'INSERT INTO wp_clm_settings '    => 1,
+			'INSERT INTO wp_clm_assignments ' => 1,
+		) as $at => $stored ) {
+			$this->new_site();
+			$this->db->dbh               = new \stdClass();
+			$this->db->always_reconnects = true;
+			$before                      = array_sum( array_map( 'count', $this->everything() ) );
+			$this->db->dropConnectionAt  = '/' . $at . '/';
+			try {
+				$this->import( $this->complete_bundle() );
+				self::fail( 'The import should have stopped.' );
+			} catch ( \RuntimeException $error ) {
+				self::assertStringContainsString( 'Look in WordPress whether something was saved', $error->getMessage() );
+			}
+			self::assertSame( $before + $stored, array_sum( array_map( 'count', $this->everything() ) ), $at );
+			self::assertNull( $this->db->get_var( "SELECT setting_key FROM wp_clm_settings WHERE setting_key LIKE 'migration%'" ) );
+		}
 	}
 
 	/** @return array<string,array{string}> */
@@ -834,6 +1168,8 @@ final class MigrationImportTest extends TestCase {
 		self::assertSame( $bare( $weeks ), $bare( $this->by_id( 'meeting_weeks' ) ) );
 		self::assertSame( $bare( $parts ), $bare( $this->by_id( 'meeting_parts' ) ) );
 		self::assertSame( $names, array_map( array( $this, 'names' ), array_keys( $weeks ) ) );
+		// A module without records was not left out.
+		self::assertStringNotContainsString( 'records: 0', implode( "\n", $done['notes'] ) );
 	}
 
 	/** The command says what was left out, and a dry run that found a problem fails. */
@@ -875,6 +1211,19 @@ final class MigrationImportTest extends TestCase {
 		self::assertStringContainsString( 'participants: 7', $said );
 		self::assertStringContainsString( 'success: The bundle was imported.', $said );
 		self::assertStringNotContainsString( 'Example', $said );
+		$this->new_site();
+		$bundle                                = $this->complete_bundle();
+		$bundle['meetingParts'][5]['partType'] = 'standard';
+		$said                                  = $run(
+			array(
+				'in'           => $this->bundle_file( $bundle ),
+				'key-file'     => $key,
+				'dry-run'      => true,
+				'skip-unknown' => true,
+			)
+		);
+		self::assertStringContainsString( 'Left out with --skip-unknown: weeks 0, parts 1, names 2.', $said );
+		self::assertStringContainsString( 'success: The import can run.', $said );
 		self::assertStringContainsString( 'error: Unknown option', $run( array( 'people' => 'x' ) ) );
 	}
 }
