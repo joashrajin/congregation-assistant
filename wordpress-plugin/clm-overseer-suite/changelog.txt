@@ -4,6 +4,16 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.355 =
+
+* **Moving from the hosted platform** (`wp clm import-migration`, added in 0.1.353, is rewritten): the import only adds. People, groups, weeks, parts and settings that WordPress already has stay as they are. A dry run makes the same checks, lists where the bundle differs and names everything that is left out.
+* New people are no longer stored as brothers when the bundle doesn't say. The import stops, and a dry run with `--write-people-file` writes a list in which you mark each person brother or sister. Elders and ministerial servants are marked only where the bundle says so.
+* Names in imported weeks are a draft until you publish the month under **Meeting Program**.
+* Correction to 0.1.353: phones and web apps are not taken over. Connect them again after moving.
+* If the database connection is lost, nothing is imported and the same file can be used again. A bundle that isn't newer than the last one is refused. `--skip-unknown` leaves out parts that WordPress does not know and names them.
+* `wp clm export-migration` now includes brother or sister, the right meeting dates and the reader of the Congregation Bible Study.
+* Goes with Android app 0.103.0. Older apps keep working. The database does not change.
+
 = 0.1.354 =
 
 * **Field service:** an overseer can remind everybody on the page whose report is missing in one step (**Remind all missing**), after a confirmation, in WordPress, the web app and the Android app. Whoever has a report typed there or just saved is left out, and what is typed for others stays. **Copy no-app list** copies the names of those without a report and without the app, to ask them yourself.
