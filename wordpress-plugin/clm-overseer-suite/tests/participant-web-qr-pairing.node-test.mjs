@@ -288,7 +288,7 @@ async function mountPairingApp({
 			restRoot: `${ORIGIN}/wp-json/clm-mobile/v1/`,
 			appUrl: APP_URL,
 			serviceWorkerUrl: `${APP_URL}service-worker`,
-			appVersion: '0.1.351'
+			appVersion: '0.1.352'
 		}
 	});
 	const els = {

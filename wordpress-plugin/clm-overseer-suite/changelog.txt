@@ -4,12 +4,18 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
-= 0.1.351 =
+= 0.1.352 =
 
 * **One connect link for Android, iPhone, and iPad:** connect links now work in the iPhone and iPad web app as well as the Android app, keeping web same-origin checks, single-use redemption, and web participant permissions intact. 12-character connection codes keep working as a manual fallback.
 * **Scan pairing QR code in the web app:** the Home Screen web app can scan a pairing QR code directly using the device camera with a local on-device decoder, confirm the site address before connecting, or accept a pasted connect link.
 * **Clearer iPhone and iPad setup:** opening a connect link on iPhone or iPad now guides you to copy the link and paste it into the Home Screen app instead of hitting a dead end, and the Safari Home Screen install guide explains why the Home Screen app is required and offers a one-tap copy button.
 * Works with existing Android apps. The database does not change.
+
+= 0.1.351 =
+
+* Add the Hall Bridge REST API (`clm-hall-bridge/v1`), encrypted `clm-migration-v1` CLI export, and a **Hall Bridge** tab in **Privacy & Access** for pairing, linking congregations by stable ID, and disconnecting partners.
+* Hardened Hall Bridge pairing, storage, and signing: reject conflicting active peer IDs (`409`), fail closed (`503`) on unreadable peer or pairing stores, persist peers before consuming pairing codes, return `501` when no push handler is registered, emit cleared cleaning week tombstones, validate outbound HTTPS partner URLs, use atomic nonce replay protection, and verify HMAC signatures against the full subfolder request path.
+* Hardened `wp clm export-migration` with capability checks, private non-web-root non-symlink path validation, exclusive `0600` file creation, and audit logging with rollback cleanup, and updated exported bundles to include `meetingParts`, real `sourceSite` and `roleKind` values, `meetingWeeks`, device metadata, and `deferredModules` counts.
 
 = 0.1.350 =
 
