@@ -188,9 +188,9 @@ final class Field_Service_Meetings {
 	 * @throws Domain_Error When the range is invalid or holds too many meetings.
 	 */
 	public static function bundle( mixed $from_input = null, mixed $to_input = null, mixed $whole_input = null, mixed $monthly_input = null, mixed $turns_input = null ): array {
-		return Access::with_provisioning_lock(
+		Security::require_fresh_cap( self::CAPABILITY );
+		return Db::read_snapshot(
 			static function () use ( $from_input, $to_input, $whole_input, $monthly_input, $turns_input ): array {
-				Security::require_fresh_cap( self::CAPABILITY );
 				$today         = Input::today();
 				[ $from, $to ] = self::range( $from_input, $to_input, $today );
 				$group_ids     = Security::current_user_groups();
@@ -284,9 +284,9 @@ final class Field_Service_Meetings {
 	 * @throws Domain_Error When the range is invalid or holds too many meetings.
 	 */
 	public static function for_export( string $from, string $to ): array {
-		return Access::with_provisioning_lock(
+		Security::require_fresh_cap( self::CAPABILITY );
+		return Db::read_snapshot(
 			static function () use ( $from, $to ): array {
-				Security::require_fresh_cap( self::CAPABILITY );
 				$today = Input::today();
 				$from  = self::date( $from, 'from' );
 				if ( $from < $today ) {

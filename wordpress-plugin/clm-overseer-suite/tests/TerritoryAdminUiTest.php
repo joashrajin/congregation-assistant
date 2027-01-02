@@ -477,8 +477,11 @@ final class TerritoryAdminUiTest extends TestCase {
 		self::assertStringContainsString('exportTerritoryMapCards(available, null, true)', $toolbar);
 		self::assertStringContainsString('territoryMapCardsToolbar(territories, groups, boundaryAccess, boundaries)', $this->source);
 		$submit = $this->methodSource('submitAuthorizedExport');
-		self::assertStringContainsString("'allocation_group_id'", $submit);
-		self::assertStringContainsString("'congregation_batch'", $submit);
+		$validator = $this->methodSource('validateAuthorizedExport');
+		self::assertStringContainsString('validateAuthorizedExport(authorized)', $submit);
+		self::assertStringContainsString('AUTHORIZED_EXPORT_FIELDS', $validator);
+		self::assertMatchesRegularExpression("/const AUTHORIZED_EXPORT_FIELDS = new Set\\(\\[[^\\]]*'allocation_group_id'/s", $this->source);
+		self::assertMatchesRegularExpression("/const AUTHORIZED_EXPORT_FIELDS = new Set\\(\\[[^\\]]*'congregation_batch'/s", $this->source);
 	}
 
 	public function test_master_map_source_is_managed_once_at_congregation_scope(): void {

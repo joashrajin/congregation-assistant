@@ -258,9 +258,9 @@ final class Public_Witnessing {
 	 * @throws Domain_Error When the range is invalid.
 	 */
 	public static function bundle( mixed $from_input = null, mixed $to_input = null ): array {
-		return Access::with_provisioning_lock(
+		Security::require_fresh_cap( self::CAPABILITY );
+		return Db::read_snapshot(
 			static function () use ( $from_input, $to_input ): array {
-				Security::require_fresh_cap( self::CAPABILITY );
 				$today = Input::today();
 				$from  = null === $from_input || '' === $from_input ? $today : self::date( $from_input, 'from' );
 				$to    = null === $to_input || '' === $to_input ? self::add_days( $from, self::BOOKING_DAYS ) : self::date( $to_input, 'to' );

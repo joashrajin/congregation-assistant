@@ -6660,64 +6660,30 @@ if (root) {
 		territoryDetail = detail;
 		renderTerritories();
 		if (territoryDetail === detail) focusTerritoryCardHeading();
-		loadPersonalTerritoryCard(detail).catch(() => {});
-	}
-
-	async function loadPersonalTerritoryCard(detail) {
-		const route = `my-territories/${encodeURIComponent(detail.territoryId)}`;
-		let activeConnection = null;
-		try {
-			const connection = await usableConnection();
-			if (!connection) throw new Error("This web app needs to be paired.");
-			activeConnection = connection;
-			const info = parseTerritoryCard(await authenticatedJson("GET", route, {}, null, connection.deviceId, OFFLINE_READ_TIMEOUT_MS));
-			if (territoryDetail !== detail) return;
-			detail.info = info;
-			if (!info.mapCard) return;
-			showTerritoryMap(detail);
-			const { bytes } = await authenticatedFile(`${route}/preview`, {}, "image/jpeg", MAX_TERRITORY_MAP_CARD_BYTES, connection.deviceId, OFFLINE_READ_TIMEOUT_MS);
-			try {
-				if (bytes.length !== info.mapCard.byteSize || !isJpegBytes(bytes) || await sha256Hex(bytes) !== info.mapCard.revision) {
-					throw new Error("The map does not match the one saved in WordPress.");
-				}
+		loadTerritoryCard(detail, {
+			route: `my-territories/${encodeURIComponent(detail.territoryId)}`,
+			onVerified: async (connection, info, bytes) => {
 				if (readKeepOfflineCopy()) {
 					await saveOfflineMap(connection, info, bytes).catch(() => {});
 					offlineTerritoryMaps = await listOfflineMaps(connection).catch(() => offlineTerritoryMaps);
 				}
-				if (territoryDetail !== detail) return;
-				detail.mapUrl = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
-			} finally {
-				bytes.fill(0);
-			}
-		} catch (error) {
-			if (error?.status === 401 || error?.status === 403 || error?.status === 404) {
+			},
+			onError: async (error, activeConnection) => {
+				if (error?.status !== 401 && error?.status !== 403 && error?.status !== 404) return false;
 				if (activeConnection) {
 					await reloadPersonalTerritories().catch(() => {});
 				}
 				detail.error = error?.status === 404
 					? "This territory card is no longer checked out to you."
 					: errorText(error, "This territory card is no longer assigned to you.");
-				return;
-			}
-			if (activeConnection && shouldFallbackToOffline(error)) {
-				const offlineEntry = await loadOfflineMap(activeConnection, detail.territoryId).catch(() => null);
-				if (territoryDetail === detail && offlineEntry) {
-					detail.info = offlineEntry.detail;
-					detail.mapUrl = URL.createObjectURL(new Blob([offlineEntry.jpegBytes], { type: "image/jpeg" }));
-					offlineEntry.jpegBytes.fill(0);
-					detail.error = "";
-					return;
-				}
-			}
-			detail.error = personalTerritoryErrorText(
+				return true;
+			},
+			formatError: (error) => personalTerritoryErrorText(
 				error,
 				"You are offline, and this card is not saved on this device. Try again when you are connected.",
 				"The card could not be loaded."
-			);
-		} finally {
-			detail.loading = false;
-			showTerritoryMap(detail);
-		}
+			),
+		}).catch(() => {});
 	}
 
 	async function returnPersonalTerritoryCard(territoryId, dateCompleted, today) {
@@ -7099,26 +7065,31 @@ if (root) {
 		territoryDetail = detail;
 		renderTerritories();
 		if (territoryDetail === detail) focusTerritoryCardHeading();
-		loadTerritoryCard(detail).catch(() => {});
+		loadTerritoryCard(detail, {
+			route: `territory-servant/cards/${encodeURIComponent(detail.territoryId)}`,
+			beforeFetch: async (connection) => {
+				if (servantState() || offlineTerritoriesSavedAt === null) return false;
+				const offlineEntry = await loadOfflineMap(connection, detail.territoryId);
+				if (territoryDetail !== detail) return true;
+				if (!offlineEntry) throw new Error("This saved map is no longer available.");
+				detail.info = offlineEntry.detail;
+				detail.mapUrl = URL.createObjectURL(new Blob([offlineEntry.jpegBytes], { type: "image/jpeg" }));
+				offlineEntry.jpegBytes.fill(0);
+				return true;
+			},
+			onError: (error) => endTerritoryAccess(error),
+			formatError: (error) => errorText(error, "The card could not be loaded."),
+		}).catch(() => {});
 	}
 
 	/** The card's saved S-12 map and roads; the map is checked against its saved size and revision. */
-	async function loadTerritoryCard(detail) {
-		const route = `territory-servant/cards/${encodeURIComponent(detail.territoryId)}`;
+	async function loadTerritoryCard(detail, { route, beforeFetch = null, onVerified = null, onError = null, formatError }) {
 		let activeConnection = null;
 		try {
 			const connection = await usableConnection();
 			if (!connection) throw new Error("This web app needs to be paired.");
 			activeConnection = connection;
-			if (!servantState() && offlineTerritoriesSavedAt !== null) {
-				const offlineEntry = await loadOfflineMap(connection, detail.territoryId);
-				if (territoryDetail !== detail) return;
-				if (!offlineEntry) throw new Error("This saved map is no longer available.");
-				detail.info = offlineEntry.detail;
-				detail.mapUrl = URL.createObjectURL(new Blob([offlineEntry.jpegBytes], { type: "image/jpeg" }));
-				offlineEntry.jpegBytes.fill(0);
-				return;
-			}
+			if (beforeFetch && await beforeFetch(connection)) return;
 			// A downloaded copy of this card can stand in, so these reads do not wait out a silent network.
 			const info = parseTerritoryCard(await authenticatedJson("GET", route, {}, null, connection.deviceId, OFFLINE_READ_TIMEOUT_MS));
 			if (territoryDetail !== detail) return;
@@ -7130,13 +7101,14 @@ if (root) {
 				if (bytes.length !== info.mapCard.byteSize || !isJpegBytes(bytes) || await sha256Hex(bytes) !== info.mapCard.revision) {
 					throw new Error("The map does not match the one saved in WordPress.");
 				}
+				if (onVerified) await onVerified(connection, info, bytes);
 				if (territoryDetail !== detail) return;
 				detail.mapUrl = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
 			} finally {
 				bytes.fill(0);
 			}
 		} catch (error) {
-			if (endTerritoryAccess(error)) return;
+			if (onError && await onError(error, activeConnection)) return;
 			if (activeConnection && shouldFallbackToOffline(error)) {
 				const offlineEntry = await loadOfflineMap(activeConnection, detail.territoryId).catch(() => null);
 				if (territoryDetail === detail && offlineEntry) {
@@ -7147,7 +7119,7 @@ if (root) {
 					return;
 				}
 			}
-			detail.error = errorText(error, "The card could not be loaded.");
+			detail.error = formatError(error);
 		} finally {
 			detail.loading = false;
 			showTerritoryMap(detail);

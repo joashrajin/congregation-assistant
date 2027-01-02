@@ -21,6 +21,9 @@ final class DbTransactionWpdb {
 	public array $failing_prefixes = array();
 	/** @var list<string> */
 	public array $throwing_prefixes = array();
+	/** The open connection, which wpdb replaces without telling when it drops. */
+	public ?object $dbh = null;
+	public ?string $replaces_connection_at = null;
 	public mixed $session_transaction_state = '1';
 	public bool $fail_session_state_read = false;
 	public bool $throw_session_state_read = false;
@@ -34,6 +37,9 @@ final class DbTransactionWpdb {
 
 	public function query(string $query): int|false {
 		$this->queries[] = $query;
+		if (null !== $this->replaces_connection_at && str_starts_with($query, $this->replaces_connection_at)) {
+			$this->dbh = new stdClass();
+		}
 		foreach ($this->throwing_prefixes as $prefix) {
 			if (str_starts_with($query, $prefix)) {
 				throw new RuntimeException('forced transaction-control exception');
@@ -95,6 +101,45 @@ final class DbTransactionTest extends TestCase {
 		}
 
 		self::assertSame(array('START TRANSACTION', 'ROLLBACK'), $db->queries);
+	}
+
+	/** What ran on a new connection had no transaction around it, so neither COMMIT nor ROLLBACK says what is stored. */
+	public function test_replaced_connection_makes_the_transaction_uncertain(): void {
+		foreach (array('write then commit' => false, 'write then failure' => true) as $label => $fails) {
+			$wpdb            = new DbTransactionWpdb();
+			$wpdb->dbh       = new stdClass();
+			$GLOBALS['wpdb'] = $wpdb;
+			$ran             = false;
+			$wpdb->replaces_connection_at = 'UPDATE';
+			try {
+				Db::transaction(static function () use ($wpdb, $fails, &$ran): void {
+					Db::after_commit(static function () use (&$ran): void {
+						$ran = true;
+					});
+					$wpdb->query('UPDATE something');
+					if ($fails) {
+						throw new DomainException('refused');
+					}
+				});
+				self::fail($label);
+			} catch (Transaction_State_Uncertain $error) {
+				self::assertSame($fails, $error->getPrevious() instanceof DomainException, $label);
+			}
+			self::assertFalse($ran, $label);
+			self::assertFalse(Db::in_transaction(), $label);
+		}
+
+		// A new connection for START TRANSACTION or only for ROLLBACK leaves nothing in doubt.
+		$wpdb                         = new DbTransactionWpdb();
+		$wpdb->dbh                    = new stdClass();
+		$wpdb->replaces_connection_at = 'START';
+		$GLOBALS['wpdb']              = $wpdb;
+		self::assertSame('done', Db::transaction(static fn(): string => 'done'));
+		$wpdb->replaces_connection_at = 'ROLLBACK';
+		$this->expectException(DomainException::class);
+		Db::transaction(static function (): void {
+			throw new DomainException('refused');
+		});
 	}
 
 	public function test_after_commit_keeps_a_released_sibling_savepoints_callbacks_when_a_later_savepoint_rolls_back(): void {
