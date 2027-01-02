@@ -759,7 +759,8 @@ final class PublicTalkLivestreamTest extends TestCase {
 		// Whoever has the prayer now, and not whoever has the other one.
 		self::assertSame( array( array( 'ann', 'cal', 'dan' ), array( 'ben', 'cal', 'dan' ) ), array( $ids( 'opening_prayer' ), $ids( 'closing_prayer' ) ) );
 		$people = $this->send( $phone, 'GET', '/public-talks/speakers', null, array( 'date' => self::NEXT ) )->json;
-		self::assertSame( array( 'ann', 'ben', 'cal', 'dan' ), array_column( $people['prayers'], 'id' ) );
+		// Never-assigned cal and dan sort ahead of ann and ben, who just prayed on self::SUNDAY.
+		self::assertSame( array( 'cal', 'dan', 'ann', 'ben' ), array_column( $people['prayers'], 'id' ) );
 		self::assertSame( array_keys( $people['readers'][0] ), array_keys( $people['prayers'][0] + array( 'conductsWatchtower' => 1 ) ) );
 	}
 

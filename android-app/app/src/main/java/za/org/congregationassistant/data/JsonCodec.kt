@@ -5619,16 +5619,30 @@ object JsonCodec {
 
     /** Only tells the overseer something, so what can't be read is left out and the names still load. */
     private fun candidateHistory(candidate: JSONObject): CandidateHistory? {
-        if (!candidate.has("lastAssignedForPartType")) return null
+        val hasMidweek = candidate.has("lastAssignedForPartType")
+        val hasRecency = candidate.has("lastAssignedDate") ||
+            candidate.has("lastAssignedForRole") ||
+            candidate.has("recentCount")
+        if (!hasMidweek && !hasRecency) return null
+        val recentCount = candidate.strictInt("recentCount")?.takeIf { it >= 0 } ?: 0
         return CandidateHistory(
-            lastOnPart = candidate.historyDate("lastAssignedForPartType"),
-            partner = candidate.strictInt("counterpartPairCount")?.takeIf { it >= 0 }?.let { count ->
-                CandidatePartner(
-                    name = (candidate.opt("counterpartName") as? String).orEmpty().trim(),
-                    count = count,
-                    lastDate = candidate.historyDate("lastPairedWithCounterpartDate"),
-                )
+            lastOnPart = if (hasMidweek) candidate.historyDate("lastAssignedForPartType") else null,
+            partner = if (hasMidweek) {
+                candidate.strictInt("counterpartPairCount")?.takeIf { it >= 0 }?.let { count ->
+                    CandidatePartner(
+                        name = (candidate.opt("counterpartName") as? String).orEmpty().trim(),
+                        count = count,
+                        lastDate = candidate.historyDate("lastPairedWithCounterpartDate"),
+                    )
+                }
+            } else {
+                null
             },
+            hasMidweek = hasMidweek,
+            hasRecency = hasRecency,
+            lastAssignedDate = if (hasRecency) candidate.historyDate("lastAssignedDate") else null,
+            lastAssignedForRole = if (hasRecency) candidate.historyDate("lastAssignedForRole") else null,
+            recentCount = if (hasRecency) recentCount else null,
         )
     }
 

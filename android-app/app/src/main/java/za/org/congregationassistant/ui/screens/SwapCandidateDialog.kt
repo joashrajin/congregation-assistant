@@ -111,28 +111,42 @@ internal fun swapCurrentText(target: SwapTarget): String = "Currently assigned: 
 internal fun swapChooseHeading(target: SwapTarget): String =
     if (target.currentDisplayName == null) "Choose a name" else "Choose a replacement"
 
-/** The lines under a candidate's name for a midweek part, in WordPress's words; none for what was not in the six months. */
+/** The lines under a candidate's name, in WordPress's words; none for what was not in the six months. */
 internal fun candidateHistoryLines(candidate: Candidate): List<String> {
     val history = candidate.history ?: return emptyList()
-    return listOfNotNull(
-        history.lastOnPart?.let { "Last on this part: ${shortDate(it)}" },
+    return buildList {
+        history.lastOnPart?.let { add("Last on this part: ${shortDate(it)}") }
         history.partner?.lastDate?.let { lastDate ->
             val date = shortDate(lastDate)
             val name = history.partner.name.ifEmpty { "the same partner" }
-            "With $name: ${if (history.partner.count > 1) "${history.partner.count} times, last $date" else date}"
-        },
-    )
+            add("With $name: ${if (history.partner.count > 1) "${history.partner.count} times, last $date" else date}")
+        }
+        if (history.hasRecency) {
+            val count = history.recentCount ?: 0
+            add(
+                history.lastAssignedDate?.let { "Last assigned: ${shortDate(it)} ($count recent)" }
+                    ?: "Not assigned in the last 6 months (0 recent)",
+            )
+            val roleDate = history.lastAssignedForRole
+            if (roleDate != null && roleDate != history.lastAssignedDate) {
+                add("Last in this role: ${shortDate(roleDate)}")
+            }
+        }
+    }
 }
 
 /** What the dates mean, and a missing one; null where there are none to explain. */
 internal fun candidateHistoryHelp(candidates: List<Candidate>): String? {
     val known = candidates.mapNotNull(Candidate::history).ifEmpty { return null }
-    // Nothing about a partner while nobody has the other half: that would read as "never together".
-    return if (known.any { it.partner != null }) {
-        "The dates for “Last on this part” and for the same partner go back six months. No date: not in that time."
-    } else {
-        "The dates for “Last on this part” go back six months. No date: not in that time."
+    if (known.any { it.hasMidweek }) {
+        // Nothing about a partner while nobody has the other half: that would read as "never together".
+        return if (known.any { it.partner != null }) {
+            "The dates for “Last on this part” and for the same partner go back six months. No date: not in that time."
+        } else {
+            "The dates for “Last on this part” go back six months. No date: not in that time."
+        }
     }
+    return "The dates and recent counts go back six months."
 }
 
 internal fun swapReviewTitle(target: SwapTarget): String = "Review: ${target.title}"

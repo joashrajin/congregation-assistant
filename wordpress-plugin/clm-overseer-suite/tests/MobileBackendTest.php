@@ -6175,12 +6175,15 @@ final class MobileBackendTest extends TestCase {
 
 		self::assertSame(
 			array(
-				'id'                 => 'participant-1',
-				'displayName'        => 'Example Participant',
-				'workedPreviousWeek' => false,
-				'onSupportRoster'    => true,
-				'conductsWatchtower' => false,
+				'id'                     => 'participant-1',
+				'displayName'            => 'Example Participant',
+				'workedPreviousWeek'     => false,
+				'onSupportRoster'        => true,
+				'conductsWatchtower'     => false,
 				'alsoConductsWatchtower' => false,
+				'lastAssignedDate'       => null,
+				'lastAssignedForRole'    => null,
+				'recentCount'            => 0,
 			),
 			$result
 		);

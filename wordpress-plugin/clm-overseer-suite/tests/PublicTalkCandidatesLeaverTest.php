@@ -125,11 +125,14 @@ final class PublicTalkCandidatesLeaverTest extends TestCase {
 		self::assertSame( $current, array_column( $candidates['watchtowerReaders'], 'id' ) );
 		self::assertSame(
 			array(
-				'id'              => 'elder-leaves-today',
-				'name'            => 'Brother Clark',
-				'groupId'         => 3,
-				'groupLabel'      => 'Group 3',
-				'onSupportRoster' => false,
+				'id'                     => 'elder-leaves-today',
+				'name'                   => 'Brother Clark',
+				'groupId'                => 3,
+				'groupLabel'             => 'Group 3',
+				'lastAssignedDate'       => null,
+				'lastAssignedForRole'    => null,
+				'recentCount'            => 0,
+				'onSupportRoster'        => false,
 				'alsoConductsWatchtower' => false,
 			),
 			$candidates['localSpeakers'][1]

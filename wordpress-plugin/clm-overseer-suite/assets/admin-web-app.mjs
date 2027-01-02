@@ -2229,22 +2229,30 @@ function shortDateWithYear(iso) {
 }
 
 /**
- * What a candidate did in the six months before a midweek meeting; null for any other duty, and
- * from a plugin older than 0.1.316. partner is null while nobody has the other half of the part.
+ * What a candidate did in the six months before a meeting; null when no history fields are present
+ * (such as from an older plugin). partner is null while nobody has the other half of a midweek part.
  */
 function parseCandidateHistory(raw) {
-	if (!Object.hasOwn(raw, "lastAssignedForPartType")) return null;
+	const hasMidweek = Object.hasOwn(raw, "lastAssignedForPartType");
+	const hasRecency = Object.hasOwn(raw, "lastAssignedDate") || Object.hasOwn(raw, "lastAssignedForRole") || Object.hasOwn(raw, "recentCount");
+	if (!hasMidweek && !hasRecency) return null;
 	const day = (value) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null);
 	const count = raw.counterpartPairCount;
+	const recentCount = Number.isSafeInteger(raw.recentCount) && raw.recentCount >= 0 ? raw.recentCount : 0;
 	return Object.freeze({
-		lastOnPart: day(raw.lastAssignedForPartType),
-		partner: Number.isSafeInteger(count) && count >= 0
+		lastOnPart: hasMidweek ? day(raw.lastAssignedForPartType) : null,
+		partner: hasMidweek && Number.isSafeInteger(count) && count >= 0
 			? Object.freeze({
 				name: typeof raw.counterpartName === "string" ? raw.counterpartName.trim() : "",
 				count,
 				lastDate: day(raw.lastPairedWithCounterpartDate),
 			})
 			: null,
+		hasMidweek,
+		hasRecency,
+		lastAssignedDate: hasRecency ? day(raw.lastAssignedDate) : null,
+		lastAssignedForRole: hasRecency ? day(raw.lastAssignedForRole) : null,
+		recentCount: hasRecency ? recentCount : null,
 	});
 }
 
@@ -2257,6 +2265,17 @@ export function candidateHistoryLines({ history }) {
 		const date = shortDateWithYear(lastDate);
 		lines.push(`With ${name || "the same partner"}: ${count > 1 ? `${count} times, last ${date}` : date}`);
 	}
+	if (history?.hasRecency) {
+		const count = history.recentCount ?? 0;
+		lines.push(
+			history.lastAssignedDate
+				? `Last assigned: ${shortDateWithYear(history.lastAssignedDate)} (${count} recent)`
+				: "Not assigned in the last 6 months (0 recent)",
+		);
+		if (history.lastAssignedForRole && history.lastAssignedForRole !== history.lastAssignedDate) {
+			lines.push(`Last in this role: ${shortDateWithYear(history.lastAssignedForRole)}`);
+		}
+	}
 	return lines;
 }
 
@@ -2264,10 +2283,13 @@ export function candidateHistoryLines({ history }) {
 export function candidateHistoryHelp(candidates) {
 	const known = candidates.filter((candidate) => candidate.history);
 	if (known.length === 0) return "";
-	// Nothing about a partner while nobody has the other half: that would read as "never together".
-	return known.some((candidate) => candidate.history.partner)
-		? "The dates for \u201cLast on this part\u201d and for the same partner go back six months. No date: not in that time."
-		: "The dates for \u201cLast on this part\u201d go back six months. No date: not in that time.";
+	if (known.some((candidate) => candidate.history.hasMidweek)) {
+		// Nothing about a partner while nobody has the other half: that would read as "never together".
+		return known.some((candidate) => candidate.history.partner)
+			? "The dates for \u201cLast on this part\u201d and for the same partner go back six months. No date: not in that time."
+			: "The dates for \u201cLast on this part\u201d go back six months. No date: not in that time.";
+	}
+	return "The dates and recent counts go back six months.";
 }
 
 /**
@@ -2317,6 +2339,7 @@ export function parseAdminCandidates(response, { requireGroupId = false } = {}) 
 			groupId,
 			sameWeekConflict,
 			sameWeekConflictToken: sameWeekConflict ? token : null,
+			onSupportRoster: optBool(raw.onSupportRoster, false),
 			history: parseCandidateHistory(raw),
 			...weekendDutyOf(raw),
 		});
@@ -9663,6 +9686,7 @@ export async function mountAdminShell(handover) {
 					addNote("clm-help", "Had an assignment last week");
 				}
 				if (candidate.dutyNote) addNote("clm-help", candidate.dutyNote);
+				if (!isCurrent && candidate.onSupportRoster) addNote("clm-help", "On the support roster this Sunday");
 				for (const line of candidateHistoryLines(candidate)) addNote("clm-help", line);
 				if (notes.length > 0) radio.setAttribute("aria-describedby", notes.map((note) => note.id).join(" "));
 				list.append(row);

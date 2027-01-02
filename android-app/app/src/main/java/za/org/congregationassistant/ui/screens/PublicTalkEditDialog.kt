@@ -1580,14 +1580,15 @@ private fun PeopleLoadingOrFailed(people: PublicTalkPeopleChoices?, enabled: Boo
     }
 }
 
-/** What to note under a brother's name: a support duty that Sunday, or last week's assignment. */
+/** What to note under a brother's name: a support duty that Sunday, last week's assignment, and recency history. */
 internal fun talkCandidateNote(candidate: Candidate): String? =
-    listOfNotNull(
-        candidate.blockedReason,
-        candidate.dutyNote,
-        ON_SUPPORT_ROSTER_NOTE.takeIf { candidate.onSupportRoster },
-        "Had an assignment last week".takeIf { candidate.workedPreviousWeek },
-    ).joinToString(". ").ifEmpty { null }
+    buildList {
+        candidate.blockedReason?.let(::add)
+        candidate.dutyNote?.let(::add)
+        if (candidate.onSupportRoster) add(ON_SUPPORT_ROSTER_NOTE)
+        if (candidate.workedPreviousWeek) add("Had an assignment last week")
+        addAll(candidateHistoryLines(candidate))
+    }.joinToString(". ").ifEmpty { null }
 
 /** One duty's choices; an optional duty may be left for the schedule. */
 @Composable

@@ -795,6 +795,12 @@ final class Public_Talks {
 		$on_support = null !== $date && $is_weekend
 			? array_fill_keys( Support_Roster::participant_ids_for_sunday_date( $date ), true )
 			: array();
+		$history    = null !== $date ? self::weekend_recency_history( $date, $talk_id ) : array(
+			'lastAssigned'     => array(),
+			'roleLastAssigned' => array(),
+			'recentCount'      => array(),
+		);
+		$sort_names = array();
 		$today      = Input::today();
 		foreach ( $rows as $row ) {
 			// Without a date (the console's Add talk dialog before one is chosen),
@@ -803,26 +809,75 @@ final class Public_Talks {
 			if ( null === $date && ! empty( $row['leave_date'] ) && (string) $row['leave_date'] < $today ) {
 				continue;
 			}
-			$rules      = null !== $date && $is_weekend ? Participants::rules_row( $row ) : $row;
-			$projection = self::candidate_projection( $row ) + array( 'onSupportRoster' => isset( $on_support[ (string) $row['id'] ] ) );
-			if ( ! isset( $reserved[ (string) $row['id'] ] ) && self::eligible_local_speaker( $rules, $date, $is_weekend ) ) {
+			$participant_id                = (string) $row['id'];
+			$sort_names[ $participant_id ] = array(
+				'last'  => (string) ( $row['last_name'] ?? '' ),
+				'first' => (string) ( $row['first_name'] ?? '' ),
+			);
+			$rules                         = null !== $date && $is_weekend ? Participants::rules_row( $row ) : $row;
+			$projection                    = self::candidate_projection( $row ) + array( 'onSupportRoster' => isset( $on_support[ (string) $row['id'] ] ) );
+			$last_assigned                 = $history['lastAssigned'][ $participant_id ] ?? null;
+			$recent_count                  = (int) ( $history['recentCount'][ $participant_id ] ?? 0 );
+			if ( ! isset( $reserved[ $participant_id ] ) && self::eligible_local_speaker( $rules, $date, $is_weekend ) ) {
 				// He may do both; the choosers only say so. A key of its own, as
 				// published apps take conductsWatchtower for "cannot be chosen".
-				$out['localSpeakers'][] = $projection + array( 'alsoConductsWatchtower' => (string) $row['id'] === $conductor );
+				$out['localSpeakers'][] = array_merge(
+					$projection,
+					array(
+						'lastAssignedDate'       => $last_assigned,
+						'lastAssignedForRole'    => $history['roleLastAssigned'][ $participant_id . '|speaker' ] ?? null,
+						'recentCount'            => $recent_count,
+						'alsoConductsWatchtower' => $participant_id === $conductor,
+					)
+				);
 			}
-			if ( $is_weekend && ! isset( $reserved[ (string) $row['id'] ] ) && self::eligible_internal_assignment( $rules, 'chairman', $date ) ) {
-				$out['sundayChairmen'][] = $projection + array( 'conductsWatchtower' => (string) $row['id'] === $conductor );
+			if ( $is_weekend && ! isset( $reserved[ $participant_id ] ) && self::eligible_internal_assignment( $rules, 'chairman', $date ) ) {
+				$out['sundayChairmen'][] = array_merge(
+					$projection,
+					array(
+						'lastAssignedDate'    => $last_assigned,
+						'lastAssignedForRole' => $history['roleLastAssigned'][ $participant_id . '|chairman' ] ?? null,
+						'recentCount'         => $recent_count,
+						'conductsWatchtower'  => $participant_id === $conductor,
+					)
+				);
 			}
-			if ( $is_weekend && ! isset( $reserved[ (string) $row['id'] ] ) && self::eligible_internal_assignment( $rules, 'watchtower_reader', $date ) ) {
-				$out['watchtowerReaders'][] = $projection + array( 'conductsWatchtower' => (string) $row['id'] === $conductor );
+			if ( $is_weekend && ! isset( $reserved[ $participant_id ] ) && self::eligible_internal_assignment( $rules, 'watchtower_reader', $date ) ) {
+				$out['watchtowerReaders'][] = array_merge(
+					$projection,
+					array(
+						'lastAssignedDate'    => $last_assigned,
+						'lastAssignedForRole' => $history['roleLastAssigned'][ $participant_id . '|watchtower_reader' ] ?? null,
+						'recentCount'         => $recent_count,
+						'conductsWatchtower'  => $participant_id === $conductor,
+					)
+				);
 			}
-			if ( $is_weekend && ! isset( $reserved[ (string) $row['id'] ] ) && self::eligible_internal_assignment( $rules, 'opening_prayer', $date ) ) {
-				$out['weekendPrayers'][] = $projection;
+			if ( $is_weekend && ! isset( $reserved[ $participant_id ] ) && self::eligible_internal_assignment( $rules, 'opening_prayer', $date ) ) {
+				$out['weekendPrayers'][] = array_merge(
+					$projection,
+					array(
+						'lastAssignedDate'    => $last_assigned,
+						'lastAssignedForRole' => $history['roleLastAssigned'][ $participant_id . '|prayer' ] ?? null,
+						'recentCount'         => $recent_count,
+					)
+				);
 			}
 			// A brother with another duty that day may still host; one speaking elsewhere may not.
-			if ( ! isset( $speaking_away[ (string) $row['id'] ] ) && self::available_for_talk( $rules, $date, $is_weekend ) ) {
-				$out['hospitalityHosts'][] = self::candidate_projection( $row );
+			if ( ! isset( $speaking_away[ $participant_id ] ) && self::available_for_talk( $rules, $date, $is_weekend ) ) {
+				$out['hospitalityHosts'][] = self::candidate_projection(
+					$row,
+					$last_assigned,
+					$history['roleLastAssigned'][ $participant_id . '|hospitality' ] ?? null,
+					$recent_count
+				);
 			}
+		}
+		foreach ( array( 'localSpeakers', 'sundayChairmen', 'watchtowerReaders', 'weekendPrayers', 'hospitalityHosts' ) as $pool_key ) {
+			usort(
+				$out[ $pool_key ],
+				static fn( array $left, array $right ): int => self::compare_weekend_candidates( $left, $right, $sort_names )
+			);
 		}
 		return $out;
 	}
@@ -2892,15 +2947,179 @@ final class Public_Talks {
 	/**
 	 * Shape a minimal participant selector option.
 	 *
-	 * @param array<string,mixed> $row Participant database row with group label.
-	 * @return array{id:string,name:string,groupId:int,groupLabel:string}
+	 * @param array<string,mixed> $row                    Participant database row with group label.
+	 * @param string|null         $last_assigned_date     Most recent weekend duty date in the lookback window.
+	 * @param string|null         $last_assigned_for_role Most recent date in this specific weekend role.
+	 * @param int                 $recent_count           Count of weekend duties in the lookback window.
+	 * @return array{id:string,name:string,groupId:int,groupLabel:string,lastAssignedDate:?string,lastAssignedForRole:?string,recentCount:int}
 	 */
-	private static function candidate_projection( array $row ): array {
+	private static function candidate_projection(
+		array $row,
+		?string $last_assigned_date = null,
+		?string $last_assigned_for_role = null,
+		int $recent_count = 0
+	): array {
 		return array(
-			'id'         => (string) $row['id'],
-			'name'       => trim( (string) $row['first_name'] . ' ' . (string) $row['last_name'] ),
-			'groupId'    => (int) $row['group_id'],
-			'groupLabel' => (string) ( $row['group_label'] ?? '' ),
+			'id'                  => (string) $row['id'],
+			'name'                => trim( (string) $row['first_name'] . ' ' . (string) $row['last_name'] ),
+			'groupId'             => (int) $row['group_id'],
+			'groupLabel'          => (string) ( $row['group_label'] ?? '' ),
+			'lastAssignedDate'    => $last_assigned_date,
+			'lastAssignedForRole' => $last_assigned_for_role,
+			'recentCount'         => max( 0, $recent_count ),
+		);
+	}
+
+	/**
+	 * Compute recent weekend duty history in the six months before a target date.
+	 *
+	 * @param string      $date            Target ISO date.
+	 * @param string|null $exclude_talk_id Optional talk ID being edited.
+	 * @return array{lastAssigned:array<string,string>,roleLastAssigned:array<string,string>,recentCount:array<string,int>}
+	 * @throws \RuntimeException When weekend history cannot be read safely.
+	 */
+	private static function weekend_recency_history( string $date, ?string $exclude_talk_id = null ): array {
+		global $wpdb;
+		$target = \DateTimeImmutable::createFromFormat( '!Y-m-d', $date, new \DateTimeZone( 'UTC' ) );
+		if ( false === $target || $target->format( 'Y-m-d' ) !== $date ) {
+			return array(
+				'lastAssigned'     => array(),
+				'roleLastAssigned' => array(),
+				'recentCount'      => array(),
+			);
+		}
+		$window_start = $target->modify( '-6 months' )->format( 'Y-m-d' );
+		$talks_table  = Tables::name( 'public_talks' );
+		$hosts_table  = Tables::name( 'public_talk_hosts' );
+		Db::clear_error();
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT t.id, t.date, t.is_local, t.speaker_participant_id, t.chairman_participant_id,
+					t.watchtower_reader_participant_id, t.opening_prayer_participant_id,
+					t.closing_prayer_participant_id, h.participant_id AS host_participant_id
+				 FROM %i t
+				 LEFT JOIN %i h ON h.talk_id = t.id
+				 WHERE t.status <> 'cancelled' AND t.date >= %s AND t.date < %s
+				 ORDER BY t.date DESC, t.id DESC
+				 LIMIT 2001",
+				$talks_table,
+				$hosts_table,
+				$window_start,
+				$date
+			),
+			ARRAY_A
+		);
+		if ( Db::has_error() || ! is_array( $rows ) ) {
+			throw new \RuntimeException( 'Public-talk assignment history could not be loaded safely.' );
+		}
+		$last_assigned      = array();
+		$role_last_assigned = array();
+		$recent_count       = array();
+		$record             = static function ( string $participant_id, string $role_key, string $talk_date ) use ( &$last_assigned, &$role_last_assigned, &$recent_count ): void {
+			if ( '' === $participant_id || '' === $talk_date ) {
+				return;
+			}
+			if ( ! isset( $last_assigned[ $participant_id ] ) || $talk_date > $last_assigned[ $participant_id ] ) {
+				$last_assigned[ $participant_id ] = $talk_date;
+			}
+			$compound = $participant_id . '|' . $role_key;
+			if ( ! isset( $role_last_assigned[ $compound ] ) || $talk_date > $role_last_assigned[ $compound ] ) {
+				$role_last_assigned[ $compound ] = $talk_date;
+			}
+			$recent_count[ $participant_id ] = ( $recent_count[ $participant_id ] ?? 0 ) + 1;
+		};
+		foreach ( $rows as $row ) {
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+			$row_id = (string) ( $row['id'] ?? '' );
+			if ( null !== $exclude_talk_id && '' !== $row_id && $row_id === $exclude_talk_id ) {
+				continue;
+			}
+			$talk_date = (string) ( $row['date'] ?? '' );
+			if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $talk_date ) ) {
+				continue;
+			}
+			if ( ! empty( $row['is_local'] ) && ! empty( $row['speaker_participant_id'] ) ) {
+				$record( (string) $row['speaker_participant_id'], 'speaker', $talk_date );
+			}
+			if ( ! empty( $row['chairman_participant_id'] ) ) {
+				$record( (string) $row['chairman_participant_id'], 'chairman', $talk_date );
+			}
+			if ( ! empty( $row['watchtower_reader_participant_id'] ) ) {
+				$record( (string) $row['watchtower_reader_participant_id'], 'watchtower_reader', $talk_date );
+			}
+			if ( ! empty( $row['opening_prayer_participant_id'] ) ) {
+				$record( (string) $row['opening_prayer_participant_id'], 'prayer', $talk_date );
+			}
+			if ( ! empty( $row['closing_prayer_participant_id'] ) ) {
+				$record( (string) $row['closing_prayer_participant_id'], 'prayer', $talk_date );
+			}
+			if ( ! empty( $row['host_participant_id'] ) ) {
+				$record( (string) $row['host_participant_id'], 'hospitality', $talk_date );
+			}
+		}
+		return array(
+			'lastAssigned'     => $last_assigned,
+			'roleLastAssigned' => $role_last_assigned,
+			'recentCount'      => $recent_count,
+		);
+	}
+
+	/**
+	 * Order weekend candidates: conflict-free first, never-assigned / least-recently assigned next,
+	 * then lowest recent count, and finally last name, first name, and ID.
+	 *
+	 * @param array<string,mixed>                           $left       First candidate.
+	 * @param array<string,mixed>                           $right      Second candidate.
+	 * @param array<string,array{last:string,first:string}> $sort_names Name lookup by participant ID.
+	 */
+	private static function compare_weekend_candidates( array $left, array $right, array $sort_names ): int {
+		$rank     = static function ( array $candidate ): int {
+			if ( ! empty( $candidate['conductsWatchtower'] ) ) {
+				return 2;
+			}
+			if ( ! empty( $candidate['onSupportRoster'] ) || ! empty( $candidate['alsoConductsWatchtower'] ) ) {
+				return 1;
+			}
+			return 0;
+		};
+		$conflict = $rank( $left ) <=> $rank( $right );
+		if ( 0 !== $conflict ) {
+			return $conflict;
+		}
+
+		$left_last  = (string) ( $left['lastAssignedDate'] ?? '' );
+		$right_last = (string) ( $right['lastAssignedDate'] ?? '' );
+		if ( '' === $left_last || '' === $right_last ) {
+			if ( $left_last !== $right_last ) {
+				return '' === $left_last ? -1 : 1;
+			}
+		} else {
+			$recency = strcmp( $left_last, $right_last );
+			if ( 0 !== $recency ) {
+				return $recency;
+			}
+		}
+
+		$count = (int) ( $left['recentCount'] ?? 0 ) <=> (int) ( $right['recentCount'] ?? 0 );
+		if ( 0 !== $count ) {
+			return $count;
+		}
+
+		$left_id    = (string) ( $left['id'] ?? '' );
+		$right_id   = (string) ( $right['id'] ?? '' );
+		$left_name  = $sort_names[ $left_id ] ?? array(
+			'last'  => (string) ( $left['name'] ?? '' ),
+			'first' => '',
+		);
+		$right_name = $sort_names[ $right_id ] ?? array(
+			'last'  => (string) ( $right['name'] ?? '' ),
+			'first' => '',
+		);
+		return strcasecmp(
+			$left_name['last'] . "\0" . $left_name['first'] . "\0" . $left_id,
+			$right_name['last'] . "\0" . $right_name['first'] . "\0" . $right_id
 		);
 	}
 

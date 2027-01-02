@@ -2233,12 +2233,22 @@ data class Candidate(
     val regularConductor: Boolean = false,
 )
 
-/** What a candidate did in the six months before the meeting a midweek part is in. */
+/** What a candidate did in the six months before a meeting (midweek part history or weekend/support recency). */
 data class CandidateHistory(
     /** When this kind of part was last theirs in this role; null when not in that time. */
-    val lastOnPart: String?,
+    val lastOnPart: String? = null,
     /** Null while nobody has the other half of a part for two. */
-    val partner: CandidatePartner?,
+    val partner: CandidatePartner? = null,
+    /** Whether midweek part history fields were present on the response. */
+    val hasMidweek: Boolean = true,
+    /** Whether weekend/support recency fields were present on the response. */
+    val hasRecency: Boolean = false,
+    /** Most recent assignment date in this domain within the six-month lookback window. */
+    val lastAssignedDate: String? = null,
+    /** Most recent assignment date for this specific role within the six-month lookback window. */
+    val lastAssignedForRole: String? = null,
+    /** Count of assignments in this domain within the six-month lookback window. */
+    val recentCount: Int? = null,
 )
 
 /** How often a candidate had a part together with the person on the other half now, either way round. */

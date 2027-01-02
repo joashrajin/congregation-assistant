@@ -11092,7 +11092,10 @@ function openVisitPeopleDialog(h, ctx, shell, weekend, onSaved, onTaken) {
     candidates.forEach(function (candidate) {
       const option = document.createElement('option');
       option.value = candidate.id;
-      option.textContent = candidate.displayName + (candidate.conductsWatchtower || candidate.alsoConductsWatchtower ? ' \u2014 conducts the Watchtower study that day' : '');
+      const recency = candidateRecencyText(candidate);
+      option.textContent = candidate.displayName
+        + (recency ? ' \u2014 ' + recency : '')
+        + (candidate.conductsWatchtower || candidate.alsoConductsWatchtower ? ' \u2014 conducts the Watchtower study that day' : '');
       option.disabled = candidate.conductsWatchtower === true;
       select.appendChild(option);
     });
@@ -11839,7 +11842,10 @@ function fillPeopleSelect(select, candidates, optional) {
   candidates.forEach(function (candidate) {
     const option = document.createElement('option');
     option.value = candidate.id;
-    option.textContent = candidate.displayName + (candidate.conductsWatchtower || candidate.alsoConductsWatchtower ? ' \u2014 conducts the Watchtower study that day' : '');
+    const recency = candidateRecencyText(candidate);
+    option.textContent = candidate.displayName
+      + (recency ? ' \u2014 ' + recency : '')
+      + (candidate.conductsWatchtower || candidate.alsoConductsWatchtower ? ' \u2014 conducts the Watchtower study that day' : '');
     // As the chairman or the reader WordPress refuses him; as the speaker he may do both.
     option.disabled = candidate.conductsWatchtower === true;
     select.appendChild(option);
@@ -11852,10 +11858,31 @@ function fillPeopleSelect(select, candidates, optional) {
   }
 }
 
+function formatShortIsoDate(iso) {
+  if (typeof iso !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+  const parts = iso.split('-').map(Number);
+  const month = 'JanFebMarAprMayJunJulAugSepOctNovDec'.slice(parts[1] * 3 - 3, parts[1] * 3);
+  return parts[2] + ' ' + month + ' ' + parts[0];
+}
+
+function candidateRecencyText(candidate) {
+  if (!candidate || !candidate.hasRecency) return '';
+  const lastDate = formatShortIsoDate(candidate.lastAssignedDate);
+  const roleDate = formatShortIsoDate(candidate.lastAssignedForRole);
+  const count = Number.isSafeInteger(candidate.recentCount) && candidate.recentCount >= 0 ? candidate.recentCount : 0;
+  const parts = [
+    lastDate ? 'Last assigned: ' + lastDate + ' (' + count + ' recent)' : 'Not assigned in the last 6 months (0 recent)',
+  ];
+  if (roleDate && roleDate !== lastDate) parts.push('Last in this role: ' + roleDate);
+  return parts.join('. ');
+}
+
 function candidateNote(candidate) {
   const notes = [];
   if (candidate.onSupportRoster) notes.push('On the support roster this Sunday');
   if (candidate.workedPreviousWeek) notes.push('Had an assignment last week');
+  const recency = candidateRecencyText(candidate);
+  if (recency) notes.push(recency);
   return notes.join('. ');
 }
 
@@ -12541,6 +12568,11 @@ function normalizeCandidates(raw) {
   if (!Array.isArray(raw)) return out;
   raw.forEach(function (row) {
     if (!row || row.id === undefined || row.id === null) return;
+    const hasRecency = Object.hasOwn(row, 'lastAssignedDate') || Object.hasOwn(row, 'lastAssignedForRole') || Object.hasOwn(row, 'recentCount');
+    const day = function (value) {
+      return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+    };
+    const count = Number.isSafeInteger(row.recentCount) && row.recentCount >= 0 ? row.recentCount : 0;
     out.push({
       id: String(row.id),
       displayName: row.displayName !== undefined && row.displayName !== null
@@ -12549,6 +12581,10 @@ function normalizeCandidates(raw) {
       onSupportRoster: row.onSupportRoster === true,
       conductsWatchtower: row.conductsWatchtower === true,
       alsoConductsWatchtower: row.alsoConductsWatchtower === true,
+      hasRecency: hasRecency,
+      lastAssignedDate: hasRecency ? day(row.lastAssignedDate) : null,
+      lastAssignedForRole: hasRecency ? day(row.lastAssignedForRole) : null,
+      recentCount: hasRecency ? count : null,
     });
   });
   return out;

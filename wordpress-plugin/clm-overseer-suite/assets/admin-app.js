@@ -13587,7 +13587,7 @@
 		const displayPeriod = supportArchiveView ? supportArchivePeriod : supportPeriod;
 		const readOnly = supportArchiveView;
 		const loadDraft = () => loadMonthDraft('support', periodKey(displayPeriod));
-		const [data, peopleData, groupData, revisionResult, draft] = await Promise.all([
+		const [data, peopleData, groupData, revisionResult, draft, candidateResult] = await Promise.all([
 			displayPeriod
 				? api(`support?month=${displayPeriod.month}&year=${displayPeriod.year}`)
 				: Promise.resolve({ weeks: [] }),
@@ -13598,8 +13598,14 @@
 					.then((revisionData) => ({ data: revisionData, error: null }))
 					.catch((error) => ({ data: null, error }))
 				: Promise.resolve({ data: null, error: null }),
-			displayPeriod ? loadDraft() : null
+			displayPeriod ? loadDraft() : null,
+			displayPeriod && !readOnly
+				? api(`support/candidates?month=${encodeURIComponent(displayPeriod.month)}&year=${encodeURIComponent(displayPeriod.year)}`)
+					.then((candidateData) => candidateData)
+					.catch(() => null)
+				: Promise.resolve(null)
 		]);
+		const supportCandidatesByWeek = candidateResult?.weeks && typeof candidateResult.weeks === 'object' ? candidateResult.weeks : {};
 		const pendingTarget = !supportArchiveView ? consumePendingNoticeTarget() : null;
 		const supportTargetMatch = pendingTarget ? /^support:([^:]+):(midweek|weekend)$/.exec(pendingTarget.target) : null;
 		const weeks = listOf(data, 'weeks');
@@ -13787,8 +13793,38 @@
 					if (!leaveDate) return true;
 					return roleDates.length ? roleDates.every((date) => date <= leaveDate) : !today || leaveDate >= today;
 				});
+				const serverRoleCandidates = Array.isArray(supportCandidatesByWeek?.[String(week.id)]?.[role])
+					? supportCandidatesByWeek[String(week.id)][role]
+					: [];
+				const serverCandidateOrder = new Map();
+				const serverCandidateMeta = new Map();
+				serverRoleCandidates.forEach((candidate, index) => {
+					const cid = String(candidate?.id || '');
+					if (!cid) return;
+					serverCandidateOrder.set(cid, index);
+					serverCandidateMeta.set(cid, candidate);
+				});
+				if (serverCandidateOrder.size > 0) {
+					rolePeople.sort((left, right) => {
+						const leftRank = serverCandidateOrder.has(String(left.id)) ? serverCandidateOrder.get(String(left.id)) : Number.MAX_SAFE_INTEGER;
+						const rightRank = serverCandidateOrder.has(String(right.id)) ? serverCandidateOrder.get(String(right.id)) : Number.MAX_SAFE_INTEGER;
+						if (leftRank !== rightRank) return leftRank - rightRank;
+						return fullName(left).localeCompare(fullName(right));
+					});
+				}
+				const supportOptionLabel = (person) => {
+					const meta = serverCandidateMeta.get(String(person.id));
+					const base = fullName(person);
+					if (!meta) return base;
+					const cues = [];
+					const recency = candidateRecencySummary(meta);
+					if (recency) cues.push(recency);
+					if (meta.away === true) cues.push('Away');
+					if (meta.sameWeekConflict === true) cues.push(meta.conflictReason || 'Same-week conflict');
+					return cues.length ? `${base} — ${cues.join(' · ')}` : base;
+				};
 				const rolePersonIds = new Set(rolePeople.map((person) => String(person.id)));
-				const roleOptions = [['', 'Unassigned'], ...rolePeople.map((person) => [person.id, fullName(person)])];
+				const roleOptions = [['', 'Unassigned'], ...rolePeople.map((person) => [person.id, supportOptionLabel(person)])];
 				// Once those meetings have all happened, a retained name is history, so its
 				// label doesn't invite clearing it.
 				const rolePast = Boolean(today) && roleDates.length > 0 && roleDates.every((date) => date < today);
@@ -13807,26 +13843,58 @@
 				picker.dataset.savedValue = String(current);
 				state.controls.push(picker);
 				const slot = div({ class: 'clm-support-slot' }, picker);
+				const warning = node('p', {
+					class: 'clm-inline-note clm-support-warning',
+					role: 'status',
+					'aria-live': 'polite',
+					hidden: true
+				});
+				warning.id = `clm-support-warning-${week.id}-${role}`;
 				const waits = draftBadge();
 				waits.id = `clm-support-draft-${week.id}-${role}`;
+				const syncDescribedBy = () => {
+					const ids = [];
+					if (state.drafts.has(role)) ids.push(waits.id);
+					if (!warning.hidden) ids.push(warning.id);
+					if (ids.length) picker.setAttribute('aria-describedby', ids.join(' '));
+					else picker.removeAttribute('aria-describedby');
+				};
+				const updateSlotWarning = (selectedId) => {
+					const meta = selectedId ? serverCandidateMeta.get(String(selectedId)) : null;
+					const parts = [];
+					if (meta?.away === true) parts.push('Warning: away on this meeting date');
+					if (meta?.sameWeekConflict === true) parts.push(`Warning: ${meta.conflictReason || 'same-week conflict'}`);
+					if (parts.length) {
+						warning.textContent = parts.join('. ');
+						warning.hidden = false;
+						if (!warning.isConnected) slot.append(warning);
+					} else {
+						warning.textContent = '';
+						warning.hidden = true;
+						warning.remove();
+					}
+					syncDescribedBy();
+				};
 				const markDraft = () => {
 					if (state.drafts.has(role)) {
 						slot.append(waits);
-						picker.setAttribute('aria-describedby', waits.id);
 					} else {
 						waits.remove();
-						picker.removeAttribute('aria-describedby');
 					}
+					syncDescribedBy();
 				};
 				markDraft();
+				updateSlotWarning(current);
 				picker.addEventListener('change', () => {
 					const requestedValue = picker.value;
+					updateSlotWarning(requestedValue);
 					picker.disabled = true;
 					state.prepare.disabled = true;
 					state.pending += 1;
 					state.queue = state.queue.then(async () => {
 						if (state.failed) {
 							picker.value = picker.dataset.savedValue;
+							updateSlotWarning(picker.dataset.savedValue);
 							return;
 						}
 						try {
@@ -13842,16 +13910,10 @@
 							clearSupportAutoFillReport();
 							notice(`${roleLabel} updated for ${weekLabel}.`);
 						} catch (error) {
-							state.failed = true;
 							picker.value = picker.dataset.savedValue;
+							updateSlotWarning(picker.dataset.savedValue);
 							const saveError = error?.message || `The ${roleLabel} assignment could not be saved.`;
-							try {
-								await renderSupport();
-								notice(`${saveError} The roster was reloaded from WordPress.`, 'error');
-							} catch (reloadError) {
-								const reloadDetail = reloadError?.message ? ` ${reloadError.message}` : '';
-								showError(new Error(`${saveError} The roster could not be reloaded.${reloadDetail}`), () => renderSupport().catch(fail));
-							}
+							notice(`${saveError} Choose another brother or resolve the away period or conflict, then try again.`, 'error', true);
 						} finally {
 							state.pending -= 1;
 							if (picker.isConnected && !state.previewing && !autoAssignPending) picker.disabled = false;
@@ -14172,6 +14234,28 @@
 		}
 	}
 
+	function formatShortRecencyDate(iso) {
+		const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(String(iso || ''));
+		if (!match) return '';
+		const monthIndex = Number(match[2]) - 1;
+		const monthName = 'JanFebMarAprMayJunJulAugSepOctNovDec'.slice(monthIndex * 3, monthIndex * 3 + 3);
+		return `${Number(match[3])} ${monthName} ${Number(match[1])}`;
+	}
+
+	function candidateRecencySummary(candidate) {
+		if (!candidate || typeof candidate !== 'object') return '';
+		const hasRecency = Object.hasOwn(candidate, 'lastAssignedDate') || Object.hasOwn(candidate, 'recentCount');
+		if (!hasRecency) return '';
+		const lastDate = formatShortRecencyDate(candidate.lastAssignedDate);
+		const roleDate = formatShortRecencyDate(candidate.lastAssignedForRole);
+		const count = Number.isInteger(candidate.recentCount) && candidate.recentCount >= 0 ? candidate.recentCount : 0;
+		const parts = [
+			lastDate ? `Last assigned: ${lastDate} (${count} recent)` : 'Not assigned in the last 6 months (0 recent)'
+		];
+		if (roleDate && roleDate !== lastDate) parts.push(`Last in this role: ${roleDate}`);
+		return parts.join(' · ');
+	}
+
 	function talkAssigneeBaseLabel(label) {
 		return String(label || 'Current assignee').replace(/(?: — retained; review eligibility)+$/u, '');
 	}
@@ -14179,18 +14263,21 @@
 	function talkCandidateOptions(candidates, selectedId, selectedName, excludedIds = new Set(), placeholder = 'Unassigned') {
 		const options = [['', placeholder]];
 		const seen = new Set();
+		const current = String(selectedId || '');
 		for (const candidate of candidates || []) {
 			const id = String(candidate?.id || '');
 			if (!id || seen.has(id) || excludedIds.has(id)) continue;
 			seen.add(id);
 			const group = String(candidate?.groupLabel || '').trim();
+			const recency = candidateRecencySummary(candidate);
+			const recencyNote = recency ? ` — ${recency}` : '';
 			// He may still take the duty; the support roster then needs someone else.
 			const supportNote = candidate?.onSupportRoster === true ? ' — on the support roster this Sunday' : '';
 			// As the chairman or the reader he is refused; as the local speaker he may do both.
 			const conductorNote = candidate?.conductsWatchtower === true || candidate?.alsoConductsWatchtower === true ? ' — conducts the Watchtower study that day' : '';
-			options.push([id, `${fullName(candidate) || 'Unnamed participant'}${group ? ` — ${group}` : ''}${supportNote}${conductorNote}`]);
+			const attrs = candidate?.conductsWatchtower === true && id !== current ? { disabled: true } : {};
+			options.push([id, `${fullName(candidate) || 'Unnamed participant'}${group ? ` — ${group}` : ''}${recencyNote}${supportNote}${conductorNote}`, attrs]);
 		}
-		const current = String(selectedId || '');
 		if (current && !seen.has(current) && !excludedIds.has(current)) {
 			options.push([current, `${talkAssigneeBaseLabel(selectedName)} — retained; review eligibility`]);
 		}
