@@ -57,10 +57,10 @@ namespace {
 		 * @param array<string,mixed> $args            Route arguments.
 		 */
 		function register_rest_route( string $route_namespace, string $route, array $args = array() ): bool {
-			if ( ! isset( $GLOBALS['clm_test_rest_routes'] ) || ! is_array( $GLOBALS['clm_test_rest_routes'] ) ) {
-				$GLOBALS['clm_test_rest_routes'] = array();
+			if ( ! isset( $GLOBALS['clm_test_registered_rest_routes'] ) || ! is_array( $GLOBALS['clm_test_registered_rest_routes'] ) ) {
+				$GLOBALS['clm_test_registered_rest_routes'] = array();
 			}
-			$GLOBALS['clm_test_rest_routes'][] = array(
+			$GLOBALS['clm_test_registered_rest_routes'][] = array(
 				'namespace' => $route_namespace,
 				'route'     => $route,
 				'args'      => $args,
@@ -313,7 +313,7 @@ namespace CLM\OverseerSuite\Tests {
 			'clm_test_site_url',
 			'clm_test_rest_url',
 			'clm_test_rest_url_exact',
-			'clm_test_rest_routes',
+			'clm_test_registered_rest_routes',
 			'clm_test_now',
 			'clm_test_ssl',
 			'clm_test_current_user_id',
@@ -346,7 +346,7 @@ namespace CLM\OverseerSuite\Tests {
 			$GLOBALS['clm_test_filters']               = array();
 			$GLOBALS['clm_test_home_url']              = 'https://riverside.example.org';
 			$GLOBALS['clm_test_site_url']              = 'https://riverside.example.org';
-			$GLOBALS['clm_test_rest_routes']           = array();
+			$GLOBALS['clm_test_registered_rest_routes']           = array();
 			$GLOBALS['clm_test_now']                   = '2030-01-01 12:00:00';
 			$GLOBALS['clm_test_ssl']                   = true;
 			$GLOBALS['clm_test_transients']            = array();
@@ -452,10 +452,10 @@ namespace CLM\OverseerSuite\Tests {
 		/** Unauthorized users must be rejected with HTTP 403 and authorized users allowed. */
 		public function test_routes_reject_unauthorized_user_with_403(): void {
 			Hall_Bridge_Admin_Routes::routes();
-			$this->assertCount( 4, $GLOBALS['clm_test_rest_routes'] );
+			$this->assertCount( 4, $GLOBALS['clm_test_registered_rest_routes'] );
 
 			$GLOBALS['clm_test_current_user_id'] = 8;
-			foreach ( $GLOBALS['clm_test_rest_routes'] as $route ) {
+			foreach ( $GLOBALS['clm_test_registered_rest_routes'] as $route ) {
 				$cb     = $route['args']['permission_callback'];
 				$result = $cb( new HallBridgeAdminRequest( 'GET' ) );
 				$this->assertInstanceOf( \WP_Error::class, $result );
@@ -466,7 +466,7 @@ namespace CLM\OverseerSuite\Tests {
 
 			$this->reset_access_cache();
 			$GLOBALS['clm_test_current_user_id'] = 7;
-			foreach ( $GLOBALS['clm_test_rest_routes'] as $route ) {
+			foreach ( $GLOBALS['clm_test_registered_rest_routes'] as $route ) {
 				$cb = $route['args']['permission_callback'];
 				$this->assertTrue( $cb( new HallBridgeAdminRequest( 'GET' ) ) );
 			}

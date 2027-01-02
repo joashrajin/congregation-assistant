@@ -11,9 +11,11 @@ namespace CLM\OverseerSuite\Tests;
 
 use CLM\OverseerSuite\Capabilities;
 use CLM\OverseerSuite\Migration_Export;
+use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
 
 /** Unit tests for encrypted migration export safeguards, validation compliance, and data completeness. */
+#[RunTestsInSeparateProcesses]
 final class MigrationExportTest extends TestCase {
 	/**
 	 * Saved global state for restoration in tearDown.
