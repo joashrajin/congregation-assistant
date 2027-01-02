@@ -90,7 +90,18 @@ function buttonNamed(name: string, root: ParentNode = document): HTMLButtonEleme
 async function startFieldServiceView(
 	reports: FieldServiceReport[],
 	preferences: Record<string, unknown> = { siteDate: "2026-08-15" },
-	options: { failPut?: string; failRemind?: string; changedBeforePut?: () => FieldServiceReport[]; remindResponse?: Record<string, unknown> } = {},
+	options: {
+		failPut?: string;
+		failRemind?: string;
+		/** The refusal WordPress gives; undefined lets the request through. */
+		refuseRemind?: (body: FieldServiceRemindBody) => { status: number; code: string; message: string } | undefined;
+		/** What the list holds when it is loaded again after a reminder. */
+		changedByRemind?: () => FieldServiceReport[];
+		/** The reminder's answer waits for this. */
+		holdRemind?: Promise<void>;
+		changedBeforePut?: () => FieldServiceReport[];
+		remindResponse?: Record<string, unknown> | ((body: FieldServiceRemindBody) => Record<string, unknown>);
+	} = {},
 ): Promise<{
 	mount: HTMLElement;
 	putBodies: FieldServicePutBody[];
@@ -167,7 +178,23 @@ async function startFieldServiceView(
 					text: async () => JSON.stringify({ message: options.failRemind }),
 				} as Response;
 			}
-			return response(options.remindResponse ?? { sent: body.participantIds.length, skipped: 0, rateLimited: 0, results: [] });
+			if (options.holdRemind) await options.holdRemind;
+			const refusal = options.refuseRemind?.(body);
+			if (refusal) {
+				const payload = { code: refusal.code, message: refusal.message, data: { status: refusal.status } };
+				return {
+					ok: false,
+					status: refusal.status,
+					headers: new Headers({ "content-type": "application/json" }),
+					json: async () => payload,
+					text: async () => JSON.stringify(payload),
+				} as Response;
+			}
+			if (options.changedByRemind) reports = options.changedByRemind();
+			const payload = typeof options.remindResponse === "function"
+				? options.remindResponse(body)
+				: (options.remindResponse ?? { sent: body.participantIds.length, skipped: 0, rateLimited: 0, results: [] });
+			return response(payload);
 		}
 		throw new Error(`Unexpected request: ${method} ${url.href}`);
 	}));
@@ -854,4 +881,235 @@ describe("field-service sticky save bar, live dirty counter, and progress filter
 			await vi.waitFor(() => expect(document.activeElement).toBe(usable ? ministry : feedback(mount)));
 		}
 	});
+
+	it("sends bulk reminders for visible ready rows after confirmation, handles mixed results, and preserves unsaved edits", async () => {
+		const { mount, remindBodies } = await startFieldServiceView(
+			[
+				existingReport(0, { id: null, participantId: "p-1", participant: { firstName: "Sipho", lastName: "Zulu" }, canRemind: true, remindStatus: "ready" }),
+				existingReport(1, { id: null, participantId: "p-2", participant: { firstName: "Naledi", lastName: "Khoza" }, canRemind: true, remindStatus: "ready" }),
+				existingReport(2, { id: null, participantId: "p-3", participant: { firstName: "David", lastName: "Chen" }, canRemind: true, remindStatus: "ready" }),
+				existingReport(3, { id: null, participantId: "p-4", participant: { firstName: "Elena", lastName: "Morales" }, canRemind: true, remindStatus: "ready" }),
+				existingReport(4, { id: null, participantId: "p-cooled", participant: { firstName: "Samuel", lastName: "Okafor" }, remindStatus: "reminded" }),
+				existingReport(5, { id: null, participantId: "p-offline", participant: { firstName: "Martha", lastName: "Lindqvist" }, remindStatus: "no_app" }),
+			],
+			undefined,
+			{
+				remindResponse: {
+					sent: 1,
+					skipped: 2,
+					rateLimited: 1,
+					results: [
+						{ participantId: "p-1", status: "sent" },
+						{ participantId: "p-2", status: "rate_limited" },
+						{ participantId: "p-3", status: "already_reported" },
+						{ participantId: "p-4", status: "no_app" },
+					],
+				},
+			},
+		);
+
+		const bulkBtn = mount.querySelector<HTMLButtonElement>("[data-clm-bulk-remind]");
+		const copyBtn = mount.querySelector<HTMLButtonElement>("[data-clm-copy-no-app]");
+		expect(bulkBtn?.hidden).toBe(false);
+		expect(bulkBtn?.textContent?.trim()).toBe("Remind all missing (4)");
+		expect(copyBtn?.hidden).toBe(false);
+		expect(copyBtn?.textContent?.trim()).toBe("Copy no-app list (1)");
+
+		// Make an unsaved edit on Martha's row before bulk reminding.
+		const marthaMinistry = mount.querySelector<HTMLInputElement>('input[name="r5_ministry"]');
+		expect(marthaMinistry).not.toBeNull();
+		if (marthaMinistry) {
+			marthaMinistry.checked = true;
+			marthaMinistry.dispatchEvent(new Event("change", { bubbles: true }));
+		}
+
+		bulkBtn?.click();
+		await vi.waitFor(() => expect(buttonNamed("Send reminders", document)).toBeTruthy());
+		buttonNamed("Send reminders", document).click();
+
+		await vi.waitFor(() => expect(remindBodies).toHaveLength(1));
+		expect(remindBodies[0]).toEqual({
+			month: 8,
+			year: 2026,
+			participantIds: ["p-1", "p-2", "p-3", "p-4"],
+		});
+
+		await vi.waitFor(() => expect(mount.querySelector(".clm-field-service-save-feedback")?.textContent).toBe(
+			"Reminder sent to 1 publisher, 1 already reminded in the last 24 hours, 1 already reported, 1 without the app.",
+		));
+		expect(mount.querySelector('[data-clm-reminded="p-1"]')?.textContent?.trim()).toBe("Reminded");
+		expect(mount.querySelector('[data-clm-reminded="p-2"]')?.textContent?.trim()).toBe("Reminded");
+		expect(mount.querySelector('[data-clm-remind-participant="p-3"][data-clm-remind-status="already_reported"]')?.textContent?.trim()).toBe("Report received");
+		expect(mount.querySelector('[data-clm-remind-participant="p-4"][data-clm-remind-status="no_app"]')?.textContent?.trim()).toBe("No app");
+		// Unsaved edit is preserved and refresh notice is shown for concurrent already_reported.
+		expect(mount.querySelector<HTMLInputElement>('input[name="r5_ministry"]')?.checked).toBe(true);
+		const notice = mount.querySelector<HTMLElement>(".clm-field-service-refresh-notice");
+		expect(notice?.hidden).toBe(false);
+		expect(notice?.textContent).toContain("1 publisher's report is already in. Your unsaved edits on other rows are kept.");
+		// Bulk remind button hides when no ready rows remain. Martha's report is typed, so only Elena is left to ask.
+		expect(bulkBtn?.hidden).toBe(true);
+		expect(copyBtn?.textContent?.trim()).toBe("Copy no-app list (1)");
+	});
+
+	it("chunks bulk remind requests into batches of 250 IDs when more than 250 publishers are eligible", async () => {
+		const manyReports = Array.from({ length: 260 }, (_, index) => existingReport(index, {
+			id: null,
+			participantId: `p-${index + 1}`,
+			participant: { firstName: "Publisher", lastName: String(index + 1) },
+			canRemind: true,
+			remindStatus: "ready",
+		}));
+		const { mount, remindBodies } = await startFieldServiceView(manyReports, undefined, {
+			remindResponse: (body) => ({
+				sent: body.participantIds.length,
+				skipped: 0,
+				rateLimited: 0,
+				results: body.participantIds.map((participantId) => ({ participantId, status: "sent" })),
+			}),
+		});
+
+		const bulkBtn = mount.querySelector<HTMLButtonElement>("[data-clm-bulk-remind]");
+		expect(bulkBtn?.textContent?.trim()).toBe("Remind all missing (260)");
+		bulkBtn?.click();
+		await vi.waitFor(() => expect(buttonNamed("Send reminders", document)).toBeTruthy());
+		buttonNamed("Send reminders", document).click();
+
+		await vi.waitFor(() => expect(remindBodies).toHaveLength(2));
+		expect(remindBodies[0].participantIds).toHaveLength(250);
+		expect(remindBodies[1].participantIds).toHaveLength(10);
+		await vi.waitFor(() => expect(mount.querySelector(".clm-field-service-save-feedback")?.textContent).toBe("Reminders sent to 260 publishers."));
+	});
+
+	it("copies plain-text no-app list to clipboard and falls back to manual copy when clipboard is unavailable", async () => {
+		const copiedTexts: string[] = [];
+		const writeText = vi.fn(async (text: string) => { copiedTexts.push(text); });
+		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+		const { mount } = await startFieldServiceView([
+			existingReport(0, { id: null, participantId: "p-off-1", participant: { firstName: "Martha", lastName: "Lindqvist" }, remindStatus: "no_app" }),
+			existingReport(1, { id: null, participantId: "p-off-2", participant: { firstName: "Peter", lastName: "Ndlovu" }, remindStatus: "no_app" }),
+			existingReport(2, { id: null, participantId: "p-ready", participant: { firstName: "Sipho", lastName: "Zulu" }, canRemind: true, remindStatus: "ready" }),
+		]);
+
+		const copyBtn = mount.querySelector<HTMLButtonElement>("[data-clm-copy-no-app]");
+		expect(copyBtn?.textContent?.trim()).toBe("Copy no-app list (2)");
+		copyBtn?.click();
+
+		await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+		const copied = copiedTexts[0];
+		expect(copied).toBe("No report yet for August 2026, and no app: ask them yourself.\n- Martha Lindqvist\n- Peter Ndlovu");
+		expect(mount.querySelector(".clm-field-service-save-feedback")?.textContent).toBe("Copied no-app list (2).");
+
+		// Fallback when clipboard write rejects.
+		writeText.mockRejectedValueOnce(new Error("Clipboard denied"));
+		copyBtn?.click();
+		await vi.waitFor(() => expect(mount.querySelector<HTMLElement>("[data-clm-no-app-fallback]")?.hidden).toBe(false));
+		const textarea = mount.querySelector<HTMLTextAreaElement>("[data-clm-no-app-fallback] textarea");
+		expect(textarea?.value).toBe(copied);
+		expect(mount.querySelector(".clm-field-service-save-feedback")?.textContent).toBe("Automatic copying is unavailable. Copy the list manually.");
+	});
+
+	const readyRow = (index: number, participantId: string, firstName: string, lastName: string) => existingReport(index, {
+		id: null, participantId, participant: { firstName, lastName }, canRemind: true, remindStatus: "ready",
+	});
+	const bulkButton = (mount: HTMLElement) => mount.querySelector<HTMLButtonElement>("[data-clm-bulk-remind]") as HTMLButtonElement;
+	const feedbackText = (mount: HTMLElement) => mount.querySelector(".clm-field-service-save-feedback")?.textContent;
+	const refreshNotice = (mount: HTMLElement) => mount.querySelector<HTMLElement>(".clm-field-service-refresh-notice") as HTMLElement;
+	const sendToAll = async (mount: HTMLElement) => {
+		bulkButton(mount).click();
+		await vi.waitFor(() => expect(buttonNamed("Send reminders", document)).toBeTruthy());
+		buttonNamed("Send reminders", document).click();
+	};
+
+	it("hides the bulk buttons in the stylesheet too, as their display would otherwise show them", () => {
+		expect(adminCss).toMatch(/\.clm-field-service-bulk-actions\[hidden\],\s*\.clm-field-service-bulk-actions \[hidden\]\s*\{\s*display:\s*none\s*!important;/);
+	});
+
+	it("leaves out whose report is typed but not saved yet, as the progress does", async () => {
+		const { mount, remindBodies } = await startFieldServiceView([
+			readyRow(0, "p-1", "Sipho", "Zulu"),
+			readyRow(1, "p-2", "Naledi", "Khoza"),
+			existingReport(2, { id: null, participantId: "p-3", participant: { firstName: "Martha", lastName: "Lindqvist" }, remindStatus: "no_app" }),
+		]);
+		expect(bulkButton(mount).textContent).toBe("Remind all missing (2)");
+		const studies = mount.querySelector<HTMLInputElement>('input[name="r0_bibleStudies"]') as HTMLInputElement;
+		setInputValue(studies, "2");
+		expect(bulkButton(mount).textContent).toBe("Remind all missing (1)");
+		setInputValue(mount.querySelector<HTMLInputElement>('input[name="r2_bibleStudies"]') as HTMLInputElement, "1");
+		expect(mount.querySelector<HTMLElement>("[data-clm-copy-no-app]")?.hidden).toBe(true);
+
+		await sendToAll(mount);
+		await vi.waitFor(() => expect(feedbackText(mount)).toBe("Reminder sent to 1 publisher."));
+		expect(remindBodies.map((body) => body.participantIds)).toEqual([["p-2"]]);
+
+		// Taken back, he is missing again.
+		setInputValue(studies, "0");
+		expect(bulkButton(mount).textContent).toBe("Remind all missing (1)");
+	});
+
+	it("loads the list again after already reported when nothing is typed, and keeps the focus on the answer", async () => {
+		const before = [readyRow(0, "p-1", "Sipho", "Zulu"), readyRow(1, "p-2", "Naledi", "Khoza")];
+		const { mount, monthsLoaded } = await startFieldServiceView(before, undefined, {
+			changedByRemind: () => [existingReport(0, { participantId: "p-1", ministry: true }), before[1]],
+			remindResponse: { sent: 1, skipped: 1, rateLimited: 0, results: [{ participantId: "p-1", status: "already_reported" }, { participantId: "p-2", status: "sent" }] },
+		});
+		bulkButton(mount).focus();
+		await sendToAll(mount);
+		await vi.waitFor(() => expect(monthsLoaded).toHaveLength(2));
+		await vi.waitFor(() => expect(feedbackText(mount)).toBe("Reminder sent to 1 publisher, 1 already reported."));
+		expect(mount.querySelector<HTMLInputElement>('input[name="r0_ministry"]')?.checked).toBe(true);
+		expect(refreshNotice(mount).hidden).toBe(true);
+		await vi.waitFor(() => expect(document.activeElement).toBe(mount.querySelector(".clm-field-service-save-feedback")));
+	});
+
+	it("puts the focus on the answer once the bulk button is gone", async () => {
+		const { mount } = await startFieldServiceView([readyRow(0, "p-1", "Sipho", "Zulu")]);
+		bulkButton(mount).focus();
+		await sendToAll(mount);
+		await vi.waitFor(() => expect(feedbackText(mount)).toBe("Reminder sent to 1 publisher."));
+		await vi.waitFor(() => expect(document.activeElement).toBe(mount.querySelector(".clm-field-service-save-feedback")));
+	});
+
+	it("says that nobody was reminded, and to refresh, when somebody on the list was deleted or moved", async () => {
+		for (const [status, code] of [[404, "clm_participant_not_found"], [403, "clm_group_forbidden"]] as const) {
+			const { mount } = await startFieldServiceView([readyRow(0, "p-1", "Sipho", "Zulu")], undefined, {
+				refuseRemind: () => ({ status, code, message: "Refused." }),
+			});
+			await sendToAll(mount);
+			await vi.waitFor(() => expect(feedbackText(mount)).toMatch(/^No reminder was sent\. /));
+			expect(refreshNotice(mount).hidden).toBe(false);
+			expect(refreshNotice(mount).textContent).toContain("The list has changed. Refresh it, then try again.");
+			expect(bulkButton(mount).textContent).toBe("Remind all missing (1)");
+			expect(bulkButton(mount).disabled).toBe(false);
+		}
+	});
+
+	it("still says what the first batch did when a later one fails", async () => {
+		const many = Array.from({ length: 251 }, (_, index) => readyRow(index, `p-${index + 1}`, "Publisher", String(index + 1)));
+		const { mount, remindBodies } = await startFieldServiceView(many, undefined, {
+			refuseRemind: (body) => (body.participantIds.length === 1 ? { status: 404, code: "clm_participant_not_found", message: "Refused." } : undefined),
+		});
+		await sendToAll(mount);
+		await vi.waitFor(() => expect(feedbackText(mount)).toMatch(/^Reminders sent to 250 publishers\. /));
+		expect(remindBodies).toHaveLength(2);
+		expect(feedbackText(mount)).not.toContain("No reminder was sent");
+		expect(bulkButton(mount).textContent).toBe("Remind all missing (1)");
+	}, 15_000);
+
+	it("sends every batch for the month it was asked for, and names that month when another one is shown", async () => {
+		const many = Array.from({ length: 251 }, (_, index) => readyRow(index, `p-${index + 1}`, "Publisher", String(index + 1)));
+		let answer = () => {};
+		const { mount, remindBodies, monthsLoaded } = await startFieldServiceView(many, undefined, {
+			holdRemind: new Promise<void>((done) => { answer = done; }),
+		});
+		await sendToAll(mount);
+		await vi.waitFor(() => expect(remindBodies).toHaveLength(1));
+		const month = mount.querySelector<HTMLSelectElement>('select[name="month"]') as HTMLSelectElement;
+		month.value = "7";
+		month.dispatchEvent(new Event("change", { bubbles: true }));
+		await vi.waitFor(() => expect(monthsLoaded).toHaveLength(2));
+		answer();
+		await vi.waitFor(() => expect(remindBodies).toHaveLength(2));
+		expect(remindBodies.map((body) => `${body.year}-${body.month}`)).toEqual(["2026-8", "2026-8"]);
+		await vi.waitFor(() => expect(mount.textContent).toContain("August 2026: Reminders sent to 251 publishers."));
+	}, 15_000);
 });

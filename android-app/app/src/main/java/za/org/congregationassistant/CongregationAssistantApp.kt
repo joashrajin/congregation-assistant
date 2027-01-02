@@ -1520,8 +1520,11 @@ private fun ConnectedSessionApp(
                     openOwn = openOwnService,
                     onOwnOpened = { openOwnService = null },
                     remindingParticipantIds = state.fieldServiceRemindingIds,
+                    bulkReminding = state.fieldServiceBulkReminding,
                     remindedParticipantKeys = state.fieldServiceRemindedAt.keys,
                     onRemindPublisher = viewModel::remindFieldServicePublisher
+                        .takeIf { state.canEnterGroupReports() },
+                    onRemindPublishers = viewModel::remindFieldServicePublishers
                         .takeIf { state.canEnterGroupReports() },
                 )
                 AppTab.ATTENDANCE -> {

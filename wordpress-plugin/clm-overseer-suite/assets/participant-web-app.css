@@ -2924,6 +2924,58 @@ button.clm-ops-confirm-back:hover {
   cursor: default;
 }
 
+.clm-ops-bulk-remind-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+
+.clm-ops-copy-no-app-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--clm-app-border, #c5cdd8);
+  background: transparent;
+  color: var(--clm-app-text, #1c2430);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.clm-ops-copy-no-app-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.clm-ops-manual-copy {
+  margin: 0.5rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--clm-app-border, #c5cdd8);
+  border-radius: 0.75rem;
+  background: var(--clm-app-surface, #ffffff);
+}
+
+.clm-ops-manual-copy-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.clm-ops-manual-copy-text {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
 .clm-ops-reminded-pill {
   display: inline-flex;
   align-items: center;
