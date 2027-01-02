@@ -930,7 +930,7 @@ class ManifestPolicyTest(unittest.TestCase):
 
         mutations = (
             ("versionCode='193'", "versionCode='192'", "versionCode"),
-            ("versionName='0.101.3'", "versionName='0.101.2'", "versionName"),
+            ("versionName='0.101.3'", "versionName='0.100.0'", "versionName"),
             (
                 f"name='{EXPECTED_PACKAGE}'",
                 f"name='{EXPECTED_PACKAGE}.stale'",

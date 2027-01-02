@@ -1223,20 +1223,26 @@
 		}, 'Prepare download', { trackChanges: false });
 	}
 
-	function submitAuthorizedExport(authorized, startedNotice = 'The private export download has started. Store it only in an approved encrypted location.') {
+	const AUTHORIZED_EXPORT_FIELDS = new Set([
+		'action', 'export_type', 'group_id', 'allocation_group_id', 'congregation_batch', 'service_year', 'participant_id',
+		'include_prior_year', 'month', 'year', 'months', 'effective_date', 'territory_ids', 'builder_version', 'builder_revision', '_wpnonce',
+		'week_id', 'part_id', 'classroom'
+	]);
+
+	function validateAuthorizedExport(authorized) {
 		const target = new URL(String(authorized?.actionUrl || ''), window.location.href);
 		if (target.origin !== window.location.origin || !target.pathname.endsWith('/admin-post.php') || target.search || target.hash) {
 			throw new Error('The export endpoint was not accepted.');
 		}
 		const fields = authorized?.fields;
-		const allowed = new Set([
-			'action', 'export_type', 'group_id', 'allocation_group_id', 'congregation_batch', 'service_year', 'participant_id',
-			'include_prior_year', 'month', 'year', 'months', 'effective_date', 'territory_ids', 'builder_version', 'builder_revision', '_wpnonce',
-			'week_id', 'part_id', 'classroom'
-		]);
-		if (!fields || fields.action !== 'clm_export' || Object.keys(fields).some((key) => !allowed.has(key))) {
+		if (!fields || fields.action !== 'clm_export' || Object.keys(fields).some((key) => !AUTHORIZED_EXPORT_FIELDS.has(key))) {
 			throw new Error('The export authorization was not accepted.');
 		}
+		return { target, fields };
+	}
+
+	function submitAuthorizedExport(authorized, startedNotice = 'The private export download has started. Store it only in an approved encrypted location.') {
+		const { target, fields } = validateAuthorizedExport(authorized);
 		const form = node('form', { method: 'post', action: target.href, hidden: true });
 		for (const [name, value] of Object.entries(fields)) {
 			form.append(node('input', { type: 'hidden', name, value: String(value) }));
@@ -1252,19 +1258,7 @@
 	}
 
 	async function fetchAuthorizedExportBlob(authorized, fallbackFilename = 'S-89.pdf') {
-		const target = new URL(String(authorized?.actionUrl || ''), window.location.href);
-		if (target.origin !== window.location.origin || !target.pathname.endsWith('/admin-post.php') || target.search || target.hash) {
-			throw new Error('The export endpoint was not accepted.');
-		}
-		const fields = authorized?.fields;
-		const allowed = new Set([
-			'action', 'export_type', 'group_id', 'allocation_group_id', 'congregation_batch', 'service_year', 'participant_id',
-			'include_prior_year', 'month', 'year', 'months', 'effective_date', 'territory_ids', 'builder_version', 'builder_revision', '_wpnonce',
-			'week_id', 'part_id', 'classroom'
-		]);
-		if (!fields || fields.action !== 'clm_export' || Object.keys(fields).some((key) => !allowed.has(key))) {
-			throw new Error('The export authorization was not accepted.');
-		}
+		const { target, fields } = validateAuthorizedExport(authorized);
 		const body = new FormData();
 		for (const [name, value] of Object.entries(fields)) {
 			body.append(name, String(value));
@@ -1285,6 +1279,34 @@
 		const filename = /^[A-Za-z0-9._-]{1,120}\.pdf$/i.test(candidate) ? candidate : fallbackFilename;
 		const blob = await response.blob();
 		return { blob, filename };
+	}
+
+	function downloadBase64Pdf(base64Pdf, fileName, decodeErrorMessage = '') {
+		let bytes;
+		const decode = () => {
+			const binary = window.atob(base64Pdf);
+			const output = new Uint8Array(binary.length);
+			for (let index = 0; index < binary.length; index++) output[index] = binary.charCodeAt(index);
+			return output;
+		};
+		if (decodeErrorMessage) {
+			try {
+				bytes = decode();
+			} catch {
+				throw new Error(decodeErrorMessage);
+			}
+		} else {
+			bytes = decode();
+		}
+		const objectUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+		const link = node('a', { href: objectUrl, download: fileName, 'aria-hidden': 'true', tabindex: '-1' });
+		document.body.append(link);
+		try {
+			link.click();
+		} finally {
+			link.remove();
+			window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+		}
 	}
 
 	function submitPrivateMediaDownload(contract) {
@@ -15615,18 +15637,7 @@
 		if (!result || typeof result.pdf !== 'string' || !/^clm-away-talks-[0-9a-z-]+\.pdf$/.test(String(result.fileName || ''))) {
 			throw new Error('The away talks PDF could not be prepared.');
 		}
-		const binary = window.atob(result.pdf);
-		const bytes = new Uint8Array(binary.length);
-		for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-		const objectUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-		const link = node('a', { href: objectUrl, download: result.fileName, 'aria-hidden': 'true', tabindex: '-1' });
-		document.body.append(link);
-		try {
-			link.click();
-		} finally {
-			link.remove();
-			window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
-		}
+		downloadBase64Pdf(result.pdf, result.fileName);
 	}
 
 	function exportAwayTalksPdfDialog(talks) {
@@ -30929,18 +30940,7 @@
 		if (!result || typeof result.pdf !== 'string' || !/^clm-hall-rota-[0-9-]+-weeks?\.pdf$/.test(String(result.fileName || ''))) {
 			throw new Error('The rota PDF could not be prepared.');
 		}
-		const binary = window.atob(result.pdf);
-		const bytes = new Uint8Array(binary.length);
-		for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-		const objectUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-		const link = node('a', { href: objectUrl, download: result.fileName, 'aria-hidden': 'true', tabindex: '-1' });
-		document.body.append(link);
-		try {
-			link.click();
-		} finally {
-			link.remove();
-			window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
-		}
+		downloadBase64Pdf(result.pdf, result.fileName);
 	}
 
 	/** The view-only link for congregations without their own site: names and dates only. */
@@ -32915,23 +32915,7 @@
 		if (!result || typeof result.pdf !== 'string' || !fieldServiceMeetingsPdfName.test(String(result.fileName || ''))) {
 			throw new Error(fieldServiceConsoleWording.pdfFailed);
 		}
-		let bytes;
-		try {
-			const binary = window.atob(result.pdf);
-			bytes = new Uint8Array(binary.length);
-			for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-		} catch {
-			throw new Error(fieldServiceConsoleWording.pdfFailed);
-		}
-		const objectUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-		const link = node('a', { href: objectUrl, download: result.fileName, 'aria-hidden': 'true', tabindex: '-1' });
-		document.body.append(link);
-		try {
-			link.click();
-		} finally {
-			link.remove();
-			window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
-		}
+		downloadBase64Pdf(result.pdf, result.fileName, fieldServiceConsoleWording.pdfFailed);
 	}
 
 	/**
@@ -33959,18 +33943,7 @@
 		if (!result || typeof result.pdf !== 'string' || !/^clm-group-visits-[0-9a-z-]+\.pdf$/.test(String(result.fileName || ''))) {
 			throw new Error('The group visits PDF could not be prepared.');
 		}
-		const binary = window.atob(result.pdf);
-		const bytes = new Uint8Array(binary.length);
-		for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-		const objectUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-		const link = node('a', { href: objectUrl, download: result.fileName, 'aria-hidden': 'true', tabindex: '-1' });
-		document.body.append(link);
-		try {
-			link.click();
-		} finally {
-			link.remove();
-			window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
-		}
+		downloadBase64Pdf(result.pdf, result.fileName);
 	}
 
 	function exportGroupVisitsPdfDialog(model) {
@@ -36515,19 +36488,8 @@
 		if (!result || typeof result.pdf !== 'string' || !result.pdf) {
 			throw new Error('The PDF could not be prepared.');
 		}
-		const binary = window.atob(result.pdf);
-		const bytes = new Uint8Array(binary.length);
-		for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
 		const fileName = String(result.fileName || fallbackName).replace(/[^a-zA-Z0-9._-]/g, '-') || fallbackName;
-		const objectUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-		const link = node('a', { href: objectUrl, download: fileName, 'aria-hidden': 'true', tabindex: '-1' });
-		document.body.append(link);
-		try {
-			link.click();
-		} finally {
-			link.remove();
-			window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
-		}
+		downloadBase64Pdf(result.pdf, fileName);
 	}
 
 	function maintenanceChecklistToText(checklist) {

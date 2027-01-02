@@ -195,7 +195,15 @@ final class PublicTalkHospitalityTest extends TestCase {
 		self::assertSame( 'Ada Host', $manager['visiting']['hostName'] );
 		self::assertNull( $manager['other']['hostName'] );
 
-		self::assertSame( array( 'visiting' => 'Ada Host' ), Public_Talk_Hospitality::host_names( array( 'visiting', 'other' ) ) );
+		self::assertSame(
+			array(
+				'visiting' => array(
+					'participantId' => 'participant-a',
+					'name'          => 'Ada Host',
+				),
+			),
+			Public_Talk_Hospitality::hosts_by_talk( array( 'visiting', 'other' ) )
+		);
 	}
 
 	/**

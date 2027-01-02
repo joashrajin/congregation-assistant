@@ -2269,9 +2269,11 @@ final class ScheduleDomainTest extends TestCase {
 		);
 		self::assertSame( 'livingVideo', $stored['part_type'] );
 		self::assertSame( 'living', $stored['section'] );
+		$roles_for_part = new ReflectionMethod( Schedule::class, 'roles_for_part' );
 		self::assertSame(
 			array( 'speaker' ),
-			Schedule::assignment_roles_for_projection(
+			$roles_for_part->invoke(
+				null,
 				array(
 					'part_type'          => 'livingVideo',
 					'requires_assistant' => 0,
@@ -2338,9 +2340,11 @@ final class ScheduleDomainTest extends TestCase {
 		self::assertSame( 'whatWouldYouSay', $stored['part_type'] );
 		self::assertSame( 0, $stored['requires_assistant'] );
 		self::assertSame( 1, $stored['min_rating'] );
+		$roles_for_part = new ReflectionMethod( Schedule::class, 'roles_for_part' );
 		self::assertSame(
 			array( 'speaker' ),
-			Schedule::assignment_roles_for_projection(
+			$roles_for_part->invoke(
+				null,
 				array(
 					'part_type'          => 'whatWouldYouSay',
 					'requires_assistant' => 0,
@@ -2854,7 +2858,7 @@ final class ScheduleDomainTest extends TestCase {
 		self::assertStringContainsString( 'self::sync_chairman_cascades(', $delete );
 		self::assertGreaterThanOrEqual( 2, substr_count( $auto, 'self::sync_chairman_cascades(' ) );
 		self::assertLessThan( strpos( $auto, '$weekly_roles' ), strpos( $auto, '$cascade_changes   = $can_sync_chairman' ) );
-		$lockedCandidate = (int) strpos( $auto, '$locked_participant = self::locked_participant_row_or_null' );
+		$lockedCandidate = (int) strpos( $auto, 'self::participant_rows_for_ids( $lock_ids, true, true, true )' );
 		$assignmentBulk = (int) strpos( $auto, 'self::locked_auto_assign_candidate_states(', $lockedCandidate );
 		$supportBulk    = (int) strpos( $auto, 'self::locked_auto_assign_support_participants(', $assignmentBulk );
 		$slotLoop       = (int) strpos( $auto, 'foreach ( $assignment_parts as $part )', $supportBulk );
@@ -2867,7 +2871,8 @@ final class ScheduleDomainTest extends TestCase {
 		self::assertStringContainsString( 'ORDER BY BINARY a.id', $guard );
 		self::assertStringContainsString( "'adjacentWeekIds'", $source );
 		self::assertStringContainsString( 'in_array( (int) $locked_participant[\'group_id\'], $groups, true )', $auto );
-		self::assertSame( 1, substr_count( $auto, 'self::locked_participant_row_or_null(' ) );
+		self::assertSame( 1, substr_count( $auto, 'self::participant_rows_for_ids( $lock_ids, true, true, true )' ) );
+		self::assertStringNotContainsString( 'self::locked_participant_row_or_null(', $auto );
 		self::assertStringContainsString( '$recent_fallbacks[]', $auto );
 		self::assertStringContainsString( 'if ( ! $chosen && array() !== $recent_fallbacks )', $auto );
 		$displacedLock = (int) strpos( $sync, '$participant = self::participant_row( $participant_id, true )' );
@@ -2975,7 +2980,6 @@ final class ScheduleDomainTest extends TestCase {
 				'delete_part',
 				'create_assignment',
 				'update_assignment',
-				'auto_assign',
 			) as $method
 		) {
 			$body = $method_source( $method );
@@ -2984,6 +2988,10 @@ final class ScheduleDomainTest extends TestCase {
 		}
 		foreach (
 			array(
+				'auto_assign'         => array(
+					'helper' => 'auto_assign_with_history',
+					'call'   => 'self::auto_assign_with_history( $week_id, null )',
+				),
 				'delete_assignment'   => array(
 					'helper' => 'delete_assignment_authorized',
 					'call'   => 'self::delete_assignment_authorized( $id, true );',

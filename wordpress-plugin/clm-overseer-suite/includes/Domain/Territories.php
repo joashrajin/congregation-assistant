@@ -3140,34 +3140,6 @@ final class Territories {
 	}
 
 	/**
-	 * List the congregation-wide boundary polygon.
-	 *
-	 * The boundary describes the whole congregation territory and is therefore
-	 * authorized by capability plus explicit access to every active app group,
-	 * rather than by ownership through one service-group row.
-	 *
-	 * @return list<array<string,mixed>> Boundary projections.
-	 * @throws \RuntimeException When the singleton boundary cannot be read or its invariant is broken.
-	 */
-	public static function boundaries(): array {
-		global $wpdb;
-		Security::require_all_active_groups( Capabilities::MANAGE_TERRITORIES );
-		$table = Tables::name( 'congregation_boundaries' );
-		Db::clear_error();
-		$rows = $wpdb->get_results(
-			$wpdb->prepare( 'SELECT * FROM %i WHERE scope_key = %s ORDER BY name LIMIT 2', $table, self::BOUNDARY_SCOPE ),
-			ARRAY_A
-		) ?? array();
-		if ( Db::has_error() ) {
-			throw new \RuntimeException( 'The congregation boundary could not be read.' );
-		}
-		if ( count( $rows ) > 1 ) {
-			throw new \RuntimeException( 'More than one congregation boundary is stored.' );
-		}
-		return array_map( array( self::class, 'shape_boundary' ), $rows );
-	}
-
-	/**
 	 * Only the Coordinator and Service Overseer change the congregation boundary.
 	 *
 	 * A Territory Servant passes MANAGE_TERRITORIES through a supplementary

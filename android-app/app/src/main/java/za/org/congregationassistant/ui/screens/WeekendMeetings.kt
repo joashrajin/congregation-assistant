@@ -93,21 +93,6 @@ internal fun List<PublicTalk>.hasHeldTalkOn(date: String): Boolean = any { it.da
 data class PublicTalkStart(val date: String, val speakerName: String, val title: String)
 
 /**
- * The circuit overseer's own talk, which holds the chairman and the reader of his weekend. Its speaker
- * is not his name, which can be longer than a talk has room for: "Circuit overseer" stays his when the
- * event's name is changed. A talk also has less room for a title than the visit. The programme shows
- * the visit's name and title either way.
- */
-internal fun visitTalkStart(weekend: WeekendMeeting): PublicTalkStart? = weekend.circuitVisit?.let { visit ->
-    val title = visit.publicTalkTitle.orEmpty()
-    PublicTalkStart(
-        date = weekend.date,
-        speakerName = "Circuit overseer",
-        title = title.takeIf { it.codePointCount(0, it.length) <= MAX_TALK_TITLE_CHARS }.orEmpty(),
-    )
-}
-
-/**
  * Everything the focused "Choose chairman and reader" dialog displays and submits for a Circuit
  * Overseer visit weekend. [fullTitle] is shown in the read-only summary even when it exceeds
  * [MAX_TALK_TITLE_CHARS]; [safeTitle] is what POST /public-talks receives.

@@ -145,19 +145,6 @@ final class User_Links {
 	}
 
 	/**
-	 * Require an administrator device/grant identity to match the current link.
-	 *
-	 * An inactive or dangling stored link never degrades to an unlinked identity.
-	 * This makes link changes fail closed even if proactive device cleanup fails.
-	 *
-	 * @param int         $user_id              WordPress user ID.
-	 * @param string|null $stored_participant_id Participant ID snapshotted on the device/grant.
-	 */
-	public static function admin_binding_matches( int $user_id, ?string $stored_participant_id ): bool {
-		return true === self::admin_binding_state( $user_id, $stored_participant_id )['matches'];
-	}
-
-	/**
 	 * Return the current link and whether it matches a stored admin identity.
 	 *
 	 * @param int         $user_id               WordPress user ID.

@@ -485,7 +485,7 @@ test('Field service multi-group view shows S-1 summary outside list, group filte
 	const missingBtn = [...root.querySelectorAll('button')].find((b) => b.textContent.startsWith('Missing (1)'));
 	assert.ok(missingBtn, 'Missing filter chip rendered with count');
 	click(missingBtn);
-	const afterMissing = [...root.querySelectorAll('.clm-ops-list .clm-ops-card')];
+	const afterMissing = [...root.querySelectorAll('.clm-ops-list .clm-ops-card:not([hidden])')];
 	assert.equal(afterMissing.length, 1);
 	assert.match(afterMissing[0].textContent, /Sipho Zulu/);
 	assert.equal(afterMissing[0].querySelector('input[type="checkbox"]').checked, true);
@@ -495,7 +495,7 @@ test('Field service multi-group view shows S-1 summary outside list, group filte
 	const allBtn = [...root.querySelectorAll('button')].find((b) => b.textContent.startsWith('All ('));
 	click(allBtn);
 	change(groupSelect, '1');
-	const group1Cards = [...root.querySelectorAll('.clm-ops-list .clm-ops-card')];
+	const group1Cards = [...root.querySelectorAll('.clm-ops-list .clm-ops-card:not([hidden])')];
 	assert.equal(group1Cards.length, 1);
 	assert.match(group1Cards[0].textContent, /Thandi Dlamini/);
 	assert.match(root.textContent, /Active publishers reported: 1 of 1 \(0 missing\)/);

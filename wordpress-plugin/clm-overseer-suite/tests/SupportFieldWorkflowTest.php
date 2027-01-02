@@ -2142,7 +2142,7 @@ final class SupportFieldWorkflowTest extends TestCase {
 		self::assertStringContainsString( "monthActions.push(button('Add a missing week'", $this->client );
 
 		$start       = (int) strpos( $this->settings, 'public static function ui_preferences' );
-		$end         = (int) strpos( $this->settings, 'public static function chairman_order_for_rules', $start );
+		$end         = (int) strpos( $this->settings, 'public static function assignment_orders_for_rules', $start );
 		$preferences = substr( $this->settings, $start, $end - $start );
 		self::assertStringContainsString( "'supportDefaultMonth'", $preferences );
 		self::assertStringContainsString( "'showPreviousMonthInline'", $preferences );

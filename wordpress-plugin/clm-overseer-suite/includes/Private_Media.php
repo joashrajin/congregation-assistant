@@ -2580,9 +2580,7 @@ final class Private_Media {
 		global $wpdb;
 
 		$table        = Installer::table( 'private_media' );
-		$table_exists = $table === $wpdb->get_var(
-			$wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) )
-		);
+		$table_exists = Db::table_exists( $table, cached: false );
 		$rows         = array();
 		$live_rows    = 0;
 		if ( $table_exists ) {

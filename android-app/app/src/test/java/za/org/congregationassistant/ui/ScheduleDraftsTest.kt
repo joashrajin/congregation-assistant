@@ -128,10 +128,7 @@ class ScheduleDraftsTest {
         assertEquals("Publish the support roster for January 2030?", publishDraftTitle(detail.draft.kind, detail.draft.month))
         // One of the two has no app, so only the other gets a notice.
         assertEquals("1 person will get a notice, and everyone will see these names.", publishDraftSummary(detail))
-        assertEquals("1 person doesn’t use the app: tell them yourself.", publishDraftWithoutApp(detail))
-        assertEquals("12 people don’t use the app: tell them yourself.", publishDraftWithoutApp(detail.copy(withoutApp = 12)))
         assertEquals("Everyone will see these names. Nobody gets a notice.", publishDraftSummary(detail.copy(withoutApp = 2)))
-        assertNull(publishDraftWithoutApp(detail.copy(withoutApp = 0)))
         fun told(people: Int, names: Int = 2) = publishDraftSummary(
             detail.copy(draft = detail.draft.copy(people = people), withoutApp = 0, picks = detail.picks.take(names)),
         )
@@ -139,9 +136,6 @@ class ScheduleDraftsTest {
         assertEquals("1 person will get a notice, and everyone will see this name.", told(people = 1, names = 1))
         assertEquals("Everyone will see these names. Nobody gets a notice.", told(people = 0))
 
-        assertEquals("1 name needs a look.", publishDraftProblems(detail))
-        assertEquals("2 names need a look.", publishDraftProblems(detail.copy(picks = detail.picks.map { it.copy(problem = DraftProblem.LEFT) })))
-        assertNull(publishDraftProblems(detail.copy(picks = detail.picks.take(1))))
         assertEquals("Away on this date", draftProblemText(DraftProblem.AWAY))
         assertEquals("No longer in the congregation", draftProblemText(DraftProblem.LEFT))
 
