@@ -148,7 +148,7 @@ enum class ConnectLinkStatus(val wire: String) {
 
 /** Which app a connect link or code is for. */
 enum class ConnectClientType(val wire: String?) {
-    /** A connect link, opened on an Android phone. */
+    /** A connect link: opened on an Android phone, or a publisher's pasted in the web app. */
     ANDROID("android"),
 
     /** A one-time code for the iPhone/iPad web app (plugin 0.1.230 and later). */

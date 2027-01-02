@@ -2342,8 +2342,9 @@ final class Mobile {
 	 * - 'android': a link to the connect page that carries a 256-bit code
 	 *   after "#". An app before 0.64.0 checks the answer's four keys exactly.
 	 * - 'web' (since plugin 0.1.230): a 12-character code for the web app and
-	 *   the web app's address. The Android app cannot use it, nor the web app a
-	 *   link.
+	 *   the web app's address. The Android app cannot use it. The web app can
+	 *   also use a publisher's link, but never an administrator's (see
+	 *   is_cross_platform_connect_link_grant()).
 	 *
 	 * Since plugin 0.1.230 the person decides the kind (connect_person()): a
 	 * publisher gets a participant grant, an administrator an administrator
@@ -2664,7 +2665,7 @@ final class Mobile {
 						throw new Domain_Error(
 							$web
 								? 'This code was already used. To remove that iPhone or iPad, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.'
-								: 'This link was already used. To remove that phone, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.',
+								: 'This link was already used. To remove that device, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.',
 							409,
 							'connect_link_used'
 						);
@@ -2672,7 +2673,7 @@ final class Mobile {
 					throw new Domain_Error(
 						$web
 							? 'This code was already used. To remove that iPhone or iPad, disconnect it under Connected devices.'
-							: 'This link was already used. To remove that phone, disconnect it under Connected devices.',
+							: 'This link was already used. To remove that device, disconnect it under Connected devices.',
 						409,
 						'connect_link_used'
 					);
@@ -2711,10 +2712,12 @@ final class Mobile {
 	 * WordPress's administrator codes are audited (`admin:<client>`, plus
 	 * `:for_other` when it is not the maker's own; see code_kind()).
 	 *
-	 * @param array<string,mixed> $row Stored grant.
+	 * @param array<string,mixed> $row                Stored grant.
+	 * @param string|null         $redeeming_platform Redeeming client platform, when audited on redemption.
 	 */
-	private static function connect_link_kind( array $row ): string {
-		$client = 'web' === (string) ( $row['client_type'] ?? '' ) ? 'web' : 'android';
+	private static function connect_link_kind( array $row, ?string $redeeming_platform = null ): string {
+		$client_source = null !== $redeeming_platform ? $redeeming_platform : (string) ( $row['client_type'] ?? '' );
+		$client        = 'web' === $client_source ? 'web' : 'android';
 		if ( 'admin' === (string) ( $row['mode'] ?? '' ) ) {
 			return self::code_kind(
 				array(
@@ -3924,9 +3927,10 @@ final class Mobile {
 				if ( ! is_array( $grant ) || ! empty( $grant['revoked_at'] ) || ! empty( $grant['consumed_at'] ) || (string) $grant['expires_at'] < $now ) {
 					throw new Domain_Error( 'The pairing code is invalid or expired.', 401, 'invalid_pairing' );
 				}
-				self::assert_pairing_grant_contract( $grant, $expected_mode, $platform );
-				$source       = (string) ( $grant['source'] ?? 'code' );
-				$connect_link = 'link' === $source;
+				$resolved_scopes = self::assert_pairing_grant_contract( $grant, $expected_mode, $platform );
+				$grant['scopes'] = implode( ' ', $resolved_scopes );
+				$source          = (string) ( $grant['source'] ?? 'code' );
+				$connect_link    = 'link' === $source;
 				// Connect links and codes made since plugin 0.1.220 outlive the
 				// issuer's browser session and are bound to the issuer's account;
 				// a code made before needs its issuer's browser session to be live.
@@ -3985,7 +3989,7 @@ final class Mobile {
 					'success',
 					array(
 						'kind'  => (string) $grant['mode'],
-						'count' => count( self::scopes( (string) $grant['scopes'] ) ),
+						'count' => count( $resolved_scopes ),
 					),
 					(int) $grant['created_by']
 				) ) {
@@ -3997,15 +4001,15 @@ final class Mobile {
 				) : 0;
 				// A link or a phone-made web code, a publisher's or (since plugin
 				// 0.1.230) an administrator's; the grant contract above already
-				// matched its client type to the platform and its mode to the
-				// mode the device asked for.
+				// verified its mode and platform. The entry names the app that used
+				// it, so a publisher's link made as "android" may be used as "web".
 				if ( $connect_link && false === Audit::log(
 					'mobile.connect_link.redeem',
 					'mobile_pairing',
 					(string) $grant['id'],
 					$link_group > 0 ? $link_group : null,
 					'success',
-					array( 'kind' => self::connect_link_kind( $grant ) ),
+					array( 'kind' => self::connect_link_kind( $grant, $platform ) ),
 					(int) $grant['created_by']
 				) ) {
 					throw new \RuntimeException( 'The security audit trail is unavailable.' );
@@ -12532,25 +12536,69 @@ final class Mobile {
 	}
 
 	/**
-	 * Validate every immutable pairing-grant discriminator while its row is locked.
+	 * Whether a stored pairing grant is a publisher's connect link, which the
+	 * iPhone/iPad web app may use as well as the Android app.
 	 *
-	 * No invalid grant reaches device insertion or one-time grant consumption.
+	 * An administrator's link stays with the Android app: it is made for a phone
+	 * that the app checks for a screen lock and whose key the hardware keeps,
+	 * and a browser has neither. An administrator's iPhone or iPad is connected
+	 * with a web code, which its maker chose for that device. A 12-character web
+	 * code stays with the web app, and WordPress's Android code with Android.
+	 *
+	 * @param array<string,mixed> $grant Stored pairing grant.
+	 */
+	private static function is_cross_platform_connect_link_grant( array $grant ): bool {
+		return 'link' === (string) ( $grant['source'] ?? '' )
+			&& 'participant' === (string) ( $grant['mode'] ?? '' )
+			&& 'android' === (string) ( $grant['client_type'] ?? '' );
+	}
+
+	/**
+	 * Resolve device scopes at redemption time for the redeeming client platform.
+	 *
+	 * Participant grants receive the platform's canonical participant scope set
+	 * (ANDROID_PARTICIPANT_SCOPE or WEB_PARTICIPANT_SCOPE). Administrator grants
+	 * keep their administrator plan scopes unchanged.
+	 *
+	 * @param string       $mode          Grant mode ('participant' or 'admin').
+	 * @param string       $platform      Redeeming client platform ('android' or 'web').
+	 * @param list<string> $stored_scopes Stored grant scopes.
+	 * @return list<string>
+	 */
+	private static function resolve_pairing_grant_scopes( string $mode, string $platform, array $stored_scopes ): array {
+		if ( 'participant' !== $mode ) {
+			return $stored_scopes;
+		}
+		return 'web' === $platform ? self::WEB_PARTICIPANT_SCOPE : self::ANDROID_PARTICIPANT_SCOPE;
+	}
+
+	/**
+	 * Validate a pairing grant's mode, platform, and scope contract before device
+	 * insertion, returning the resolved scopes for the redeeming client platform.
 	 *
 	 * @param array<string,mixed> $grant         Stored pairing grant.
 	 * @param string              $expected_mode Mode declared by the client.
 	 * @param string              $platform      Client platform declared by the client.
+	 * @return list<string> Resolved device scopes.
 	 */
-	private static function assert_pairing_grant_contract( array $grant, string $expected_mode, string $platform ): void {
-		$mode        = (string) ( $grant['mode'] ?? '' );
-		$client_type = (string) ( $grant['client_type'] ?? '' );
-		$scopes      = self::scopes( (string) ( $grant['scopes'] ?? '' ) );
+	private static function assert_pairing_grant_contract( array $grant, string $expected_mode, string $platform ): array {
+		$mode          = (string) ( $grant['mode'] ?? '' );
+		$client_type   = (string) ( $grant['client_type'] ?? '' );
+		$stored_scopes = self::scopes( (string) ( $grant['scopes'] ?? '' ) );
+		$platform_ok   = hash_equals( $platform, $client_type )
+			|| ( self::is_cross_platform_connect_link_grant( $grant ) && in_array( $platform, array( 'android', 'web' ), true ) );
 		if (
 			! hash_equals( $expected_mode, $mode )
-			|| ! hash_equals( $platform, $client_type )
-			|| ! self::binding_contract_is_valid( $grant, $mode, $client_type, $scopes )
+			|| ! $platform_ok
+			|| ! self::binding_contract_is_valid( $grant, $mode, $client_type, $stored_scopes )
 		) {
 			throw new Domain_Error( 'The pairing code is invalid or expired.', 401, 'invalid_pairing' );
 		}
+		$resolved_scopes = self::resolve_pairing_grant_scopes( $mode, $platform, $stored_scopes );
+		if ( ! self::binding_contract_is_valid( $grant, $mode, $platform, $resolved_scopes ) ) {
+			throw new Domain_Error( 'The pairing code is invalid or expired.', 401, 'invalid_pairing' );
+		}
+		return $resolved_scopes;
 	}
 
 	/**

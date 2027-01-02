@@ -1543,6 +1543,66 @@ button,
   letter-spacing: 0.08em;
 }
 
+.clm-pairing-scan-actions {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0.9rem 0 1.1rem;
+}
+
+.clm-qr-scanner {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.9rem 0 1.1rem;
+  padding: 0.9rem;
+  background: var(--clm-app-surface-low);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.85rem;
+}
+
+.clm-qr-viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: 20rem;
+  overflow: hidden;
+  border-radius: 0.65rem;
+  background: #0b1420;
+}
+
+.clm-qr-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.clm-pairing-confirm {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.9rem 0 1.1rem;
+  padding: 1rem;
+  background: var(--clm-app-surface-low);
+  border: 2px solid var(--clm-app-accent);
+  border-radius: 0.85rem;
+}
+
+.clm-pairing-confirm h3,
+.clm-pairing-confirm p {
+  margin: 0;
+}
+
+.clm-pairing-confirm-host {
+  font-size: 1.05rem;
+  font-weight: 700;
+  word-break: break-word;
+}
+
+.clm-pairing-confirm-actions {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.25rem;
+}
+
 /* An older saved page: its Paste button, which took two taps on an iPhone and is gone. */
 .clm-app-form .clm-pairing-paste {
   display: none;

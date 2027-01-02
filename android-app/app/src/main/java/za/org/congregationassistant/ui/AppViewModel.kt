@@ -2722,7 +2722,7 @@ internal fun connectRevokeFailureMessage(
         error.isMissingRoute() -> CONNECT_LINKS_UPDATE_MESSAGE
         error.status == 409 && error.errorCode() == "connect_link_used" ->
             "This $noun was already used, so it can’t be revoked. To sign that " +
-                (if (clientType == ConnectClientType.WEB) "web app" else "phone") + " out, disconnect it under App connections."
+                (if (clientType == ConnectClientType.WEB) "web app" else "device") + " out, disconnect it under App connections."
         error.status == 404 && error.errorCode() == "not_found" -> "This $noun is gone already, so there’s nothing to revoke."
         error.status == 403 -> CONNECT_FORBIDDEN_MESSAGE
         else -> null

@@ -3847,7 +3847,7 @@
 				id: link.id,
 				// Since plugin 0.1.230 a row may be a one-time code for the
 				// iPhone/iPad web app, made on the Coordinator's or Secretary's
-				// phone. A missing or unknown clientType is an Android link.
+				// phone. A missing or unknown clientType is a connect link.
 				clientType: link.clientType === 'web' ? 'web' : 'android',
 				// Since plugin 0.1.230 a row may be an administrator's link or code.
 				kind: link.kind === 'administrator' ? 'administrator' : 'publisher',
@@ -3871,8 +3871,10 @@
 
 	// What a row in the connect links list is, as the phone's list says it.
 	function connectLinkTypeLabel(link) {
-		const type = link?.clientType === 'web' ? 'Connection code' : 'Android link';
-		return link?.kind === 'administrator' ? `Administrator ${type}` : type;
+		const administrator = link?.kind === 'administrator';
+		// A publisher's link also works in the web app; an administrator's only on Android.
+		const type = link?.clientType === 'web' ? 'Connection code' : (administrator ? 'Android link' : 'Connect link');
+		return administrator ? `Administrator ${type}` : type;
 	}
 
 	// How a sentence names one row: "the connect link", "the connection code",
@@ -4150,7 +4152,7 @@
 		const scanSection = pairingQr
 			? div({ class: 'clm-mobile-pairing-scan' }, [
 				node('h3', { text: 'Scan with the Congregation Assistant app' }),
-				p('1. On the phone, open Congregation Assistant and choose “Scan pairing QR code”.'),
+				p('1. On the Android phone, open Congregation Assistant and choose “Scan pairing QR code”.'),
 				p('2. Point the phone camera at the square below. Keep this window open until the phone confirms it is connected.'),
 				node('figure', { class: 'clm-mobile-pairing-qr-wrap' }, [
 					node('img', {
@@ -4795,7 +4797,7 @@
 	// cannot know the person's app version, and an app before 0.64.0 reads
 	// only a publisher's link, so the person is asked to update first.
 	function administratorLinkNeeds() {
-		return 'Update Congregation Assistant to the latest version first: older versions cannot open an administrator link. The phone needs Android 10 or newer and a screen lock.';
+		return 'Update Congregation Assistant to the latest version first: older versions cannot open an administrator link. The phone needs Android 10 or newer and a screen lock. The link does not work on an iPhone or iPad.';
 	}
 
 	// The message a connect link goes out in, the same as the phone's share text.
@@ -4838,7 +4840,7 @@
 		const content = div({ class: 'clm-card clm-sensitive-panel clm-connect-link-ready' }, [
 			p(administrator
 				? `Send this administrator link only to ${participantLabel || created.participantName}, by WhatsApp, SMS or email. When they open it on their Android phone and confirm, the app connects as them, as an administrator${roleLabel}, with their own current permissions. ${administratorLinkNeeds()}`
-				: `Send this link only to ${participantLabel || created.participantName}, by WhatsApp, SMS or email. When they open it on their Android phone and confirm, the app connects as them.`),
+				: `Send this link only to ${participantLabel || created.participantName}, by WhatsApp, SMS or email. When they open it on their Android phone and confirm, the app connects as them. On an iPhone or iPad they paste it in the web app.`),
 			field('Connect link', linkField),
 			div({ class: 'clm-actions' }, [copy]),
 			copied,
@@ -4880,7 +4882,7 @@
 					? `${person.name} cannot be connected here: ${person.reason || 'WordPress offers no link for this person.'}`
 					: (person.kind === 'administrator'
 						? `This is an administrator link: it connects the Android app as ${person.name}${person.roleLabel ? ` (${person.roleLabel})` : ''}, with their own current permissions, and stops working if their access or password changes. ${administratorLinkNeeds()}`
-						: 'The link connects the participant Android app: their own assignments and the congregation schedule, read-only.'));
+						: 'The link connects the Android app, or the web app on an iPhone or iPad: their own assignments and the congregation schedule, read-only.'));
 		};
 		participantControl.addEventListener('change', refresh);
 		refresh();
@@ -4958,8 +4960,8 @@
 		});
 		return div({ class: 'clm-card clm-connect-links' }, [
 			node('h2', { text: 'Connect links' }),
-			p('Make a link for one participant and send it to them by WhatsApp, SMS or email. Opening it on their Android phone connects the app as them, after they confirm the website. Each link works once and expires 24 hours after it is made.'),
-			p('WordPress decides from the person what the link is: a Coordinator, Secretary or Service Overseer linked to their publisher, or a Group Overseer who coordinates public talks, gets an administrator link, which connects the app as an administrator, and everyone else a publisher link. Only the Coordinator can make a link for another administrator.', 'clm-muted'),
+			p('Make a link for one participant and send it to them by WhatsApp, SMS or email. Opening it on their Android phone connects the app as them, after they confirm the website. On an iPhone or iPad they paste it in the web app. Each link works once and expires 24 hours after it is made.'),
+			p('WordPress decides from the person what the link is: a Coordinator, Secretary or Service Overseer linked to their publisher, or a Group Overseer who coordinates public talks, gets an administrator link, which connects the Android app as an administrator, and everyone else a publisher link. Only the Coordinator can make a link for another administrator.', 'clm-muted'),
 			p('Connection codes made on the Coordinator’s or Secretary’s phone are listed here too. Each works once within 24 hours and can be revoked here until it is used.', 'clm-muted'),
 			div({ class: 'clm-actions' }, [createButton]),
 			table(['For', 'Type', 'Made by', 'Made', 'Expires or used', 'Status', 'Action'], rows, 'No links or codes in the last day.'),

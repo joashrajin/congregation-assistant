@@ -1029,8 +1029,9 @@ WordPress checks all of this again on every request: a refusal ("Nothing was
 made. Only the Coordinator can connect another administrator's app.") reads
 the list again, so the person then shows as unavailable.
 
-A link can't carry a code into the installed web app, as iOS keeps a Home
-Screen web app's storage apart from Safari's, so for an iPhone or iPad the
+Opening a link can't carry a code into the installed web app, as iOS keeps a
+Home Screen web app's storage apart from Safari's (a publisher can copy his link
+and paste it there; an administrator's link works only on Android), so for an iPhone or iPad the
 card (announced by TalkBack when it appears) shows the web app's address and
 a 12-character code (`XXXX-XXXX-XXXX`, spelled out for TalkBack) with the
 steps WordPress gives: open the address in Safari, tap Share then Add to
@@ -1050,7 +1051,7 @@ The card names what WordPress made ("Link for Thandi Dube is ready",
 administrator's says whoever uses it first gets their administrator access,
 and an administrator link's card that the phone needs a screen lock and
 Congregation Assistant 0.64.0 or newer. Recent links and codes say which each
-is ("Android link", "iPhone/iPad code", "Administrator Android link
+is ("Connect link", "Connection code", "Administrator Android link
 (Secretary)"), and each waiting one is revoked with the same two warnings, in
 the same words ("Revoke the administrator link for Sam Secretary?").
 

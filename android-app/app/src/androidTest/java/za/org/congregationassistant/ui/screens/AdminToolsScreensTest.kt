@@ -678,7 +678,7 @@ class AdminToolsScreensTest {
         list.performScrollToNode(hasTestTag(connectLinkCardTag("code-waiting")))
         composeRule.onNode(hasText("Connection code") and hasAnyAncestor(hasTestTag(connectLinkCardTag("code-waiting")))).assertExists()
         list.performScrollToNode(hasTestTag(connectLinkCardTag("link-used")))
-        composeRule.onNode(hasText("Android link") and hasAnyAncestor(hasTestTag(connectLinkCardTag("link-used")))).assertExists()
+        composeRule.onNode(hasText("Connect link") and hasAnyAncestor(hasTestTag(connectLinkCardTag("link-used")))).assertExists()
         composeRule.onNodeWithText("The web app is connected.", substring = true).assertDoesNotExist()
         // A waiting code's warning says code.
         list.performScrollToNode(hasText("Revoke") and hasClickAction())

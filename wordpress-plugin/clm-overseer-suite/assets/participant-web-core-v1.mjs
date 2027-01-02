@@ -14738,3 +14738,937 @@ export function createValidationState(alertEl, { prefix = "clm-dialog-alert" } =
 		getAlertId: () => alertEl?.id || alertId,
 	});
 }
+
+const CONNECT_LINK_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const CONNECT_LINK_MAX_FRAGMENT = 512;
+
+/**
+ * Extract and validate a connect-link URL from pasted or scanned text.
+ *
+ * Returns:
+ * - { status: "valid", code, host, restPath, admin } when the URL matches this
+ *   site's origin and REST path and carries a valid connect-link fragment.
+ * - { status: "wrong-site", host, restPath } when a connect-link URL belongs
+ *   to another site or REST path.
+ * - null when the text does not contain a connect-link URL.
+ */
+export function parseConnectLinkUrl(text, expectedOrigin, expectedRestPath) {
+	const visible = String(text ?? "").replace(/\p{Cf}/gu, "").trim();
+	if (!visible) return null;
+	const normalizedExpectedPath = String(expectedRestPath ?? "").replace(/\/+$/, "");
+	const candidates = visible.match(/https:\/\/[^\s<>"{}|\\^`[\]]+/gi) ?? [];
+	let wrongSite = null;
+	for (const raw of candidates) {
+		const cleaned = raw.replace(/[),.;!?]+$/, "");
+		let url;
+		try {
+			url = new URL(cleaned);
+		} catch {
+			continue;
+		}
+		if (url.protocol !== "https:" || url.username || url.password) continue;
+		const hash = url.hash;
+		if (!hash || hash.charAt(0) !== "#" || hash.length > CONNECT_LINK_MAX_FRAGMENT) continue;
+		const params = new URLSearchParams(hash.slice(1));
+		const keys = [];
+		params.forEach((_value, key) => {
+			keys.push(key);
+		});
+		const shape = keys.slice().sort().join(",");
+		if (shape !== "c,r" && shape !== "c,m,r") continue;
+		const admin = shape === "c,m,r";
+		if (admin && params.get("m") !== "a") continue;
+		const code = params.get("c") || "";
+		const restPath = params.get("r") || "";
+		if (!CONNECT_LINK_TOKEN_PATTERN.test(code) || !restPath.startsWith("/")) continue;
+		if (
+			expectedOrigin &&
+			normalizedExpectedPath &&
+			url.origin === expectedOrigin &&
+			restPath === normalizedExpectedPath
+		) {
+			return {
+				status: "valid",
+				code,
+				host: url.host,
+				restPath,
+				admin,
+			};
+		}
+		wrongSite = { status: "wrong-site", host: url.host, restPath };
+	}
+	return wrongSite;
+}
+
+// ---------------------------------------------------------------------------
+// Local, zero-telemetry ISO/IEC 18004 QR decoder (Versions 1-15, ECC L/M/Q/H).
+// Used as a pure-JavaScript fallback when BarcodeDetector is unavailable
+// (such as iOS/iPadOS Safari and WebKit Home Screen web apps).
+// ---------------------------------------------------------------------------
+
+// Alignment pattern center coordinates for QR versions 1..15.
+const QR_ALIGNMENT_CENTERS = [
+	[],
+	[],
+	[6, 18],
+	[6, 22],
+	[6, 26],
+	[6, 30],
+	[6, 34],
+	[6, 22, 38],
+	[6, 24, 42],
+	[6, 26, 46],
+	[6, 28, 50],
+	[6, 30, 54],
+	[6, 32, 58],
+	[6, 34, 62],
+	[6, 26, 46, 66],
+	[6, 26, 48, 70],
+];
+
+// ECC block tables for Versions 1..15.
+// Indexed by [version][eccFormatBits], where format ECC bits are:
+// 0 = M, 1 = L, 2 = H, 3 = Q.
+// Entry: [ecPerBlock, g1Count, g1Data, g2Count, g2Data].
+const QR_ECC_BLOCKS = [
+	null,
+	// V1
+	[[10, 1, 16, 0, 0], [7, 1, 19, 0, 0], [17, 1, 9, 0, 0], [13, 1, 13, 0, 0]],
+	// V2
+	[[16, 1, 28, 0, 0], [10, 1, 34, 0, 0], [28, 1, 16, 0, 0], [22, 1, 22, 0, 0]],
+	// V3
+	[[26, 1, 44, 0, 0], [15, 1, 55, 0, 0], [22, 2, 13, 0, 0], [18, 2, 17, 0, 0]],
+	// V4
+	[[18, 2, 32, 0, 0], [20, 1, 80, 0, 0], [16, 4, 9, 0, 0], [26, 2, 24, 0, 0]],
+	// V5
+	[[24, 2, 43, 0, 0], [26, 1, 108, 0, 0], [22, 2, 11, 2, 12], [18, 2, 15, 2, 16]],
+	// V6
+	[[16, 4, 27, 0, 0], [18, 2, 68, 0, 0], [28, 4, 15, 0, 0], [24, 4, 19, 0, 0]],
+	// V7
+	[[18, 4, 31, 0, 0], [20, 2, 78, 0, 0], [26, 4, 13, 1, 14], [18, 2, 14, 4, 15]],
+	// V8
+	[[22, 2, 38, 2, 39], [24, 2, 97, 0, 0], [26, 4, 14, 2, 15], [22, 4, 18, 2, 19]],
+	// V9
+	[[22, 3, 36, 2, 37], [30, 2, 116, 0, 0], [24, 4, 12, 4, 13], [20, 4, 16, 4, 17]],
+	// V10
+	[[26, 4, 43, 1, 44], [18, 2, 68, 2, 69], [28, 6, 15, 2, 16], [24, 6, 19, 2, 20]],
+	// V11
+	[[30, 1, 50, 4, 51], [20, 4, 81, 0, 0], [24, 3, 12, 8, 13], [28, 4, 22, 4, 23]],
+	// V12
+	[[22, 6, 36, 2, 37], [24, 2, 92, 2, 93], [28, 7, 14, 4, 15], [26, 4, 20, 6, 21]],
+	// V13
+	[[22, 8, 37, 1, 38], [26, 4, 107, 0, 0], [22, 12, 11, 4, 12], [24, 8, 20, 4, 21]],
+	// V14
+	[[24, 4, 40, 5, 41], [30, 3, 115, 1, 116], [24, 11, 12, 5, 13], [20, 11, 16, 5, 17]],
+	// V15
+	[[24, 5, 41, 5, 42], [22, 5, 87, 1, 88], [24, 11, 12, 7, 13], [30, 5, 24, 7, 25]],
+];
+
+const QR_FORMAT_DECODE_TABLE = (() => {
+	const table = new Int32Array(32);
+	for (let data = 0; data < 32; data++) {
+		let rem = data;
+		for (let i = 0; i < 10; i++) {
+			rem = (rem << 1) ^ ((rem >> 9) * 0x537);
+		}
+		table[data] = ((data << 10) | rem) ^ 0x5412;
+	}
+	return table;
+})();
+
+const QR_GF_EXP = new Uint8Array(512);
+const QR_GF_LOG = new Uint8Array(256);
+(() => {
+	let x = 1;
+	for (let i = 0; i < 255; i++) {
+		QR_GF_EXP[i] = x;
+		QR_GF_LOG[x] = i;
+		x <<= 1;
+		if (x & 0x100) x ^= 0x11d;
+	}
+	for (let i = 255; i < 512; i++) {
+		QR_GF_EXP[i] = QR_GF_EXP[i - 255];
+	}
+})();
+
+function qrGfMul(a, b) {
+	if (a === 0 || b === 0) return 0;
+	return QR_GF_EXP[QR_GF_LOG[a] + QR_GF_LOG[b]];
+}
+
+function qrGfInv(a) {
+	if (a === 0) throw new Error("GF(256) division by zero");
+	return QR_GF_EXP[255 - QR_GF_LOG[a]];
+}
+
+function qrPolyEval(poly, x) {
+	let y = poly[0];
+	for (let i = 1; i < poly.length; i++) {
+		y = qrGfMul(y, x) ^ poly[i];
+	}
+	return y;
+}
+
+function qrRsCorrect(codewords, ecCount) {
+	const syndromes = new Uint8Array(ecCount);
+	let hasError = false;
+	for (let i = 0; i < ecCount; i++) {
+		const s = qrPolyEval(codewords, QR_GF_EXP[i]);
+		syndromes[i] = s;
+		if (s !== 0) hasError = true;
+	}
+	if (!hasError) return true;
+
+	// Berlekamp-Massey for error locator polynomial sigma (ascending powers).
+	let sigma = [1];
+	let prevSigma = [1];
+	let l = 0;
+	let shift = 1;
+	let prevDiscrepancy = 1;
+	for (let n = 0; n < ecCount; n++) {
+		let d = syndromes[n];
+		for (let i = 1; i <= l; i++) {
+			d ^= qrGfMul(sigma[i] ?? 0, syndromes[n - i]);
+		}
+		if (d === 0) {
+			shift++;
+		} else {
+			const factor = qrGfMul(d, qrGfInv(prevDiscrepancy));
+			const nextSigma = sigma.slice();
+			const needed = prevSigma.length + shift;
+			while (nextSigma.length < needed) nextSigma.push(0);
+			for (let i = 0; i < prevSigma.length; i++) {
+				nextSigma[i + shift] ^= qrGfMul(factor, prevSigma[i]);
+			}
+			if (2 * l <= n) {
+				prevSigma = sigma;
+				prevDiscrepancy = d;
+				l = n + 1 - l;
+				shift = 1;
+			} else {
+				shift++;
+			}
+			sigma = nextSigma;
+		}
+	}
+
+	while (sigma.length > 1 && sigma[sigma.length - 1] === 0) sigma.pop();
+	const errorCount = sigma.length - 1;
+	if (errorCount === 0 || errorCount * 2 > ecCount) return false;
+
+	// Chien search for roots of sigma(x^-1) = 0.
+	const errorPositions = [];
+	const errorLocators = [];
+	for (let i = 0; i < codewords.length; i++) {
+		const xInv = QR_GF_EXP[(255 - i) % 255];
+		let val = sigma[0];
+		let pow = 1;
+		for (let j = 1; j < sigma.length; j++) {
+			pow = qrGfMul(pow, xInv);
+			val ^= qrGfMul(sigma[j], pow);
+		}
+		if (val === 0) {
+			errorPositions.push(codewords.length - 1 - i);
+			errorLocators.push(QR_GF_EXP[i]);
+		}
+	}
+	if (errorPositions.length !== errorCount) return false;
+
+	// Error evaluator polynomial omega(x) = (S(x) * sigma(x)) mod x^ecCount.
+	const omega = new Uint8Array(ecCount);
+	for (let i = 0; i < ecCount; i++) {
+		let sum = 0;
+		for (let j = 0; j < sigma.length && j <= i; j++) {
+			sum ^= qrGfMul(sigma[j], syndromes[i - j]);
+		}
+		omega[i] = sum;
+	}
+
+	// Forney algorithm.
+	for (let k = 0; k < errorCount; k++) {
+		const xk = errorLocators[k];
+		const xkInv = qrGfInv(xk);
+		let num = 0;
+		let pow = 1;
+		for (let i = 0; i < ecCount; i++) {
+			num ^= qrGfMul(omega[i], pow);
+			pow = qrGfMul(pow, xkInv);
+		}
+		let den = 0;
+		pow = 1;
+		for (let i = 1; i < sigma.length; i += 2) {
+			den ^= qrGfMul(sigma[i], pow);
+			pow = qrGfMul(pow, qrGfMul(xkInv, xkInv));
+		}
+		if (den === 0) return false;
+		codewords[errorPositions[k]] ^= qrGfMul(xk, qrGfMul(num, qrGfInv(den)));
+	}
+
+	// Verify syndromes are now all zero.
+	for (let i = 0; i < ecCount; i++) {
+		if (qrPolyEval(codewords, QR_GF_EXP[i]) !== 0) return false;
+	}
+	return true;
+}
+
+function qrHammingDistance(a, b) {
+	let v = a ^ b;
+	let count = 0;
+	while (v) {
+		v &= v - 1;
+		count++;
+	}
+	return count;
+}
+
+function qrDecodeFormatBits(raw1, raw2) {
+	let bestDist = 4;
+	let bestData = -1;
+	for (let data = 0; data < 32; data++) {
+		const target = QR_FORMAT_DECODE_TABLE[data];
+		const d1 = qrHammingDistance(raw1, target);
+		if (d1 < bestDist) {
+			bestDist = d1;
+			bestData = data;
+		}
+		const d2 = qrHammingDistance(raw2, target);
+		if (d2 < bestDist) {
+			bestDist = d2;
+			bestData = data;
+		}
+	}
+	if (bestData < 0) return null;
+	return { ecc: (bestData >> 3) & 3, mask: bestData & 7 };
+}
+
+function qrMaskBit(mask, x, y) {
+	switch (mask) {
+		case 0: return ((x + y) & 1) === 0;
+		case 1: return (y & 1) === 0;
+		case 2: return x % 3 === 0;
+		case 3: return (x + y) % 3 === 0;
+		case 4: return ((Math.floor(y / 2) + Math.floor(x / 3)) & 1) === 0;
+		case 5: return ((x * y) % 2) + ((x * y) % 3) === 0;
+		case 6: return ((((x * y) % 2) + ((x * y) % 3)) & 1) === 0;
+		case 7: return ((((x + y) % 2) + ((x * y) % 3)) & 1) === 0;
+		default: return false;
+	}
+}
+
+function qrDecodeMatrix(matrix, dim) {
+	const version = (dim - 17) / 4;
+	if (!Number.isInteger(version) || version < 1 || version > 15) return null;
+
+	// Read both 15-bit format copies (matches ISO/IEC 18004 & connect-link.js).
+	let fmt1 = 0;
+	for (let j = 0; j <= 5; j++) fmt1 |= matrix[j * dim + 8] << j;
+	fmt1 |= matrix[7 * dim + 8] << 6;
+	fmt1 |= matrix[8 * dim + 8] << 7;
+	fmt1 |= matrix[8 * dim + 7] << 8;
+	for (let k = 9; k < 15; k++) fmt1 |= matrix[8 * dim + (14 - k)] << k;
+
+	let fmt2 = 0;
+	for (let p = 0; p < 8; p++) fmt2 |= matrix[8 * dim + (dim - 1 - p)] << p;
+	for (let n = 8; n < 15; n++) fmt2 |= matrix[(dim - 15 + n) * dim + 8] << n;
+
+	const fmt = qrDecodeFormatBits(fmt1, fmt2);
+	if (!fmt) return null;
+
+	// Mark function modules.
+	const fn = new Uint8Array(dim * dim);
+	const markRect = (x0, y0, x1, y1) => {
+		for (let y = Math.max(0, y0); y <= Math.min(dim - 1, y1); y++) {
+			for (let x = Math.max(0, x0); x <= Math.min(dim - 1, x1); x++) {
+				fn[y * dim + x] = 1;
+			}
+		}
+	};
+	// Finders + separators + format info.
+	markRect(0, 0, 8, 8);
+	markRect(dim - 8, 0, dim - 1, 8);
+	markRect(0, dim - 8, 8, dim - 1);
+	// Timing patterns.
+	for (let t = 8; t < dim - 8; t++) {
+		fn[6 * dim + t] = 1;
+		fn[t * dim + 6] = 1;
+	}
+	// Alignment patterns.
+	const centers = QR_ALIGNMENT_CENTERS[version];
+	for (let i = 0; i < centers.length; i++) {
+		for (let j = 0; j < centers.length; j++) {
+			if (
+				(i === 0 && j === 0) ||
+				(i === 0 && j === centers.length - 1) ||
+				(i === centers.length - 1 && j === 0)
+			) {
+				continue;
+			}
+			markRect(centers[i] - 2, centers[j] - 2, centers[i] + 2, centers[j] + 2);
+		}
+	}
+	// Version info for V7+.
+	if (version >= 7) {
+		markRect(dim - 11, 0, dim - 9, 5);
+		markRect(0, dim - 11, 5, dim - 9);
+	}
+
+	const spec = QR_ECC_BLOCKS[version][fmt.ecc];
+	const [ecPerBlock, g1Count, g1Data, g2Count, g2Data] = spec;
+	const totalBlocks = g1Count + g2Count;
+	const totalDataCw = g1Count * g1Data + g2Count * g2Data;
+	const totalCw = totalDataCw + totalBlocks * ecPerBlock;
+
+	// Read unmasked codewords in zigzag order.
+	const rawCw = new Uint8Array(totalCw);
+	let bitIdx = 0;
+	for (let right = dim - 1; right >= 1; right -= 2) {
+		if (right === 6) right = 5;
+		for (let vert = 0; vert < dim; vert++) {
+			const y = ((right + 1) & 2) === 0 ? dim - 1 - vert : vert;
+			for (let col = 0; col < 2; col++) {
+				const x = right - col;
+				if (!fn[y * dim + x] && bitIdx < totalCw * 8) {
+					let bit = matrix[y * dim + x];
+					if (qrMaskBit(fmt.mask, x, y)) bit ^= 1;
+					rawCw[bitIdx >> 3] |= bit << (7 - (bitIdx & 7));
+					bitIdx++;
+				}
+			}
+		}
+	}
+
+	// De-interleave blocks and run Reed-Solomon error correction.
+	const blocks = [];
+	for (let b = 0; b < totalBlocks; b++) {
+		const dataLen = b < g1Count ? g1Data : g2Data;
+		blocks.push({ dataLen, cw: new Uint8Array(dataLen + ecPerBlock) });
+	}
+	let cursor = 0;
+	const maxDataLen = g2Count > 0 ? g2Data : g1Data;
+	for (let i = 0; i < maxDataLen; i++) {
+		for (let b = 0; b < totalBlocks; b++) {
+			if (i < blocks[b].dataLen) blocks[b].cw[i] = rawCw[cursor++];
+		}
+	}
+	for (let i = 0; i < ecPerBlock; i++) {
+		for (let b = 0; b < totalBlocks; b++) {
+			blocks[b].cw[blocks[b].dataLen + i] = rawCw[cursor++];
+		}
+	}
+
+	const dataBytes = new Uint8Array(totalDataCw);
+	let outOff = 0;
+	for (const block of blocks) {
+		if (!qrRsCorrect(block.cw, ecPerBlock)) return null;
+		dataBytes.set(block.cw.subarray(0, block.dataLen), outOff);
+		outOff += block.dataLen;
+	}
+
+	// Parse QR data segments.
+	let bitPos = 0;
+	const totalBits = dataBytes.length * 8;
+	const readBits = (n) => {
+		if (bitPos + n > totalBits) return -1;
+		let v = 0;
+		for (let i = 0; i < n; i++) {
+			v = (v << 1) | ((dataBytes[bitPos >> 3] >> (7 - (bitPos & 7))) & 1);
+			bitPos++;
+		}
+		return v;
+	};
+
+	const ALPHANUM = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+	const outBytes = [];
+	while (bitPos + 4 <= totalBits) {
+		const mode = readBits(4);
+		if (mode === 0) break;
+		if (mode === 4) {
+			// Byte mode.
+			const count = readBits(version < 10 ? 8 : 16);
+			if (count < 0 || bitPos + count * 8 > totalBits) return null;
+			for (let i = 0; i < count; i++) outBytes.push(readBits(8));
+		} else if (mode === 2) {
+			// Alphanumeric mode.
+			const count = readBits(version < 10 ? 9 : 11);
+			if (count < 0) return null;
+			for (let i = 0; i < Math.floor(count / 2); i++) {
+				const pair = readBits(11);
+				if (pair < 0 || pair >= 45 * 45) return null;
+				outBytes.push(ALPHANUM.charCodeAt(Math.floor(pair / 45)));
+				outBytes.push(ALPHANUM.charCodeAt(pair % 45));
+			}
+			if (count & 1) {
+				const single = readBits(6);
+				if (single < 0 || single >= 45) return null;
+				outBytes.push(ALPHANUM.charCodeAt(single));
+			}
+		} else if (mode === 1) {
+			// Numeric mode.
+			const count = readBits(version < 10 ? 10 : 12);
+			if (count < 0) return null;
+			let rem = count;
+			while (rem >= 3) {
+				const v = readBits(10);
+				if (v < 0 || v > 999) return null;
+				const s = String(v).padStart(3, "0");
+				for (let i = 0; i < 3; i++) outBytes.push(s.charCodeAt(i));
+				rem -= 3;
+			}
+			if (rem === 2) {
+				const v = readBits(7);
+				if (v < 0 || v > 99) return null;
+				const s = String(v).padStart(2, "0");
+				outBytes.push(s.charCodeAt(0), s.charCodeAt(1));
+			} else if (rem === 1) {
+				const v = readBits(4);
+				if (v < 0 || v > 9) return null;
+				outBytes.push(48 + v);
+			}
+		} else if (mode === 7) {
+			// ECI mode: skip assignment number.
+			const first = readBits(8);
+			if (first < 0) return null;
+			if ((first & 0x80) !== 0) {
+				if ((first & 0xc0) === 0x80) readBits(8);
+				else if ((first & 0xe0) === 0xc0) readBits(16);
+			}
+		} else {
+			return null;
+		}
+	}
+	if (outBytes.length === 0) return null;
+	return new TextDecoder("utf-8", { fatal: false }).decode(new Uint8Array(outBytes));
+}
+
+function qrBinarize(rgba, width, height) {
+	const gray = new Uint8Array(width * height);
+	for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
+		gray[i] = (77 * rgba[p] + 150 * rgba[p + 1] + 29 * rgba[p + 2]) >> 8;
+	}
+	// Adaptive 8x8 block thresholding with 5x5 neighborhood smoothing.
+	const blockSize = 8;
+	const subW = Math.max(1, Math.ceil(width / blockSize));
+	const subH = Math.max(1, Math.ceil(height / blockSize));
+	const blackPoints = new Uint8Array(subW * subH);
+	for (let by = 0; by < subH; by++) {
+		const y0 = Math.min(by * blockSize, Math.max(0, height - blockSize));
+		const y1 = Math.min(height, y0 + blockSize);
+		for (let bx = 0; bx < subW; bx++) {
+			const x0 = Math.min(bx * blockSize, Math.max(0, width - blockSize));
+			const x1 = Math.min(width, x0 + blockSize);
+			let sum = 0;
+			let min = 255;
+			let max = 0;
+			let count = 0;
+			for (let y = y0; y < y1; y++) {
+				const row = y * width;
+				for (let x = x0; x < x1; x++) {
+					const v = gray[row + x];
+					sum += v;
+					if (v < min) min = v;
+					if (v > max) max = v;
+					count++;
+				}
+			}
+			let avg = count > 0 ? Math.floor(sum / count) : 128;
+			if (max - min <= 24) {
+				avg = min >> 1;
+				if (by > 0 && bx > 0) {
+					const neighborAvg =
+						(blackPoints[(by - 1) * subW + bx] +
+							2 * blackPoints[by * subW + (bx - 1)] +
+							blackPoints[(by - 1) * subW + (bx - 1)]) >>
+						2;
+					if (min < neighborAvg) avg = neighborAvg;
+				}
+			}
+			blackPoints[by * subW + bx] = avg;
+		}
+	}
+
+	const bits = new Uint8Array(width * height);
+	for (let by = 0; by < subH; by++) {
+		const cy = Math.min(Math.max(by, 2), Math.max(0, subH - 3));
+		const y0 = by * blockSize;
+		const y1 = Math.min(height, y0 + blockSize);
+		for (let bx = 0; bx < subW; bx++) {
+			const cx = Math.min(Math.max(bx, 2), Math.max(0, subW - 3));
+			let sum = 0;
+			let n = 0;
+			for (let dy = -2; dy <= 2; dy++) {
+				const ny = cy + dy;
+				if (ny < 0 || ny >= subH) continue;
+				for (let dx = -2; dx <= 2; dx++) {
+					const nx = cx + dx;
+					if (nx < 0 || nx >= subW) continue;
+					sum += blackPoints[ny * subW + nx];
+					n++;
+				}
+			}
+			const threshold = n > 0 ? sum / n : 128;
+			const x0 = bx * blockSize;
+			const x1 = Math.min(width, x0 + blockSize);
+			for (let y = y0; y < y1; y++) {
+				const row = y * width;
+				for (let x = x0; x < x1; x++) {
+					bits[row + x] = gray[row + x] <= threshold ? 1 : 0;
+				}
+			}
+		}
+	}
+	return bits;
+}
+
+function qrIsFinderRatio(counts) {
+	const total = counts[0] + counts[1] + counts[2] + counts[3] + counts[4];
+	if (total < 7) return false;
+	const mod = total / 7;
+	const maxVar = mod * 0.55;
+	return (
+		Math.abs(mod - counts[0]) < maxVar &&
+		Math.abs(mod - counts[1]) < maxVar &&
+		Math.abs(3 * mod - counts[2]) < 3 * maxVar &&
+		Math.abs(mod - counts[3]) < maxVar &&
+		Math.abs(mod - counts[4]) < maxVar
+	);
+}
+
+function qrCrossCheckVertical(bits, w, h, startY, centerX, maxCount, origTotal) {
+	const counts = [0, 0, 0, 0, 0];
+	let y = startY;
+	while (y >= 0 && bits[y * w + centerX]) { counts[2]++; y--; }
+	if (y < 0) return NaN;
+	while (y >= 0 && !bits[y * w + centerX] && counts[1] <= maxCount) { counts[1]++; y--; }
+	if (y < 0 || counts[1] > maxCount) return NaN;
+	while (y >= 0 && bits[y * w + centerX] && counts[0] <= maxCount) { counts[0]++; y--; }
+	if (counts[0] > maxCount) return NaN;
+
+	y = startY + 1;
+	while (y < h && bits[y * w + centerX]) { counts[2]++; y++; }
+	if (y === h) return NaN;
+	while (y < h && !bits[y * w + centerX] && counts[3] < maxCount) { counts[3]++; y++; }
+	if (y === h || counts[3] >= maxCount) return NaN;
+	while (y < h && bits[y * w + centerX] && counts[4] < maxCount) { counts[4]++; y++; }
+	if (counts[4] >= maxCount) return NaN;
+
+	const total = counts[0] + counts[1] + counts[2] + counts[3] + counts[4];
+	if (5 * Math.abs(total - origTotal) >= 2 * origTotal) return NaN;
+	return qrIsFinderRatio(counts) ? y - counts[4] - counts[3] - counts[2] / 2 : NaN;
+}
+
+function qrCrossCheckHorizontal(bits, w, h, startX, centerY, maxCount, origTotal) {
+	const counts = [0, 0, 0, 0, 0];
+	const row = centerY * w;
+	let x = startX;
+	while (x >= 0 && bits[row + x]) { counts[2]++; x--; }
+	if (x < 0) return NaN;
+	while (x >= 0 && !bits[row + x] && counts[1] <= maxCount) { counts[1]++; x--; }
+	if (x < 0 || counts[1] > maxCount) return NaN;
+	while (x >= 0 && bits[row + x] && counts[0] <= maxCount) { counts[0]++; x--; }
+	if (counts[0] > maxCount) return NaN;
+
+	x = startX + 1;
+	while (x < w && bits[row + x]) { counts[2]++; x++; }
+	if (x === w) return NaN;
+	while (x < w && !bits[row + x] && counts[3] < maxCount) { counts[3]++; x++; }
+	if (x === w || counts[3] >= maxCount) return NaN;
+	while (x < w && bits[row + x] && counts[4] < maxCount) { counts[4]++; x++; }
+	if (counts[4] >= maxCount) return NaN;
+
+	const total = counts[0] + counts[1] + counts[2] + counts[3] + counts[4];
+	if (5 * Math.abs(total - origTotal) >= origTotal) return NaN;
+	return qrIsFinderRatio(counts) ? x - counts[4] - counts[3] - counts[2] / 2 : NaN;
+}
+
+function qrFindFinderPatterns(bits, w, h) {
+	const candidates = [];
+	const step = Math.max(1, Math.min(3, Math.floor(h / 100)));
+	for (let y = step - 1; y < h; y += step) {
+		const counts = [0, 0, 0, 0, 0];
+		let state = 0;
+		const row = y * w;
+		for (let x = 0; x < w; x++) {
+			if (bits[row + x]) {
+				if ((state & 1) === 1) state++;
+				counts[state]++;
+			} else {
+				if ((state & 1) === 0) {
+					if (state === 4) {
+						if (qrIsFinderRatio(counts)) {
+							const total = counts[0] + counts[1] + counts[2] + counts[3] + counts[4];
+							let cx = x - counts[4] - counts[3] - counts[2] / 2;
+							const cy = qrCrossCheckVertical(bits, w, h, y, Math.floor(cx), counts[2], total);
+							if (!Number.isNaN(cy)) {
+								cx = qrCrossCheckHorizontal(bits, w, h, Math.floor(cx), Math.floor(cy), counts[2], total);
+								if (!Number.isNaN(cx)) {
+									const mod = total / 7;
+									let merged = false;
+									for (const c of candidates) {
+										if (
+											Math.abs(c.y - cy) <= mod &&
+											Math.abs(c.x - cx) <= mod &&
+											Math.abs(c.mod - mod) <= Math.max(1, c.mod)
+										) {
+											const n = c.count + 1;
+											c.x = (c.x * c.count + cx) / n;
+											c.y = (c.y * c.count + cy) / n;
+											c.mod = (c.mod * c.count + mod) / n;
+											c.count = n;
+											merged = true;
+											break;
+										}
+									}
+									if (!merged) candidates.push({ x: cx, y: cy, mod, count: 1 });
+								}
+							}
+							state = 0;
+							counts[0] = counts[1] = counts[2] = counts[3] = counts[4] = 0;
+						} else {
+							counts[0] = counts[2];
+							counts[1] = counts[3];
+							counts[2] = counts[4];
+							counts[3] = 1;
+							counts[4] = 0;
+							state = 3;
+						}
+					} else {
+						state++;
+						counts[state]++;
+					}
+				} else {
+					counts[state]++;
+				}
+			}
+		}
+	}
+	if (candidates.length < 3) return null;
+	candidates.sort((a, b) => b.count - a.count);
+	const top = candidates.slice(0, Math.min(candidates.length, 6));
+	let bestTriple = null;
+	let bestScore = Infinity;
+	for (let i = 0; i < top.length; i++) {
+		for (let j = i + 1; j < top.length; j++) {
+			for (let k = j + 1; k < top.length; k++) {
+				const a = top[i], b = top[j], c = top[k];
+				const avgMod = (a.mod + b.mod + c.mod) / 3;
+				const modVar = Math.abs(a.mod - avgMod) + Math.abs(b.mod - avgMod) + Math.abs(c.mod - avgMod);
+				if (modVar > avgMod * 0.75) continue;
+				const dAB = Math.hypot(a.x - b.x, a.y - b.y);
+				const dBC = Math.hypot(b.x - c.x, b.y - c.y);
+				const dCA = Math.hypot(c.x - a.x, c.y - a.y);
+				const sides = [dAB, dBC, dCA].sort((u, v) => u - v);
+				if (sides[0] < avgMod * 10) continue;
+				const score = Math.abs(sides[0] - sides[1]) / sides[0] + Math.abs(sides[2] - sides[0] * Math.SQRT2) / sides[2] + modVar / avgMod;
+				if (score < bestScore) {
+					bestScore = score;
+					bestTriple = [a, b, c];
+				}
+			}
+		}
+	}
+	if (!bestTriple || bestScore > 0.8) return null;
+
+	// Identify topLeft (opposite the longest side = hypotenuse) and orient TR/BL.
+	const [p0, p1, p2] = bestTriple;
+	const d01 = Math.hypot(p0.x - p1.x, p0.y - p1.y);
+	const d12 = Math.hypot(p1.x - p2.x, p1.y - p2.y);
+	const d20 = Math.hypot(p2.x - p0.x, p2.y - p0.y);
+	let tl, a, b;
+	if (d12 >= d01 && d12 >= d20) { tl = p0; a = p1; b = p2; }
+	else if (d20 >= d01 && d20 >= d12) { tl = p1; a = p0; b = p2; }
+	else { tl = p2; a = p0; b = p1; }
+	// Cross product (a - tl) x (b - tl): in screen coords (y down), TR->BL is positive.
+	const cross = (a.x - tl.x) * (b.y - tl.y) - (a.y - tl.y) * (b.x - tl.x);
+	const tr = cross > 0 ? a : b;
+	const bl = cross > 0 ? b : a;
+	return { tl, tr, bl };
+}
+
+function qrComputeHomography(src, dst) {
+	// Solve 8x8 linear system for projective transform mapping src[i] -> dst[i].
+	const A = [];
+	const b = [];
+	for (let i = 0; i < 4; i++) {
+		const [x, y] = src[i];
+		const [u, v] = dst[i];
+		A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
+		b.push(u);
+		A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
+		b.push(v);
+	}
+	for (let col = 0; col < 8; col++) {
+		let pivot = col;
+		for (let row = col + 1; row < 8; row++) {
+			if (Math.abs(A[row][col]) > Math.abs(A[pivot][col])) pivot = row;
+		}
+		if (Math.abs(A[pivot][col]) < 1e-12) return null;
+		[A[col], A[pivot]] = [A[pivot], A[col]];
+		[b[col], b[pivot]] = [b[pivot], b[col]];
+		const diag = A[col][col];
+		for (let j = col; j < 8; j++) A[col][j] /= diag;
+		b[col] /= diag;
+		for (let row = 0; row < 8; row++) {
+			if (row === col) continue;
+			const factor = A[row][col];
+			for (let j = col; j < 8; j++) A[row][j] -= factor * A[col][j];
+			b[row] -= factor * b[col];
+		}
+	}
+	return b;
+}
+
+/**
+ * A finder pattern's width along the line towards another finder, in pixels: dark 1, light 1,
+ * dark 3, light 1, dark 1 modules. Measured along that line, so a turned code is measured right.
+ * NaN when the line doesn't cross such a pattern.
+ */
+function qrFinderWidthTowards(bits, w, h, from, to) {
+	const distance = Math.hypot(to.x - from.x, to.y - from.y);
+	const dx = (to.x - from.x) / distance;
+	const dy = (to.y - from.y) / distance;
+	const edge = (sign) => {
+		let dark = true;
+		let changes = 0;
+		for (let step = 0.5; step < distance; step += 0.5) {
+			const x = Math.floor(from.x + sign * step * dx);
+			const y = Math.floor(from.y + sign * step * dy);
+			if (x < 0 || x >= w || y < 0 || y >= h) return NaN;
+			if ((bits[y * w + x] === 1) !== dark) {
+				dark = !dark;
+				// Out of the centre, into the ring, out of the ring.
+				if (++changes === 3) return step;
+			}
+		}
+		return NaN;
+	};
+	return edge(1) + edge(-1);
+}
+
+/** The modules between two finder centres, or NaN. */
+function qrModulesBetween(bits, w, h, a, b) {
+	const width = (qrFinderWidthTowards(bits, w, h, a, b) + qrFinderWidthTowards(bits, w, h, b, a)) / 2;
+	return (Math.hypot(b.x - a.x, b.y - a.y) * 7) / width;
+}
+
+/**
+ * Places near the far corner that look like the bottom-right alignment pattern (a dark ring of
+ * 5x5 modules around a light one around a dark one), best first. A phone is never held quite
+ * parallel to the screen, and this fourth point is what shows how far it is tilted.
+ */
+function qrFindAlignmentCenters(bits, w, h, dim, tl, tr, bl) {
+	const across = { x: (tr.x - tl.x) / (dim - 7), y: (tr.y - tl.y) / (dim - 7) };
+	const down = { x: (bl.x - tl.x) / (dim - 7), y: (bl.y - tl.y) / (dim - 7) };
+	const expected = {
+		x: tl.x + (dim - 10) * (across.x + down.x),
+		y: tl.y + (dim - 10) * (across.y + down.y),
+	};
+	const moduleSize = (Math.hypot(across.x, across.y) + Math.hypot(down.x, down.y)) / 2;
+	const template = [];
+	for (let row = -2; row <= 2; row++) {
+		for (let col = -2; col <= 2; col++) {
+			template.push({
+				x: col * across.x + row * down.x,
+				y: col * across.y + row * down.y,
+				dark: Math.max(Math.abs(row), Math.abs(col)) === 1 ? 0 : 1,
+			});
+		}
+	}
+	const reach = Math.min(8, (dim - 7) / 3) * moduleSize;
+	const stride = Math.max(1, moduleSize / 4);
+	const spots = [];
+	for (let y = expected.y - reach; y <= expected.y + reach; y += stride) {
+		for (let x = expected.x - reach; x <= expected.x + reach; x += stride) {
+			let wrong = 0;
+			for (const point of template) {
+				const px = Math.floor(x + point.x);
+				const py = Math.floor(y + point.y);
+				if (px < 0 || px >= w || py < 0 || py >= h || bits[py * w + px] !== point.dark) {
+					if (++wrong > 5) break;
+				}
+			}
+			if (wrong <= 5) spots.push({ x, y, wrong });
+		}
+	}
+	spots.sort((a, b) => a.wrong - b.wrong);
+	const centers = [];
+	while (spots.length > 0 && centers.length < 4) {
+		const best = spots[0];
+		const near = spots.filter((spot) => spot.wrong === best.wrong && Math.hypot(spot.x - best.x, spot.y - best.y) <= moduleSize);
+		centers.push({
+			x: near.reduce((sum, spot) => sum + spot.x, 0) / near.length,
+			y: near.reduce((sum, spot) => sum + spot.y, 0) / near.length,
+		});
+		for (let i = spots.length - 1; i >= 0; i--) {
+			if (Math.hypot(spots[i].x - best.x, spots[i].y - best.y) <= 2 * moduleSize) spots.splice(i, 1);
+		}
+	}
+	return centers;
+}
+
+/** Read the modules, with the fourth point [far] lying [farInset] modules in from the far corner. */
+function qrSampleGrid(bits, w, h, dim, tl, tr, bl, far, farInset) {
+	const src = [
+		[3.5, 3.5],
+		[dim - 3.5, 3.5],
+		[3.5, dim - 3.5],
+		[dim - farInset, dim - farInset],
+	];
+	const dst = [
+		[tl.x, tl.y],
+		[tr.x, tr.y],
+		[bl.x, bl.y],
+		[far.x, far.y],
+	];
+	const H = qrComputeHomography(src, dst);
+	if (!H) return null;
+	const matrix = new Uint8Array(dim * dim);
+	for (let y = 0; y < dim; y++) {
+		const my = y + 0.5;
+		for (let x = 0; x < dim; x++) {
+			const mx = x + 0.5;
+			const denom = H[6] * mx + H[7] * my + 1;
+			const px = Math.floor((H[0] * mx + H[1] * my + H[2]) / denom);
+			const py = Math.floor((H[3] * mx + H[4] * my + H[5]) / denom);
+			if (px < 0 || px >= w || py < 0 || py >= h) return null;
+			matrix[y * dim + x] = bits[py * w + px];
+		}
+	}
+	return matrix;
+}
+
+/**
+ * Decode a QR code from an RGBA pixel buffer (e.g., Canvas ImageData).
+ * Returns the decoded UTF-8 string, or null if no valid QR code was found.
+ * Runs 100% locally with zero network calls or external dependencies.
+ */
+export function decodeQrFromImageData(rgba, width, height) {
+	if (!rgba || width < 21 || height < 21 || rgba.length < width * height * 4) return null;
+	const bits = qrBinarize(rgba, width, height);
+	const finders = qrFindFinderPatterns(bits, width, height);
+	if (!finders) return null;
+
+	const { tl, tr, bl } = finders;
+	const modules = [
+		qrModulesBetween(bits, width, height, tl, tr),
+		qrModulesBetween(bits, width, height, tl, bl),
+	].filter(Number.isFinite);
+	if (modules.length === 0) return null;
+	const rawDim = modules.reduce((sum, count) => sum + count, 0) / modules.length + 7;
+	const snapped = Math.min(77, Math.max(21, Math.round((rawDim - 17) / 4) * 4 + 17));
+	const parallelogram = { x: tr.x + bl.x - tl.x, y: tr.y + bl.y - tl.y };
+
+	// A wrong size or fourth point never decodes: the error correction refuses it.
+	for (const dim of [snapped, snapped - 4, snapped + 4, snapped - 8, snapped + 8]) {
+		if (dim < 21 || dim > 77) continue;
+		const corners = dim >= 25
+			? qrFindAlignmentCenters(bits, width, height, dim, tl, tr, bl).map((far) => [far, 6.5])
+			: [];
+		corners.push([parallelogram, 3.5]);
+		for (const [far, farInset] of corners) {
+			const matrix = qrSampleGrid(bits, width, height, dim, tl, tr, bl, far, farInset);
+			const decoded = matrix && qrDecodeMatrix(matrix, dim);
+			if (decoded) return decoded;
+		}
+	}
+	return null;
+}

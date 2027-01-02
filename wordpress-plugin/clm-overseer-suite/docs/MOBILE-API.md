@@ -220,8 +220,9 @@ IndexedDB, never in local storage, Cache Storage, or the service worker (see
    seen, revoke it under **Waiting one-time codes** (below). A connect link
    (below) is the alternative a participant can open with one tap.
 
-   For the web app, participant or administrator, there is no QR step. Open
-   the canonical app address shown by WordPress in Safari, use **Share → Add to
+   For the web app, participant or administrator, WordPress shows no QR code
+   with the code, and the web app refuses the Android square above. Open the
+   canonical app address shown by WordPress in Safari, use **Share → Add to
    Home Screen**, leave **Open as Web App** on if that option is shown, and
    open the installed icon. When the person is with you, complete
    installation before creating the code. Otherwise send them the non-secret
@@ -545,6 +546,16 @@ link or code for an administrator is an administrator's (see
 - Redeeming uses the ordinary `POST /clm-mobile/v1/pair` exchange with
   `mode: "participant"` and `platform: "android"`, so its rate limit, generic
   errors and the phone's own Keystore key are the same as for a code.
+- A publisher's link (`source = 'link'`, `client_type = 'android'`, `mode =
+  'participant'`) may be redeemed with `platform: "web"` instead, by the
+  installed web app on the same origin. The device then gets the web app's
+  publisher scopes (`session:self assignments:self`), not the grant's Android
+  ones, and the `.redeem` audit says `participant:web:link`. The link still
+  works once, on one device. An administrator's link is refused for `web` in
+  either mode (401 `clm_invalid_pairing`, and the grant stays unused). No
+  other kind crosses over: a WordPress one-time code for Android works only in
+  the Android app, and a web code only in the web app. An older plugin refuses
+  every link from the web app.
 - `/clm/connect/` is a standalone page (no theme, no `wp_head`) with a
   per-response CSP nonce and `connect-src 'none'`. Its script removes the code
   from the address bar and history and offers
@@ -571,9 +582,9 @@ make a one-time code for the iPhone/iPad web app on an administrator device
 (a publisher's on any of them; an administrator's on an Android phone only,
 see [Administrators' links and codes](#administrators-links-and-codes)). The Android app offers it under More > Connect phones; the
 iPhone/iPad administrator web app, which already makes connect links on this
-route, may ask for one too. A link cannot do this: iOS keeps a Home Screen web
-app's storage apart from Safari's, so a code has to be entered in the installed
-app. The person gets the web app's address and a code, as WordPress's **Copy
+route, may ask for one too. Opening a link cannot do this: iOS keeps a Home
+Screen web app's storage apart from Safari's, so a code, or a publisher's
+copied link, has to be entered in the installed app. The person gets the web app's address and a code, as WordPress's **Copy
 address and code** gives them.
 
 - Request: `POST /clm-mobile/v1/connect-links` with exactly
@@ -615,9 +626,8 @@ address and code** gives them.
   `webCodes` is false.
 - Using it is the ordinary `POST /clm-mobile/v1/pair` exchange from the
   installed web app (`platform: "web"`), with the web app's same-origin rules
-  and the short-code guessing limits. A grant is bound to its client type: the
-  Android app cannot use a web code, and the web app cannot use a link (401
-  `clm_invalid_pairing`, and the grant stays unused).
+  and the short-code guessing limits. The Android app cannot use a web code
+  (401 `clm_invalid_pairing`, and the grant stays unused).
 - These codes are not WordPress one-time codes: they are never listed under
   **Waiting one-time codes**, and `DELETE /clm/v1/mobile/pairings/{id}`
   answers 404 for them. A used code cannot be revoked (409
@@ -680,7 +690,8 @@ WordPress administrator code for him instead.)
 - Pairing: the Android app (0.64.0) pairs an administrator's link in
   administrator mode (`mode: "admin"`), as its manual **WordPress account**
   setup does, with the same screen-lock rules; a publisher-mode pairing is
-  refused with the generic 401 and uses nothing up. The web app tries
+  refused with the generic 401 and uses nothing up. The web app cannot use an
+  administrator's link (see [Connect links](#connect-links)). It tries
   publisher, then administrator, with the same code, so a web code needs no
   marker.
 - Audits: `mobile.connect_link.create` with `kind` `admin:android` or

@@ -332,7 +332,9 @@ after the phone, the maker and the plan are read again. The phone's one is also 
 (`issuer_device_hash()`), so it connects only while that phone is still
 connected: disconnecting a lost phone ends every administrator's link and code
 it made. Its link carries `m=a`, which the connect page passes on as
-`mode=admin`. A publisher's code or link is refused to a maker whose own role
+`mode=admin`, and works only in the Android app. A publisher's link may be used
+by the same-origin web app too, which then gets the web participant scopes
+(`is_cross_platform_connect_link_grant()`). A publisher's code or link is refused to a maker whose own role
 opens less than that publisher's app would (since plugin 0.1.333,
 `publisher_refusal()`): an elder's is for the Coordinator and the Secretary to
 make, a family contact's needs the emergency permissions. The same check runs again
