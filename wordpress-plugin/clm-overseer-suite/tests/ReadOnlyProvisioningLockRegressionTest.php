@@ -31,7 +31,6 @@ final class ContendedAccessLockSqliteWpdb {
 	public int $rows_affected = 0;
 
 	public bool $access_lock_contended = true;
-	private bool $in_read_only_tx      = false;
 
 	/** @var list<string> */
 	public array $lock_queries = array();
@@ -70,18 +69,8 @@ final class ContendedAccessLockSqliteWpdb {
 
 	public function query( string $sql ): int|bool {
 		$trimmed = strtoupper( trim( $sql ) );
-		if ( 'START TRANSACTION READ ONLY' === $trimmed ) {
-			$this->in_read_only_tx = true;
-			$this->tx_queries[]    = $trimmed;
-		} elseif ( 'START TRANSACTION' === $trimmed ) {
-			$this->in_read_only_tx = false;
-			$this->tx_queries[]    = $trimmed;
-		} elseif ( 'COMMIT' === $trimmed || 'ROLLBACK' === $trimmed ) {
-			$this->in_read_only_tx = false;
-			$this->tx_queries[]    = $trimmed;
-		} elseif ( $this->in_read_only_tx && 1 === preg_match( '/^\s*(?:INSERT|UPDATE|DELETE|REPLACE)\b/i', $sql ) ) {
-			$this->last_error = 'Cannot execute statement in a READ ONLY transaction.';
-			return false;
+		if ( 1 === preg_match( '/^(?:START TRANSACTION|COMMIT$|ROLLBACK$)/', $trimmed ) ) {
+			$this->tx_queries[] = $trimmed;
 		}
 		$this->inner->last_error = $this->last_error;
 		$result                  = $this->inner->query( $sql );
@@ -135,10 +124,6 @@ final class ContendedAccessLockSqliteWpdb {
 
 	/** @param array<string,mixed> $data */
 	public function insert( string $table, array $data, mixed $format = null ): int|false {
-		if ( $this->in_read_only_tx ) {
-			$this->last_error = 'Cannot execute statement in a READ ONLY transaction.';
-			return false;
-		}
 		$this->inner->last_error = $this->last_error;
 		$result                  = $this->inner->insert( $table, $data, $format );
 		$this->last_error        = $this->inner->last_error;
@@ -152,10 +137,6 @@ final class ContendedAccessLockSqliteWpdb {
 	 * @param array<string,mixed> $where
 	 */
 	public function update( string $table, array $data, array $where, mixed $format = null, mixed $where_format = null ): int|false {
-		if ( $this->in_read_only_tx ) {
-			$this->last_error = 'Cannot execute statement in a READ ONLY transaction.';
-			return false;
-		}
 		$this->inner->last_error = $this->last_error;
 		$result                  = $this->inner->update( $table, $data, $where, $format, $where_format );
 		$this->last_error        = $this->inner->last_error;
@@ -165,10 +146,6 @@ final class ContendedAccessLockSqliteWpdb {
 
 	/** @param array<string,mixed> $where */
 	public function delete( string $table, array $where, mixed $where_format = null ): int|false {
-		if ( $this->in_read_only_tx ) {
-			$this->last_error = 'Cannot execute statement in a READ ONLY transaction.';
-			return false;
-		}
 		$this->inner->last_error = $this->last_error;
 		$result                  = $this->inner->delete( $table, $where, $where_format );
 		$this->last_error        = $this->inner->last_error;
@@ -366,9 +343,9 @@ final class ReadOnlyProvisioningLockRegressionTest extends TestCase {
 				$label . ' must not attempt GET_LOCK or RELEASE_LOCK.'
 			);
 			self::assertSame(
-				array( 'START TRANSACTION READ ONLY', 'COMMIT' ),
+				array( 'START TRANSACTION', 'COMMIT' ),
 				$this->db->tx_queries,
-				$label . ' must read inside a read-only snapshot transaction.'
+				$label . ' must read inside one snapshot transaction.'
 			);
 		}
 	}
@@ -427,12 +404,12 @@ final class ReadOnlyProvisioningLockRegressionTest extends TestCase {
 		}
 	}
 
-	public function test_db_read_snapshot_commits_rolls_back_and_is_reentrant_inside_transaction(): void {
+	public function test_db_read_snapshot_ends_after_success_and_failure_and_is_reentrant_inside_transaction(): void {
 		$this->db->reset_traces();
 		$value = Db::read_snapshot( static fn(): string => 'ok' );
 		self::assertSame( 'ok', $value );
 		self::assertFalse( Db::in_transaction() );
-		self::assertSame( array( 'START TRANSACTION READ ONLY', 'COMMIT' ), $this->db->tx_queries );
+		self::assertSame( array( 'START TRANSACTION', 'COMMIT' ), $this->db->tx_queries );
 
 		$this->db->reset_traces();
 		try {
@@ -446,9 +423,9 @@ final class ReadOnlyProvisioningLockRegressionTest extends TestCase {
 			self::assertSame( 403, $error->status() );
 		}
 		self::assertFalse( Db::in_transaction() );
-		self::assertSame( array( 'START TRANSACTION READ ONLY', 'ROLLBACK' ), $this->db->tx_queries );
+		self::assertSame( array( 'START TRANSACTION', 'COMMIT' ), $this->db->tx_queries );
 
-		// Re-entrancy inside an active managed transaction must not issue START TRANSACTION READ ONLY.
+		// Re-entrancy inside an active managed transaction must not start another one.
 		$this->db->reset_traces();
 		$nested = Db::transaction(
 			static fn(): string => Db::read_snapshot( static fn(): string => 'nested' )
@@ -456,6 +433,34 @@ final class ReadOnlyProvisioningLockRegressionTest extends TestCase {
 		self::assertSame( 'nested', $nested );
 		self::assertFalse( Db::in_transaction() );
 		self::assertSame( array( 'START TRANSACTION', 'COMMIT' ), $this->db->tx_queries );
+	}
+
+	/** A READ ONLY transaction would lose this record without a word. */
+	public function test_a_contact_that_cannot_be_decrypted_is_still_recorded_while_it_is_read(): void {
+		$now = '2026-09-01 00:00:00';
+		$this->db->insert(
+			'wp_clm_public_talk_visiting_speakers',
+			array(
+				'id'                => 'visitor-1',
+				'name'              => 'Sam Example',
+				'congregation'      => 'Example',
+				'contact_encrypted' => 'not an encrypted value',
+				'active'            => 1,
+				'created_at'        => $now,
+				'updated_at'        => $now,
+			)
+		);
+		$this->db->query( 'DELETE FROM wp_clm_audit_log' );
+		$this->db->reset_traces();
+
+		$programme = Mobile::public_talk_programme();
+
+		self::assertSame( '', $programme['visitingSpeakers'][0]['contact'] );
+		self::assertSame( array( 'START TRANSACTION', 'COMMIT' ), $this->db->tx_queries );
+		self::assertSame(
+			array( 'talk.visiting_contact_unreadable' ),
+			$this->db->get_col( 'SELECT action_name FROM wp_clm_audit_log' )
+		);
 	}
 
 	public function test_access_with_fresh_read_permission_runs_lock_free_and_fails_closed_when_revoked(): void {

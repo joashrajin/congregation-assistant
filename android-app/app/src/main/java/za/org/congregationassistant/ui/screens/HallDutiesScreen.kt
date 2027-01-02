@@ -156,10 +156,6 @@ internal fun hallPatternOptions(plan: HallDutyPlan): List<HallDutyOption> {
 /** Whether this plugin has the rotation helper and the rota PDF (0.1.200 and later). */
 internal fun hallRotaToolsAvailable(plan: HallDutyPlan): Boolean = plan.canEdit && plan.congregations != null
 
-/** Who week [index] of a run gets: the pattern's entries in turn, round and round. */
-internal fun hallPatternChoiceFor(pattern: List<HallDutyChoice>, index: Int): HallDutyChoice? =
-    if (pattern.isEmpty() || index < 0) null else pattern[index % pattern.size]
-
 /** "Group 1, Lakeside, Group 2": the pattern by name, or null when it is empty. */
 internal fun hallPatternText(plan: HallDutyPlan, pattern: List<HallDutyChoice>): String? {
     if (pattern.isEmpty()) return null

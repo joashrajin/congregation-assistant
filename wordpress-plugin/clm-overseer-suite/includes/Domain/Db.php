@@ -40,6 +40,61 @@ final class Db {
 	 */
 	private static array $after_commit_callbacks = array();
 
+	/**
+	 * Request-scoped positive cache for database table availability,
+	 * keyed by wpdb instance ID and resolved table name.
+	 *
+	 * @var array<string,bool>
+	 */
+	private static array $table_exists_cache = array();
+
+	/** Reset the request-scoped table availability cache (for tests). */
+	public static function reset_table_exists_cache(): void {
+		self::$table_exists_cache = array();
+	}
+
+	/**
+	 * Check whether a database table exists.
+	 *
+	 * When caching is enabled, positive lookups are cached for the current PHP
+	 * request, keyed by wpdb instance ID and table name. Missing tables and
+	 * database errors are never cached.
+	 *
+	 * @param string $table          Fully qualified table name.
+	 * @param bool   $cached         Whether to use the request-scoped positive cache.
+	 * @param bool   $throw_on_error Whether to throw on database errors.
+	 * @return bool Whether the table exists.
+	 * @throws \RuntimeException When $throw_on_error is true and the lookup fails.
+	 */
+	public static function table_exists( string $table, bool $cached = true, bool $throw_on_error = false ): bool {
+		global $wpdb;
+		if (
+			! is_object( $wpdb )
+			|| ! method_exists( $wpdb, 'get_var' )
+			|| ! method_exists( $wpdb, 'prepare' )
+			|| ! method_exists( $wpdb, 'esc_like' )
+		) {
+			return false;
+		}
+		$cache_key = spl_object_id( $wpdb ) . ':' . $table;
+		if ( $cached && isset( self::$table_exists_cache[ $cache_key ] ) ) {
+			return true;
+		}
+		self::clear_error();
+		$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
+		if ( self::has_error() || self::is_unavailable() ) {
+			if ( $throw_on_error ) {
+				throw new \RuntimeException( 'Plugin table availability could not be verified.' );
+			}
+			return false;
+		}
+		$exists = is_string( $found ) && $found === $table;
+		if ( $cached && $exists ) {
+			self::$table_exists_cache[ $cache_key ] = true;
+		}
+		return $exists;
+	}
+
 	/** Whether the current domain call stack is inside a managed transaction. */
 	public static function in_transaction(): bool {
 		return self::$transaction_depth > 0;
@@ -119,6 +174,84 @@ final class Db {
 	public static function has_error(): bool {
 		global $wpdb;
 		return '' !== trim( (string) $wpdb->last_error );
+	}
+
+	/**
+	 * How many database errors WordPress has seen so far in this request.
+	 *
+	 * Each query clears wpdb's own error, so has_error() says nothing about the
+	 * queries before the last one. WordPress also adds every error to its
+	 * $EZSQL_ERROR list, shown or not. Comparing the count before and after a
+	 * check that runs several queries tells whether one of them failed.
+	 *
+	 * @param array<int,string> $tables Count only errors of queries that name one
+	 *                                  of these tables or table prefixes; an error
+	 *                                  whose query is not known counts too. Empty
+	 *                                  for all.
+	 * @phpstan-impure The list grows with every failed query.
+	 */
+	public static function error_count( array $tables = array() ): int {
+		$errors = $GLOBALS['EZSQL_ERROR'] ?? null;
+		if ( ! is_array( $errors ) ) {
+			return 0;
+		}
+		if ( array() === $tables ) {
+			return count( $errors );
+		}
+		$count = 0;
+		foreach ( $errors as $error ) {
+			$query = is_array( $error ) && is_string( $error['query'] ?? null ) ? $error['query'] : '';
+			if ( '' === trim( $query ) ) {
+				++$count;
+				continue;
+			}
+			foreach ( $tables as $table ) {
+				if ( '' !== $table && str_contains( $query, $table ) ) {
+					++$count;
+					break;
+				}
+			}
+		}
+		return $count;
+	}
+
+	/**
+	 * Whether WordPress has given up on the database for this request.
+	 *
+	 * After a reconnect that could not select the database, wpdb answers every
+	 * query with false and sets no error, which reads as "nothing found".
+	 *
+	 * @phpstan-impure A reconnect can change it at any query.
+	 */
+	public static function is_unavailable(): bool {
+		global $wpdb;
+		return false === ( $wpdb->ready ?? null );
+	}
+
+	/**
+	 * The open database connection, to notice that wpdb replaced it.
+	 *
+	 * When a connection drops, wpdb opens a new one and sends the same query
+	 * again without telling. The open transaction is gone by then, and a query
+	 * that had already been done is done twice. Each connection is an object of
+	 * its own; see connection_was_replaced().
+	 *
+	 * @phpstan-impure A reconnect can change it at any query.
+	 */
+	public static function connection(): ?object {
+		global $wpdb;
+		$handle = $wpdb->dbh ?? null;
+		return is_object( $handle ) ? $handle : null;
+	}
+
+	/**
+	 * Whether wpdb has opened a new connection since connection() gave this one.
+	 *
+	 * @param object|null $before What connection() gave, null when it was not known.
+	 * @phpstan-impure A reconnect can change it at any query.
+	 */
+	public static function connection_was_replaced( ?object $before ): bool {
+		return null !== $before && self::connection() !== $before;
 	}
 
 	/**
@@ -234,16 +367,20 @@ final class Db {
 	}
 
 	/**
-	 * Run a multi-query read inside a read-only database snapshot transaction.
+	 * Run a multi-query read on one unchanging view of the database, without a lock.
+	 *
+	 * For reads only. It is no READ ONLY transaction, because a stored text that
+	 * cannot be decrypted is recorded in the audit log while it is read, and that
+	 * record must stay, also when the read then fails.
 	 *
 	 * When already inside a managed transaction, runs the callback directly so
 	 * MySQL/MariaDB does not implicitly commit the outer transaction.
 	 *
 	 * @template T
-	 * @param callable(): T $callback Read-only snapshot body.
+	 * @param callable(): T $callback The reads.
 	 * @return T Callback result.
 	 *
-	 * @throws \RuntimeException When the read-only snapshot transaction cannot be started or committed.
+	 * @throws \RuntimeException When the snapshot transaction cannot be started or committed.
 	 */
 	public static function read_snapshot( callable $callback ): mixed {
 		global $wpdb;
@@ -251,9 +388,9 @@ final class Db {
 			return $callback();
 		}
 		self::clear_error();
-		$started = $wpdb->query( 'START TRANSACTION READ ONLY' );
+		$started = $wpdb->query( 'START TRANSACTION' );
 		if ( false === $started || self::has_error() ) {
-			throw new \RuntimeException( 'Read-only snapshot transaction could not be started.' );
+			throw new \RuntimeException( 'Snapshot transaction could not be started.' );
 		}
 		++self::$transaction_depth;
 		try {
@@ -262,15 +399,16 @@ final class Db {
 			self::clear_error();
 			$committed = $wpdb->query( 'COMMIT' );
 			if ( false === $committed || self::has_error() ) {
-				throw new \RuntimeException( 'Read-only snapshot transaction could not be committed.' );
+				throw new \RuntimeException( 'Snapshot transaction could not be committed.' );
 			}
 			return $result;
 		} catch ( \Throwable $error ) {
 			self::$transaction_depth = 0;
 			try {
-				$wpdb->query( 'ROLLBACK' );
+				// Nothing to undo: only the record of a failed read may have been written.
+				$wpdb->query( 'COMMIT' );
 			} catch ( \Throwable ) {
-				do_action( 'clm_overseer_internal_error', 'db_read_snapshot_rollback', 'failed' );
+				do_action( 'clm_overseer_internal_error', 'db_read_snapshot_end', 'failed' );
 			}
 			throw $error;
 		}
@@ -298,6 +436,7 @@ final class Db {
 		if ( false === $started ) {
 			throw new \RuntimeException( 'Transaction could not be started.' );
 		}
+		$connection = self::connection();
 		if ( 0 === $level ) {
 			self::$transaction_poison     = null;
 			self::$after_commit_callbacks = array();
@@ -320,6 +459,12 @@ final class Db {
 				// failure may mean COMMIT succeeded server-side.
 				$commit_outcome_uncertain = true;
 				$committed                = $wpdb->query( 'COMMIT' );
+				if ( false !== $committed && self::connection_was_replaced( $connection ) ) {
+					// The connection was replaced on the way. The server dropped
+					// the transaction with the old one, so this COMMIT had
+					// nothing to store.
+					$committed = false;
+				}
 				if ( false !== $committed ) {
 					$commit_outcome_uncertain = false;
 					self::$transaction_poison = null;
@@ -346,6 +491,9 @@ final class Db {
 			self::$transaction_depth = $level;
 			if ( 0 === $level ) {
 				self::$after_commit_callbacks = array();
+				// Asked before ROLLBACK, which can open a new connection itself;
+				// that one is harmless, the server undid everything by then.
+				$stored_outside = self::connection_was_replaced( $connection );
 				try {
 					$rolled_back = $wpdb->query( 'ROLLBACK' );
 				} catch ( \Throwable $rollback_error ) {
@@ -364,6 +512,12 @@ final class Db {
 				if ( false === $rolled_back ) {
 					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The original Throwable is chained as diagnostic state, never rendered.
 					throw new Transaction_State_Uncertain( 'Transaction rollback failed.', 0, $error );
+				}
+				if ( $stored_outside ) {
+					// What ran after the connection was replaced had no
+					// transaction around it, so ROLLBACK could not undo it.
+					// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The original Throwable is chained as diagnostic state, never rendered.
+					throw new Transaction_State_Uncertain( 'The database connection was replaced during the transaction.', 0, $error );
 				}
 			} else {
 				self::$after_commit_callbacks = array_slice( self::$after_commit_callbacks, 0, $after_commit_mark );
@@ -439,6 +593,18 @@ final class Db {
 		}
 		$number = (int) $handle->errno;
 		return 0 === $number ? 'wpdb_refused' : 'mysql_' . $number;
+	}
+
+	/**
+	 * Whether the last query failed because the row was there already.
+	 *
+	 * The MySQL error number decides when there is one, because a server can be
+	 * set to answer in another language. Call it straight after the query.
+	 */
+	public static function last_error_is_duplicate(): bool {
+		global $wpdb;
+		return 'mysql_1062' === self::failure_category()
+			|| self::is_duplicate_error( (string) ( $wpdb->last_error ?? '' ) );
 	}
 
 	/**

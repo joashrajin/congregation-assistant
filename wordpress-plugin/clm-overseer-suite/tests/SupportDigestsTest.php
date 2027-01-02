@@ -619,7 +619,6 @@ final class SupportDigestsTest extends TestCase {
 		self::assertFalse( $state['cancelled'] );
 		self::assertTrue( $state['rescheduled'] );
 		self::assertSame( '2030-07-02', $state['meeting'] );
-		self::assertFalse( Support_Digests::has_cancelling_event( $dates ) );
 		self::assertSame( array( 'wp_clm_congregation_events', 'circuit-visit', '2030-07-01', '2030-07-07' ), $db->preparedArgs );
 		self::assertSame( 1, $db->resultCalls );
 	}

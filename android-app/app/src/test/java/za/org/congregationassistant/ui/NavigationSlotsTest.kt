@@ -107,8 +107,8 @@ class NavigationSlotsTest {
         listOf(attendant, elder).forEach { phone ->
             val tabs = phone.tabsFor(scopes)
             assertEquals(bar, groupedNavigationSlots(tabs))
-            assertEquals(NavSlot.MORE, navSlotFor(AppTab.ATTENDANCE, tabs))
-            assertEquals(NavSlot.SERVICE, navSlotFor(AppTab.FIELD_SERVICE, tabs))
+            assertEquals(true, AppTab.ATTENDANCE in NavSlot.MORE.availableTabs(tabs))
+            assertEquals(true, AppTab.FIELD_SERVICE in NavSlot.SERVICE.availableTabs(tabs))
             assertEquals(ConnectedSurface.More, phone.activeSurface())
             assertEquals(ConnectedSurface.Tab(AppTab.ATTENDANCE), phone.copy(tab = AppTab.ATTENDANCE, moreOpen = false).activeSurface())
         }
@@ -128,7 +128,7 @@ class NavigationSlotsTest {
         // The monthly report stays where it was.
         assertEquals(listOf(AppTab.FIELD_SERVICE), NavSlot.SERVICE.availableTabs(approved))
         assertEquals(listOf(AppTab.PUBLIC_WITNESSING, AppTab.SETTINGS), NavSlot.MORE.availableTabs(approved))
-        assertEquals(NavSlot.MORE, navSlotFor(AppTab.PUBLIC_WITNESSING, approved))
+        assertEquals(true, AppTab.PUBLIC_WITNESSING in NavSlot.MORE.availableTabs(approved))
 
         // With a territory of their own the bar holds the most it can: four screens and More.
         val withMaps = availableTabs(scopes, hasPersonalTerritories = true, canUsePublicWitnessing = true)
@@ -145,7 +145,7 @@ class NavigationSlotsTest {
         assertEquals(groupedNavigationSlots(without), groupedNavigationSlots(everything))
         assertEquals(NavSlot.PEOPLE.availableTabs(without), NavSlot.PEOPLE.availableTabs(everything))
         assertEquals(NavSlot.MORE.availableTabs(without), NavSlot.MORE.availableTabs(everything) - AppTab.PUBLIC_WITNESSING)
-        assertEquals(NavSlot.MORE, navSlotFor(AppTab.PUBLIC_WITNESSING))
+        assertEquals(true, AppTab.PUBLIC_WITNESSING in NavSlot.MORE.availableTabs(everything))
     }
 
     /** A publisher's phone as WordPress describes it in GET /me. */
@@ -278,8 +278,9 @@ class NavigationSlotsTest {
     @Test
     fun everyScreenBelongsToExactlyOneSlot() {
         AppTab.entries.forEach { tab ->
-            assertEquals(1, groupedNavigationSlots(everything).count { tab in it.availableTabs(everything) })
-            assertEquals(true, tab in navSlotFor(tab).tabs)
+            val slots = groupedNavigationSlots(everything).filter { tab in it.availableTabs(everything) }
+            assertEquals(1, slots.size)
+            assertEquals(true, tab in slots.single().tabs)
         }
     }
 
@@ -454,7 +455,7 @@ class NavigationSlotsTest {
             true,
             AppTab.CONNECT in availableTabs(setOf("session:self", "territories:cards:read"), administrator = true, canManageConnections = true),
         )
-        assertEquals(NavSlot.MORE, navSlotFor(AppTab.CONNECT))
+        assertEquals(true, AppTab.CONNECT in NavSlot.MORE.availableTabs(everything))
         // Settings stays last, after the screens that are there only for some phones.
         assertEquals(AppTab.SETTINGS, availableTabs(admin, canManageConnectLinks = true).last())
     }
@@ -464,7 +465,7 @@ class NavigationSlotsTest {
         val admin = setOf("schedule:read", "schedule:swap")
         assertEquals(false, AppTab.REQUESTS in availableTabs(admin, administrator = true))
         assertEquals(true, AppTab.REQUESTS in availableTabs(admin, administrator = true, canSeeRequests = true))
-        assertEquals(NavSlot.MORE, navSlotFor(AppTab.REQUESTS))
+        assertEquals(true, AppTab.REQUESTS in NavSlot.MORE.availableTabs(everything))
         assertEquals(AppTab.SETTINGS, availableTabs(admin, administrator = true, canSeeRequests = true).last())
         // The notices come with the schedule only to administrator phones whose account schedules a kind of part.
         val session = AppSession("device-1", za.org.congregationassistant.data.DeviceMode.ADMIN, admin.toList())
@@ -484,8 +485,8 @@ class NavigationSlotsTest {
         assertEquals(true, AppTab.FIELD_SERVICE_MEETINGS in availableTabs(admin, administrator = true, canManageFieldServiceMeetings = true))
         assertEquals(false, AppTab.SHEPHERDING in availableTabs(admin, administrator = true))
         assertEquals(true, AppTab.SHEPHERDING in availableTabs(admin, administrator = true, canManageShepherding = true))
-        assertEquals(NavSlot.MORE, navSlotFor(AppTab.FIELD_SERVICE_MEETINGS))
-        assertEquals(NavSlot.MORE, navSlotFor(AppTab.SHEPHERDING))
+        assertEquals(true, AppTab.FIELD_SERVICE_MEETINGS in NavSlot.MORE.availableTabs(everything))
+        assertEquals(true, AppTab.SHEPHERDING in NavSlot.MORE.availableTabs(everything))
         assertEquals(AppTab.SETTINGS, availableTabs(admin, canManageFieldServiceMeetings = true, canManageShepherding = true).last())
         // The flags come with the schedule, and only an administrator phone acts on them.
         val schedule = za.org.congregationassistant.data.Schedule("2030-01-01", "2030-01-31", emptyList(), emptyList(), emptyList())

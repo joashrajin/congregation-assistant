@@ -52,7 +52,7 @@ final class GroupRosterStreamLockWpdb {
 	}
 
 	public function query( string $query ): int {
-		if ( 'START TRANSACTION READ ONLY' === $query ) {
+		if ( 'START TRANSACTION' === $query ) {
 			$this->in_snapshot = true;
 			$this->events[]    = 'snapshot.start';
 			return 1;

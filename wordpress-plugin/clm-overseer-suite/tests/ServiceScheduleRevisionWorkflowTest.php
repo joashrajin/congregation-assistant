@@ -174,7 +174,7 @@ final class ServiceScheduleRevisionWorkflowWpdb {
 		[$sql, $args]    = $this->resolved( $query );
 		$this->queries[] = $sql;
 		$control         = strtoupper( trim( $sql ) );
-		if ( 'START TRANSACTION' === $control || 'START TRANSACTION READ ONLY' === $control ) {
+		if ( 'START TRANSACTION' === $control ) {
 			$this->transactionSnapshot = $this->snapshot();
 			return 1;
 		}

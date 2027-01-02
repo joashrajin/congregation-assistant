@@ -163,15 +163,6 @@ class WeekendMeetingsTest {
     }
 
     @Test
-    fun `the circuit overseer's own talk is filled in, without a title that is too long for a talk`() {
-        assertEquals(PublicTalkStart(sunday, "Circuit overseer", ""), visitTalkStart(WeekendMeeting(sunday, visit, null)))
-        val typed = CircuitVisitWeekend("event-1", null, "x".repeat(200), null, null)
-        assertEquals(PublicTalkStart(sunday, "Circuit overseer", "x".repeat(200)), visitTalkStart(WeekendMeeting(sunday, typed, null)))
-        assertEquals("", visitTalkStart(WeekendMeeting(sunday, typed.copy(publicTalkTitle = "x".repeat(201)), null))?.title)
-        assertNull(visitTalkStart(WeekendMeeting(sunday, null, ben)))
-    }
-
-    @Test
     fun `visitPeopleStart keeps full title for display, blanks stored title over 200 chars, and locks speaker to Circuit overseer`() {
         val longTitle = "x".repeat(201)
         val visitWeekend = WeekendMeeting(

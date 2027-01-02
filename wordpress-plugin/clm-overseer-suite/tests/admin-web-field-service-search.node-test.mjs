@@ -120,7 +120,7 @@ function typeSearch(input, value) {
 }
 
 function visibleCardNames(root) {
-	return Array.from(root.querySelectorAll('.clm-ops-list .clm-ops-card-title')).map((el) => el.textContent);
+	return Array.from(root.querySelectorAll('.clm-ops-list .clm-ops-card:not([hidden]) .clm-ops-card-title')).map((el) => el.textContent);
 }
 
 function delay(ms) {
@@ -199,7 +199,7 @@ test('Admin Web Field Service preserves unsaved edits across search, clear, and 
 	// Narrow to David Mokoena and edit his report.
 	typeSearch(searchInput, 'David');
 	assert.deepEqual(visibleCardNames(root), ['David Mokoena']);
-	const davidMinistry = root.querySelector('.clm-ops-list input[type="checkbox"]');
+	const davidMinistry = root.querySelector('.clm-ops-list .clm-ops-card:not([hidden]) input[type="checkbox"]');
 	davidMinistry.checked = true;
 	davidMinistry.dispatchEvent(new globalThis.Event('change', { bubbles: true }));
 	assert.match(root.textContent, /1 unsaved change/);
@@ -222,7 +222,7 @@ test('Admin Web Field Service preserves unsaved edits across search, clear, and 
 	// Narrow to Samuel Nkosi and edit his report too.
 	typeSearch(searchInput, 'Samuel');
 	assert.deepEqual(visibleCardNames(root), ['Samuel Nkosi']);
-	const samuelMinistry = root.querySelector('.clm-ops-list input[type="checkbox"]');
+	const samuelMinistry = root.querySelector('.clm-ops-list .clm-ops-card:not([hidden]) input[type="checkbox"]');
 	samuelMinistry.checked = true;
 	samuelMinistry.dispatchEvent(new globalThis.Event('change', { bubbles: true }));
 	assert.match(root.textContent, /2 unsaved changes/);
@@ -278,6 +278,61 @@ test('a report typed while a save is on its way is kept when a search then puts 
 	assert.equal(sent[1].length, 1);
 	assert.notDeepEqual(sent[1], sent[0]);
 });
+
+for (const outcome of ['saved', 'refused']) {
+	test(`"Refresh list" while a save is on its way keeps what was typed on a card the search put away (${outcome})`, async (t) => {
+		const doc = setupDom(t);
+		const root = doc.getElementById('root');
+		let answerSave = null;
+		const { ctx } = makeCtx({
+			'GET /field-service': () => ({
+				...sampleMonth(),
+				reports: [
+					makeReport('p-1', 'Ann', 'Example'),
+					makeReport('p-2', 'Ben', 'Example'),
+					makeReport('p-3', 'Cat', 'Example', { canRemind: true, remindStatus: 'ready' }),
+				],
+			}),
+			'PUT /field-service': () => new Promise((resolve, reject) => {
+				answerSave = () => (outcome === 'saved'
+					? resolve({ saved: 1, cleared: 0 })
+					: reject(Object.assign(new Error('Not saved.'), { status: 500 })));
+			}),
+			'POST /field-service/remind': () => ({ sent: 0, results: [{ status: 'already_reported' }] }),
+		});
+		await renderOpsSection('field-service', root, ctx);
+		const card = (name) => Array.from(root.querySelectorAll('.clm-ops-list .clm-ops-card'))
+			.find((node) => node.querySelector('.clm-ops-card-title').textContent === `${name} Example`);
+		const type = (name, text) => {
+			const remarks = card(name).querySelector('textarea');
+			remarks.value = text;
+			remarks.dispatchEvent(new globalThis.Event('input', { bubbles: true }));
+		};
+		const searchInput = root.querySelector('[data-clm-fs-filter="search"]');
+
+		type('Ann', 'Sent');
+		const save = root.querySelector('.clm-ops-sticky-save');
+		save.click();
+		save.click();
+		await delay(0);
+		assert.ok(answerSave, 'the save is on its way');
+		type('Ben', 'Typed meanwhile');
+		typeSearch(searchInput, 'Cat');
+		card('Cat').querySelector('.clm-ops-remind-btn').click();
+		await delay(0);
+		root.querySelector('.clm-ops-refresh-notice-action').click();
+		await delay(0);
+		answerSave();
+		await delay(0);
+		typeSearch(searchInput, '');
+
+		assert.equal(card('Ben').querySelector('textarea').value, 'Typed meanwhile');
+		assert.equal(
+			root.querySelector('.clm-ops-sticky-bar-count').textContent,
+			outcome === 'saved' ? '1 unsaved change' : '2 unsaved changes'
+		);
+	});
+}
 
 test('Admin Web Field Service empty state offers Reset filters when search and status filter yield zero matches', async (t) => {
 	const doc = setupDom(t);
@@ -335,4 +390,111 @@ test('Admin Web Field Service resets search query when switching months and hide
 	);
 	await renderOpsSection('field-service', leaderRoot, leaderCtx);
 	assert.equal(leaderRoot.querySelector('[data-clm-fs-filter="search"]'), null);
+});
+
+test('Admin Web Field Service toggles card visibility in place with strict DOM identity, group badge updates, and hidden bottom Save button on empty filter', async (t) => {
+	const doc = setupDom(t);
+	const root = doc.getElementById('root');
+	const savedPayloads = [];
+	const { ctx } = makeCtx({
+		'GET /field-service': () => sampleMonth(),
+		'PUT /field-service': (opts) => {
+			savedPayloads.push(opts.body);
+			return { saved: opts.body.reports.length, cleared: 0 };
+		},
+	});
+
+	await renderOpsSection('field-service', root, ctx);
+
+	const initialCards = Array.from(root.querySelectorAll('.clm-ops-list .clm-ops-card'));
+	assert.equal(initialCards.length, 4);
+	const davidCard = initialCards.find((card) => card.querySelector('.clm-ops-card-title').textContent === 'David Mokoena');
+	const davidCheckbox = davidCard.querySelector('input[type="checkbox"]');
+	const davidRemarks = davidCard.querySelector('textarea');
+	const davidGroupBadge = davidCard.querySelector('.clm-ops-badge');
+	const bottomSaveBtn = Array.from(root.querySelectorAll('.clm-ops-list button')).find((btn) => btn.textContent === 'Save reports');
+	assert.ok(davidGroupBadge, 'multi-group view should render a group badge on each card');
+	assert.equal(davidGroupBadge.hidden, false);
+	assert.ok(bottomSaveBtn, 'bottom Save reports button should render');
+	assert.equal(bottomSaveBtn.hidden, false);
+
+	// Make unsaved edits on David's card.
+	davidCheckbox.checked = true;
+	davidCheckbox.dispatchEvent(new globalThis.Event('change', { bubbles: true }));
+	davidRemarks.value = 'Reported by phone';
+	davidRemarks.dispatchEvent(new globalThis.Event('input', { bubbles: true }));
+
+	const searchInput = root.querySelector('[data-clm-fs-filter="search"]');
+	for (const query of ['g', 'gr', 'grace', 'zzzz', '']) {
+		typeSearch(searchInput, query);
+		const currentCards = Array.from(root.querySelectorAll('.clm-ops-list .clm-ops-card'));
+		assert.equal(currentCards.length, 4);
+		for (let i = 0; i < initialCards.length; i += 1) {
+			assert.equal(currentCards[i], initialCards[i], `card ${i} must keep strict DOM identity for query "${query}"`);
+		}
+		assert.equal(davidCard.querySelector('input[type="checkbox"]'), davidCheckbox);
+		assert.equal(davidCard.querySelector('textarea'), davidRemarks);
+	}
+
+	// Unsaved edits survive hiding and unhiding without rebuilding the card.
+	assert.equal(davidCheckbox.checked, true);
+	assert.equal(davidRemarks.value, 'Reported by phone');
+
+	// Switching to a single group hides group badges in place without rebuilding cards.
+	const groupSelect = root.querySelector('[data-clm-fs-filter="group"]');
+	groupSelect.value = '2';
+	groupSelect.dispatchEvent(new globalThis.Event('change', { bubbles: true }));
+	assert.equal(davidCard.hidden, false);
+	assert.equal(davidGroupBadge.hidden, true, 'group badge hides when filtered to a single group');
+	assert.equal(Array.from(root.querySelectorAll('.clm-ops-list .clm-ops-card'))[1], initialCards[1]);
+
+	// Zero-match filter hides the bottom Save button, while the sticky save bar can still save hidden edits.
+	typeSearch(searchInput, 'NoSuchPublisher');
+	assert.deepEqual(visibleCardNames(root), []);
+	assert.equal(bottomSaveBtn.hidden, true, 'bottom Save button hides when zero cards match');
+	const stickySaveBtn = root.querySelector('.clm-ops-sticky-save');
+	assert.ok(stickySaveBtn, 'sticky save bar button should be available for hidden unsaved edits');
+	stickySaveBtn.click();
+	stickySaveBtn.click();
+	await delay(20);
+	assert.equal(savedPayloads.length, 1);
+	assert.equal(savedPayloads[0].reports.length, 1);
+	assert.equal(savedPayloads[0].reports[0].participantId, 'p-2');
+	assert.equal(savedPayloads[0].reports[0].remarks, 'Reported by phone');
+});
+
+test('Admin Web Field Service filters 150 publishers in place across keystrokes without rebuilding cards', async (t) => {
+	const doc = setupDom(t);
+	const root = doc.getElementById('root');
+	const groups = [
+		{ id: 1, label: 'Group 1' },
+		{ id: 2, label: 'Group 2' },
+		{ id: 3, label: 'Group 3' },
+	];
+	const reports = Array.from({ length: 150 }, (_, i) => makeReport(
+		`p-${i + 1}`,
+		'Publisher',
+		`Member ${String(i + 1).padStart(3, '0')}`,
+		{ id: i % 2 === 0 ? `r-${i + 1}` : null, groupId: (i % 3) + 1, ministry: i % 2 === 0 },
+	));
+	const { ctx } = makeCtx({
+		'GET /field-service': () => ({ month: 11, year: 2026, groups, reports }),
+	});
+
+	await renderOpsSection('field-service', root, ctx);
+
+	const initialCards = Array.from(root.querySelectorAll('.clm-ops-list .clm-ops-card'));
+	assert.equal(initialCards.length, 150);
+	const searchInput = root.querySelector('[data-clm-fs-filter="search"]');
+
+	const queries = ['m', 'me', 'mem', 'member 1', 'member 14', 'member 149', 'zzzz', ''];
+	for (const query of queries) {
+		typeSearch(searchInput, query);
+	}
+
+	assert.equal(visibleCardNames(root).length, 150);
+	const finalCards = Array.from(root.querySelectorAll('.clm-ops-list .clm-ops-card'));
+	for (let i = 0; i < initialCards.length; i += 1) {
+		assert.equal(finalCards[i], initialCards[i], `150-publisher card ${i} must keep strict DOM identity`);
+	}
 });

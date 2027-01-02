@@ -232,7 +232,7 @@ final class GroupVisitsWpdb {
 	}
 
 	public function query( string $sql ): int {
-		if ( 'START TRANSACTION' === $sql || 'START TRANSACTION READ ONLY' === $sql ) {
+		if ( 'START TRANSACTION' === $sql ) {
 			$this->snapshot = array(
 				'visits' => $this->visits,
 				'audit'  => $this->audit,

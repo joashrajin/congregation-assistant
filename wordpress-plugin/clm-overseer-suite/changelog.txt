@@ -4,9 +4,22 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.350 =
+
+* **Less waiting in WordPress and the apps:** Field Service Meetings, Group Visits, the Service Schedule, Cart Witnessing, Public Talks and the group list as a PDF open without waiting for a large save by somebody else or for the hourly job. Shepherding does too, for the Coordinator and in WordPress. Who may see what is still checked every time.
+* **Meeting Program:** filling a month automatically is faster, and others wait less for it.
+* **WordPress pages** open faster after you sign in again, because the browser keeps the plugin's script and stylesheet until the next update.
+* **Web app:** on a first visit its two main scripts load side by side.
+* **Field service and Directory in the web app:** typing in the search box stays quick in a large congregation. What you typed on a report stays there when a search hides it, also when you tap **Refresh list** while a save is still on its way.
+* When the website's database stops answering in the middle of a clean-up or of erasing somebody's data, that is now reported as failed instead of passed over.
+* Tidying inside the plugin, with no change in how it works. The database does not change.
+
 = 0.1.349 =
 
-* **Faster reads and PDF exports during background work:** opening Field Service Meetings, Shepherding, Group Visits, Service Schedule, Public Witnessing, Public Talks, or downloading a group roster PDF no longer waits behind another overseer's bulk save or the hourly background job. Permissions and group scopes are still checked fresh on every request.
+* **Connected phones:** a phone or web app no longer loses its connection when the website's database has a short problem just while it checks the login. The app keeps the login and tries again. Before, WordPress could answer as if the login had ended, and the app then asked for a new code. Works with the apps people have now.
+* The same when a phone asks twice because the first answer takes too long: it keeps its connection.
+* A phone that was disconnected, and a person who left or lost their access, are refused as before.
+* The database does not change.
 
 = 0.1.348 =
 

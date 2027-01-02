@@ -11,18 +11,13 @@ import org.junit.Test
 
 class TextScaleTest {
     @Test
-    fun textScaleConversion_mapsNamesAndScalesCorrectly() {
+    fun textScaleConversion_mapsNamesCorrectly() {
         assertEquals(TextScale.SMALL, TextScale.fromName("SMALL"))
         assertEquals(TextScale.DEFAULT, TextScale.fromName("DEFAULT"))
         assertEquals(TextScale.LARGE, TextScale.fromName("LARGE"))
         assertEquals(TextScale.EXTRA_LARGE, TextScale.fromName("EXTRA_LARGE"))
         assertEquals(TextScale.DEFAULT, TextScale.fromName("UNKNOWN"))
         assertEquals(TextScale.DEFAULT, TextScale.fromName(null))
-
-        assertEquals(TextScale.SMALL, TextScale.fromScale(0.85f))
-        assertEquals(TextScale.DEFAULT, TextScale.fromScale(1.0f))
-        assertEquals(TextScale.LARGE, TextScale.fromScale(1.15f))
-        assertEquals(TextScale.EXTRA_LARGE, TextScale.fromScale(1.30f))
     }
 
     @Test
