@@ -146,8 +146,7 @@ final class Security {
 	}
 
 	/**
-	 * Require freshly persisted capability and scope state while the caller holds
-	 * the access-provisioning mutex.
+	 * Require freshly persisted capability and authoritative group-scope state.
 	 *
 	 * @param string $capability CLM capability.
 	 * @throws Domain_Error When freshly persisted access is denied.

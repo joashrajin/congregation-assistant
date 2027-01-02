@@ -192,6 +192,24 @@ class AppStartLoadingTest {
         DeviceSecurityPolicyProvider.clearInstrumentationPolicy()
     }
 
+    /** What opening the connection needs may be set up last: a read that ends at once must not open it too early. */
+    @Test
+    fun opening_aFastConnectionReadWaitsUntilTheAppIsBuilt() {
+        val factory = ViewModelProvider.AndroidViewModelFactory.getInstance(context.applicationContext as Application)
+        repeat(FAST_STARTS) { start ->
+            val store = ViewModelStore().also(stores::add)
+            lateinit var viewModel: AppViewModel
+            var stillReading = false
+            instrumentation.runOnMainSync {
+                viewModel = ViewModelProvider(store, factory)[AppViewModel::class.java]
+                stillReading = viewModel.state.connectionReading
+            }
+            assertTrue("Start ${start + 1}: the connection was opened while the app was being built", stillReading)
+            viewModel.awaitConnectionRead()
+            assertEquals(deviceId, viewModel.state.session?.deviceId)
+        }
+    }
+
     @Test
     fun opening_aSlowConnectionReadShowsTheMarkNotThePairingScreen() {
         // Android's Keystore is slow to give the connection back, as on a cold start.
@@ -919,6 +937,9 @@ class AppStartLoadingTest {
         val ATTENDANCE_SCOPES = OVERVIEW_SCOPES + "attendance:read"
         val SITE_ZONE: ZoneId = ZoneId.of("Africa/Johannesburg")
         const val WAIT_MILLIS = 20_000L
+
+        /** How often the fast read is tried: which thread is first differs from start to start. */
+        const val FAST_STARTS = 20
 
         /** A connect link from outside; a connected phone does not read what it holds. */
         const val CONNECT_LINK = "https://example.org/clm/connect/#c=CODE&r=/wp-json/clm-mobile/v1"

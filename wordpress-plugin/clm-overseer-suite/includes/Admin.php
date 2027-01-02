@@ -517,11 +517,12 @@ final class Admin {
 			return;
 		}
 
-		$version   = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.349';
+		$version   = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.351';
 		$asset_url = add_query_arg(
 			array(
-				'action'      => self::ASSET_ACTION,
-				'_ajax_nonce' => wp_create_nonce( self::ASSET_ACTION ),
+				'action' => self::ASSET_ACTION,
+				// In every address, so a browser never mixes the files of two releases.
+				'ver'    => $version,
 			),
 			admin_url( 'admin-ajax.php' )
 		);
@@ -869,10 +870,10 @@ final class Admin {
 			status_header( 403 );
 			return;
 		}
-		check_ajax_referer( self::ASSET_ACTION );
 
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only static asset lookup protected by wp_ajax_ authentication, capabilities, and an exact allowlist.
 		$asset   = isset( $_GET['asset'] ) && is_string( $_GET['asset'] )
-			? wp_unslash( $_GET['asset'] ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Used only as an exact allowlist key.
+			? wp_unslash( $_GET['asset'] ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized,WordPress.Security.NonceVerification.Recommended -- Used only as an exact allowlist key on a read-only asset endpoint.
 			: '';
 		$assets  = array(
 			'admin-app.js' => array(
@@ -904,9 +905,8 @@ final class Admin {
 		}
 
 		$file = $assets[ $asset ]['file'];
-		$size = filesize( $file );
 		$hash = hash_file( 'sha256', $file );
-		if ( false === $size || false === $hash ) {
+		if ( false === $hash ) {
 			status_header( 500 );
 			return;
 		}
@@ -915,6 +915,7 @@ final class Admin {
 		header( 'ETag: ' . $etag, true );
 		header( 'Cache-Control: private, max-age=3600, must-revalidate', true );
 		header( 'Vary: Accept-Encoding', true );
+		header( 'Cross-Origin-Resource-Policy: same-origin', true );
 		send_nosniff_header();
 
 		if ( self::if_none_match_matches( $etag ) ) {
@@ -924,7 +925,6 @@ final class Admin {
 
 		status_header( 200 );
 		header( 'Content-Type: ' . $assets[ $asset ]['type'], true );
-		header( 'Content-Length: ' . (string) $size, true );
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- Streams one plugin-owned file selected by an exact allowlist.
 		readfile( $file );
 	}

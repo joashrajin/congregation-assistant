@@ -92,18 +92,6 @@ final class Public_Talk_Hospitality {
 	}
 
 	/**
-	 * The host's name for each listed talk that has one, for administrators.
-	 *
-	 * @param string[] $talk_ids    Public-talk identifiers.
-	 * @param bool     $with_drafts Whether to give a host who waits to be published.
-	 * @return array<string,string> Host name keyed by talk id.
-	 * @throws \RuntimeException When offers cannot be read safely.
-	 */
-	public static function host_names( array $talk_ids, bool $with_drafts = false ): array {
-		return array_map( static fn( array $host ): string => $host['name'], self::hosts_by_talk( $talk_ids, $with_drafts ) );
-	}
-
-	/**
 	 * The host's participant ID and display name for each listed talk that has one.
 	 *
 	 * @param string[] $talk_ids    Public-talk identifiers.

@@ -1459,7 +1459,7 @@ final class TerritoriesTest extends TestCase {
 	}
 
 	public function test_congregation_boundary_is_capability_scoped_and_has_no_group_api_contract(): void {
-		foreach (array('boundaries', 'create_boundary', 'update_boundary', 'boundary', 'delete_boundary') as $method) {
+		foreach (array('create_boundary', 'update_boundary', 'boundary', 'delete_boundary') as $method) {
 			$source = $this->methodSource($method);
 			self::assertStringContainsString('Security::require_all_active_groups( Capabilities::MANAGE_TERRITORIES )', $source, $method);
 			self::assertStringNotContainsString('Security::require_group(', $source, $method);

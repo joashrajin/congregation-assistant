@@ -1675,8 +1675,7 @@ button,
 .clm-load-error-card .clm-load-error-retry,
 .clm-admin-dialog button.clm-load-error-retry,
 .clm-ops-section button.clm-load-error-retry,
-.clm-ops-dialog button.clm-load-error-retry,
-.clm-report-error-card .clm-report-retry {
+.clm-ops-dialog button.clm-load-error-retry {
   width: 100%;
   min-height: 52px;
   margin-top: 0;
@@ -2235,21 +2234,6 @@ button:disabled {
 
 .clm-public-talk button {
   margin-top: 0.5rem;
-}
-
-.clm-hall-duty {
-  margin-top: 1rem;
-  padding: clamp(1.1rem, 4vw, 1.6rem);
-  background: var(--clm-app-surface);
-  border: 2px solid var(--clm-app-border);
-  border-left: 0.4rem solid var(--clm-app-accent);
-  border-radius: 0.85rem;
-}
-
-.clm-hall-duty-text {
-  margin: 0.25rem 0;
-  font-size: 1.15rem;
-  font-weight: 800;
 }
 
 .clm-hall-plan {

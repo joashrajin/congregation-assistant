@@ -920,7 +920,7 @@ test('"Reports missing" opens Reports at who is missing, once; the Reports row o
 		},
 	});
 	const filter = () => shell.content.querySelector('[data-clm-fs-status][aria-pressed="true"]');
-	const listed = () => ['Alex Example', 'Jordan Example', 'Casey Example'].filter((name) => shell.content.querySelector('.clm-ops-list').textContent.includes(name));
+	const listed = () => Array.from(shell.content.querySelectorAll('.clm-ops-list .clm-ops-card:not([hidden]) .clm-ops-card-title')).map((el) => el.textContent);
 	await shell.settled();
 	shell.control('need:reports').click();
 	await waitFor(() => shell.content.querySelector('.clm-ops-list .clm-ops-card') !== null, 'the reports');

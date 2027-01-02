@@ -1301,4 +1301,81 @@ final class ExportsTest extends TestCase {
 			}
 		}
 	}
+
+	public function test_zip_rejects_invalid_and_path_traversal_entry_names(): void {
+		$invalid_names = array(
+			'',
+			'../escape.xml',
+			'word/../document.xml',
+			'word/file name.xml',
+			'word\\document.xml',
+			str_repeat( 'a', 181 ),
+		);
+
+		foreach ( $invalid_names as $name ) {
+			try {
+				Exports::zip( array( $name => 'content' ) );
+				self::fail( 'Expected invalid archive entry name to throw: ' . $name );
+			} catch ( \RuntimeException $error ) {
+				self::assertSame( 'Invalid archive entry.', $error->getMessage() );
+			}
+		}
+
+		$bytes = Exports::zip(
+			array(
+				'[Content_Types].xml'          => '<Types/>',
+				'_rels/.rels'                  => '<Relationships/>',
+				'word/document.xml'            => '<w:document/>',
+				'word/_rels/document.xml.rels' => '<Relationships/>',
+				'word/styles.xml'              => '<w:styles/>',
+			)
+		);
+		self::assertStringStartsWith( "PK\x03\x04", $bytes );
+
+		$path = tempnam( sys_get_temp_dir(), 'clm-zip-' );
+		self::assertIsString( $path );
+		try {
+			self::assertNotFalse( file_put_contents( $path, $bytes ) );
+			$zip = new ZipArchive();
+			self::assertTrue( $zip->open( $path, ZipArchive::CHECKCONS ) === true );
+			self::assertSame( 5, $zip->numFiles );
+			self::assertSame( '<w:document/>', $zip->getFromName( 'word/document.xml' ) );
+			$zip->close();
+		} finally {
+			@unlink( $path );
+		}
+	}
+
+	public function test_zip_enforces_source_and_archive_size_bounds(): void {
+		try {
+			Exports::zip( array( 'oversized.txt' => str_repeat( 'a', 12582913 ) ) );
+			self::fail( 'Expected archive source exceeding MAX_ARCHIVE_SOURCE_BYTES to throw.' );
+		} catch ( \RuntimeException $error ) {
+			self::assertSame( 'Archive source is too large.', $error->getMessage() );
+		}
+
+		$many_entries = array();
+		for ( $i = 0; $i < 76610; $i++ ) {
+			$many_entries[ sprintf( 'd/%0178d', $i ) ] = '';
+		}
+		try {
+			Exports::zip( $many_entries );
+			self::fail( 'Expected packed archive exceeding MAX_EXPORT_BYTES to throw.' );
+		} catch ( \RuntimeException $error ) {
+			self::assertSame( 'Archive export is too large.', $error->getMessage() );
+		}
+	}
+
+	public function test_html_and_xml_strip_forbidden_xml_1_0_code_points_and_escape_entities(): void {
+		$input = "Alpha\x00\x08\x0B\x0C\x1F\t\n\r<tag attr=\"1\" & '2'>";
+
+		self::assertSame(
+			"Alpha\t\n\r&lt;tag attr=&quot;1&quot; &amp; &apos;2&apos;&gt;",
+			Exports::html( $input )
+		);
+		self::assertSame(
+			"Alpha\t\n\r&lt;tag attr=&quot;1&quot; &amp; &apos;2&apos;&gt;",
+			Exports::xml( $input )
+		);
+	}
 }

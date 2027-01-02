@@ -726,18 +726,20 @@ final class WebPushTest extends TestCase {
 			)
 		);
 		self::assertNotFalse( $ec );
-		$pem = '';
-		self::assertTrue( openssl_pkey_export( $ec, $pem ) );
-		$details   = openssl_pkey_get_details( $ec );
-		$pubRaw    = "\x04"
+		$details        = openssl_pkey_get_details( $ec );
+		$pubRaw         = "\x04"
 			. str_pad( (string) $details['ec']['x'], 32, "\x00", STR_PAD_LEFT )
 			. str_pad( (string) $details['ec']['y'], 32, "\x00", STR_PAD_LEFT );
-		$pubB64    = Web_Push::base64url_encode( $pubRaw );
-		$now       = 1900000000;
-		$headerStr = Web_Push::build_vapid_header(
-			'https://web.push.apple.com/QM123',
+		$pubB64         = Web_Push::base64url_encode( $pubRaw );
+		$now            = 1900000000;
+		$endpointOrigin = new \ReflectionMethod( Web_Push::class, 'endpoint_origin' );
+		$aud            = $endpointOrigin->invoke( null, 'https://web.push.apple.com/QM123' );
+		$buildHeader    = new \ReflectionMethod( Web_Push::class, 'build_vapid_header_with_key' );
+		$headerStr      = $buildHeader->invoke(
+			null,
+			$aud,
 			$pubB64,
-			$pem,
+			$ec,
 			'https://congregation.example/',
 			$now
 		);
