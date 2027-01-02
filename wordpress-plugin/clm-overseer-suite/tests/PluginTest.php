@@ -23,7 +23,7 @@ final class PluginTest extends TestCase {
 		self::assertSame(1, preg_match("/CLM_OVERSEER_SUITE_VERSION : '([0-9.]+)'/", $publicForm, $publicFallback));
 		self::assertSame(1, preg_match("/CLM_OVERSEER_SUITE_VERSION : '([0-9.]+)'/", $participantWebApp, $participantWebAppFallback));
 		self::assertSame(
-			array_fill(0, 7, '0.1.351'),
+			array_fill(0, 7, '0.1.352'),
 			array($header[1], $constant[1], $stable[1], $changelog[1], $adminFallback[1], $publicFallback[1], $participantWebAppFallback[1])
 		);
 	}
@@ -221,8 +221,8 @@ final class PluginTest extends TestCase {
 		self::assertIsString($readme);
 		self::assertStringContainsString('Tested up to: 7.0', $readme);
 		self::assertStringNotContainsString('Tested up to: 7.0.1', $readme);
-		self::assertStringContainsString('Version: 0.1.351', $source);
-		self::assertStringContainsString("define( 'CLM_OVERSEER_SUITE_VERSION', '0.1.351' );", $source);
+		self::assertStringContainsString('Version: 0.1.352', $source);
+		self::assertStringContainsString("define( 'CLM_OVERSEER_SUITE_VERSION', '0.1.352' );", $source);
 
 		$boot = new ReflectionMethod(Plugin::class, 'boot');
 		$bootSource = file_get_contents($boot->getFileName());
