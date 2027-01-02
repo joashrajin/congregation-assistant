@@ -683,15 +683,6 @@ final class Settings {
 	}
 
 	/**
-	 * Backward-compatible chairman-only accessor.
-	 *
-	 * @return list<string> Valid participant identifiers in configured order.
-	 */
-	public static function chairman_order_for_rules(): array {
-		return self::assignment_orders_for_rules()['chairman'];
-	}
-
-	/**
 	 * Decode one non-sensitive assignment order without consulting participant data.
 	 *
 	 * Eligibility is deliberately re-evaluated against the locked schedule

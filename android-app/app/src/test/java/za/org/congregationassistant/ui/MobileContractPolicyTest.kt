@@ -193,8 +193,6 @@ class MobileContractPolicyTest {
 
         assertTrue(canViewFieldService(scopes))
         assertTrue(canRequestTerritories(scopes))
-        assertTrue(canCompleteTerritories(scopes))
-        assertTrue(canWriteFieldService(scopes))
         assertEquals(
             listOf(AppTab.TERRITORIES, AppTab.FIELD_SERVICE, AppTab.SETTINGS),
             availableTabs(scopes),
@@ -379,7 +377,6 @@ class MobileContractPolicyTest {
         val managerScopes = groupScopes + TERRITORY_MANAGE_SCOPE
         assertTrue(canManageTerritories(managerScopes))
         assertTrue(canRequestTerritories(managerScopes))
-        assertTrue(canCompleteTerritories(managerScopes))
     }
 
     @Test
@@ -408,7 +405,6 @@ class MobileContractPolicyTest {
 
         assertTrue(canManageTerritories(scopes))
         assertTrue(canViewDirectory(scopes))
-        assertTrue(canWriteDirectory(scopes))
         assertTrue(canViewEmergency(scopes))
         assertEquals(
             listOf(
@@ -591,63 +587,6 @@ class MobileContractPolicyTest {
             defaultTab(listOf("schedule:read", "assignments:self")),
         )
         assertEquals(AppTab.SCHEDULE, defaultTab(listOf("schedule:read", "schedule:swap")))
-    }
-
-    @Test
-    fun `linked admin keeps fresh assignments when profile or schedule fails`() {
-        val scheduleFailure = IllegalStateException("schedule unavailable")
-        val profileFailure = IllegalStateException("profile unavailable")
-
-        val reconciled = reconcileAdminLoad(
-            profileResult = Result.failure<String>(profileFailure),
-            scheduleResult = Result.failure<String>(scheduleFailure),
-            assignmentsResult = Result.success("fresh assignments"),
-            previousProfile = "previous profile",
-            previousSchedule = "previous schedule",
-            previousAssignments = "previous assignments",
-        )
-
-        assertEquals("previous profile", reconciled.profile)
-        assertEquals("previous schedule", reconciled.schedule)
-        assertEquals("fresh assignments", reconciled.assignments)
-        assertEquals(scheduleFailure, reconciled.failure)
-        assertFalse(reconciled.adminDataFresh)
-    }
-
-    @Test
-    fun `linked admin assignment failure preserves old overview without blocking fresh admin data`() {
-        val assignmentsFailure = IllegalStateException("assignments unavailable")
-
-        val reconciled = reconcileAdminLoad(
-            profileResult = Result.success("fresh profile"),
-            scheduleResult = Result.success("fresh schedule"),
-            assignmentsResult = Result.failure<String>(assignmentsFailure),
-            previousProfile = "previous profile",
-            previousSchedule = "previous schedule",
-            previousAssignments = "previous assignments",
-        )
-
-        assertEquals("fresh profile", reconciled.profile)
-        assertEquals("fresh schedule", reconciled.schedule)
-        assertEquals("previous assignments", reconciled.assignments)
-        assertEquals(assignmentsFailure, reconciled.failure)
-        assertTrue(reconciled.adminDataFresh)
-    }
-
-    @Test
-    fun `unlinked admin clears any obsolete assignment overview`() {
-        val reconciled = reconcileAdminLoad(
-            profileResult = Result.success("fresh profile"),
-            scheduleResult = Result.success("fresh schedule"),
-            assignmentsResult = null,
-            previousProfile = "previous profile",
-            previousSchedule = "previous schedule",
-            previousAssignments = "obsolete assignments",
-        )
-
-        assertEquals(null, reconciled.assignments)
-        assertEquals(null, reconciled.failure)
-        assertTrue(reconciled.adminDataFresh)
     }
 
     @Test

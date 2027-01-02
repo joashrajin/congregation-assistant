@@ -1,8 +1,6 @@
 package za.org.congregationassistant.ui.screens
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import za.org.congregationassistant.data.FieldServiceMonth
 import za.org.congregationassistant.data.FieldServiceReport
@@ -49,27 +47,6 @@ class FieldServiceRemindTest {
     )
 
     @Test
-    fun `fieldServiceRowCanRemind allows active unreported editable other publisher`() {
-        val month = sampleMonth()
-        val report = sampleReport()
-
-        assertTrue(fieldServiceRowCanRemind(month, report, canWrite = true))
-    }
-
-    @Test
-    fun `fieldServiceRowCanRemind hides remind for reported, inactive, closed, own, or read-only rows`() {
-        val month = sampleMonth(ownParticipantId = "leader-1")
-
-        assertFalse(fieldServiceRowCanRemind(month, sampleReport(id = "report-42"), canWrite = true))
-        assertFalse(fieldServiceRowCanRemind(month, sampleReport(participantActive = false), canWrite = true))
-        assertFalse(fieldServiceRowCanRemind(month, sampleReport(canEdit = false), canWrite = true))
-        assertFalse(fieldServiceRowCanRemind(month, sampleReport(participantId = "leader-1"), canWrite = true))
-        assertFalse(fieldServiceRowCanRemind(month, sampleReport(), canWrite = false))
-        // An administrator may change any month, but WordPress reminds only for the one that is due.
-        assertFalse(fieldServiceRowCanRemind(month, sampleReport(canRemind = false), canWrite = true))
-    }
-
-    @Test
     fun `fieldServiceRowRemindStatus derives ready, reminded, no_app, and null from server state`() {
         val month = sampleMonth(ownParticipantId = "leader-1")
 
@@ -100,6 +77,18 @@ class FieldServiceRemindTest {
         assertEquals(
             null,
             fieldServiceRowRemindStatus(month, sampleReport(canRemind = false, remindStatus = null), canWrite = true),
+        )
+        assertEquals(
+            null,
+            fieldServiceRowRemindStatus(month, sampleReport(participantActive = false, canRemind = true, remindStatus = "ready"), canWrite = true),
+        )
+        assertEquals(
+            null,
+            fieldServiceRowRemindStatus(month, sampleReport(canEdit = false, canRemind = true, remindStatus = "ready"), canWrite = true),
+        )
+        assertEquals(
+            null,
+            fieldServiceRowRemindStatus(month, sampleReport(canRemind = true, remindStatus = "ready"), canWrite = false),
         )
     }
 

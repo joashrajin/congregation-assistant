@@ -396,7 +396,10 @@ final class Access {
 
 		$table        = Installer::table( 'overseer_groups' );
 		$groups_table = Installer::table( 'groups' );
-		$rows         = $wpdb->get_col(
+
+		$wpdb->last_error = '';
+
+		$rows   = $wpdb->get_col(
 			$wpdb->prepare(
 				'SELECT og.group_id
 				 FROM %i og
@@ -408,7 +411,7 @@ final class Access {
 				$user_id
 			)
 		);
-		$groups       = array_values(
+		$groups = array_values(
 			array_unique(
 				array_filter(
 					array_map( 'absint', is_array( $rows ) ? $rows : array() ),
@@ -416,6 +419,12 @@ final class Access {
 				)
 			)
 		);
+		if ( array() === $groups && '' !== trim( (string) $wpdb->last_error ) ) {
+			// No access on a failed read, but don't remember that answer either:
+			// the next question in this request reads again, and the mirror
+			// keeps the groups it had.
+			return $groups;
+		}
 
 		self::$group_cache[ $user_id ] = $groups;
 		// Compatibility mirror only. Authorization never reads this value.
@@ -624,6 +633,27 @@ final class Access {
 	}
 
 	/**
+	 * Drop what this request remembers about one account, and WordPress's cached
+	 * copy of it, so that the next permission check reads the database again.
+	 *
+	 * A failed read elsewhere can leave an account without its roles in a
+	 * persistent object cache. The account must be set as the current user
+	 * again afterwards.
+	 *
+	 * @param int $user_id WordPress user ID.
+	 */
+	public static function forget_cached_account( int $user_id ): void {
+		unset( self::$group_cache[ $user_id ] );
+		Special_Assignments::clear_cache();
+		clean_user_cache( $user_id );
+		wp_cache_delete( $user_id, 'user_meta' );
+		if ( get_current_user_id() === $user_id ) {
+			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- wp_set_current_user() keeps the object it has for the same ID, with the capabilities read before.
+			$GLOBALS['current_user'] = null;
+		}
+	}
+
+	/**
 	 * Strictly refresh only one request-local authoritative scope cache entry.
 	 *
 	 * The legacy importer provisions group rows and overseer scopes inside its
@@ -702,12 +732,14 @@ final class Access {
 	}
 
 	/**
-	 * Re-read the current user's capability and authoritative scope under the
-	 * provisioning mutex before a long-lived request accesses global data.
+	 * Re-read the current user's capability and authoritative scope from durable
+	 * storage before accessing protected data.
 	 *
-	 * A request may have loaded WordPress's global user object before waiting for
-	 * an access update. Reading a fresh WP_User after clearing its object cache
-	 * prevents a just-revoked capability from surviving that wait.
+	 * A request may have loaded WordPress's global user object before an access
+	 * update committed. Reading a fresh WP_User after clearing its object cache
+	 * and special-assignment cache prevents a just-revoked capability or scope
+	 * from surviving. Safe both under the provisioning mutex (writes) and without
+	 * the lock (read-only endpoints and export snapshots).
 	 *
 	 * @param string $capability Canonical plugin capability.
 	 * @return true|\WP_Error True when the freshly persisted state permits access.
@@ -763,6 +795,26 @@ final class Access {
 			);
 		}
 		return true;
+	}
+
+	/**
+	 * Run a read-only operation after re-reading the current user's capability,
+	 * special-assignment, and authoritative group-scope state from the database,
+	 * without acquiring the global access-provisioning lock.
+	 *
+	 * @template T
+	 *
+	 * @param string        $capability Canonical plugin capability.
+	 * @param callable(): T $callback   Read-only callback to run when authorized.
+	 *
+	 * @return T|\WP_Error Callback result, or the fresh authorization error.
+	 */
+	public static function with_fresh_read_permission( string $capability, callable $callback ): mixed {
+		$permission = self::refresh_current_user_permission( $capability );
+		if ( is_wp_error( $permission ) ) {
+			return $permission;
+		}
+		return $callback();
 	}
 
 	/**
