@@ -48,6 +48,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -81,6 +82,7 @@ import za.org.congregationassistant.ui.SelfReportDraftState
 import za.org.congregationassistant.ui.SelfReportUiState
 import za.org.congregationassistant.ui.applyFieldServiceDrafts
 import za.org.congregationassistant.ui.fieldServiceRowEditable
+import za.org.congregationassistant.ui.formatNoAppReminderList
 import za.org.congregationassistant.ui.components.AppCard
 import za.org.congregationassistant.ui.components.InfoPanel
 import za.org.congregationassistant.ui.components.InfoPanelSeverity
@@ -108,6 +110,10 @@ internal const val FIELD_SERVICE_SEARCH_TAG = "field-service-search"
 internal const val FIELD_SERVICE_MATCH_COUNT_TAG = "field-service-match-count"
 internal const val FIELD_SERVICE_CLEAR_SEARCH_TAG = "field-service-clear-search"
 internal const val FIELD_SERVICE_RESET_FILTERS_TAG = "field-service-reset-filters"
+internal const val FIELD_SERVICE_BULK_REMIND_TAG = "field-service-bulk-remind"
+internal const val FIELD_SERVICE_BULK_REMIND_CONFIRM_TAG = "field-service-bulk-remind-confirm"
+internal const val FIELD_SERVICE_COPY_NO_APP_TAG = "field-service-copy-no-app"
+internal const val FIELD_SERVICE_COPY_NO_APP_STATUS_TAG = "field-service-copy-no-app-status"
 
 /** One publisher's card among the group reports. */
 internal fun fieldServiceReportCardTag(participantId: String): String = "field-service-report-$participantId"
@@ -468,6 +474,8 @@ fun FieldServiceScreen(
     remindedParticipantKeys: Set<String> = emptySet(),
     /** Sends a one-tap report reminder nudge for one unreported publisher. */
     onRemindPublisher: ((participantId: String, displayName: String) -> Unit)? = null,
+    /** Sends a bulk report reminder nudge for multiple unreported publishers. */
+    onRemindPublishers: ((participantIds: List<String>) -> Unit)? = null,
 ) {
     // The application form, open or not; it closes once an application was sent.
     var auxiliaryFormOpen by rememberSaveable { mutableStateOf(false) }
@@ -684,6 +692,76 @@ fun FieldServiceScreen(
             else -> sections.own + if (showOtherGroups) sections.others else emptyList()
         }
     }
+    val visibleReadyReports = remember(visible, month, canWrite, remindedParticipantKeys, onRemindPublishers) {
+        if (month == null || onRemindPublishers == null) {
+            emptyList()
+        } else {
+            visible.flatMap { it.reports }.filter { report ->
+                val remindKey = fieldServiceRemindKey(month.year, month.month, report.participantId)
+                fieldServiceRowRemindStatus(
+                    month = month,
+                    report = report,
+                    canWrite = canWrite,
+                    remindedInSession = remindKey in remindedParticipantKeys,
+                ) == FieldServiceRemindStatus.READY
+            }
+        }
+    }
+    val visibleNoAppReports = remember(visible, month, canWrite, remindedParticipantKeys) {
+        if (month == null || !canWrite) {
+            emptyList()
+        } else {
+            visible.flatMap { it.reports }.filter { report ->
+                val remindKey = fieldServiceRemindKey(month.year, month.month, report.participantId)
+                fieldServiceRowRemindStatus(
+                    month = month,
+                    report = report,
+                    canWrite = canWrite,
+                    remindedInSession = remindKey in remindedParticipantKeys,
+                ) == FieldServiceRemindStatus.NO_APP
+            }
+        }
+    }
+    val bulkReminding = remember(visibleReadyReports, remindingParticipantIds) {
+        visibleReadyReports.any { it.participantId in remindingParticipantIds }
+    }
+    var bulkRemindConfirmOpen by remember { mutableStateOf(false) }
+    var noAppCopyStatus by remember(month?.year, month?.month) { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    if (bulkRemindConfirmOpen && month != null && visibleReadyReports.isNotEmpty()) {
+        val count = visibleReadyReports.size
+        AlertDialog(
+            onDismissRequest = { bulkRemindConfirmOpen = false },
+            properties = secureDialogProperties(),
+            title = {
+                SecureDialogWindow()
+                Text("Remind all missing?")
+            },
+            text = {
+                Text(
+                    "Send a field-service report reminder to $count " +
+                        "${if (count == 1) "publisher" else "publishers"} for " +
+                        "${fieldServicePeriodLabel(month.year, month.month)}?",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        bulkRemindConfirmOpen = false
+                        onRemindPublishers?.invoke(visibleReadyReports.map { it.participantId })
+                    },
+                    modifier = Modifier.testTag(FIELD_SERVICE_BULK_REMIND_CONFIRM_TAG),
+                ) {
+                    Text("Send reminders")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { bulkRemindConfirmOpen = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
     val scopedReports = remember(month, effectiveGroupId) {
         when {
             month == null -> emptyList()
@@ -886,6 +964,67 @@ fun FieldServiceScreen(
                             summary = summary,
                             branchReportNote = fieldServiceBranchReportNote(month, effectiveGroupId),
                         )
+                    }
+                }
+                if (visibleReadyReports.isNotEmpty() || visibleNoAppReports.isNotEmpty()) {
+                    item(key = "field-service-bulk-actions") {
+                        Column(verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.spaceSm),
+                                verticalArrangement = Arrangement.spacedBy(Dimens.spaceXs),
+                            ) {
+                                if (visibleReadyReports.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = { bulkRemindConfirmOpen = true },
+                                        enabled = !bulkReminding && !saving && !loading,
+                                        modifier = Modifier.testTag(FIELD_SERVICE_BULK_REMIND_TAG),
+                                    ) {
+                                        Text(
+                                            if (bulkReminding) {
+                                                "Sending…"
+                                            } else {
+                                                "Remind all missing (${visibleReadyReports.size})"
+                                            },
+                                        )
+                                    }
+                                }
+                                if (visibleNoAppReports.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val names = visibleNoAppReports.map { it.displayName }
+                                            val copyText = formatNoAppReminderList(
+                                                names = names,
+                                                periodLabel = fieldServicePeriodLabel(month.year, month.month),
+                                            )
+                                            val copied = copySensitiveTextToClipboard(
+                                                context = context,
+                                                label = "No-app reminder list",
+                                                text = copyText,
+                                            )
+                                            noAppCopyStatus = if (copied) {
+                                                "Copied no-app list (${names.size})."
+                                            } else {
+                                                "Could not copy the no-app list."
+                                            }
+                                        },
+                                        enabled = !bulkReminding,
+                                        modifier = Modifier.testTag(FIELD_SERVICE_COPY_NO_APP_TAG),
+                                    ) {
+                                        Text("Copy no-app list (${visibleNoAppReports.size})")
+                                    }
+                                }
+                            }
+                            noAppCopyStatus?.let { statusText ->
+                                Text(
+                                    statusText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .semantics { liveRegion = LiveRegionMode.Polite }
+                                        .testTag(FIELD_SERVICE_COPY_NO_APP_STATUS_TAG),
+                                )
+                            }
+                        }
                     }
                 }
                 if (sections.own.isEmpty()) {

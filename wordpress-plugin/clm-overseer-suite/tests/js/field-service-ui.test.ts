@@ -90,7 +90,12 @@ function buttonNamed(name: string, root: ParentNode = document): HTMLButtonEleme
 async function startFieldServiceView(
 	reports: FieldServiceReport[],
 	preferences: Record<string, unknown> = { siteDate: "2026-08-15" },
-	options: { failPut?: string; failRemind?: string; changedBeforePut?: () => FieldServiceReport[]; remindResponse?: Record<string, unknown> } = {},
+	options: {
+		failPut?: string;
+		failRemind?: string;
+		changedBeforePut?: () => FieldServiceReport[];
+		remindResponse?: Record<string, unknown> | ((body: FieldServiceRemindBody) => Record<string, unknown>);
+	} = {},
 ): Promise<{
 	mount: HTMLElement;
 	putBodies: FieldServicePutBody[];
@@ -167,7 +172,10 @@ async function startFieldServiceView(
 					text: async () => JSON.stringify({ message: options.failRemind }),
 				} as Response;
 			}
-			return response(options.remindResponse ?? { sent: body.participantIds.length, skipped: 0, rateLimited: 0, results: [] });
+			const payload = typeof options.remindResponse === "function"
+				? options.remindResponse(body)
+				: (options.remindResponse ?? { sent: body.participantIds.length, skipped: 0, rateLimited: 0, results: [] });
+			return response(payload);
 		}
 		throw new Error(`Unexpected request: ${method} ${url.href}`);
 	}));
@@ -853,5 +861,134 @@ describe("field-service sticky save bar, live dirty counter, and progress filter
 			await vi.waitFor(() => expect(mount.querySelector('[data-clm-remind="p-self"]')).toBeNull());
 			await vi.waitFor(() => expect(document.activeElement).toBe(usable ? ministry : feedback(mount)));
 		}
+	});
+
+	it("sends bulk reminders for visible ready rows after confirmation, handles mixed results, and preserves unsaved edits", async () => {
+		const { mount, remindBodies } = await startFieldServiceView(
+			[
+				existingReport(0, { id: null, participantId: "p-1", participant: { firstName: "Sipho", lastName: "Zulu" }, canRemind: true, remindStatus: "ready" }),
+				existingReport(1, { id: null, participantId: "p-2", participant: { firstName: "Naledi", lastName: "Khoza" }, canRemind: true, remindStatus: "ready" }),
+				existingReport(2, { id: null, participantId: "p-3", participant: { firstName: "David", lastName: "Chen" }, canRemind: true, remindStatus: "ready" }),
+				existingReport(3, { id: null, participantId: "p-4", participant: { firstName: "Elena", lastName: "Morales" }, canRemind: true, remindStatus: "ready" }),
+				existingReport(4, { id: null, participantId: "p-cooled", participant: { firstName: "Samuel", lastName: "Okafor" }, remindStatus: "reminded" }),
+				existingReport(5, { id: null, participantId: "p-offline", participant: { firstName: "Martha", lastName: "Lindqvist" }, remindStatus: "no_app" }),
+			],
+			undefined,
+			{
+				remindResponse: {
+					sent: 1,
+					skipped: 2,
+					rateLimited: 1,
+					results: [
+						{ participantId: "p-1", status: "sent" },
+						{ participantId: "p-2", status: "rate_limited" },
+						{ participantId: "p-3", status: "already_reported" },
+						{ participantId: "p-4", status: "no_app" },
+					],
+				},
+			},
+		);
+
+		const bulkBtn = mount.querySelector<HTMLButtonElement>("[data-clm-bulk-remind]");
+		const copyBtn = mount.querySelector<HTMLButtonElement>("[data-clm-copy-no-app]");
+		expect(bulkBtn?.hidden).toBe(false);
+		expect(bulkBtn?.textContent?.trim()).toBe("Remind all missing (4)");
+		expect(copyBtn?.hidden).toBe(false);
+		expect(copyBtn?.textContent?.trim()).toBe("Copy no-app list (1)");
+
+		// Make an unsaved edit on Martha's row before bulk reminding.
+		const marthaMinistry = mount.querySelector<HTMLInputElement>('input[name="r5_ministry"]');
+		expect(marthaMinistry).not.toBeNull();
+		if (marthaMinistry) {
+			marthaMinistry.checked = true;
+			marthaMinistry.dispatchEvent(new Event("change", { bubbles: true }));
+		}
+
+		bulkBtn?.click();
+		await vi.waitFor(() => expect(buttonNamed("Send reminders", document)).toBeTruthy());
+		buttonNamed("Send reminders", document).click();
+
+		await vi.waitFor(() => expect(remindBodies).toHaveLength(1));
+		expect(remindBodies[0]).toEqual({
+			month: 8,
+			year: 2026,
+			participantIds: ["p-1", "p-2", "p-3", "p-4"],
+		});
+
+		await vi.waitFor(() => expect(mount.querySelector(".clm-field-service-save-feedback")?.textContent).toBe(
+			"Reminder sent to 1 publisher, 1 already reminded in the last 24 hours, 1 already reported, 1 without the app.",
+		));
+		expect(mount.querySelector('[data-clm-reminded="p-1"]')?.textContent?.trim()).toBe("Reminded");
+		expect(mount.querySelector('[data-clm-reminded="p-2"]')?.textContent?.trim()).toBe("Reminded");
+		expect(mount.querySelector('[data-clm-remind-participant="p-3"][data-clm-remind-status="already_reported"]')?.textContent?.trim()).toBe("Report received");
+		expect(mount.querySelector('[data-clm-remind-participant="p-4"][data-clm-remind-status="no_app"]')?.textContent?.trim()).toBe("No app");
+		// Unsaved edit is preserved and refresh notice is shown for concurrent already_reported.
+		expect(mount.querySelector<HTMLInputElement>('input[name="r5_ministry"]')?.checked).toBe(true);
+		const notice = mount.querySelector<HTMLElement>(".clm-field-service-refresh-notice");
+		expect(notice?.hidden).toBe(false);
+		expect(notice?.textContent).toContain("1 publisher's report is already in. Your unsaved edits on other rows are kept.");
+		// Bulk remind button hides when no ready rows remain; no-app count increases to 2.
+		expect(bulkBtn?.hidden).toBe(true);
+		expect(copyBtn?.textContent?.trim()).toBe("Copy no-app list (2)");
+	});
+
+	it("chunks bulk remind requests into batches of 250 IDs when more than 250 publishers are eligible", async () => {
+		const manyReports = Array.from({ length: 260 }, (_, index) => existingReport(index, {
+			id: null,
+			participantId: `p-${index + 1}`,
+			participant: { firstName: "Publisher", lastName: String(index + 1) },
+			canRemind: true,
+			remindStatus: "ready",
+		}));
+		const { mount, remindBodies } = await startFieldServiceView(manyReports, undefined, {
+			remindResponse: (body) => ({
+				sent: body.participantIds.length,
+				skipped: 0,
+				rateLimited: 0,
+				results: body.participantIds.map((participantId) => ({ participantId, status: "sent" })),
+			}),
+		});
+
+		const bulkBtn = mount.querySelector<HTMLButtonElement>("[data-clm-bulk-remind]");
+		expect(bulkBtn?.textContent?.trim()).toBe("Remind all missing (260)");
+		bulkBtn?.click();
+		await vi.waitFor(() => expect(buttonNamed("Send reminders", document)).toBeTruthy());
+		buttonNamed("Send reminders", document).click();
+
+		await vi.waitFor(() => expect(remindBodies).toHaveLength(2));
+		expect(remindBodies[0].participantIds).toHaveLength(250);
+		expect(remindBodies[1].participantIds).toHaveLength(10);
+		await vi.waitFor(() => expect(mount.querySelector(".clm-field-service-save-feedback")?.textContent).toBe("Reminders sent to 260 publishers."));
+	});
+
+	it("copies plain-text no-app list to clipboard and falls back to manual copy when clipboard is unavailable", async () => {
+		const copiedTexts: string[] = [];
+		const writeText = vi.fn(async (text: string) => { copiedTexts.push(text); });
+		Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+		const { mount } = await startFieldServiceView([
+			existingReport(0, { id: null, participantId: "p-off-1", participant: { firstName: "Martha", lastName: "Lindqvist" }, remindStatus: "no_app" }),
+			existingReport(1, { id: null, participantId: "p-off-2", participant: { firstName: "Peter", lastName: "Ndlovu" }, remindStatus: "no_app" }),
+			existingReport(2, { id: null, participantId: "p-ready", participant: { firstName: "Sipho", lastName: "Zulu" }, canRemind: true, remindStatus: "ready" }),
+		]);
+
+		const copyBtn = mount.querySelector<HTMLButtonElement>("[data-clm-copy-no-app]");
+		expect(copyBtn?.textContent?.trim()).toBe("Copy no-app list (2)");
+		copyBtn?.click();
+
+		await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+		const copied = copiedTexts[0];
+		expect(copied).toContain("Field-service report reminder (August 2026):");
+		expect(copied).toContain("- Martha Lindqvist");
+		expect(copied).toContain("- Peter Ndlovu");
+		expect(copied).not.toContain("Sipho Zulu");
+		expect(mount.querySelector(".clm-field-service-save-feedback")?.textContent).toBe("Copied no-app list (2).");
+
+		// Fallback when clipboard write rejects.
+		writeText.mockRejectedValueOnce(new Error("Clipboard denied"));
+		copyBtn?.click();
+		await vi.waitFor(() => expect(mount.querySelector<HTMLElement>("[data-clm-no-app-fallback]")?.hidden).toBe(false));
+		const textarea = mount.querySelector<HTMLTextAreaElement>("[data-clm-no-app-fallback] textarea");
+		expect(textarea?.value).toBe(copied);
+		expect(mount.querySelector(".clm-field-service-save-feedback")?.textContent).toBe("Automatic copying is unavailable. Copy the list manually.");
 	});
 });

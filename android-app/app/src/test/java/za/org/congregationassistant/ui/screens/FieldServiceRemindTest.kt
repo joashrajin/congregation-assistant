@@ -1,12 +1,18 @@
 package za.org.congregationassistant.ui.screens
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import za.org.congregationassistant.data.FieldServiceMonth
 import za.org.congregationassistant.data.FieldServiceReport
 import za.org.congregationassistant.data.JsonCodec
 import za.org.congregationassistant.data.TerritoryGroup
 import za.org.congregationassistant.ui.AppUiState
+import za.org.congregationassistant.ui.FIELD_SERVICE_REMIND_BATCH_LIMIT
+import za.org.congregationassistant.ui.chunkFieldServiceRemindIds
+import za.org.congregationassistant.ui.fieldServiceBulkRemindNotice
+import za.org.congregationassistant.ui.formatNoAppReminderList
 import za.org.congregationassistant.ui.reportNotRemindedNotice
 import za.org.congregationassistant.ui.withoutOldReminders
 
@@ -135,5 +141,54 @@ class FieldServiceRemindTest {
         listOf("inactive", "self", "something_new", null).forEach { status ->
             assertEquals("No reminder was sent to Sipho Dlamini.", reportNotRemindedNotice(status, "Sipho Dlamini"))
         }
+    }
+
+    @Test
+    fun `chunkFieldServiceRemindIds splits large congregations into batches of 250`() {
+        val ids = (1..260).map { "pub-$it" }
+        val chunks = chunkFieldServiceRemindIds(ids)
+
+        assertEquals(250, FIELD_SERVICE_REMIND_BATCH_LIMIT)
+        assertEquals(2, chunks.size)
+        assertEquals(250, chunks[0].size)
+        assertEquals(10, chunks[1].size)
+        assertEquals("pub-1", chunks[0].first())
+        assertEquals("pub-250", chunks[0].last())
+        assertEquals("pub-251", chunks[1].first())
+        assertEquals("pub-260", chunks[1].last())
+    }
+
+    @Test
+    fun `fieldServiceBulkRemindNotice formats mixed server results matching web clients`() {
+        assertEquals(
+            "Reminder sent to 1 publisher, 1 already reminded in the last 24 hours, 1 already reported, 1 without the app.",
+            fieldServiceBulkRemindNotice(sent = 1, rateLimited = 1, alreadyReported = 1, noApp = 1),
+        )
+        assertEquals(
+            "Reminders sent to 3 publishers.",
+            fieldServiceBulkRemindNotice(sent = 3, rateLimited = 0, alreadyReported = 0, noApp = 0),
+        )
+        assertEquals(
+            "2 already reminded in the last 24 hours.",
+            fieldServiceBulkRemindNotice(sent = 0, rateLimited = 2, alreadyReported = 0, noApp = 0),
+        )
+        assertEquals(
+            "No reminders were sent.",
+            fieldServiceBulkRemindNotice(sent = 0, rateLimited = 0, alreadyReported = 0, noApp = 0),
+        )
+    }
+
+    @Test
+    fun `formatNoAppReminderList includes only display names and generic month reminder text`() {
+        val text = formatNoAppReminderList(
+            names = listOf("Martha Lindqvist", "Peter Ndlovu"),
+            periodLabel = "July 2030",
+        )
+
+        assertTrue(text.contains("Field-service report reminder (July 2030):"))
+        assertTrue(text.contains("Please remember to send your field-service report for July 2030."))
+        assertTrue(text.contains("- Martha Lindqvist"))
+        assertTrue(text.contains("- Peter Ndlovu"))
+        assertFalse(text.contains("@"))
     }
 }

@@ -4039,6 +4039,49 @@ internal fun reportNotRemindedNotice(status: String?, displayName: String): Stri
     else -> "No reminder was sent to $displayName."
 }
 
+internal const val FIELD_SERVICE_REMIND_BATCH_LIMIT = 250
+
+/** Splits participant IDs into chunks of at most [max] for POST /field-service/remind. */
+internal fun chunkFieldServiceRemindIds(
+    ids: List<String>,
+    max: Int = FIELD_SERVICE_REMIND_BATCH_LIMIT,
+): List<List<String>> {
+    require(max > 0) { "Batch limit must be positive" }
+    return ids.chunked(max)
+}
+
+/** Aggregated notice text after a bulk field-service reminder run. */
+internal fun fieldServiceBulkRemindNotice(
+    sent: Int,
+    rateLimited: Int,
+    alreadyReported: Int,
+    noApp: Int,
+): String {
+    val parts = buildList {
+        if (sent > 0) {
+            add(if (sent == 1) "Reminder sent to 1 publisher" else "Reminders sent to $sent publishers")
+        }
+        if (rateLimited > 0) {
+            add("$rateLimited already reminded in the last 24 hours")
+        }
+        if (alreadyReported > 0) {
+            add("$alreadyReported already reported")
+        }
+        if (noApp > 0) {
+            add("$noApp without the app")
+        }
+    }
+    return if (parts.isNotEmpty()) "${parts.joinToString(", ")}." else "No reminders were sent."
+}
+
+/** Plain-text follow-up list containing only publisher display names and a generic month reminder note. */
+internal fun formatNoAppReminderList(names: List<String>, periodLabel: String): String {
+    val bullets = names.joinToString("\n") { "- $it" }
+    return "Field-service report reminder ($periodLabel):\n" +
+        "Please remember to send your field-service report for $periodLabel.\n\n" +
+        "Publishers without the app:\n$bullets"
+}
+
 /** The month the Field service page shows, as (month, year): the picked one, else the one loaded. */
 internal fun shownFieldServicePeriod(state: AppUiState): Pair<Int, Int>? =
     pickedFieldServicePeriod(state) ?: loadedFieldServicePeriod(state)
@@ -9712,16 +9755,134 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Reminds multiple unreported publishers in batches of up to 250 IDs per request. */
+    fun remindFieldServicePublishers(participantIds: List<String>) {
+        val session = api.currentSession() ?: return
+        if (blockInsecureAdminAccess(session.mode)) return
+        recheckGroupLeaderScreenLock()
+        if (!state.canEnterGroupReports()) {
+            state = state.copy(error = "This phone is no longer allowed to send field-service reminders.")
+            return
+        }
+        val targetIds = participantIds
+            .distinct()
+            .filter { it.isNotBlank() && it !in state.fieldServiceRemindingIds }
+        if (targetIds.isEmpty()) return
+        val period = loadedFieldServicePeriod(state) ?: return
+        val (month, year) = period
+        state = state.copy(
+            fieldServiceRemindingIds = state.fieldServiceRemindingIds + targetIds,
+            error = null,
+            notice = null,
+        )
+        viewModelScope.launch {
+            var totalSent = 0
+            var totalRateLimited = 0
+            var totalAlreadyReported = 0
+            var totalNoApp = 0
+            val statusUpdates = mutableMapOf<String, String?>()
+            val remindedEntries = mutableMapOf<String, Long>()
+            var failure: Throwable? = null
+            for (chunk in chunkFieldServiceRemindIds(targetIds)) {
+                val result = captureRequest { api.remindFieldService(month, year, chunk) }
+                val error = result.exceptionOrNull()
+                if (error != null) {
+                    failure = error
+                    break
+                }
+                val answer = result.getOrNull() ?: continue
+                val now = System.currentTimeMillis()
+                if (answer.statuses.isNotEmpty()) {
+                    answer.statuses.forEach { (pid, status) ->
+                        when (status) {
+                            "sent" -> {
+                                totalSent += 1
+                                statusUpdates[pid] = "reminded"
+                                remindedEntries["$year-$month:$pid"] = now
+                            }
+                            "rate_limited" -> {
+                                totalRateLimited += 1
+                                statusUpdates[pid] = "reminded"
+                                remindedEntries["$year-$month:$pid"] = now
+                            }
+                            "already_reported" -> {
+                                totalAlreadyReported += 1
+                                statusUpdates[pid] = null
+                            }
+                            "no_app" -> {
+                                totalNoApp += 1
+                                statusUpdates[pid] = "no_app"
+                            }
+                            "self", "inactive" -> {
+                                statusUpdates[pid] = null
+                            }
+                        }
+                    }
+                } else {
+                    totalSent += answer.sent
+                    totalRateLimited += answer.rateLimited
+                    if (answer.sent > 0 || answer.rateLimited > 0) {
+                        chunk.forEach { pid ->
+                            statusUpdates[pid] = "reminded"
+                            remindedEntries["$year-$month:$pid"] = now
+                        }
+                    }
+                }
+            }
+            val cleared = state.copy(fieldServiceRemindingIds = state.fieldServiceRemindingIds - targetIds.toSet())
+            state = cleared
+            failure?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
+            if (answerArrivedTooLate(session)) return@launch
+            val applied = if (statusUpdates.isNotEmpty() || remindedEntries.isNotEmpty()) {
+                state.withFieldServiceRemindStatuses(month, year, statusUpdates).copy(
+                    fieldServiceRemindedAt = state.fieldServiceRemindedAt + remindedEntries,
+                )
+            } else {
+                state
+            }
+            if (failure != null) {
+                state = applied
+                if (!handleGroupLeaderRefusal(failure, ownLoad = false)) {
+                    state = state.copy(error = readable(failure))
+                }
+                return@launch
+            }
+            val summary = fieldServiceBulkRemindNotice(
+                sent = totalSent,
+                rateLimited = totalRateLimited,
+                alreadyReported = totalAlreadyReported,
+                noApp = totalNoApp,
+            )
+            val finalNotice = if (totalAlreadyReported > 0 && applied.fieldServiceUnsaved) {
+                "$summary Your unsaved edits on other rows are kept."
+            } else {
+                summary
+            }
+            state = applied.copy(notice = finalNotice)
+            if (totalAlreadyReported > 0 && !applied.fieldServiceUnsaved) {
+                refreshGroupFieldService()
+            }
+        }
+    }
+
     private fun AppUiState.withFieldServiceRemindStatus(
         month: Int,
         year: Int,
         participantId: String,
         nextStatus: String?,
+    ): AppUiState = withFieldServiceRemindStatuses(month, year, mapOf(participantId to nextStatus))
+
+    private fun AppUiState.withFieldServiceRemindStatuses(
+        month: Int,
+        year: Int,
+        updates: Map<String, String?>,
     ): AppUiState {
+        if (updates.isEmpty()) return this
         val current = fieldService ?: return this
         if (current.month != month || current.year != year) return this
         val updatedReports = current.reports.map { report ->
-            if (report.participantId == participantId) {
+            if (report.participantId in updates) {
+                val nextStatus = updates[report.participantId]
                 report.copy(
                     canRemind = nextStatus == "ready",
                     remindStatus = nextStatus,

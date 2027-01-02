@@ -1523,6 +1523,8 @@ private fun ConnectedSessionApp(
                     remindedParticipantKeys = state.fieldServiceRemindedAt.keys,
                     onRemindPublisher = viewModel::remindFieldServicePublisher
                         .takeIf { state.canEnterGroupReports() },
+                    onRemindPublishers = viewModel::remindFieldServicePublishers
+                        .takeIf { state.canEnterGroupReports() },
                 )
                 AppTab.ATTENDANCE -> {
                     val attendanceWeek = viewModel.attendanceWeek()

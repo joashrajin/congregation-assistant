@@ -8565,6 +8565,31 @@
 		return periodFromKey(preferences?.latestDueReportMonth) || sitePeriod(preferences?.siteDate);
 	}
 
+	const FIELD_SERVICE_REMIND_BATCH_LIMIT = 250;
+
+	function chunkFieldServiceIds(ids, max = FIELD_SERVICE_REMIND_BATCH_LIMIT) {
+		const chunks = [];
+		for (let i = 0; i < ids.length; i += max) {
+			chunks.push(ids.slice(i, i + max));
+		}
+		return chunks;
+	}
+
+	function formatFieldServiceBulkRemindSummary({ sent = 0, rateLimited = 0, alreadyReported = 0, noApp = 0 }) {
+		const parts = [];
+		if (sent > 0) parts.push(sent === 1 ? 'Reminder sent to 1 publisher' : `Reminders sent to ${sent} publishers`);
+		if (rateLimited > 0) parts.push(`${rateLimited} already reminded in the last 24 hours`);
+		if (alreadyReported > 0) parts.push(`${alreadyReported} already reported`);
+		if (noApp > 0) parts.push(`${noApp} without the app`);
+		return parts.length ? `${parts.join(', ')}.` : 'No reminders were sent.';
+	}
+
+	function formatFieldServiceNoAppList(names, period) {
+		const label = periodLabel(period);
+		const lines = names.map((name) => `- ${name}`).join('\n');
+		return `Field-service report reminder (${label}):\nPlease remember to send your field-service report for ${label}.\n\nPublishers without the app:\n${lines}`;
+	}
+
 	let fieldServiceUnloadCleanup = null;
 	function releaseFieldServiceUnloadGuard() {
 		if (typeof fieldServiceUnloadCleanup !== 'function') return;
@@ -8698,6 +8723,8 @@
 			};
 
 			const rowNames = [];
+			const rowRemindControllers = [];
+			let syncBulkRemindControls = () => {};
 			const rows = reports.map((row, index) => {
 				const prefix = `r${index}`;
 				const name = fullName(row.participant || row) || 'participant';
@@ -8715,15 +8742,57 @@
 				const serverRemindStatus = row.remindStatus === 'ready' || row.remindStatus === 'reminded' || row.remindStatus === 'no_app'
 					? row.remindStatus
 					: (row.canRemind === true ? 'ready' : '');
+				let rowRemindState = '';
+				let rowRemindControl = null;
 				if (serverRemindStatus && participantId) {
 					const remindKey = `${query.year}-${query.month}:${participantId}`;
 					const alreadyReminded = serverRemindStatus === 'reminded'
 						|| (serverRemindStatus === 'ready' && Date.now() - (remindedAt.get(remindKey) ?? -Infinity) < 24 * 60 * 60 * 1000);
+					const applyRowRemindStatus = (nextStatus, { preserveFocus = false } = {}) => {
+						if (nextStatus === 'reminded') {
+							rowRemindState = 'reminded';
+							remindedAt.set(remindKey, Date.now());
+							if (rowRemindControl) {
+								const nextEl = createRemindedPill(participantId, name);
+								if (preserveFocus) replaceRemindButton(rowRemindControl, nextEl);
+								else rowRemindControl.replaceWith(nextEl);
+								rowRemindControl = nextEl;
+							}
+						} else if (nextStatus === 'already_reported') {
+							rowRemindState = 'already_reported';
+							if (rowRemindControl) {
+								const nextEl = createReportReceivedPill(participantId);
+								if (preserveFocus) replaceRemindButton(rowRemindControl, nextEl);
+								else rowRemindControl.replaceWith(nextEl);
+								rowRemindControl = nextEl;
+							}
+						} else if (nextStatus === 'no_app') {
+							rowRemindState = 'no_app';
+							if (rowRemindControl) {
+								const nextEl = createNoAppLabel(participantId);
+								if (preserveFocus) replaceRemindButton(rowRemindControl, nextEl);
+								else rowRemindControl.replaceWith(nextEl);
+								rowRemindControl = nextEl;
+							}
+						} else if (nextStatus === 'self' || nextStatus === 'inactive' || nextStatus === null) {
+							rowRemindState = '';
+							if (rowRemindControl) {
+								if (preserveFocus) replaceRemindButton(rowRemindControl, null);
+								else rowRemindControl.remove();
+								rowRemindControl = null;
+							}
+						}
+					};
 					if (serverRemindStatus === 'no_app') {
-						badges.push(createNoAppLabel(participantId));
+						rowRemindState = 'no_app';
+						rowRemindControl = createNoAppLabel(participantId);
+						badges.push(rowRemindControl);
 					} else if (alreadyReminded) {
-						badges.push(createRemindedPill(participantId, name));
+						rowRemindState = 'reminded';
+						rowRemindControl = createRemindedPill(participantId, name);
+						badges.push(rowRemindControl);
 					} else {
+						rowRemindState = 'ready';
 						const remindBtn = node('button', {
 							type: 'button',
 							class: 'button button-small clm-field-service-remind-btn',
@@ -8731,6 +8800,7 @@
 							'aria-label': `Remind ${name}`,
 							text: 'Remind'
 						});
+						rowRemindControl = remindBtn;
 						const sendReminder = async () => {
 							remindBtn.disabled = true;
 							remindBtn.textContent = 'Sending…';
@@ -8746,14 +8816,15 @@
 								const sent = Number(result?.sent) || 0;
 								const rateLimited = Number(result?.rateLimited) || 0;
 								if (sent > 0 || rateLimited > 0) {
-									remindedAt.set(remindKey, Date.now());
-									replaceRemindButton(remindBtn, createRemindedPill(participantId, name));
+									applyRowRemindStatus('reminded', { preserveFocus: true });
+									syncBulkRemindControls();
 									if (sent > 0) showSaveFeedback(`Reminder sent to ${name}.`, 'success');
 									else showSaveFeedback(`${name} was already reminded in the last 24 hours.`, 'info');
 								} else {
 									const status = result?.results?.[0]?.status;
 									if (status === 'already_reported') {
-										replaceRemindButton(remindBtn, createReportReceivedPill(participantId));
+										applyRowRemindStatus('already_reported', { preserveFocus: true });
+										syncBulkRemindControls();
 										if (!reportDirty && form.getAttribute('aria-busy') !== 'true') {
 											showSaveFeedback(`${name}'s report is already in.`, 'info');
 											draw().catch(fail);
@@ -8762,10 +8833,12 @@
 											showSaveFeedback(`${name}'s report is already in.`, 'info');
 										}
 									} else if (status === 'no_app') {
-										replaceRemindButton(remindBtn, createNoAppLabel(participantId));
+										applyRowRemindStatus('no_app', { preserveFocus: true });
+										syncBulkRemindControls();
 										showSaveFeedback(`${name} does not use the app, so no reminder was sent.`, 'info');
 									} else if (status === 'self') {
-										replaceRemindButton(remindBtn, null);
+										applyRowRemindStatus('self', { preserveFocus: true });
+										syncBulkRemindControls();
 										showSaveFeedback(`No reminder was sent to ${name}.`, 'info');
 									} else {
 										remindBtn.disabled = false;
@@ -8791,6 +8864,24 @@
 						});
 						badges.push(remindBtn);
 					}
+					rowRemindControllers.push({
+						index,
+						participantId,
+						name,
+						getStatus: () => {
+							if (rowRemindState === 'ready' && Date.now() - (remindedAt.get(remindKey) ?? -Infinity) < 24 * 60 * 60 * 1000) {
+								return 'reminded';
+							}
+							return rowRemindState;
+						},
+						applyStatus: (nextStatus) => applyRowRemindStatus(nextStatus, { preserveFocus: false }),
+						setBusy: (busy) => {
+							if (rowRemindState === 'ready' && rowRemindControl && rowRemindControl.tagName === 'BUTTON') {
+								rowRemindControl.disabled = busy;
+								rowRemindControl.textContent = busy ? 'Sending…' : 'Remind';
+							}
+						}
+					});
 				}
 				const hoursInput = input(`${prefix}_hours`, row.hours ?? '', 'number', { min: 0, max: 1000, step: '0.01', 'aria-label': `Hours for ${name}` });
 				const auxiliaryInput = node('input', { type: 'checkbox', name: `${prefix}_pioneerAux`, checked: auxiliaryDefault, 'aria-label': `Pioneer or auxiliary pioneer: ${name}` });
@@ -8930,8 +9021,187 @@
 				'aria-label': 'Filter by publisher',
 				autocomplete: 'off'
 			});
+			let bulkRemindBusy = false;
+			const bulkRemindBtn = node('button', {
+				type: 'button',
+				class: 'button button-secondary clm-field-service-bulk-remind-btn',
+				'data-clm-bulk-remind': '',
+				hidden: true,
+				text: 'Remind all missing (0)'
+			});
+			const copyNoAppBtn = node('button', {
+				type: 'button',
+				class: 'button button-secondary clm-field-service-copy-no-app-btn',
+				'data-clm-copy-no-app': '',
+				hidden: true,
+				text: 'Copy no-app list (0)'
+			});
+			const bulkActionsWrap = div({ class: 'clm-field-service-bulk-actions', hidden: true }, [bulkRemindBtn, copyNoAppBtn]);
+			const manualCopyTextarea = node('textarea', {
+				class: 'clm-field-service-manual-copy-text',
+				readonly: true,
+				rows: '6',
+				'aria-label': 'No-app publisher reminder list'
+			});
+			const manualCopyCloseBtn = node('button', {
+				type: 'button',
+				class: 'button-link clm-field-service-manual-copy-close',
+				text: 'Close'
+			});
+			const manualCopyPanel = div({
+				class: 'clm-field-service-manual-copy',
+				'data-clm-no-app-fallback': '',
+				hidden: true
+			}, [
+				div({ class: 'clm-field-service-manual-copy-header' }, [
+					node('strong', { text: 'Copy no-app list manually' }),
+					manualCopyCloseBtn
+				]),
+				manualCopyTextarea
+			]);
+			manualCopyCloseBtn.addEventListener('click', () => {
+				manualCopyPanel.hidden = true;
+			});
+
+			const visibleReadyControllers = () => rowRemindControllers.filter((ctrl) => (
+				tableRows[ctrl.index] && !tableRows[ctrl.index].hidden && ctrl.getStatus() === 'ready'
+			));
+			const visibleNoAppControllers = () => rowRemindControllers.filter((ctrl) => (
+				tableRows[ctrl.index] && !tableRows[ctrl.index].hidden && ctrl.getStatus() === 'no_app'
+			));
+			syncBulkRemindControls = () => {
+				const readyCount = visibleReadyControllers().length;
+				const noAppCount = visibleNoAppControllers().length;
+				bulkRemindBtn.hidden = readyCount === 0;
+				bulkRemindBtn.textContent = bulkRemindBusy ? 'Sending…' : `Remind all missing (${readyCount})`;
+				bulkRemindBtn.disabled = bulkRemindBusy;
+				copyNoAppBtn.hidden = noAppCount === 0;
+				copyNoAppBtn.textContent = `Copy no-app list (${noAppCount})`;
+				copyNoAppBtn.disabled = bulkRemindBusy;
+				bulkActionsWrap.hidden = readyCount === 0 && noAppCount === 0;
+			};
+
+			bulkRemindBtn.addEventListener('click', async () => {
+				if (bulkRemindBusy) return;
+				const targets = visibleReadyControllers();
+				if (!targets.length) return;
+				const count = targets.length;
+				const confirmed = await openConfirmDialog({
+					title: 'Remind all missing?',
+					message: `Send a field-service report reminder to ${count} ${count === 1 ? 'publisher' : 'publishers'} for ${periodLabel(query)}?`,
+					confirmLabel: 'Send reminders',
+					cancelLabel: 'Cancel'
+				});
+				if (!confirmed) return;
+				const stillReady = visibleReadyControllers();
+				if (!stillReady.length) {
+					syncBulkRemindControls();
+					return;
+				}
+				bulkRemindBusy = true;
+				stillReady.forEach((ctrl) => ctrl.setBusy(true));
+				syncBulkRemindControls();
+				const byId = new Map(stillReady.map((ctrl) => [ctrl.participantId, ctrl]));
+				let totalSent = 0;
+				let totalRateLimited = 0;
+				let totalAlreadyReported = 0;
+				let totalNoApp = 0;
+				try {
+					const chunks = chunkFieldServiceIds(stillReady.map((ctrl) => ctrl.participantId));
+					for (const chunk of chunks) {
+						const result = await api('field-service/remind', {
+							method: 'POST',
+							body: JSON.stringify({
+								month: query.month,
+								year: query.year,
+								participantIds: chunk
+							})
+						});
+						const resultList = Array.isArray(result?.results) ? result.results : [];
+						if (resultList.length > 0) {
+							resultList.forEach((entry) => {
+								const pid = String(entry?.participantId || '');
+								const status = String(entry?.status || '');
+								const ctrl = byId.get(pid);
+								if (status === 'sent') {
+									totalSent += 1;
+									if (ctrl) ctrl.applyStatus('reminded');
+								} else if (status === 'rate_limited') {
+									totalRateLimited += 1;
+									if (ctrl) ctrl.applyStatus('reminded');
+								} else if (status === 'already_reported') {
+									totalAlreadyReported += 1;
+									if (ctrl) ctrl.applyStatus('already_reported');
+								} else if (status === 'no_app') {
+									totalNoApp += 1;
+									if (ctrl) ctrl.applyStatus('no_app');
+								} else if (status === 'self' || status === 'inactive') {
+									if (ctrl) ctrl.applyStatus(status);
+								}
+							});
+						} else {
+							const sent = Number(result?.sent) || 0;
+							const rateLimited = Number(result?.rateLimited) || 0;
+							totalSent += sent;
+							totalRateLimited += rateLimited;
+							if (sent > 0 || rateLimited > 0) {
+								chunk.forEach((pid) => {
+									const ctrl = byId.get(pid);
+									if (ctrl) ctrl.applyStatus('reminded');
+								});
+							}
+						}
+					}
+					if (totalAlreadyReported > 0) {
+						const reportedLabel = totalAlreadyReported === 1
+							? '1 publisher\'s report is already in.'
+							: `${totalAlreadyReported} publishers' reports are already in.`;
+						showRefreshNotice(`${reportedLabel} Your unsaved edits on other rows are kept.`);
+					}
+					showSaveFeedback(
+						formatFieldServiceBulkRemindSummary({
+							sent: totalSent,
+							rateLimited: totalRateLimited,
+							alreadyReported: totalAlreadyReported,
+							noApp: totalNoApp
+						}),
+						totalSent > 0 ? 'success' : 'info'
+					);
+				} catch (err) {
+					showSaveFeedback(err?.message || 'Could not send reminders.', 'error', true);
+				} finally {
+					bulkRemindBusy = false;
+					stillReady.forEach((ctrl) => ctrl.setBusy(false));
+					syncBulkRemindControls();
+				}
+			});
+
+			copyNoAppBtn.addEventListener('click', async () => {
+				if (bulkRemindBusy) return;
+				const targets = visibleNoAppControllers();
+				if (!targets.length) return;
+				const names = targets.map((ctrl) => ctrl.name);
+				const copyText = formatFieldServiceNoAppList(names, query);
+				if (navigator.clipboard?.writeText) {
+					try {
+						await navigator.clipboard.writeText(copyText);
+						manualCopyPanel.hidden = true;
+						showSaveFeedback(`Copied no-app list (${names.length}).`, 'success');
+						return;
+					} catch {
+						// Fall through to manual copy panel.
+					}
+				}
+				manualCopyTextarea.value = copyText;
+				manualCopyPanel.hidden = false;
+				manualCopyTextarea.focus();
+				if (typeof manualCopyTextarea.select === 'function') manualCopyTextarea.select();
+				showSaveFeedback('Automatic copying is unavailable. Copy the list manually.', 'info');
+			});
+
 			const summaryStrip = div({ class: 'clm-field-service-summary' }, [
 				div({ class: 'clm-field-service-progress' }, [progressText, progressBar]),
+				bulkActionsWrap,
 				div({ class: 'clm-field-service-filters' }, [unreportedToggle, publisherFilterInput])
 			]);
 			const emptyFilterMessage = 'No publishers match the current filter.';
@@ -9057,6 +9327,7 @@
 				} else if (!isEmpty && wasEmpty) {
 					retractAnnouncement(emptyFilterMessage);
 				}
+				syncBulkRemindControls();
 			};
 
 			const refreshFieldServiceState = (clearFeedback = false) => {
@@ -9107,7 +9378,8 @@
 			tableWrap.addEventListener('input', () => refreshFieldServiceState(true));
 			tableWrap.addEventListener('change', () => refreshFieldServiceState(true));
 
-			form.append(summaryStrip, refreshNoticeBanner, tableWrap, pioneerAuxHintPopover, emptyFilterNotice, stickySaveBar);
+			form.append(summaryStrip, manualCopyPanel, refreshNoticeBanner, tableWrap, pioneerAuxHintPopover, emptyFilterNotice, stickySaveBar);
+			syncBulkRemindControls();
 			const monthOptions = Array.from({ length: 12 }, (_, i) => [i + 1, new Date(2000, i, 1).toLocaleString(browserLocale, { month: 'long' })]);
 			const monthSelect = select('month', monthOptions, query.month, { onchange: async (event) => {
 				const nextMonth = Number(event.target.value);

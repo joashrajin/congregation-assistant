@@ -4,6 +4,11 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
+= 0.1.351 =
+
+* **Field service:** overseers can send reminders to all visible missing publishers in one step (`Remind all missing`) with confirmation, and copy a plain-text follow-up list of publishers without the app (`Copy no-app list`), in WordPress, the iPhone/iPad web app, and the Android app. Unsaved report edits stay intact.
+* Goes with Android app 0.103.0. Older apps keep working. The database does not change.
+
 = 0.1.350 =
 
 * **Less waiting in WordPress and the apps:** Field Service Meetings, Group Visits, the Service Schedule, Cart Witnessing, Public Talks and the group list as a PDF open without waiting for a large save by somebody else or for the hourly job. Shepherding does too, for the Coordinator and in WordPress. Who may see what is still checked every time.

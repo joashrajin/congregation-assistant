@@ -1039,5 +1039,136 @@ describe('Group overseer: one-tap Remind action', () => {
 		await vi.waitFor(() => expect(siphoCard.querySelector('[data-clm-reminded="p-sipho"]')).toBeTruthy());
 		expect(calls.messages).toContainEqual({ text: 'Sipho Zulu was already reminded in the last 24 hours.', kind: 'info' });
 	});
+
+	it('sends bulk reminders after confirmation, updates badges for mixed results, and preserves unsaved edits', async () => {
+		const list = clone(fixture.leaderList);
+		list.reports.push(
+			{
+				...clone(fixture.leaderList.reports[1]),
+				participantId: 'p-naledi',
+				canRemind: true,
+				remindStatus: 'ready',
+				participant: { firstName: 'Naledi', lastName: 'Khoza' },
+			},
+			{
+				...clone(fixture.leaderList.reports[1]),
+				participantId: 'p-david',
+				canRemind: true,
+				remindStatus: 'ready',
+				participant: { firstName: 'David', lastName: 'Chen' },
+			},
+			{
+				...clone(fixture.leaderList.reports[1]),
+				participantId: 'p-elena',
+				canRemind: true,
+				remindStatus: 'ready',
+				participant: { firstName: 'Elena', lastName: 'Morales' },
+			},
+			{
+				...clone(fixture.leaderList.reports[1]),
+				participantId: 'p-offline',
+				canRemind: false,
+				remindStatus: 'no_app',
+				participant: { firstName: 'Martha', lastName: 'Lindqvist' },
+			},
+		);
+		const { ctx, calls } = leaderContext({
+			request: vi.fn(async (method, path, options) => {
+				calls.requests.push({ method, path, options });
+				if (method === 'POST' && path === '/field-service/remind') {
+					return {
+						sent: 1,
+						skipped: 2,
+						rateLimited: 1,
+						results: [
+							{ participantId: 'p-sipho', status: 'sent' },
+							{ participantId: 'p-naledi', status: 'rate_limited' },
+							{ participantId: 'p-david', status: 'already_reported' },
+							{ participantId: 'p-elena', status: 'no_app' },
+						],
+					};
+				}
+				return clone(list);
+			}),
+		});
+		const container = await mount(ctx);
+		const bulkBtn = container.querySelector('[data-clm-bulk-remind="1"]');
+		const copyBtn = container.querySelector('[data-clm-copy-no-app="1"]');
+		expect(bulkBtn?.hidden).toBe(false);
+		expect(bulkBtn?.textContent.trim()).toBe('Remind all missing (4)');
+		expect(copyBtn?.hidden).toBe(false);
+		expect(copyBtn?.textContent.trim()).toBe('Copy no-app list (1)');
+
+		// Unsaved edit on Martha's card must be preserved.
+		const marthaCheckbox = cardFor(container, 'Martha Lindqvist').querySelector('input[type="checkbox"]');
+		marthaCheckbox.checked = true;
+		marthaCheckbox.dispatchEvent(new Event('change', { bubbles: true }));
+
+		bulkBtn.click();
+		const confirmBtn = document.querySelector('[data-clm-bulk-remind-confirm="1"]');
+		expect(confirmBtn).toBeTruthy();
+		expect(document.body.textContent).toContain('Send a field-service report reminder to 4 publishers for November 2026?');
+		confirmBtn.click();
+
+		await vi.waitFor(() => expect(calls.requests.filter((c) => c.method === 'POST')).toHaveLength(1));
+		expect(calls.requests.find((c) => c.method === 'POST')).toEqual({
+			method: 'POST',
+			path: '/field-service/remind',
+			options: {
+				body: {
+					month: 11,
+					year: 2026,
+					participantIds: ['p-sipho', 'p-naledi', 'p-david', 'p-elena'],
+				},
+			},
+		});
+
+		await vi.waitFor(() => expect(cardFor(container, 'Sipho Zulu').querySelector('[data-clm-reminded="p-sipho"]')).toBeTruthy());
+		expect(cardFor(container, 'Naledi Khoza').querySelector('[data-clm-reminded="p-naledi"]')).toBeTruthy();
+		expect(cardFor(container, 'David Chen').querySelector('[data-clm-remind-status="already_reported"]')?.textContent.trim()).toBe('Report received');
+		expect(cardFor(container, 'Elena Morales').querySelector('[data-clm-remind-status="no_app"]')?.textContent.trim()).toBe('No app');
+		expect(cardFor(container, 'Martha Lindqvist').querySelector('input[type="checkbox"]').checked).toBe(true);
+		const notice = container.querySelector('.clm-ops-refresh-notice');
+		expect(notice.hidden).toBe(false);
+		expect(notice.textContent).toContain("1 publisher's report is already in. Your unsaved edits on other rows are kept.");
+		expect(calls.messages).toContainEqual({
+			text: 'Reminder sent to 1 publisher, 1 already reminded in the last 24 hours, 1 already reported, 1 without the app.',
+			kind: 'success',
+		});
+		expect(bulkBtn.hidden).toBe(true);
+		expect(copyBtn.textContent.trim()).toBe('Copy no-app list (2)');
+	});
+
+	it('copies plain-text no-app list and shows manual copy fallback when clipboard fails', async () => {
+		const writeText = vi.fn(async () => {});
+		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+		const list = clone(fixture.leaderList);
+		list.reports.push({
+			...clone(fixture.leaderList.reports[1]),
+			participantId: 'p-offline',
+			canRemind: false,
+			remindStatus: 'no_app',
+			participant: { firstName: 'Martha', lastName: 'Lindqvist' },
+		});
+		const { ctx, calls } = leaderContext({ request: vi.fn(async () => clone(list)) });
+		const container = await mount(ctx);
+
+		const copyBtn = container.querySelector('[data-clm-copy-no-app="1"]');
+		expect(copyBtn?.textContent.trim()).toBe('Copy no-app list (1)');
+		copyBtn.click();
+
+		await vi.waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+		const copied = writeText.mock.calls[0][0];
+		expect(copied).toContain('Field-service report reminder (November 2026):');
+		expect(copied).toContain('- Martha Lindqvist');
+		expect(copied).not.toContain('Sipho Zulu');
+		expect(calls.messages).toContainEqual({ text: 'Copied no-app list (1).', kind: 'success' });
+
+		writeText.mockRejectedValueOnce(new Error('denied'));
+		copyBtn.click();
+		await vi.waitFor(() => expect(container.querySelector('[data-clm-no-app-fallback="1"]').hidden).toBe(false));
+		expect(container.querySelector('[data-clm-no-app-fallback="1"] textarea').value).toBe(copied);
+		expect(calls.messages).toContainEqual({ text: 'Automatic copying is unavailable. Copy the list manually.', kind: 'info' });
+	});
 });
 
