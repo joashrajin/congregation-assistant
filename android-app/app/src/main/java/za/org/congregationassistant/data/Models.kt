@@ -2222,6 +2222,8 @@ data class Candidate(
     val onSupportRoster: Boolean = false,
     /** For a midweek part; null for any other duty, and from a plugin older than 0.1.316. */
     val history: CandidateHistory? = null,
+    /** For a weekend or a support duty; null for any other duty, and from a plugin older than 0.1.351. */
+    val recentDuty: RecentDuty? = null,
     /**
      * What he does that day that keeps him from this duty: nobody is both the Watchtower conductor
      * and the chairman or the reader. WordPress refuses it too.
@@ -2247,6 +2249,17 @@ data class CandidatePartner(
     val name: String,
     val count: Int,
     val lastDate: String?,
+)
+
+/** A brother's duties of one kind in the six months before a meeting, and whether he has one the week after. */
+data class RecentDuty(
+    /** Weekend duties; otherwise support duties. */
+    val weekend: Boolean,
+    /** Null when he had none in that time. */
+    val lastDate: String?,
+    /** The last one in the role somebody is chosen for. */
+    val lastInRole: String?,
+    val nextWeek: Boolean,
 )
 
 /** Who may give, chair and read at a new public talk on one date. */

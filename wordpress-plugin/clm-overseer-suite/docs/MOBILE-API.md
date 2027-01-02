@@ -1006,13 +1006,13 @@ encode as:
 | `PUT /assignment-slots` | `schedule:swap` | Create, replace, or clear one assignment slot. Without `classroom` the main hall is meant |
 | `GET /service-schedule/candidates?kind=...&date=...` | `service-schedule:candidates` | Return eligible service groups or appointed participants |
 | `PUT /service-schedule/assignment-slots` | `service-schedule:swap` | Replace or clear one versioned service-schedule slot |
-| `GET /support-roster/candidates?weekId=...&role=...` | `support-roster:candidates` | Return basic-eligible support publishers (conflicts enforced on write) |
+| `GET /support-roster/candidates?weekId=...&role=...` | `support-roster:candidates` | Return basic-eligible support publishers (conflicts enforced on write). Since plugin 0.1.351 each also says when he last had a support duty; see [Recent weekend and support duties](#recent-weekend-and-support-duties) |
 | `PUT /support-roster/assignment-slots` | `support-roster:swap` | Assign, replace, or clear one support slot with holder comparison |
-| `GET /public-talks/{id}/candidates?role=...` | `public-talks:candidates` | Return eligible local speaker, chairman, or reader candidates; of a livestream (since plugin 0.1.337) `opening_prayer` or `closing_prayer`, and nothing else |
+| `GET /public-talks/{id}/candidates?role=...` | `public-talks:candidates` | Return eligible local speaker, chairman, or reader candidates; of a livestream (since plugin 0.1.337) `opening_prayer` or `closing_prayer`, and nothing else. Since plugin 0.1.351 each also says when he last had a weekend duty; see [Recent weekend and support duties](#recent-weekend-and-support-duties) |
 | `PUT /public-talks/{id}/assignment-slot` | `public-talks:swap` | Replace or clear one versioned weekend public-talk assignment; a local speaker may replace a visiting one. Since plugin 0.1.337 also `opening_prayer` and `closing_prayer` of a livestream; a speaker, chairman or reader for a livestream is refused (409 `talk_assignment_conflict`) |
 | `POST /public-talks/{id}/hospitality` | `assignments:self` | Offer (`{"offer": true}`) or withdraw your own offer (`{"offer": false}`) to host a visiting speaker; the first offer wins |
 | `GET /public-talks/schedule-pdf?month=&year=[&months=]` | `public-talks:swap` | Stream the public talk schedule PDF that WordPress's Public Talks export makes, for 1, 2 or 3 months (`months`, default 1) from that month: one row per weekend meeting. `application/pdf`, `no-store`, served once on this exact route like the field-service report. The scope's live permission (or a valid Public Talk Coordinator duty) is checked again, `Public_Talks::between()` checks it once more, and a metadata-only `mobile.public_talks.schedule_pdf` audit event is written. It shares the field-service report's allowance of 20 PDFs per device per 15 minutes (429 `rate_limited`). Since plugin 0.1.182 (app 0.31.0): the app offers it only when `/schedule` says `canExportPublicTalks`; an older plugin answers 404 `rest_no_route` |
-| `GET /public-talks/speakers?date=YYYY-MM-DD` | `public-talks:candidates` | Return `{candidates, chairmen, readers}` for a new talk on that date: the local speakers, approved chairmen and Watchtower readers eligible and free that day. Each is `{id, displayName, workedPreviousWeek, onSupportRoster}`; a brother on that Sunday's support roster is listed, marked, and may be chosen. Since plugin 0.1.325 a chairman and a reader also have `conductsWatchtower`: he conducts the Watchtower study that day, so choosing him is refused until another conductor is chosen. A local speaker has `alsoConductsWatchtower` instead: he may do both, and the app only says so. Since plugin 0.1.337 also `prayers`: who may pray at a livestream that day; without that list an app offers no livestream. `talkId`, also since plugin 0.1.337, is the talk that a livestream takes the place of: whoever has a part in it is then listed too |
+| `GET /public-talks/speakers?date=YYYY-MM-DD` | `public-talks:candidates` | Return `{candidates, chairmen, readers}` for a new talk on that date: the local speakers, approved chairmen and Watchtower readers eligible and free that day. Each is `{id, displayName, workedPreviousWeek, onSupportRoster}`; a brother on that Sunday's support roster is listed, marked, and may be chosen. Since plugin 0.1.325 a chairman and a reader also have `conductsWatchtower`: he conducts the Watchtower study that day, so choosing him is refused until another conductor is chosen. A local speaker has `alsoConductsWatchtower` instead: he may do both, and the app only says so. Since plugin 0.1.337 also `prayers`: who may pray at a livestream that day; without that list an app offers no livestream. `talkId`, also since plugin 0.1.337, is the talk that a livestream takes the place of: whoever has a part in it is then listed too. Since plugin 0.1.351 each also says when he last had a weekend duty; see [Recent weekend and support duties](#recent-weekend-and-support-duties) |
 | `GET /public-talks/conductor-candidates?date=YYYY-MM-DD` | `public-talks:candidates` | Since plugin 0.1.325. Who may conduct the Watchtower study on that weekend: `{date, conductor, regularName, candidates}`. `conductor` is the one in `weekends` of `GET /schedule`; each candidate is `{id, displayName, regular, duty, givesPublicTalk, onSupportRoster}`, where `duty` is `chairman`, `watchtower_reader` or null: a brother with a duty is listed, but choosing him is refused. `givesPublicTalk` is only a note: he is the local speaker that day and may do both. 409 `conductor_not_set` without a regular conductor, 409 `conductor_no_meeting` on a date without a weekend meeting, 400 `conductor_date_past` |
 | `PUT /public-talks/conductor` | `public-talks:swap` | Since plugin 0.1.325. Choose who conducts on one weekend: `{date, participantId, expectedVersion}`. `participantId` null means the regular conductor. Answers `{conductor}`. 409 `talk_assignment_conflict` when he is the chairman or the reader that day, 409 `talk_assignee_ineligible` when he is away or no longer an elder, 409 `version_conflict` when somebody else changed it meanwhile |
 | `POST /public-talks` | `public-talks:swap` | Add a talk from a phone that manages public talks: `{date, talkNumber, title, songNumber, speakerParticipantId, speaker, hasMedia, speakerStays}`, plus optional `chairmanParticipantId` and `watchtowerReaderParticipantId` (null or omitted: chosen later) and, for a visiting speaker, `hospitalityGroupIds` (since plugin 0.1.192). A local talk sends `speakerParticipantId` (from `/public-talks/speakers`) and `speaker: null`; a visiting one sends `speakerParticipantId: null` and `speaker: {name, congregation}`. Neither is refused (400 `local_speaker_required`), both too (400 `invalid_speaker`). Refuses a past date and a date with a talk that is not cancelled (409 `talk_date_taken`). Answers 201 with `{talk}`. Since plugin 0.1.337 a livestream is exactly `{kind: "livestream", date, title, openingPrayerParticipantId, closingPrayerParticipantId}`; see [A livestream from the branch office](#a-livestream-from-the-branch-office) |
@@ -2720,6 +2720,53 @@ classroom: both answers are then the same.
 `contracts/fixtures/mobile-schedule-classrooms-v1.json` holds both answers for
 one week, the counselor's and a student's own `GET /assignments`, and the exact
 request keys.
+
+### Recent weekend and support duties
+
+Since plugin 0.1.351 (app 0.103.0) whoever chooses a brother for a weekend duty
+or a support duty sees when he last had one. Each candidate of
+`GET /public-talks/{id}/candidates`, of every list of `GET /public-talks/speakers`
+and of `GET /support-roster/candidates` has four more keys:
+
+| Key | Meaning |
+| --- | --- |
+| `lastAssignedDate` | `YYYY-MM-DD` of his last weekend duty (support duty for the support roster) in the six months before; null when he had none |
+| `lastAssignedForRole` | The same for the role that is being chosen; an opening and a closing prayer are one role |
+| `recentCount` | How many he had in that time. It only decides the order; no screen shows it |
+| `weekendDutyNextWeek`, or `supportDutyNextWeek` for the support roster | Whether he has such a duty in the week after |
+
+- A weekend duty is giving the public talk here, the chairman, the Watchtower
+  reader, a prayer at a livestream, or hosting. Midweek parts, talks in other
+  congregations and conducting the Watchtower study do not count. The six months
+  end the day before the talk's date, and that talk itself never counts.
+- A support duty is any role of the support roster. The six months end before the
+  week that is being filled. The date is that of the meeting the duty was for.
+- A duty that did not take place does not count: a meeting that an event cancels,
+  and the local speaker and the host of a circuit overseer's weekend.
+- Names that are still a draft count too. Only an account that plans the schedule
+  may ask for these lists.
+
+The server's order is the order to show. First come the brothers who are free,
+then those with a duty in the week after, then those on that Sunday's support
+roster or who conduct the Watchtower study and may give the talk too, and last
+the conductor, who can't be chosen. Within each of these: who never had one in
+that time, then whose last one is longest ago, then who had the fewest, then by
+name. It changes nothing in Auto-fill.
+
+WordPress, the web app and Android show the same lines under a name: "Last weekend
+duty: 12 Jan 2026" (or "Last support duty"), "Last in this role: 4 Jan 2026" only
+when that is another date, and "Has a weekend duty the next weekend" (or "Has a
+support duty the next week"). Without a date there is no line, and nothing is said
+about whoever has the duty now. An app older than 0.103.0 ignores the keys; with an
+older plugin they are missing, and the app shows the names as before.
+
+WordPress's own Support roster page reads `GET /clm/v1/support/candidates?month=&year=`
+for the same keys, which also says who is away or has a part in that week's
+meetings. It lists the brothers approved for each role and whoever has it now. Its
+Public Talks page asks without a date while none is chosen, and then no candidate
+has these keys and the names are in alphabetical order.
+
+Contract: `contracts/fixtures/mobile-recent-duties-v1.json`.
 
 ### A branch programme, as a livestream or a recording
 

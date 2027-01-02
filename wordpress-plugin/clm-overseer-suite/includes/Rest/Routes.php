@@ -1018,6 +1018,17 @@ final class Routes {
 
 		// Support and events.
 		self::route( '/support', 'GET', 'clm_manage_support_roster', static fn( \WP_REST_Request $r ) => Controller::run( static fn() => Support_Roster::list( null === $r->get_param( 'month' ) ? null : (int) $r->get_param( 'month' ), null === $r->get_param( 'year' ) ? null : (int) $r->get_param( 'year' ) ) ) );
+		self::route(
+			'/support/candidates',
+			'GET',
+			'clm_manage_support_roster',
+			static fn( \WP_REST_Request $r ) => Controller::run(
+				static fn(): array => Support_Roster::admin_month_candidates(
+					(int) $r->get_param( 'month' ),
+					(int) $r->get_param( 'year' )
+				)
+			)
+		);
 		self::route( '/support', 'PUT', 'clm_manage_support_roster', static fn( \WP_REST_Request $r ) => Controller::run( static fn() => Support_Roster::set( Controller::body( $r, array( 'meetingWeekId', 'role', 'participantId', 'expectedToken' ), 4096 ) ) ) );
 		self::route(
 			'/support/revisions',

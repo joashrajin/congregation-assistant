@@ -18,7 +18,7 @@ const people = [
 ];
 
 /** The Public Talks page; 2027-01-03 and later Sundays are ahead of the site's date. */
-async function talksPage(t, { weekends = [], enabled = true, talks = [], fail = false, save = null } = {}) {
+async function talksPage(t, { weekends = [], enabled = true, talks = [], fail = false, save = null, chairmen = [{ id: 'cal', name: 'Cal Elder' }, { id: 'abe', name: 'Abe Elder' }] } = {}) {
 	const page = startConsole(t, {
 		module: 'talks',
 		caps: { clm_manage_public_talks: true, clm_manage_meeting_program: true },
@@ -31,7 +31,7 @@ async function talksPage(t, { weekends = [], enabled = true, talks = [], fail = 
 				return json({ date, conductor: weekends.find((weekend) => weekend.date === date)?.conductor || byHimself, regularName: 'Ben Regular', candidates: people });
 			}
 			if (request.path === 'watchtower-conductor') return save ? save(request) : json(byHimself);
-			if (request.path === 'talk-assignment-candidates') return json({ localSpeakers: [{ id: 'ben', name: 'Ben Regular', alsoConductsWatchtower: true }], sundayChairmen: [{ id: 'cal', name: 'Cal Elder' }, { id: 'abe', name: 'Abe Elder' }], watchtowerReaders: [], hospitalityHosts: [], hospitalityGroups: [] });
+			if (request.path === 'talk-assignment-candidates') return json({ localSpeakers: [{ id: 'ben', name: 'Ben Regular', alsoConductsWatchtower: true }], sundayChairmen: chairmen, watchtowerReaders: [], hospitalityHosts: [], hospitalityGroups: [] });
 			if (request.path === 'public-talk-outlines') return json({ outlines: [], repeatWeeks: 26 });
 			const match = talks.find((item) => request.path === `talks/${item.id}`);
 			return match ? json(request.method === 'PUT' ? { id: match.id } : match) : null;
@@ -92,6 +92,26 @@ test('the talk dialog sends the conductor only when he was changed', async (t) =
 	submit(page);
 	await waitFor(() => page.writes().length === 2, 'the second save');
 	assert.equal(page.writes()[1].body.conductorParticipantId, 'abe');
+});
+
+test('the conductor and the chairman change places in one save of the talk dialog', async (t) => {
+	const regular = { id: 'ben', name: 'Ben Regular', conductsWatchtower: true };
+	const page = await talksPage(t, {
+		talks: [talk('t1', '2027-01-03', { chairmanParticipantId: 'cal', chairmanName: 'Cal Elder' })],
+		weekends: [{ date: '2027-01-03', circuitVisit: null, conductor: byHimself }],
+		chairmen: [{ id: 'cal', name: 'Cal Elder' }, regular]
+	});
+	page.button('Edit').click();
+	await waitFor(() => conductorSelect(page), 'the conductors');
+	const chairman = page.dialog().querySelector('select[name="chairmanParticipantId"]');
+	const conductor = [...chairman.options].find((option) => option.value === 'ben');
+	assert.equal(conductor.textContent, 'Ben Regular — conducts the Watchtower study that day');
+	assert.equal(conductor.disabled, false, 'somebody else may be chosen to conduct in the same save');
+	page.set(chairman, 'ben');
+	page.set(conductorSelect(page), 'cal');
+	submit(page);
+	await waitFor(() => page.writes().length === 1, 'the save');
+	assert.deepEqual([page.writes()[0].body.chairmanParticipantId, page.writes()[0].body.conductorParticipantId], ['ben', 'cal']);
 });
 
 test('a visit weekend shows the circuit overseer’s programme and keeps the planned talk, with a warning to move it', async (t) => {

@@ -5602,6 +5602,7 @@ object JsonCodec {
             sameWeekConflictToken = sameWeekConflictToken,
             onSupportRoster = candidate.opt("onSupportRoster") == true,
             history = candidateHistory(candidate),
+            recentDuty = recentDuty(candidate),
             blockedReason = when {
                 candidate.opt("conductsWatchtower") == true -> "Conducts the Watchtower study that day"
                 candidate.opt("duty") == "chairman" -> "Weekend chairman that day"
@@ -5629,6 +5630,18 @@ object JsonCodec {
                     lastDate = candidate.historyDate("lastPairedWithCounterpartDate"),
                 )
             },
+        )
+    }
+
+    /** The key for the week after says which duties these are; any other list, and an older plugin, has neither. */
+    private fun recentDuty(candidate: JSONObject): RecentDuty? {
+        val weekend = candidate.opt("weekendDutyNextWeek") as? Boolean
+        val nextWeek = weekend ?: candidate.opt("supportDutyNextWeek") as? Boolean ?: return null
+        return RecentDuty(
+            weekend = weekend != null,
+            lastDate = candidate.historyDate("lastAssignedDate"),
+            lastInRole = candidate.historyDate("lastAssignedForRole"),
+            nextWeek = nextWeek,
         )
     }
 

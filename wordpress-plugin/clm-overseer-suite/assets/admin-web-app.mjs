@@ -2271,6 +2271,43 @@ export function candidateHistoryHelp(candidates) {
 }
 
 /**
+ * A candidate's weekend duties, or support duties, before and after the meeting. Null for any
+ * other list, and from an older plugin. Which of the two it is shows in the key that says
+ * whether he has such a duty the week after.
+ */
+function parseRecentDuty(raw) {
+	const kind = ["weekend", "support"].find((name) => typeof raw[`${name}DutyNextWeek`] === "boolean");
+	if (!kind) return null;
+	const day = (value) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null);
+	return Object.freeze({
+		kind,
+		lastDate: day(raw.lastAssignedDate),
+		lastInRole: day(raw.lastAssignedForRole),
+		nextWeek: raw[`${kind}DutyNextWeek`],
+	});
+}
+
+/** The lines about it under a name, in WordPress's words; not for whoever has the duty now. */
+export function recentDutyLines({ recentDuty }) {
+	if (!recentDuty) return [];
+	const { kind, lastDate, lastInRole, nextWeek } = recentDuty;
+	const lines = [];
+	if (lastDate) lines.push(`Last ${kind} duty: ${shortDateWithYear(lastDate)}`);
+	if (lastInRole && lastInRole !== lastDate) lines.push(`Last in this role: ${shortDateWithYear(lastInRole)}`);
+	if (nextWeek) lines.push(kind === "weekend" ? "Has a weekend duty the next weekend" : "Has a support duty the next week");
+	return lines;
+}
+
+/** What those dates count; "" where there are none to explain. */
+export function recentDutyHelp(candidates) {
+	const kind = candidates.find((candidate) => candidate.recentDuty)?.recentDuty.kind;
+	if (!kind) return "";
+	return kind === "weekend"
+		? "\u201cLast weekend duty\u201d is the last one in the six months before this meeting: the talk, chairman, reader, a prayer or hosting. Midweek parts, talks in other congregations and conducting the Watchtower study do not count. No date: none in that time."
+		: "\u201cLast support duty\u201d is the last one in the six months before that week. Parts in the meetings do not count. No date: none in that time.";
+}
+
+/**
  * What the Watchtower study adds to a candidate: `blockedReason` when he has the other duty that day
  * (nobody is both the conductor and the chairman or the reader; WordPress refuses it too),
  * `regularConductor`, and `dutyNote`: he conducts and gives the local talk, which he may.
@@ -2317,7 +2354,9 @@ export function parseAdminCandidates(response, { requireGroupId = false } = {}) 
 			groupId,
 			sameWeekConflict,
 			sameWeekConflictToken: sameWeekConflict ? token : null,
+			onSupportRoster: optBool(raw.onSupportRoster, false),
 			history: parseCandidateHistory(raw),
+			recentDuty: parseRecentDuty(raw),
 			...weekendDutyOf(raw),
 		});
 	}));
@@ -9565,7 +9604,7 @@ export async function mountAdminShell(handover) {
 			overlay.classList.add("clm-admin-dialog--swap");
 			overlay.append(element("h3", "clm-section-title", currentName ? "Choose a replacement" : "Choose a name"));
 			overlay.append(element("p", "clm-help", "Select one name. You will review the change before it is saved."));
-			const historyHelp = candidateHistoryHelp(candidates);
+			const historyHelp = candidateHistoryHelp(candidates) || recentDutyHelp(candidates);
 			if (historyHelp) overlay.append(element("p", "clm-help", historyHelp));
 
 			const controls = element("div", "clm-swap-controls");
@@ -9663,7 +9702,9 @@ export async function mountAdminShell(handover) {
 					addNote("clm-help", "Had an assignment last week");
 				}
 				if (candidate.dutyNote) addNote("clm-help", candidate.dutyNote);
+				if (!isCurrent && candidate.onSupportRoster) addNote("clm-help", "On the support roster this Sunday");
 				for (const line of candidateHistoryLines(candidate)) addNote("clm-help", line);
+				if (!isCurrent) for (const line of recentDutyLines(candidate)) addNote("clm-help", line);
 				if (notes.length > 0) radio.setAttribute("aria-describedby", notes.map((note) => note.id).join(" "));
 				list.append(row);
 				return {

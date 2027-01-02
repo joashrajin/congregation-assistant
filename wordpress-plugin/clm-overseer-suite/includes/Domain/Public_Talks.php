@@ -796,6 +796,15 @@ final class Public_Talks {
 			? array_fill_keys( Support_Roster::participant_ids_for_sunday_date( $date ), true )
 			: array();
 		$today      = Input::today();
+
+		// Without a date there is no "before this meeting", so nothing is said about it.
+		$history = null === $date ? null : self::weekend_recency_history( $date, $talk_id );
+		$recent  = static fn( array $row, string $role ): array => null === $history ? array() : array(
+			'lastAssignedDate'    => $history['last'][ (string) $row['id'] ] ?? null,
+			'lastAssignedForRole' => $history['lastInRole'][ $row['id'] . '|' . $role ] ?? null,
+			'recentCount'         => $history['count'][ (string) $row['id'] ] ?? 0,
+			'weekendDutyNextWeek' => isset( $history['nextWeek'][ (string) $row['id'] ] ),
+		);
 		foreach ( $rows as $row ) {
 			// Without a date (the console's Add talk dialog before one is chosen),
 			// offer only current publishers: someone past their last day (inclusive,
@@ -808,20 +817,25 @@ final class Public_Talks {
 			if ( ! isset( $reserved[ (string) $row['id'] ] ) && self::eligible_local_speaker( $rules, $date, $is_weekend ) ) {
 				// He may do both; the choosers only say so. A key of its own, as
 				// published apps take conductsWatchtower for "cannot be chosen".
-				$out['localSpeakers'][] = $projection + array( 'alsoConductsWatchtower' => (string) $row['id'] === $conductor );
+				$out['localSpeakers'][] = $projection + array( 'alsoConductsWatchtower' => (string) $row['id'] === $conductor ) + $recent( $row, 'speaker' );
 			}
 			if ( $is_weekend && ! isset( $reserved[ (string) $row['id'] ] ) && self::eligible_internal_assignment( $rules, 'chairman', $date ) ) {
-				$out['sundayChairmen'][] = $projection + array( 'conductsWatchtower' => (string) $row['id'] === $conductor );
+				$out['sundayChairmen'][] = $projection + array( 'conductsWatchtower' => (string) $row['id'] === $conductor ) + $recent( $row, 'chairman' );
 			}
 			if ( $is_weekend && ! isset( $reserved[ (string) $row['id'] ] ) && self::eligible_internal_assignment( $rules, 'watchtower_reader', $date ) ) {
-				$out['watchtowerReaders'][] = $projection + array( 'conductsWatchtower' => (string) $row['id'] === $conductor );
+				$out['watchtowerReaders'][] = $projection + array( 'conductsWatchtower' => (string) $row['id'] === $conductor ) + $recent( $row, 'watchtower_reader' );
 			}
 			if ( $is_weekend && ! isset( $reserved[ (string) $row['id'] ] ) && self::eligible_internal_assignment( $rules, 'opening_prayer', $date ) ) {
-				$out['weekendPrayers'][] = $projection;
+				$out['weekendPrayers'][] = $projection + $recent( $row, 'prayer' );
 			}
 			// A brother with another duty that day may still host; one speaking elsewhere may not.
 			if ( ! isset( $speaking_away[ (string) $row['id'] ] ) && self::available_for_talk( $rules, $date, $is_weekend ) ) {
-				$out['hospitalityHosts'][] = self::candidate_projection( $row );
+				$out['hospitalityHosts'][] = self::candidate_projection( $row ) + $recent( $row, 'hospitality' );
+			}
+		}
+		if ( null !== $history ) {
+			foreach ( array( 'localSpeakers', 'sundayChairmen', 'watchtowerReaders', 'weekendPrayers', 'hospitalityHosts' ) as $pool ) {
+				usort( $out[ $pool ], array( self::class, 'compare_weekend_candidates' ) );
 			}
 		}
 		return $out;
@@ -2902,6 +2916,113 @@ final class Public_Talks {
 			'groupId'    => (int) $row['group_id'],
 			'groupLabel' => (string) ( $row['group_label'] ?? '' ),
 		);
+	}
+
+	/**
+	 * Who had a weekend duty in the six months before a date, and who has one the next weekend.
+	 *
+	 * A duty is giving the talk here, the chairman, the reader, a prayer or hosting. Names that
+	 * wait to be published count too, as only whoever plans these talks reads this. What does
+	 * not take place (Weekend_Meetings::talks_not_held()) does not count.
+	 *
+	 * @param string      $date    Date (Y-m-d) of the talk somebody is chosen for.
+	 * @param string|null $talk_id That talk, when it exists already; it never counts.
+	 * @return array{last:array<string,string>,lastInRole:array<string,string>,count:array<string,int>,nextWeek:array<string,bool>} Last date and number of duties by participant ID, last date in one role by "ID|role", and who has a duty in the week after.
+	 * @throws \RuntimeException When the talks or the calendar cannot be read safely.
+	 */
+	private static function weekend_recency_history( string $date, ?string $talk_id ): array {
+		global $wpdb;
+		$target      = new \DateTimeImmutable( $date, new \DateTimeZone( 'UTC' ) );
+		$next_monday = $target->modify( sprintf( '+%d days', 8 - (int) $target->format( 'N' ) ) );
+		Db::clear_error();
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT t.id,t.date,t.is_local,t.speaker_participant_id,t.chairman_participant_id,
+					t.watchtower_reader_participant_id,t.opening_prayer_participant_id,
+					t.closing_prayer_participant_id,h.participant_id AS host_participant_id
+				 FROM %i t
+				 LEFT JOIN %i h ON h.talk_id = t.id
+				 WHERE t.status <> 'cancelled' AND t.date >= %s AND t.date <= %s
+				 ORDER BY t.date DESC,t.id LIMIT 2001",
+				Tables::name( 'public_talks' ),
+				Tables::name( 'public_talk_hosts' ),
+				$target->modify( '-6 months' )->format( 'Y-m-d' ),
+				$next_monday->modify( '+6 days' )->format( 'Y-m-d' )
+			),
+			ARRAY_A
+		);
+		if ( Db::has_error() || ! is_array( $rows ) ) {
+			throw new \RuntimeException( 'Public-talk assignment history could not be loaded safely.' );
+		}
+		// The talks of the chosen date itself, and any between it and the next week, are neither before nor after.
+		$rows     = array_filter(
+			$rows,
+			static fn( array $row ): bool => (string) $row['id'] !== $talk_id
+				&& ( (string) $row['date'] < $date || (string) $row['date'] >= $next_monday->format( 'Y-m-d' ) )
+		);
+		$not_held = Weekend_Meetings::talks_not_held( $rows );
+		$out      = array(
+			'last'       => array(),
+			'lastInRole' => array(),
+			'count'      => array(),
+			'nextWeek'   => array(),
+		);
+		foreach ( $rows as $row ) {
+			$missing = $not_held[ (string) $row['id'] ] ?? null;
+			if ( Weekend_Meetings::WHOLE_MEETING === $missing ) {
+				continue;
+			}
+			$duties = array(
+				array( 'chairman', $row['chairman_participant_id'] ?? '' ),
+				array( 'watchtower_reader', $row['watchtower_reader_participant_id'] ?? '' ),
+				array( 'prayer', $row['opening_prayer_participant_id'] ?? '' ),
+				array( 'prayer', $row['closing_prayer_participant_id'] ?? '' ),
+			);
+			if ( Weekend_Meetings::SPEAKER_ONLY !== $missing ) {
+				$duties[] = array( 'speaker', empty( $row['is_local'] ) ? '' : ( $row['speaker_participant_id'] ?? '' ) );
+				$duties[] = array( 'hospitality', $row['host_participant_id'] ?? '' );
+			}
+			$talk_date = (string) $row['date'];
+			foreach ( $duties as list( $role, $participant_id ) ) {
+				$participant_id = (string) $participant_id;
+				if ( '' === $participant_id ) {
+					continue;
+				}
+				if ( $talk_date > $date ) {
+					$out['nextWeek'][ $participant_id ] = true;
+					continue;
+				}
+				$in_role = $participant_id . '|' . $role;
+
+				$out['last'][ $participant_id ]  = max( $out['last'][ $participant_id ] ?? '', $talk_date );
+				$out['lastInRole'][ $in_role ]   = max( $out['lastInRole'][ $in_role ] ?? '', $talk_date );
+				$out['count'][ $participant_id ] = ( $out['count'][ $participant_id ] ?? 0 ) + 1;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Who comes first in a list for a weekend duty: free before one with a duty the next weekend,
+	 * before one with something else that day, before the Watchtower conductor, who cannot be
+	 * chosen; then whose last duty is longest ago (none at all first), then the fewest duties.
+	 * usort() keeps the order by name for the rest.
+	 *
+	 * @param array<string,mixed> $left  One candidate.
+	 * @param array<string,mixed> $right Another.
+	 */
+	private static function compare_weekend_candidates( array $left, array $right ): int {
+		$place = static fn( array $candidate ): array => array(
+			match ( true ) {
+				! empty( $candidate['conductsWatchtower'] ) => 3,
+				! empty( $candidate['onSupportRoster'] ), ! empty( $candidate['alsoConductsWatchtower'] ) => 2,
+				$candidate['weekendDutyNextWeek'] => 1,
+				default => 0,
+			},
+			(string) $candidate['lastAssignedDate'],
+			$candidate['recentCount'],
+		);
+		return $place( $left ) <=> $place( $right );
 	}
 
 	/**

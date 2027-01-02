@@ -525,7 +525,7 @@ final class Support_Roster {
 	 *
 	 * @param string $week_id Meeting-week identifier.
 	 * @param string $role    Configured support-role identifier.
-	 * @return list<array{id:string,displayName:string,groupId:int}> Candidate projections.
+	 * @return list<array{id:string,displayName:string,groupId:int,lastAssignedDate:?string,lastAssignedForRole:?string,recentCount:int,supportDutyNextWeek:bool}> Candidate projections.
 	 * @throws Domain_Error When the week, role, or scope is invalid.
 	 * @throws \RuntimeException When candidates cannot be read safely.
 	 */
@@ -597,6 +597,7 @@ final class Support_Roster {
 		$talk_duty = 'midweek' !== $held_scope
 			? self::public_talk_participants( $week )
 			: array();
+		$recent    = self::support_recency_history( array( $week_id => (string) $calendar['start'] ) )[ $week_id ];
 		$out       = array();
 		foreach ( $rows as $row ) {
 			if ( ! is_array( $row ) ) {
@@ -614,9 +615,10 @@ final class Support_Roster {
 					'id'          => (string) $rules['id'],
 					'displayName' => trim( (string) ( $rules['first_name'] ?? '' ) . ' ' . (string) ( $rules['last_name'] ?? '' ) ),
 					'groupId'     => (int) $rules['group_id'],
-				);
+				) + self::candidate_recency( $recent, $participant_id, $role );
 			}
 		}
+		usort( $out, array( self::class, 'compare_support_candidates' ) );
 		Security::require_audit(
 			'support.candidates.list',
 			'support_week',
@@ -626,6 +628,255 @@ final class Support_Roster {
 			array( 'count' => count( $out ) )
 		);
 		return $out;
+	}
+
+	/**
+	 * Who may be chosen for each support role in each week of one month, for the console's roster.
+	 *
+	 * Every brother approved for the role, and whoever has it now, in the order of
+	 * compare_support_candidates(). One who is away, chairs the midweek meeting or has a
+	 * part in the weekend meeting stays in the list with that said, as set() refuses him.
+	 * Another support role in the same week is not said: it changes with each save on the page.
+	 *
+	 * @param int $month Support-roster month.
+	 * @param int $year  Support-roster year.
+	 * @return array{weeks:array<string,array<string,list<array{id:string,away:bool,sameWeekConflict:bool,conflictReason:?string,lastAssignedDate:?string,lastAssignedForRole:?string,recentCount:int,supportDutyNextWeek:bool}>>>}
+	 * @throws Domain_Error When the candidate set exceeds the safe display limit.
+	 * @throws \RuntimeException When roster candidates or history cannot be read safely.
+	 */
+	public static function admin_month_candidates( int $month, int $year ): array {
+		global $wpdb;
+		Security::require_cap( 'clm_manage_support_roster' );
+		$month  = Input::integer( $month, 1, 12, 'month' );
+		$year   = Input::integer( $year, 2000, 2200, 'year' );
+		$groups = Security::current_user_groups();
+		if ( array() === $groups ) {
+			return array( 'weeks' => array() );
+		}
+		foreach ( $groups as $group_id ) {
+			Security::require_group( $group_id, 'clm_manage_support_roster' );
+		}
+		$week_rows = Schedule::sort_week_rows( Schedule::period_week_rows( $month, $year, false ) );
+		if ( array() === $week_rows ) {
+			return array( 'weeks' => array() );
+		}
+		$participants = Tables::name( 'participants' );
+		$support      = Tables::name( 'support_assignments' );
+		$group_in     = implode( ',', array_fill( 0, count( $groups ), '%d' ) );
+		Db::clear_error();
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- wpdb has no array placeholder; $group_in is generated solely from %d tokens and values remain prepare arguments.
+		$participant_rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT p.* FROM %i p WHERE p.active = 1 AND p.gender = 'M' AND p.group_id IN ({$group_in}) ORDER BY p.last_name, p.first_name, p.id LIMIT 2001",
+				$participants,
+				...$groups
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		if ( Db::has_error() || ! is_array( $participant_rows ) ) {
+			throw new \RuntimeException( 'Support candidates could not be read safely.' );
+		}
+		if ( count( $participant_rows ) > 2000 ) {
+			throw new Domain_Error( 'There are too many candidates to display safely.', 413, 'too_many_candidates' );
+		}
+		$week_ids = array_values( array_map( static fn( array $w ): string => (string) $w['id'], $week_rows ) );
+		$week_in  = implode( ',', array_fill( 0, count( $week_ids ), '%s' ) );
+		Db::clear_error();
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- wpdb has no array placeholder; $week_in is generated solely from %s tokens and values remain prepare arguments.
+		$existing_rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT meeting_week_id, role, participant_id FROM %i WHERE meeting_week_id IN ({$week_in})",
+				$support,
+				...$week_ids
+			),
+			ARRAY_A
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		if ( Db::has_error() || ! is_array( $existing_rows ) ) {
+			throw new \RuntimeException( 'Support roster assignments could not be read safely.' );
+		}
+		$holders = array();
+		foreach ( $existing_rows as $existing ) {
+			$holders[ (string) $existing['meeting_week_id'] ][ (string) $existing['role'] ] = (string) $existing['participant_id'];
+		}
+		$dates_by_week = array_filter( array_map( array( Support_Digests::class, 'resolved_dates' ), array_column( $week_rows, null, 'id' ) ) );
+		$calendars     = Support_Digests::operational_week_states( $dates_by_week );
+		$contexts      = self::batch_meeting_assignment_contexts( $week_ids, $calendars );
+		$talk_by_week  = self::batch_public_talk_participants( $dates_by_week );
+		$recent        = self::support_recency_history( array_map( static fn( array $dates ): string => $dates['start'], $dates_by_week ) );
+		$brothers      = array_map( array( Participants::class, 'rules_row' ), $participant_rows );
+
+		$out = array();
+		foreach ( $week_rows as $week ) {
+			$week_id  = (string) $week['id'];
+			$calendar = $calendars[ $week_id ] ?? null;
+			if ( null === $calendar ) {
+				continue;
+			}
+			foreach ( Support_Roles::enabled() as $role => $definition ) {
+				$scope      = (string) $definition['meetingScope'];
+				$held_scope = Support_Digests::held_scope( $scope, $calendar );
+				if ( null === $held_scope ) {
+					continue;
+				}
+				$candidates = array();
+				foreach ( $brothers as $brother ) {
+					$id = (string) $brother['id'];
+					if ( empty( $brother[ (string) $definition['approvalField'] ] ) && ( $holders[ $week_id ][ $role ] ?? '' ) !== $id ) {
+						continue;
+					}
+					$reason = null;
+					if ( 'weekend' !== $held_scope && isset( $contexts[ $week_id ]['chairmen'][ $id ] ) ) {
+						$reason = 'Midweek chairman this week';
+					} elseif ( 'midweek' !== $held_scope && isset( $talk_by_week[ $week_id ][ $id ] ) ) {
+						$reason = 'Has a weekend meeting part or an away talk this weekend';
+					}
+					$candidates[] = array(
+						'id'               => $id,
+						'away'             => ! self::available( $brother, $week, $scope, $calendar ),
+						'sameWeekConflict' => null !== $reason,
+						'conflictReason'   => $reason,
+					) + self::candidate_recency( $recent[ $week_id ], $id, (string) $role );
+				}
+				usort( $candidates, array( self::class, 'compare_support_candidates' ) );
+				$out[ $week_id ][ $role ] = $candidates;
+			}
+		}
+		return array( 'weeks' => $out );
+	}
+
+	/**
+	 * Who had a support duty in the six months before some weeks, and who has one the week after.
+	 *
+	 * A duty of a meeting that an event cancels does not count, and the date is the meeting's
+	 * own. Names that wait to be published count too: only whoever plans this roster reads this.
+	 *
+	 * @param array<string,string> $week_starts Monday (Y-m-d) of each week, by any key.
+	 * @return array<string,array{last:array<string,string>,lastInRole:array<string,string>,count:array<string,int>,nextWeek:array<string,bool>}> By the same key: last date and number of duties by participant ID, last date in one role by "ID|role", and who has a duty the week after.
+	 * @throws \RuntimeException When the roster or the calendar cannot be read safely.
+	 */
+	private static function support_recency_history( array $week_starts ): array {
+		global $wpdb;
+		$out     = array();
+		$windows = array();
+		foreach ( $week_starts as $key => $start ) {
+			$monday          = new \DateTimeImmutable( $start, new \DateTimeZone( 'UTC' ) );
+			$windows[ $key ] = array(
+				'from' => $monday->modify( '-6 months' )->format( 'Y-m-d' ),
+				'week' => $start,
+				'next' => $monday->modify( '+7 days' )->format( 'Y-m-d' ),
+			);
+			$out[ $key ]     = array(
+				'last'       => array(),
+				'lastInRole' => array(),
+				'count'      => array(),
+				'nextWeek'   => array(),
+			);
+		}
+		if ( array() === $windows ) {
+			return $out;
+		}
+		$from  = min( array_column( $windows, 'from' ) );
+		$to    = max( array_column( $windows, 'next' ) );
+		$weeks = self::read_results(
+			$wpdb->prepare(
+				'SELECT id,week_date,month,year FROM %i WHERE year BETWEEN %d AND %d ORDER BY year,month,id LIMIT 1001',
+				Tables::name( 'meeting_weeks' ),
+				(int) substr( $from, 0, 4 ) - 1,
+				(int) substr( $to, 0, 4 ) + 1
+			),
+			'The weeks of the recent support duties could not be read safely.'
+		);
+		if ( count( $weeks ) > 1000 ) {
+			throw new \RuntimeException( 'There are too many meeting weeks to read the recent support duties safely.' );
+		}
+		$dates_by_week = array();
+		foreach ( $weeks as $week ) {
+			$dates = Support_Digests::resolved_dates( $week );
+			if ( null !== $dates && $dates['start'] >= $from && $dates['start'] <= $to ) {
+				$dates_by_week[ (string) $week['id'] ] = $dates;
+			}
+		}
+		if ( array() === $dates_by_week ) {
+			return $out;
+		}
+		$calendars = Support_Digests::operational_week_states( $dates_by_week );
+		$week_ids  = array_map( 'strval', array_keys( $dates_by_week ) );
+		$in        = implode( ',', array_fill( 0, count( $week_ids ), '%s' ) );
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $in is generated solely from %s tokens and all values remain prepare arguments.
+		$duties = self::read_results(
+			$wpdb->prepare(
+				"SELECT participant_id,role,meeting_week_id FROM %i WHERE meeting_week_id IN ({$in}) ORDER BY meeting_week_id,id LIMIT 10001",
+				Tables::name( 'support_assignments' ),
+				...$week_ids
+			),
+			'The recent support duties could not be read safely.'
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		if ( count( $duties ) > 10000 ) {
+			throw new \RuntimeException( 'There are too many recent support duties to read them safely.' );
+		}
+		foreach ( $duties as $duty ) {
+			$calendar = $calendars[ (string) $duty['meeting_week_id'] ] ?? null;
+			$role     = (string) $duty['role'];
+			if ( null === $calendar || null === self::held_duty_scope( $role, $calendar ) ) {
+				continue;
+			}
+			$id      = (string) $duty['participant_id'];
+			$in_role = $id . '|' . $role;
+			$date    = self::support_occurrence_date( $calendar, $role );
+			foreach ( $windows as $key => $window ) {
+				if ( $calendar['start'] === $window['next'] ) {
+					$out[ $key ]['nextWeek'][ $id ] = true;
+				}
+				if ( $calendar['start'] < $window['from'] || $calendar['start'] >= $window['week'] ) {
+					continue;
+				}
+				$out[ $key ]['last'][ $id ]            = max( $out[ $key ]['last'][ $id ] ?? '', $date );
+				$out[ $key ]['lastInRole'][ $in_role ] = max( $out[ $key ]['lastInRole'][ $in_role ] ?? '', $date );
+				$out[ $key ]['count'][ $id ]           = ( $out[ $key ]['count'][ $id ] ?? 0 ) + 1;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * What a list of candidates says about one brother's support duties before and after the week.
+	 *
+	 * @param array<string,array<string,mixed>> $recent One support_recency_history() entry.
+	 * @param string                            $id     Participant identifier.
+	 * @param string                            $role   Role he would be chosen for.
+	 * @return array{lastAssignedDate:?string,lastAssignedForRole:?string,recentCount:int,supportDutyNextWeek:bool}
+	 */
+	private static function candidate_recency( array $recent, string $id, string $role ): array {
+		return array(
+			'lastAssignedDate'    => $recent['last'][ $id ] ?? null,
+			'lastAssignedForRole' => $recent['lastInRole'][ $id . '|' . $role ] ?? null,
+			'recentCount'         => $recent['count'][ $id ] ?? 0,
+			'supportDutyNextWeek' => isset( $recent['nextWeek'][ $id ] ),
+		);
+	}
+
+	/**
+	 * Who comes first in a list for a support duty: free before one with a support duty the next
+	 * week, before one who is away or has a part this week; then whose last duty is longest ago
+	 * (none at all first), then the fewest duties. usort() keeps the order by name for the rest.
+	 *
+	 * @param array<string,mixed> $left  One candidate.
+	 * @param array<string,mixed> $right Another.
+	 */
+	private static function compare_support_candidates( array $left, array $right ): int {
+		$place = static fn( array $candidate ): array => array(
+			match ( true ) {
+				! empty( $candidate['away'] ), ! empty( $candidate['sameWeekConflict'] ) => 2,
+				$candidate['supportDutyNextWeek'] => 1,
+				default => 0,
+			},
+			(string) $candidate['lastAssignedDate'],
+			$candidate['recentCount'],
+		);
+		return $place( $left ) <=> $place( $right );
 	}
 
 	/**

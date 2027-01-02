@@ -11462,6 +11462,9 @@ function openVisitPeopleDialog(h, ctx, shell, weekend, onSaved, onTaken) {
   summary.appendChild(h.text('p', 'clm-ops-visit-summary-line', watchtowerSummary));
   dialog.appendChild(summary);
 
+  const dutyHelp = weekendDutyHelp(h);
+  dialog.appendChild(dutyHelp.note);
+
   const chairmanWrap = document.createElement('label');
   chairmanWrap.className = 'clm-ops-field';
   chairmanWrap.appendChild(h.text('span', 'clm-ops-field-label', 'Chairman (optional)'));
@@ -11494,7 +11497,7 @@ function openVisitPeopleDialog(h, ctx, shell, weekend, onSaved, onTaken) {
     candidates.forEach(function (candidate) {
       const option = document.createElement('option');
       option.value = candidate.id;
-      option.textContent = candidate.displayName + (candidate.conductsWatchtower || candidate.alsoConductsWatchtower ? ' \u2014 conducts the Watchtower study that day' : '');
+      option.textContent = candidateOptionText(candidate);
       option.disabled = candidate.conductsWatchtower === true;
       select.appendChild(option);
     });
@@ -11535,6 +11538,7 @@ function openVisitPeopleDialog(h, ctx, shell, weekend, onSaved, onTaken) {
       fillOptionalSelect(chairmanSelect, chairmen);
       fillOptionalSelect(readerSelect, readers);
       conductorNote.hidden = !chairmen.concat(readers).some(function (candidate) { return candidate.conductsWatchtower; });
+      dutyHelp.show(chairmen.concat(readers));
       paintCandidateNotes(chairmen, readers);
       if (!dialog.contains(document.activeElement)) chairmanSelect.focus();
     }).catch(function (err) {
@@ -12241,7 +12245,7 @@ function fillPeopleSelect(select, candidates, optional) {
   candidates.forEach(function (candidate) {
     const option = document.createElement('option');
     option.value = candidate.id;
-    option.textContent = candidate.displayName + (candidate.conductsWatchtower || candidate.alsoConductsWatchtower ? ' \u2014 conducts the Watchtower study that day' : '');
+    option.textContent = candidateOptionText(candidate);
     // As the chairman or the reader WordPress refuses him; as the speaker he may do both.
     option.disabled = candidate.conductsWatchtower === true;
     select.appendChild(option);
@@ -12252,6 +12256,30 @@ function fillPeopleSelect(select, candidates, optional) {
     empty.textContent = 'Nobody free on this date';
     select.appendChild(empty);
   }
+}
+
+/** "4 Oct 2026"; "" for anything that is no date. */
+function shortIsoDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+  const parts = value.split('-').map(Number);
+  return parts[2] + ' ' + 'JanFebMarAprMayJunJulAugSepOctNovDec'.slice(parts[1] * 3 - 3, parts[1] * 3) + ' ' + parts[0];
+}
+
+/** A brother's name in a list for a weekend duty, with his last one, one the week after, and what he does that day. */
+function candidateOptionText(candidate) {
+  return [candidate.displayName, candidate.recentDuties.join(' \u00b7 ')]
+    .concat(candidate.conductsWatchtower || candidate.alsoConductsWatchtower ? 'conducts the Watchtower study that day' : '')
+    .filter(Boolean).join(' \u2014 ');
+}
+
+/** What "Last weekend duty" counts, under the lists that say it; hidden for a plugin that sends no dates. */
+function weekendDutyHelp(h) {
+  const note = h.text('p', 'clm-ops-note', '\u201cLast weekend duty\u201d is the last one in the six months before this meeting: the talk, chairman, reader, a prayer or hosting. Midweek parts, talks in other congregations and conducting the Watchtower study do not count. No date: none in that time.');
+  note.hidden = true;
+  return {
+    note: note,
+    show: function (candidates) { note.hidden = !candidates.some(function (candidate) { return candidate.hasRecentDuties; }); },
+  };
 }
 
 function candidateNote(candidate) {
@@ -12335,11 +12363,12 @@ function buildLivestreamFields(h, livestream) {
   titleInput.setAttribute('aria-describedby', titleHint.id);
   const openingSelect = document.createElement('select');
   const closingSelect = document.createElement('select');
+  const dutyHelp = weekendDutyHelp(h);
   const peopleNote = h.text('p', 'clm-ops-message', '');
   const current = livestream
     ? [
-      { id: livestream.openingPrayerParticipantId, displayName: livestream.openingPrayerName || 'Unnamed brother' },
-      { id: livestream.closingPrayerParticipantId, displayName: livestream.closingPrayerName || 'Unnamed brother' },
+      { id: livestream.openingPrayerParticipantId, displayName: livestream.openingPrayerName || 'Unnamed brother', recentDuties: [] },
+      { id: livestream.closingPrayerParticipantId, displayName: livestream.closingPrayerName || 'Unnamed brother', recentDuties: [] },
     ].filter(function (brother) { return brother.id !== null; })
     : [];
 
@@ -12353,6 +12382,7 @@ function buildLivestreamFields(h, livestream) {
       // Who was chosen for another date may not be free on this one.
       if (offered.some(function (candidate) { return candidate.id === chosen; })) select.value = chosen;
     });
+    dutyHelp.show(prayers);
     paintPeopleNote(peopleNote, prayers);
   }
 
@@ -12365,6 +12395,7 @@ function buildLivestreamFields(h, livestream) {
     part: dialogPart([
       makeOpsField(h, 'Title', titleInput),
       titleHint,
+      dutyHelp.note,
       makeOpsField(h, 'Opening prayer', openingSelect),
       makeOpsField(h, 'Closing prayer', closingSelect),
       peopleNote,
@@ -12747,6 +12778,7 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
   const readerSelect = document.createElement('select');
   readerWrap.appendChild(readerSelect);
 
+  const dutyHelp = weekendDutyHelp(h);
   const peopleNote = h.text('p', 'clm-ops-message', '');
   peopleNote.hidden = true;
 
@@ -12767,6 +12799,7 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
     visiting.wrap,
     fields.nameWrap,
     fields.congregationWrap,
+    dutyHelp.note,
     speakerWrap,
     peopleNote,
     chairmanWrap,
@@ -12826,6 +12859,7 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
     fillPeopleSelect(speakerSelect, people.speakers, false);
     fillPeopleSelect(chairmanSelect, people.chairmen, true);
     fillPeopleSelect(readerSelect, people.readers, true);
+    dutyHelp.show(people.speakers.concat(people.chairmen, people.readers));
     paintPeopleNote(peopleNote, people.speakers);
     if (people.prayers) {
       livestream.setPrayers(people.prayers);
@@ -12943,6 +12977,8 @@ function normalizeCandidates(raw) {
   if (!Array.isArray(raw)) return out;
   raw.forEach(function (row) {
     if (!row || row.id === undefined || row.id === null) return;
+    const lastDate = shortIsoDate(row.lastAssignedDate);
+    const lastInRole = shortIsoDate(row.lastAssignedForRole);
     out.push({
       id: String(row.id),
       displayName: row.displayName !== undefined && row.displayName !== null
@@ -12951,6 +12987,13 @@ function normalizeCandidates(raw) {
       onSupportRoster: row.onSupportRoster === true,
       conductsWatchtower: row.conductsWatchtower === true,
       alsoConductsWatchtower: row.alsoConductsWatchtower === true,
+      // In WordPress's words; an older plugin sends none of it.
+      hasRecentDuties: typeof row.weekendDutyNextWeek === 'boolean',
+      recentDuties: typeof row.weekendDutyNextWeek !== 'boolean' ? [] : [
+        lastDate ? 'Last weekend duty: ' + lastDate : '',
+        lastInRole && lastInRole !== lastDate ? 'Last in this role: ' + lastInRole : '',
+        row.weekendDutyNextWeek ? 'Has a weekend duty the next weekend' : '',
+      ].filter(Boolean),
     });
   });
   return out;

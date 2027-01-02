@@ -135,6 +135,32 @@ internal fun candidateHistoryHelp(candidates: List<Candidate>): String? {
     }
 }
 
+/** The lines under a brother's name for a weekend or a support duty, in WordPress's words. */
+internal fun recentDutyLines(candidate: Candidate): List<String> {
+    val duty = candidate.recentDuty ?: return emptyList()
+    return listOfNotNull(
+        duty.lastDate?.let { "Last ${if (duty.weekend) "weekend" else "support"} duty: ${shortDate(it)}" },
+        duty.lastInRole?.takeIf { it != duty.lastDate }?.let { "Last in this role: ${shortDate(it)}" },
+        (if (duty.weekend) "Has a weekend duty the next weekend" else "Has a support duty the next week").takeIf { duty.nextWeek },
+    )
+}
+
+/** What those dates count; null where there are none to explain. */
+internal fun recentDutyHelp(candidates: List<Candidate>): String? {
+    val duty = candidates.firstNotNullOfOrNull(Candidate::recentDuty) ?: return null
+    return if (duty.weekend) {
+        "“Last weekend duty” is the last one in the six months before this meeting: the talk, chairman, reader, a prayer or hosting. " +
+            "Midweek parts, talks in other congregations and conducting the Watchtower study do not count. No date: none in that time."
+    } else {
+        "“Last support duty” is the last one in the six months before that week. Parts in the meetings do not count. " +
+            "No date: none in that time."
+    }
+}
+
+/** What a name's earlier parts and duties say under it. Whoever has the duty now is not compared with the others. */
+internal fun swapCandidateLines(candidate: Candidate, isCurrent: Boolean): List<String> =
+    candidateHistoryLines(candidate) + if (isCurrent) emptyList() else recentDutyLines(candidate)
+
 internal fun swapReviewTitle(target: SwapTarget): String = "Review: ${target.title}"
 
 /** The question before [candidate] gets the part, with what else that does and what speaks against it. */
@@ -426,7 +452,8 @@ fun SwapCandidateDialog(
                                         "Select one name. You will review the change before it is saved.",
                                         style = MaterialTheme.typography.bodyLarge,
                                     )
-                                    candidateHistoryHelp(state.candidates)?.let {
+                                    val datesHelp = candidateHistoryHelp(state.candidates) ?: recentDutyHelp(state.candidates)
+                                    datesHelp?.let {
                                         Text(it, style = MaterialTheme.typography.bodyMedium)
                                     }
                                 }
@@ -553,7 +580,7 @@ internal fun SwapCandidateChoice(
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val historyLines = candidateHistoryLines(candidate)
+    val historyLines = swapCandidateLines(candidate, isCurrent)
     val candidateDescription = buildString {
         append(candidate.displayName)
         when {

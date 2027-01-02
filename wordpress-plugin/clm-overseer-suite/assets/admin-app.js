@@ -13900,7 +13900,7 @@
 		const displayPeriod = supportArchiveView ? supportArchivePeriod : supportPeriod;
 		const readOnly = supportArchiveView;
 		const loadDraft = () => loadMonthDraft('support', periodKey(displayPeriod));
-		const [data, peopleData, groupData, revisionResult, draft] = await Promise.all([
+		const [data, peopleData, groupData, revisionResult, draft, candidateResult] = await Promise.all([
 			displayPeriod
 				? api(`support?month=${displayPeriod.month}&year=${displayPeriod.year}`)
 				: Promise.resolve({ weeks: [] }),
@@ -13911,7 +13911,11 @@
 					.then((revisionData) => ({ data: revisionData, error: null }))
 					.catch((error) => ({ data: null, error }))
 				: Promise.resolve({ data: null, error: null }),
-			displayPeriod ? loadDraft() : null
+			displayPeriod ? loadDraft() : null,
+			// Only says who was busy and who comes first: without it every brother is offered, by name.
+			displayPeriod && !readOnly
+				? api(`support/candidates?month=${displayPeriod.month}&year=${displayPeriod.year}`).catch(() => null)
+				: null
 		]);
 		const pendingTarget = !supportArchiveView ? consumePendingNoticeTarget() : null;
 		const supportTargetMatch = pendingTarget ? /^support:([^:]+):(midweek|weekend)$/.exec(pendingTarget.target) : null;
@@ -14093,14 +14097,29 @@
 				const roleDates = [held.midweek ? week.meetingDate : '', held.weekend ? week.weekendDate : '']
 					.map((date) => String(date || ''))
 					.filter(Boolean);
+				// The brothers approved for this role, in the server's order; whoever has it stays in the list.
+				const offered = candidateResult?.weeks?.[week.id]?.[role];
+				const candidateById = new Map((Array.isArray(offered) ? offered : []).map((candidate) => [String(candidate.id), candidate]));
 				// A leave date is the inclusive last day: offer only the brothers still in the
 				// congregation on all of those dates (without dates, today decides).
 				const rolePeople = malePeople.filter((person) => {
+					if (Array.isArray(offered) && !candidateById.has(String(person.id)) && String(person.id) !== String(current)) return false;
 					const leaveDate = participantSiteDate(person?.leaveDate);
 					if (!leaveDate) return true;
 					return roleDates.length ? roleDates.every((date) => date <= leaveDate) : !today || leaveDate >= today;
 				});
-				const rolePersonIds = new Set(rolePeople.map((person) => String(person.id)));
+				const order = new Map([...candidateById.keys()].map((id, index) => [id, index]));
+				const place = (person) => order.get(String(person.id)) ?? order.size;
+				rolePeople.sort((left, right) => place(left) - place(right));
+				const optionLabel = (person) => {
+					const candidate = candidateById.get(String(person.id));
+					return [
+						fullName(person),
+						[recentDutyText(candidate), candidate?.away ? 'Away' : '', candidate?.conflictReason].filter(Boolean).join(' · ')
+					].filter(Boolean).join(' — ');
+				};
+				const personById = new Map(rolePeople.map((person) => [String(person.id), person]));
+				const rolePersonIds = new Set(personById.keys());
 				const roleOptions = [['', 'Unassigned'], ...rolePeople.map((person) => [person.id, fullName(person)])];
 				// Once those meetings have all happened, a retained name is history, so its
 				// label doesn't invite clearing it.
@@ -14122,24 +14141,44 @@
 				const slot = div({ class: 'clm-support-slot' }, picker);
 				const waits = draftBadge();
 				waits.id = `clm-support-draft-${week.id}-${role}`;
+				const warning = node('p', { class: 'clm-inline-note', role: 'status', 'aria-live': 'polite' });
+				warning.id = `clm-support-warning-${week.id}-${role}`;
+				const describe = () => {
+					const ids = [waits, warning].filter((note) => note.parentNode).map((note) => note.id);
+					if (ids.length) picker.setAttribute('aria-describedby', ids.join(' '));
+					else picker.removeAttribute('aria-describedby');
+				};
 				const markDraft = () => {
-					if (state.drafts.has(role)) {
-						slot.append(waits);
-						picker.setAttribute('aria-describedby', waits.id);
-					} else {
-						waits.remove();
-						picker.removeAttribute('aria-describedby');
+					if (state.drafts.has(role)) slot.append(waits);
+					else waits.remove();
+					describe();
+				};
+				// The closed picker shows the chosen option, so that one is the name alone; what speaks
+				// against him stands under it.
+				const showChosen = () => {
+					for (const option of picker.options) {
+						const person = personById.get(option.value);
+						if (person) option.textContent = option.value === picker.value ? fullName(person) : optionLabel(person);
 					}
+					const candidate = candidateById.get(picker.value);
+					const against = [candidate?.away ? 'away on this meeting date' : '', candidate?.conflictReason].filter(Boolean);
+					warning.textContent = against.map((reason) => `Warning: ${reason}`).join('. ');
+					if (against.length) slot.append(warning);
+					else warning.remove();
+					describe();
 				};
 				markDraft();
+				showChosen();
 				picker.addEventListener('change', () => {
 					const requestedValue = picker.value;
+					showChosen();
 					picker.disabled = true;
 					state.prepare.disabled = true;
 					state.pending += 1;
 					state.queue = state.queue.then(async () => {
 						if (state.failed) {
 							picker.value = picker.dataset.savedValue;
+							showChosen();
 							return;
 						}
 						try {
@@ -14157,6 +14196,7 @@
 						} catch (error) {
 							state.failed = true;
 							picker.value = picker.dataset.savedValue;
+							showChosen();
 							const saveError = error?.message || `The ${roleLabel} assignment could not be saved.`;
 							try {
 								await renderSupport();
@@ -14459,6 +14499,7 @@
 			]),
 			...(draftBar ? [draftBar.element] : []),
 			...(revisionWarning ? [revisionWarning] : []),
+			...(Object.keys(candidateResult?.weeks || {}).length ? [p(supportDutyHelp, 'clm-muted')] : []),
 			rosterTable
 		);
 		if (pendingTarget) {
@@ -14485,6 +14526,35 @@
 		}
 	}
 
+	/** Which duties the server sent a candidate's dates of: 'weekend' or 'support'; undefined where it sent none. */
+	function recentDutyKind(candidate) {
+		return ['weekend', 'support'].find((name) => typeof candidate?.[`${name}DutyNextWeek`] === 'boolean');
+	}
+
+	/**
+	 * His last duty in the six months before the meeting, and one the week after, as the server
+	 * sent them for a list of weekend duties or of support duties; '' where it sent none.
+	 */
+	function recentDutyText(candidate) {
+		const kind = recentDutyKind(candidate);
+		if (!kind) return '';
+		const day = (iso) => {
+			const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(String(iso || ''));
+			return match ? `${Number(match[3])} ${'JanFebMarAprMayJunJulAugSepOctNovDec'.slice(match[2] * 3 - 3, match[2] * 3)} ${match[1]}` : '';
+		};
+		const last = day(candidate.lastAssignedDate);
+		const lastInRole = day(candidate.lastAssignedForRole);
+		return [
+			last ? `Last ${kind} duty: ${last}` : '',
+			lastInRole && lastInRole !== last ? `Last in this role: ${lastInRole}` : '',
+			candidate[`${kind}DutyNextWeek`] ? (kind === 'weekend' ? 'Has a weekend duty the next weekend' : 'Has a support duty the next week') : ''
+		].filter(Boolean).join(' · ');
+	}
+
+	/** What those dates count, in the web app's and Android's words. */
+	const weekendDutyHelp = '“Last weekend duty” is the last one in the six months before this meeting: the talk, chairman, reader, a prayer or hosting. Midweek parts, talks in other congregations and conducting the Watchtower study do not count. No date: none in that time.';
+	const supportDutyHelp = '“Last support duty” is the last one in the six months before that week. Parts in the meetings do not count. No date: none in that time.';
+
 	function talkAssigneeBaseLabel(label) {
 		return String(label || 'Current assignee').replace(/(?: — retained; review eligibility)+$/u, '');
 	}
@@ -14492,18 +14562,20 @@
 	function talkCandidateOptions(candidates, selectedId, selectedName, excludedIds = new Set(), placeholder = 'Unassigned') {
 		const options = [['', placeholder]];
 		const seen = new Set();
+		const current = String(selectedId || '');
 		for (const candidate of candidates || []) {
 			const id = String(candidate?.id || '');
 			if (!id || seen.has(id) || excludedIds.has(id)) continue;
 			seen.add(id);
 			const group = String(candidate?.groupLabel || '').trim();
+			// Not for whoever has the duty: the closed list shows his name, and it is this duty that counts.
+			const recent = id === current ? '' : recentDutyText(candidate);
 			// He may still take the duty; the support roster then needs someone else.
 			const supportNote = candidate?.onSupportRoster === true ? ' — on the support roster this Sunday' : '';
 			// As the chairman or the reader he is refused; as the local speaker he may do both.
 			const conductorNote = candidate?.conductsWatchtower === true || candidate?.alsoConductsWatchtower === true ? ' — conducts the Watchtower study that day' : '';
-			options.push([id, `${fullName(candidate) || 'Unnamed participant'}${group ? ` — ${group}` : ''}${supportNote}${conductorNote}`]);
+			options.push([id, `${fullName(candidate) || 'Unnamed participant'}${group ? ` — ${group}` : ''}${recent ? ` — ${recent}` : ''}${supportNote}${conductorNote}`]);
 		}
-		const current = String(selectedId || '');
 		if (current && !seen.has(current) && !excludedIds.has(current)) {
 			options.push([current, `${talkAssigneeBaseLabel(selectedName)} — retained; review eligibility`]);
 		}
@@ -14905,7 +14977,9 @@
 			const id = String(control.value || '');
 			if (id) labels.set(id, talkAssigneeBaseLabel(control.selectedOptions[0]?.textContent));
 		};
+		const dutyHelp = p(weekendDutyHelp, 'clm-muted');
 		const syncAssignmentOptions = () => {
+			dutyHelp.hidden = !Object.values(candidatePools).flat().some((candidate) => recentDutyKind(candidate));
 			rememberLabel(localSpeakerControl);
 			rememberLabel(chairmanControl);
 			rememberLabel(readerControl);
@@ -14960,7 +15034,7 @@
 		mediaNotesControl.addEventListener('change', rememberSpeakerDetails);
 		staysControl.addEventListener('change', rememberSpeakerDetails);
 		hospitalityHostControl.addEventListener('change', () => {
-			rememberLabel(hospitalityHostControl);
+			syncAssignmentOptions();
 			rememberSpeakerDetails();
 		});
 		const applySpeakerMode = () => {
@@ -14992,7 +15066,7 @@
 			...children
 		]);
 		const talkCheck = (control, label) => node('label', { class: 'clm-talk-check' }, [control, ` ${label}`]);
-		// One button: applyKind() puts it under the lists that show.
+		// One button and one help text: applyKind() puts them under the lists that show.
 		const refreshChoicesButton = button('Refresh assignment choices', () => refreshTalkCandidates().catch((error) => notice(error.message, 'error')), true);
 		const outlineErrorSlot = div({ class: 'clm-inline-retry-slot' });
 		// Always there, empty or not: a screen reader reads only what is added to a box it already knows.
@@ -15154,7 +15228,7 @@
 					section.disabled = !shown;
 				}
 			}
-			(livestream ? livestreamFooter : talkFooter).append(refreshChoicesButton);
+			(livestream ? livestreamFooter : talkFooter).append(dutyHelp, refreshChoicesButton);
 			for (const option of statusControl.options) {
 				option.disabled = livestream && !['planned', 'cancelled'].includes(option.value);
 			}
@@ -15461,6 +15535,7 @@
 		]);
 		const content = div({ class: 'clm-visit-people-dialog' }, [
 			summaryBox,
+			[...chairmenPool, ...readersPool].some((candidate) => recentDutyKind(candidate)) ? p(weekendDutyHelp, 'clm-muted') : null,
 			div({}, [
 				field('Chairman (optional)', chairmanControl),
 				[...chairmenPool, ...readersPool].some((candidate) => candidate?.conductsWatchtower === true)

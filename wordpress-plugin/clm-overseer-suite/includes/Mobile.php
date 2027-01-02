@@ -11324,7 +11324,7 @@ final class Mobile {
 	 * Project only fields needed to choose a public-talk replacement.
 	 *
 	 * @param array<string,mixed> $candidate Domain candidate projection.
-	 * @return array{id:string,displayName:string,workedPreviousWeek:bool,onSupportRoster:bool,conductsWatchtower:bool,alsoConductsWatchtower:bool}
+	 * @return array{id:string,displayName:string,workedPreviousWeek:bool,onSupportRoster:bool,conductsWatchtower:bool,alsoConductsWatchtower:bool,lastAssignedDate?:?string,lastAssignedForRole?:?string,recentCount?:int,weekendDutyNextWeek?:bool}
 	 */
 	private static function public_talk_candidate_projection( array $candidate ): array {
 		return array(
@@ -11338,7 +11338,8 @@ final class Mobile {
 			'conductsWatchtower'     => true === ( $candidate['conductsWatchtower'] ?? false ),
 			// He may give the local public talk as well; the phone only says so.
 			'alsoConductsWatchtower' => true === ( $candidate['alsoConductsWatchtower'] ?? false ),
-		);
+			// His weekend duties before and after that date, as Public_Talks::assignment_candidates() has them.
+		) + array_intersect_key( $candidate, array_flip( array( 'lastAssignedDate', 'lastAssignedForRole', 'recentCount', 'weekendDutyNextWeek' ) ) );
 	}
 
 	/**
