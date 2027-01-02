@@ -28,6 +28,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 import java.util.UUID
@@ -229,6 +230,45 @@ class AdminNumbersAfterChangeTest {
         waitFor("the numbers read again") { viewModel.state.adminOverview.read == AdminOverviewRead.ANSWERED }
         composeRule.waitForIdle()
         assertEquals(listOf("Attendance", "To enter"), row(MoreEntry.ATTENDANCE))
+    }
+
+    @Test
+    fun whileTheFirstLoadGoesOn_theOverviewIsStillCheckingAndAMonthAskedForIsReadAsItEnds() {
+        connect("field-service:read", "territories:manage")
+        hold("territory-requests")
+        hold("territory-servant")
+        hold("field-service")
+        val viewModel = openApp()
+
+        // The meetings are here and the Overview shows, while the card requests and the reports are not.
+        waitFor("the first answers") {
+            viewModel.state.schedule != null &&
+                composeRule.onAllNodesWithTag(STARTUP_LOADING_TAG).fetchSemanticsNodes().isEmpty()
+        }
+        waitFor("all that the load asks for to be sent") { asked("field-service") == 1 && asked("territory-servant") == 1 }
+        composeRule.waitForIdle()
+        assertTrue(viewModel.state.loading)
+        assertTrue(isShown("Checking what needs you…"))
+        assertFalse(isShown("Some numbers could not be loaded."))
+        assertFalse(isShown("Nothing waiting"))
+        // Nothing may be changed until the load has said what this phone may do.
+        assertFalse(viewModel.state.adminDataFresh)
+
+        // The reports of the month before last are asked for meanwhile.
+        val due = YearMonth.from(today).minusMonths(1)
+        val picked = due.minusMonths(1)
+        instrumentation.runOnMainSync {
+            viewModel.selectTab(AppTab.FIELD_SERVICE)
+            viewModel.selectFieldServicePeriod(picked.year, picked.monthValue)
+        }
+        assertEquals(1, asked("field-service"))
+        listOf("territory-requests", "territory-servant", "field-service").forEach(::release)
+        waitFor("the load to end") { !viewModel.state.loading }
+        waitFor("the month asked for") { viewModel.state.fieldService != null && !viewModel.state.fieldServiceLoading }
+        assertEquals(2, asked("field-service"))
+        assertEquals(picked.year to picked.monthValue, viewModel.state.fieldServiceYear to viewModel.state.fieldServiceMonthValue)
+        composeRule.waitForIdle()
+        assertFalse(isShown("Reports unavailable"))
     }
 
     @Test
@@ -449,6 +489,18 @@ class AdminNumbersAfterChangeTest {
     }
 
     private fun showApp(): AppViewModel {
+        val viewModel = openApp()
+        waitFor("the first load") {
+            !viewModel.state.loading && viewModel.state.schedule != null &&
+                composeRule.onAllNodesWithTag(STARTUP_LOADING_TAG).fetchSemanticsNodes().isEmpty()
+        }
+        // The phone knows who it is, or it would take the schedule for one that it could not read again.
+        assertTrue(viewModel.state.adminDataFresh)
+        return viewModel
+    }
+
+    /** The app as it opens, its first load still running. */
+    private fun openApp(): AppViewModel {
         composeRule.setContent {
             CongregationAssistantTheme {
                 shown?.let { viewModel -> key(viewModel) { CongregationAssistantApp(viewModel) } }
@@ -464,12 +516,6 @@ class AdminNumbersAfterChangeTest {
             shown = viewModel
         }
         viewModel.awaitConnectionRead()
-        waitFor("the first load") {
-            !viewModel.state.loading && viewModel.state.schedule != null &&
-                composeRule.onAllNodesWithTag(STARTUP_LOADING_TAG).fetchSemanticsNodes().isEmpty()
-        }
-        // The phone knows who it is, or it would take the schedule for one that it could not read again.
-        assertTrue(viewModel.state.adminDataFresh)
         return viewModel
     }
 
@@ -544,7 +590,13 @@ class AdminNumbersAfterChangeTest {
                 200,
                 attendanceMonth(uri.getQueryParameter("month").orEmpty().toInt(), uri.getQueryParameter("year").orEmpty().toInt()),
             )
-            path.endsWith("/field-service") -> MobileHttpResponse(200, reports())
+            path.endsWith("/field-service") -> MobileHttpResponse(
+                200,
+                reports(
+                    uri.getQueryParameter("month")?.toInt()?.let { YearMonth.of(uri.getQueryParameter("year").orEmpty().toInt(), it) }
+                        ?: YearMonth.from(today).minusMonths(1),
+                ),
+            )
             path.endsWith("/assignment-notices") -> MobileHttpResponse(200, requests())
             path.endsWith("/field-service-meetings") -> MobileHttpResponse(200, meetings())
             path.endsWith("/hall-duties") -> {
@@ -780,9 +832,8 @@ class AdminNumbersAfterChangeTest {
         )
         .toString()
 
-    /** Last month's reports: one is in, and one is missing. */
-    private fun reports(): String {
-        val due = today.minusMonths(1)
+    /** The reports of [due], last month unless another is asked for: one is in, and one is missing. */
+    private fun reports(due: YearMonth): String {
         val rows = listOf("Rita Reported" to "r-1", "Max Missing" to null).map { (name, id) ->
             JSONObject()
                 .put("id", id ?: JSONObject.NULL)

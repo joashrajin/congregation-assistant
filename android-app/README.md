@@ -16,7 +16,13 @@ fills as the connection, the saved copy, the schedule and this phone's own
 assignments each finish. When only the rest of that load is left, or the
 connection is still being read, the bar runs without a share. A saved copy
 still replaces the line at once, and with Android's animations off the bar
-does not travel on its own.
+does not travel on its own. Since app 0.102.0 that load shows its first answers
+at once: the schedule, this phone's own assignments and the notices take the
+place of the line (or of the saved copy) while the rest is still on its way.
+A privacy notice that waits to be read still comes before all of them.
+Until the load ends the app says that it loads and allows no changes, as in any
+refresh, and the phone's rights and tabs wait for that end too. If one of these
+first answers fails, everything waits for the end, which says what went wrong.
 As the app opens it reads the connection saved on the phone, and its
 reminder settings, off the main thread (Android's Keystore can take seconds on
 a cold start). Meanwhile it keeps its first frame back, so Android's own

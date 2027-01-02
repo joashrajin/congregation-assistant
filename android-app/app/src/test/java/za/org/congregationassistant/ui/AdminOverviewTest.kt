@@ -1110,8 +1110,10 @@ class AdminOverviewTest {
         listOf(
             "val olderSchedule = state.schedule != null && scheduleReads.isOlder(scheduleRead)",
             "if (scheduleLoaded) scheduleReads.show(scheduleRead)",
-            "olderAssignments -> state.ownAssignments",
-            "scheduleRevision = if (scheduleLoaded) {",
+            // Nor does the load's end undo what was done to the answers it had shown already.
+            "olderAssignments || firstShown?.assignments != null -> state.ownAssignments",
+            "scheduleRevision = if (scheduleLoaded && firstShown?.schedule == null) {",
+            "state.messages.takeIf { firstShown != null } ?: it, sent)",
             "schedule = scheduleLoaded,",
         ).forEach { assertEquals(it, 3, source.split(it).size) }
     }
