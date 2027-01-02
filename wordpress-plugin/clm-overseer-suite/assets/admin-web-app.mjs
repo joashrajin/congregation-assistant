@@ -6212,7 +6212,8 @@ export async function mountAdminShell(handover) {
 	 * The person's away dates, Remove on those added in the app, and a form to add more.
 	 * [shown], when given, is the list WordPress has just answered with (after a removal),
 	 * drawn at once instead of loaded. [clashes] are the parts new dates cover, when coming back
-	 * from "Can’t do this part?" on one of them: WordPress names them only in its answer to the save.
+	 * from "Can’t do this part?" on one of them or from Remove: WordPress names them only in its
+	 * answer to the save.
 	 */
 	function openAwayDatesDialog(shown = null, clashes = []) {
 		const parseAway = newerCoreFunction("parseAwayDates");
@@ -6223,6 +6224,7 @@ export async function mountAdminShell(handover) {
 		const buildClashWarning = newerCoreFunction("awayDatesClashWarning");
 		const showClashWarning = newerCoreFunction("showAwayClashWarning");
 		const clashesAfterNotice = newerCoreFunction("awayClashesAfterNotice");
+		const clashesAfterChange = newerCoreFunction("awayClashesAfterChange") || ((earlier, updated) => updated.clashes || []);
 		const shiftDate = newerCoreFunction("shiftIsoDate");
 		const daysLabel = newerCoreFunction("awayDaysLabel") || legacyAwayDaysLabel;
 		const introText = typeof coreNamespace.AWAY_DATES_INTRO_TEXT === "string"
@@ -6291,6 +6293,7 @@ export async function mountAdminShell(handover) {
 								body: `Remove ${range} (${daysLabel(period.days).toLowerCase()})?`,
 								confirmLabel: "Remove away dates",
 								danger: true,
+								onCancel: () => openAwayDatesDialog(data, clashes),
 								onConfirm: panelBusyWhile(async () => {
 									const confirmDialog = state.dialog;
 									if (!(await scopeAllowsWrite("away-dates/remove"))) return;
@@ -6308,7 +6311,7 @@ export async function mountAdminShell(handover) {
 									}
 									// Back to the list the dates were removed from, as WordPress has it now
 									// (unless an alert opened the Inbox meanwhile).
-									if (state.dialog === confirmDialog) openAwayDatesDialog(updated);
+									if (state.dialog === confirmDialog) openAwayDatesDialog(updated, clashesAfterChange(clashes, updated));
 									message("Away dates removed.", "success");
 									toast("Away dates removed.", "success");
 								}),
@@ -6327,7 +6330,7 @@ export async function mountAdminShell(handover) {
 						try {
 							const updated = parseAway(await client.request("POST", "away-dates", { body: payload }));
 							// Closed meanwhile (an alert opened the Inbox): nothing is drawn.
-							if (state.dialog === overlay) drawAwayContent(updated, updated.clashes || []);
+							if (state.dialog === overlay) drawAwayContent(updated, clashesAfterChange(clashes, updated));
 							message("Away dates saved.", "success");
 							toast("Away dates saved.", "success");
 							if (state.dialog === overlay) showClashWarning?.(warning);

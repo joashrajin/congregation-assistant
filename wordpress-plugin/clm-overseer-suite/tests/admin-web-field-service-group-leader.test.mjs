@@ -1168,6 +1168,20 @@ describe('Group overseer: one-tap Remind action', () => {
 		await vi.waitFor(() => expect(container.querySelector('[data-clm-no-app-fallback="1"]').hidden).toBe(false));
 		expect(container.querySelector('[data-clm-no-app-fallback="1"] textarea').value).toBe(copied);
 		expect(calls.messages).toContainEqual({ text: 'Automatic copying is unavailable. Copy the list manually.', kind: 'info' });
+
+		// Closing it puts the focus back on the button, or on the heading when the bar is gone.
+		const close = container.querySelector('.clm-ops-manual-copy-close');
+		close.focus();
+		close.click();
+		expect(container.querySelector('[data-clm-no-app-fallback="1"]').hidden).toBe(true);
+		expect(document.activeElement).toBe(copyBtn);
+		writeText.mockRejectedValueOnce(new Error('denied'));
+		copyBtn.click();
+		await vi.waitFor(() => expect(container.querySelector('[data-clm-no-app-fallback="1"]').hidden).toBe(false));
+		container.querySelector('.clm-ops-bulk-remind-bar').hidden = true;
+		close.focus();
+		close.click();
+		expect(document.activeElement).toBe(container.querySelector('.clm-ops-heading'));
 	});
 
 	const missingRow = (participantId, firstName, lastName, remindStatus = 'ready') => ({

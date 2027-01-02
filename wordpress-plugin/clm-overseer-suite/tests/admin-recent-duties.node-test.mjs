@@ -23,8 +23,8 @@ const offers = [
 	offer('p-eli', { lastAssignedDate: '2025-12-04', lastAssignedForRole: '2025-12-04', recentCount: 1 })
 ];
 
-/** The Support roster of February 2026 with one week and two roles. `candidates` and `save` answer their requests. */
-async function supportPage(t, { candidates = () => json({ weeks: { w1: { platform: offers, usher: offers } } }), save = null, assignments = { platform: assigned('p-eli') } } = {}) {
+/** The Support roster of February 2026 with two roles and one week, and `more` weeks after it. `candidates` and `save` answer their requests. */
+async function supportPage(t, { candidates = () => json({ weeks: { w1: { platform: offers, usher: offers } } }), save = null, assignments = { platform: assigned('p-eli') }, more = [] } = {}) {
 	const page = startConsole(t, {
 		module: 'support',
 		search: '&month=2026-02',
@@ -45,7 +45,7 @@ async function supportPage(t, { candidates = () => json({ weeks: { w1: { platfor
 				return json({ weeks: [{
 					id: 'w1', weekDate: 'FEBRUARY 2-8', month: 2, year: 2026, meetingDate: '2026-02-05', weekendDate: '2026-02-08', nominalMeetingDate: '2026-02-05',
 					cancelled: false, circuitVisit: false, rescheduled: false, circuitVisitLabels: [], cancellingEventLabels: [], assignments
-				}] });
+				}, ...more] });
 			}
 			if (request.path === 'participants/directory') return json({ participants: brothers });
 			if (request.path === 'groups') return json({ groups: [{ id: 1, label: 'North', active: true }] });
@@ -53,7 +53,7 @@ async function supportPage(t, { candidates = () => json({ weeks: { w1: { platfor
 			return null;
 		}
 	});
-	const picker = (role) => page.mount.querySelector(`select[aria-label="${role} assignment for FEBRUARY 2-8"]`);
+	const picker = (role, week = 'FEBRUARY 2-8') => page.mount.querySelector(`select[aria-label="${role} assignment for ${week}"]`);
 	await waitFor(() => picker('Platform'), 'the roster');
 	return { ...page, picker };
 }
@@ -104,16 +104,157 @@ test('what speaks against a brother is in the list, and under it once he is chos
 	await waitFor(() => !platform.disabled, 'the save');
 });
 
-test('a brother who moves from one role to the other leaves no word of it behind', async (t) => {
-	const page = await supportPage(t);
+const secondWeek = {
+	id: 'w2', weekDate: 'FEBRUARY 9-15', month: 2, year: 2026, meetingDate: '2026-02-12', weekendDate: '2026-02-15', nominalMeetingDate: '2026-02-12',
+	cancelled: false, circuitVisit: false, rescheduled: false, circuitVisitLabels: [], cancellingEventLabels: [], assignments: {}
+};
+const week2 = 'FEBRUARY 9-15';
+/**
+ * WordPress with both weeks: it keeps each saved name, and support/candidates answers from what is
+ * saved: no duty first, then the longest ago; last, whoever has the week's other role.
+ */
+function roster(first = {}) {
+	const saved = { w1: { ...first }, w2: {} };
+	const list = (week, role) => ['p-adam', 'p-ben', 'p-dan'].map((id) => {
+		const other = Object.entries(saved[week]).some(([name, holder]) => name !== role && holder === id);
+		const before = week === 'w2' && Object.values(saved.w1).includes(id) ? '2026-02-05' : null;
+		return offer(id, {
+			lastAssignedDate: before, lastAssignedForRole: before && saved.w1[role] === id ? before : null,
+			supportDutyNextWeek: week === 'w1' && Object.values(saved.w2).includes(id),
+			sameWeekConflict: other, conflictReason: other ? 'Has another support duty this week' : null
+		});
+	}).sort((left, right) => left.sameWeekConflict - right.sameWeekConflict || Number(Boolean(left.lastAssignedDate)) - Number(Boolean(right.lastAssignedDate)));
+	return {
+		more: [secondWeek],
+		assignments: Object.fromEntries(Object.entries(first).map(([role, id]) => [role, assigned(id)])),
+		answer: () => ({ weeks: Object.fromEntries(['w1', 'w2'].map((week) => [week, { platform: list(week, 'platform'), usher: list(week, 'usher') }])) }),
+		candidates() { return json(this.answer()); },
+		save({ body: { meetingWeekId, role, participantId } }) {
+			if (participantId) saved[meetingWeekId][role] = participantId;
+			else delete saved[meetingWeekId][role];
+			return json({ success: true, stateToken: token, assignment: participantId ? { id: `a-${role}`, participantId } : null });
+		}
+	};
+}
+const options = (select) => [...select.options].map((option) => option.textContent);
+const reads = (page) => page.requests.filter((request) => request.path === 'support/candidates').length;
+
+test('a saved name changes the dates, the order and the notes of the other lists', async (t) => {
+	const server = roster();
+	const page = await supportPage(t, { more: server.more, assignments: {}, candidates: () => server.candidates(), save: (request) => server.save(request) });
+	const [first, second] = [page.picker('Platform'), page.picker('Platform', week2)];
+	assert.deepEqual(options(second), ['Unassigned', 'Adam Alpha', 'Ben Beta', 'Dan Delta']);
+	page.set(first, 'p-adam');
+	await waitFor(() => values(second)[0] === 'p-ben', 'the new order');
+	assert.deepEqual(options(second), ['Unassigned', 'Ben Beta', 'Dan Delta', 'Adam Alpha — Last support duty: 5 Feb 2026']);
+	assert.equal(second.value, '');
+	assert.equal(closed(first), 'Adam Alpha');
+	assert.equal(page.picker('Platform'), first, 'the page is not drawn again');
+	page.set(second, 'p-dan');
+	await waitFor(() => /next week/.test(textOf(first, 'p-dan')), 'the week before');
+	assert.equal(textOf(first, 'p-dan'), 'Dan Delta — Has a support duty the next week');
+	// Taken out again, his date goes too.
+	page.set(first, '');
+	await waitFor(() => values(second)[0] === 'p-adam', 'the order without him');
+	assert.equal(textOf(second, 'p-adam'), 'Adam Alpha');
+	assert.equal(closed(second), 'Dan Delta');
+});
+
+test('a brother with another role that week says so, last in the list, until he is taken out of it', async (t) => {
+	const server = roster({ platform: 'p-adam' });
+	const page = await supportPage(t, { more: server.more, assignments: server.assignments, candidates: () => server.candidates(), save: (request) => server.save(request) });
 	const [platform, usher] = [page.picker('Platform'), page.picker('Usher')];
-	page.set(platform, '');
-	await waitFor(() => !platform.disabled, 'the cleared role');
-	page.set(usher, 'p-eli');
-	await waitFor(() => !usher.disabled && page.writes().length === 2, 'the other role');
-	assert.equal(textOf(platform, 'p-eli'), 'Eli Echo — Last support duty: 4 Dec 2025');
-	assert.doesNotMatch(page.mount.textContent, /support role (this|in this) week|already has/i);
+	assert.deepEqual(options(usher), ['Unassigned', 'Ben Beta', 'Dan Delta', 'Adam Alpha — Has another support duty this week']);
 	assert.deepEqual([notes(page, platform), notes(page, usher)], [[], []]);
+	page.set(platform, '');
+	await waitFor(() => textOf(usher, 'p-adam') === 'Adam Alpha', 'the other list');
+	page.set(usher, 'p-adam');
+	await waitFor(() => values(platform).at(-1) === 'p-adam', 'the first list');
+	assert.equal(textOf(platform, 'p-adam'), 'Adam Alpha — Has another support duty this week');
+	assert.deepEqual([notes(page, platform), notes(page, usher)], [[], []]);
+});
+
+test('the new dates leave a save under way, the focus and an open list as they are', async (t) => {
+	const server = roster();
+	const held = deferred();
+	const page = await supportPage(t, {
+		more: server.more, assignments: {}, candidates: () => server.candidates(),
+		save: async (request) => {
+			if (request.body.meetingWeekId === 'w2') await held.promise;
+			return server.save(request);
+		}
+	});
+	const [first, saving, open, focused] = [page.picker('Platform'), page.picker('Platform', week2), page.picker('Usher', week2), page.picker('Usher')];
+	page.set(saving, 'p-dan');
+	open.focus();
+	let isOpen = true;
+	open.matches = (selector) => (selector === ':open' ? isOpen : page.window.Element.prototype.matches.call(open, selector));
+	page.set(first, 'p-adam');
+	await waitFor(() => values(saving).at(-1) === 'p-adam', 'the other lists');
+	assert.equal(saving.value, 'p-dan');
+	assert.equal(saving.disabled, true, 'still being saved');
+	assert.equal(page.document.activeElement, open);
+	assert.deepEqual(options(open), ['Unassigned', 'Adam Alpha', 'Ben Beta', 'Dan Delta'], 'an open list stays');
+	// Closed without a choice and opened again: now it is up to date.
+	isOpen = false;
+	open.dispatchEvent(new page.window.Event('pointerdown', { bubbles: true }));
+	assert.deepEqual(options(open), ['Unassigned', 'Ben Beta', 'Dan Delta', 'Adam Alpha — Last support duty: 5 Feb 2026']);
+	assert.equal(page.document.activeElement, open);
+	// Left without a choice: the same.
+	isOpen = true;
+	page.set(first, '');
+	await waitFor(() => values(saving)[0] === 'p-adam', 'the lists without him');
+	assert.equal(values(open)[0], 'p-ben');
+	focused.focus();
+	assert.equal(values(open)[0], 'p-adam');
+	held.resolve();
+	await waitFor(() => !saving.disabled, 'the held save');
+	assert.equal(closed(saving), 'Dan Delta');
+});
+
+test('of several saves only the newest answer counts, and a late older one changes nothing', async (t) => {
+	const server = roster();
+	const late = deferred();
+	let asked = 0;
+	const page = await supportPage(t, {
+		more: server.more, assignments: {}, save: (request) => server.save(request),
+		candidates: async () => {
+			asked += 1;
+			const answer = server.answer();
+			if (asked === 2) await late.promise;
+			return json(answer);
+		}
+	});
+	const [first, second] = [page.picker('Platform'), page.picker('Platform', week2)];
+	page.set(first, 'p-adam');
+	await waitFor(() => reads(page) === 2, 'the first answer asked for');
+	page.set(first, 'p-ben');
+	await waitFor(() => values(second).at(-1) === 'p-ben', 'the newest answer');
+	late.resolve();
+	await new Promise((resolve) => setTimeout(resolve, 30));
+	assert.equal(reads(page), 3);
+	assert.deepEqual(options(second), ['Unassigned', 'Adam Alpha', 'Dan Delta', 'Ben Beta — Last support duty: 5 Feb 2026']);
+});
+
+test('when the dates cannot be read again, no old ones are left', async (t) => {
+	const server = roster({ platform: 'p-adam' });
+	let refuse = false;
+	const page = await supportPage(t, {
+		more: server.more, assignments: server.assignments, save: (request) => server.save(request),
+		candidates: () => (refuse ? restError('clm_internal', 'No.', 500) : server.candidates())
+	});
+	const second = page.picker('Platform', week2);
+	const helpShown = () => [...page.mount.querySelectorAll('p')].some((line) => line.textContent === contract.support.help && !line.hidden);
+	assert.equal(textOf(second, 'p-adam'), 'Adam Alpha — Last support duty: 5 Feb 2026');
+	assert.ok(helpShown());
+	refuse = true;
+	page.set(page.picker('Platform'), 'p-ben');
+	await waitFor(() => !helpShown(), 'the help gone');
+	assert.deepEqual(options(second), ['Unassigned', 'Adam Alpha', 'Ben Beta', 'Dan Delta']);
+	refuse = false;
+	page.set(page.picker('Platform'), 'p-dan');
+	await waitFor(helpShown, 'the help again');
+	assert.equal(textOf(second, 'p-dan'), 'Dan Delta — Last support duty: 5 Feb 2026');
 });
 
 test('without the list of candidates every brother is offered, by name and with nothing said of him', async (t) => {

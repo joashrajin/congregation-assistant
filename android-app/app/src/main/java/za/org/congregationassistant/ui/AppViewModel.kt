@@ -1320,11 +1320,32 @@ data class AwayDatesUiState(
     val saveError: String? = null,
     /** What the last add or remove did; the app's own banner is behind this screen. */
     val saved: String? = null,
-    /** Non-blocking clashes returned by the last away-dates save. */
+    /** The parts the dates added on this screen cover: WordPress names them only in its answer to the save. */
     val clashes: List<AwayClash> = emptyList(),
     /** Away dates added from this screen so far; the add form clears when this changes. */
     val addedCount: Int = 0,
 )
+
+/** While an add or remove waits for WordPress. The clashing parts stay: a refusal doesn't bring them again. */
+internal fun AwayDatesUiState.changing(): AwayDatesUiState = copy(saving = true, saveError = null, saved = null)
+
+/** The screen with the away dates WordPress has just answered with. */
+internal fun AwayDatesUiState.withDates(dates: AwayDates): AwayDatesUiState =
+    copy(dates = dates, loading = false, saving = false, error = null, clashes = awayClashesAfterChange(clashes, dates))
+
+/**
+ * The clashing parts after away dates were added or removed, soonest first. WordPress names only
+ * the parts of the dates just added, so the [earlier] ones stay while dates that are still saved
+ * cover them. A part in both is as WordPress has it now.
+ */
+internal fun awayClashesAfterChange(earlier: List<AwayClash>, updated: AwayDates): List<AwayClash> {
+    val key = { clash: AwayClash -> clash.noticeTarget ?: "${clash.date}|${clash.label}" }
+    val named = updated.clashes.map(key).toSet()
+    val kept = earlier.filter { clash ->
+        key(clash) !in named && updated.periods.any { clash.date in it.start..it.end }
+    }
+    return (kept + updated.clashes).sortedBy { it.date }
+}
 
 /** Whether this phone may offer away dates and notices: the plugin says so (0.1.177 and later). */
 internal fun AppUiState.canUseAwayDates(): Boolean =
@@ -6800,7 +6821,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val current = state.awayDates ?: return@launch
             state = state.copy(
                 awayDates = result.fold(
-                    onSuccess = { current.copy(dates = it, loading = false, error = null) },
+                    onSuccess = { current.withDates(it) },
                     onFailure = { current.copy(loading = false, error = readable(it)) },
                 ),
             )
@@ -6816,7 +6837,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (current.saving || current.loading) return
         val session = api.currentSession() ?: return
         if (blockInsecureAdminAccess(session.mode)) return
-        state = state.copy(awayDates = current.copy(saving = true, saveError = null, saved = null, clashes = emptyList()))
+        state = state.copy(awayDates = current.changing())
         viewModelScope.launch {
             val result = captureRequest { api.addAwayDate(request) }
             result.exceptionOrNull()?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
@@ -6825,14 +6846,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             state = result.fold(
                 onSuccess = {
                     state.copy(
-                        awayDates = open.copy(
-                            dates = it,
-                            saving = false,
-                            error = null,
-                            saved = "Away dates saved.",
-                            clashes = it.clashes,
-                            addedCount = open.addedCount + 1,
-                        ),
+                        awayDates = open.withDates(it).copy(saved = "Away dates saved.", addedCount = open.addedCount + 1),
                     )
                 },
                 onFailure = { state.copy(awayDates = open.copy(saving = false, saveError = readable(it))) },
@@ -6848,7 +6862,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (current.dates?.periods?.none { it.key == key && it.addedInApp } != false) return
         val session = api.currentSession() ?: return
         if (blockInsecureAdminAccess(session.mode)) return
-        state = state.copy(awayDates = current.copy(saving = true, saveError = null, saved = null, clashes = emptyList()))
+        state = state.copy(awayDates = current.changing())
         viewModelScope.launch {
             val result = captureRequest { api.removeAwayDate(key) }
             result.exceptionOrNull()?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
@@ -6856,9 +6870,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val open = state.awayDates ?: return@launch
             state = result.fold(
                 onSuccess = {
-                    state.copy(
-                        awayDates = open.copy(dates = it, saving = false, error = null, saved = "The away dates were removed.", clashes = emptyList()),
-                    )
+                    state.copy(awayDates = open.withDates(it).copy(saved = "The away dates were removed."))
                 },
                 onFailure = { state.copy(awayDates = open.copy(saving = false, saveError = readable(it))) },
             )

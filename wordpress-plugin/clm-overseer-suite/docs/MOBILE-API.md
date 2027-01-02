@@ -1020,7 +1020,7 @@ encode as:
 | `GET /support-roster/candidates?weekId=...&role=...` | `support-roster:candidates` | Return basic-eligible support publishers (conflicts enforced on write). Since plugin 0.1.351 each also says when he last had a support duty; see [Recent weekend and support duties](#recent-weekend-and-support-duties) |
 | `PUT /support-roster/assignment-slots` | `support-roster:swap` | Assign, replace, or clear one support slot with holder comparison |
 | `GET /public-talks/{id}/candidates?role=...` | `public-talks:candidates` | Return eligible local speaker, chairman, or reader candidates; of a livestream (since plugin 0.1.337) `opening_prayer` or `closing_prayer`, and nothing else. Since plugin 0.1.351 each also says when he last had a weekend duty; see [Recent weekend and support duties](#recent-weekend-and-support-duties) |
-| `PUT /public-talks/{id}/assignment-slot` | `public-talks:swap` | Replace or clear one versioned weekend public-talk assignment; a local speaker may replace a visiting one. Since plugin 0.1.337 also `opening_prayer` and `closing_prayer` of a livestream; a speaker, chairman or reader for a livestream is refused (409 `talk_assignment_conflict`) |
+| `PUT /public-talks/{id}/assignment-slot` | `public-talks:swap` | Replace or clear one versioned weekend public-talk assignment; a local speaker may replace a visiting one. Since plugin 0.1.337 also `opening_prayer` and `closing_prayer` of a livestream; a speaker, chairman or reader for a livestream is refused (409 `talk_assignment_conflict`). Since plugin 0.1.351 only who gets a role is checked for his approval and away dates: a brother who keeps another role that day, and is away by now, does not stop the change |
 | `POST /public-talks/{id}/hospitality` | `assignments:self` | Offer (`{"offer": true}`) or withdraw your own offer (`{"offer": false}`) to host a visiting speaker; the first offer wins |
 | `GET /public-talks/schedule-pdf?month=&year=[&months=]` | `public-talks:swap` | Stream the public talk schedule PDF that WordPress's Public Talks export makes, for 1, 2 or 3 months (`months`, default 1) from that month: one row per weekend meeting. `application/pdf`, `no-store`, served once on this exact route like the field-service report. The scope's live permission (or a valid Public Talk Coordinator duty) is checked again, `Public_Talks::between()` checks it once more, and a metadata-only `mobile.public_talks.schedule_pdf` audit event is written. It shares the field-service report's allowance of 20 PDFs per device per 15 minutes (429 `rate_limited`). Since plugin 0.1.182 (app 0.31.0): the app offers it only when `/schedule` says `canExportPublicTalks`; an older plugin answers 404 `rest_no_route` |
 | `GET /public-talks/speakers?date=YYYY-MM-DD` | `public-talks:candidates` | Return `{candidates, chairmen, readers}` for a new talk on that date: the local speakers, approved chairmen and Watchtower readers eligible and free that day. Each is `{id, displayName, workedPreviousWeek, onSupportRoster}`; a brother on that Sunday's support roster is listed, marked, and may be chosen. Since plugin 0.1.325 a chairman and a reader also have `conductsWatchtower`: he conducts the Watchtower study that day, so choosing him is refused until another conductor is chosen. A local speaker has `alsoConductsWatchtower` instead: he may do both, and the app only says so. Since plugin 0.1.337 also `prayers`: who may pray at a livestream that day; without that list an app offers no livestream. `talkId`, also since plugin 0.1.337, is the talk that a livestream takes the place of: whoever has a part in it is then listed too. Since plugin 0.1.351 each also says when he last had a weekend duty; see [Recent weekend and support duties](#recent-weekend-and-support-duties) |
@@ -2709,6 +2709,12 @@ by Undo either: HTTP 409 `clm_revision_classroom_closed`. The message names the
 room and the setting to change first, so an app shows it as it is. Someone who
 still has that assignment does not stop the restore.
 
+Since plugin 0.1.351 nor do the away dates of someone who still has that very
+midweek part or support duty. Everybody else in the version is checked as before.
+When somebody is away, or no longer approved for the part, the 409
+`clm_revision_participant_unavailable` (for the support roster
+`clm_support_revision_participant_unavailable`) names the week and the person.
+
 During the student parts one person cannot be in two rooms: the students, the
 counselor of a room, and the chairman in the main hall. A counselor can also not
 be the chairman or a second counselor. These saves are refused with HTTP 409
@@ -2784,8 +2790,8 @@ about whoever has the duty now. An app older than 0.103.0 ignores the keys; with
 older plugin they are missing, and the app shows the names as before.
 
 WordPress's own Support roster page reads `GET /clm/v1/support/candidates?month=&year=`
-for the same keys, which also says who is away or has a part in that week's
-meetings. It lists the brothers approved for each role and whoever has it now. Its
+for the same keys, which also says who is away, has a part in that week's
+meetings or has another support duty that week. It lists the brothers approved for each role and whoever has it now. Its
 Public Talks page asks without a date while none is chosen, and then no candidate
 has these keys and the names are in alphabetical order.
 

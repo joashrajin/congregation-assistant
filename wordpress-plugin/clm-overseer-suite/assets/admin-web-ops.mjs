@@ -1621,6 +1621,8 @@ async function renderFieldService(container, ctx, h) {
   manualCopyCloseBtn.textContent = 'Close';
   manualCopyCloseBtn.addEventListener('click', function () {
     manualCopyPanel.hidden = true;
+    if (!bulkRemindBar.hidden && !copyNoAppBtn.hidden && !copyNoAppBtn.disabled) copyNoAppBtn.focus({ preventScroll: true });
+    else focusSectionHeading(shell.wrap, { preventScroll: true });
   });
   manualCopyHeader.appendChild(manualCopyCloseBtn);
   const manualCopyTextarea = document.createElement('textarea');

@@ -6,6 +6,7 @@ import { assertButtonsLabelInName } from "./support/label-in-name-guard.mjs";
 
 import {
 	accessibleLabel,
+	awayClashesAfterChange,
 	awayClashesAfterNotice,
 	awayDatesAddForm,
 	awayDatesClashWarning,
@@ -6125,7 +6126,7 @@ describe("shared UI builders", () => {
 				}
 			);
 			expect(warning.textContent).toContain("Parts already assigned on these dates");
-			expect(warning.textContent).toContain("Your away dates are saved, but you still have these parts until a planner replaces you. Saving your dates does not tell the planner. For each part you can’t do, tap “Can’t do this part?”.");
+			expect(warning.textContent).toContain("You still have these parts on your away dates until a planner replaces you. Saving your dates does not tell the planner. For each part you can’t do, tap “Can’t do this part?”.");
 			expect(warning.textContent).toContain("Notice already sent.");
 			expect(warning.textContent).toContain("This part is too soon to tell them in the app. Tell whoever schedules it directly.");
 			expect(warning.textContent).toContain("If you can’t host the visiting speaker, withdraw your hospitality on that talk.");
@@ -6183,6 +6184,40 @@ describe("shared UI builders", () => {
 				expect(awayClashesAfterNotice(clashes, { target, refusal })).toEqual([reading, host]);
 			}
 			expect(awayClashesAfterNotice(clashes, { target, refusal: "unavailable" })).toEqual(clashes);
+		});
+
+		it("keeps the clashing parts until dates no longer cover them", () => {
+			const part = (date, label, noticeTarget) => ({ date, label, noticeTarget, canNotify: noticeTarget !== null, alreadyNotified: false, isHospitalityHost: noticeTarget === null });
+			const reading = part("2030-01-10", "Bible Reading", "meeting:a-1");
+			const chairman = part("2030-01-13", "Chairman", "talk:t-1:chairman");
+			const host = part("2030-01-13", "Hospitality host", null);
+			const prayer = part("2030-02-03", "Closing prayer", "talk:t-4:closing_prayer");
+			const january = { start: "2030-01-08", end: "2030-01-13" };
+			const february = { start: "2030-02-01", end: "2030-02-05" };
+			const earlier = [reading, chairman, host];
+
+			// More dates: their parts come with the ones from before, soonest first.
+			const periods = [january, february];
+			expect(awayClashesAfterChange(earlier, { periods, clashes: [prayer] })).toEqual([reading, chairman, host, prayer]);
+			expect(awayClashesAfterChange([prayer], { periods, clashes: [reading] })).toEqual([reading, prayer]);
+			expect(awayClashesAfterChange(earlier, { periods, clashes: [] })).toEqual(earlier);
+
+			// A part in both is as WordPress has it now, and is there once.
+			const told = { ...chairman, canNotify: false, alreadyNotified: true };
+			expect(awayClashesAfterChange(earlier, { periods, clashes: [told, host] })).toEqual([reading, told, host]);
+
+			// Dates removed: only what other dates still cover.
+			expect(awayClashesAfterChange([...earlier, prayer], { periods: [february] })).toEqual([prayer]);
+			expect(awayClashesAfterChange(earlier, { periods: [{ start: "2030-01-13", end: "2030-01-13" }] })).toEqual([chairman, host]);
+			expect(awayClashesAfterChange(earlier, { periods: [] })).toEqual([]);
+
+			// A notice that was sent stays sent, and a part that went after a refusal stays away.
+			const left = awayClashesAfterNotice(earlier, {
+				notices: [{ target: chairman.noticeTarget }],
+				target: reading.noticeTarget,
+				refusal: "clm_notice_part_not_found",
+			});
+			expect(awayClashesAfterChange(left, { periods, clashes: [prayer] })).toEqual([told, host, prayer]);
 		});
 
 		it("labels Remove buttons with date ranges when confirmInline is false", () => {

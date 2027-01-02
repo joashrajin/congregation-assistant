@@ -1006,6 +1006,21 @@ describe("field-service sticky save bar, live dirty counter, and progress filter
 		const textarea = mount.querySelector<HTMLTextAreaElement>("[data-clm-no-app-fallback] textarea");
 		expect(textarea?.value).toBe(copied);
 		expect(mount.querySelector(".clm-field-service-save-feedback")?.textContent).toBe("Automatic copying is unavailable. Copy the list manually.");
+
+		// Closing it puts the focus back on the button, or on the filter when that button is gone.
+		const close = mount.querySelector<HTMLButtonElement>("[data-clm-no-app-fallback] .clm-field-service-manual-copy-close") as HTMLButtonElement;
+		close.focus();
+		close.click();
+		expect(mount.querySelector<HTMLElement>("[data-clm-no-app-fallback]")?.hidden).toBe(true);
+		expect(document.activeElement).toBe(copyBtn);
+		writeText.mockRejectedValueOnce(new Error("Clipboard denied"));
+		copyBtn?.click();
+		await vi.waitFor(() => expect(mount.querySelector<HTMLElement>("[data-clm-no-app-fallback]")?.hidden).toBe(false));
+		for (const row of [0, 1]) setInputValue(mount.querySelector<HTMLInputElement>(`input[name="r${row}_bibleStudies"]`) as HTMLInputElement, "1");
+		expect(copyBtn?.hidden).toBe(true);
+		close.focus();
+		close.click();
+		expect(document.activeElement).toBe(mount.querySelector('input[aria-label="Filter by publisher"]'));
 	});
 
 	const readyRow = (index: number, participantId: string, firstName: string, lastName: string) => existingReport(index, {
@@ -1094,6 +1109,31 @@ describe("field-service sticky save bar, live dirty counter, and progress filter
 		expect(feedbackText(mount)).not.toContain("No reminder was sent");
 		expect(bulkButton(mount).textContent).toBe("Remind all missing (1)");
 	}, 15_000);
+
+	it("shows who was reminded on a list that was drawn again while the reminders were on their way", async () => {
+		let answer = () => {};
+		const { mount, remindBodies, monthsLoaded } = await startFieldServiceView([
+			readyRow(0, "p-1", "Sipho", "Zulu"),
+			readyRow(1, "p-2", "Naledi", "Khoza"),
+		], undefined, {
+			holdRemind: new Promise<void>((done) => { answer = done; }),
+			remindResponse: { sent: 1, skipped: 1, rateLimited: 0, results: [{ participantId: "p-1", status: "sent" }, { participantId: "p-2", status: "no_app" }] },
+		});
+		await sendToAll(mount);
+		await vi.waitFor(() => expect(remindBodies).toHaveLength(1));
+		const group = mount.querySelector<HTMLSelectElement>('select[name="fieldServiceGroupFilter"]') as HTMLSelectElement;
+		group.value = "1";
+		group.dispatchEvent(new Event("change", { bubbles: true }));
+		await vi.waitFor(() => expect(monthsLoaded).toHaveLength(2));
+		await vi.waitFor(() => expect(bulkButton(mount).textContent).toBe("Remind all missing (2)"));
+		const naledi = mount.querySelector<HTMLButtonElement>('[data-clm-remind="p-2"]') as HTMLButtonElement;
+		naledi.focus();
+		answer();
+		await vi.waitFor(() => expect(bulkButton(mount).textContent).toBe("Remind all missing (1)"));
+		expect(mount.querySelector('[data-clm-remind="p-1"]')).toBeNull();
+		expect(mount.querySelector('[data-clm-reminded="p-1"]')?.textContent?.trim()).toBe("Reminded");
+		expect(document.activeElement).toBe(naledi);
+	});
 
 	it("sends every batch for the month it was asked for, and names that month when another one is shown", async () => {
 		const many = Array.from({ length: 251 }, (_, index) => readyRow(index, `p-${index + 1}`, "Publisher", String(index + 1)));

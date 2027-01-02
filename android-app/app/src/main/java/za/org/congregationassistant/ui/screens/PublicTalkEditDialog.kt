@@ -1377,6 +1377,8 @@ private fun HospitalityHostPickerDialog(
         listTag = PUBLIC_TALK_HOST_PICKER_LIST_TAG,
         onDismiss = onDismiss,
     ) {
+        // The names are in the order of these dates.
+        item(key = "recent-duty-help") { RecentDutyHelp(hosts) }
         item(key = "unassigned") {
             SelectableChoiceRow(
                 title = "Unassigned",
@@ -1390,7 +1392,7 @@ private fun HospitalityHostPickerDialog(
         items(filtered, key = { it.id }) { host ->
             SelectableChoiceRow(
                 title = host.displayName,
-                explanation = null,
+                explanation = hospitalityHostNote(host, isCurrent = host.id == currentHostId),
                 selected = host.id == currentHostId,
                 enabled = true,
                 onSelect = { onPick(host.id) },
@@ -1594,6 +1596,10 @@ internal fun talkCandidateNote(candidate: Candidate): String? =
             "Had an assignment last week".takeIf { candidate.workedPreviousWeek },
         ) + recentDutyLines(candidate)
         ).joinToString(". ").ifEmpty { null }
+
+/** The weekend duties under a host's name. Whoever hosts now is not compared with the others. */
+internal fun hospitalityHostNote(host: Candidate, isCurrent: Boolean): String? =
+    if (isCurrent) null else recentDutyLines(host).joinToString(". ").ifEmpty { null }
 
 /** What the dates under the names count, once above the lists. */
 @Composable

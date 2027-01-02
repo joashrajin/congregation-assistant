@@ -14,12 +14,17 @@ import za.org.congregationassistant.data.AssignmentCategory
 import za.org.congregationassistant.data.AssignmentOccurrence
 import za.org.congregationassistant.data.AwayClash
 import za.org.congregationassistant.data.AwayDates
+import za.org.congregationassistant.data.AwayPeriod
 import za.org.congregationassistant.data.JsonCodec
 import za.org.congregationassistant.data.OwnFieldServiceMeeting
 import za.org.congregationassistant.data.OwnNotice
 import za.org.congregationassistant.data.ScheduleTerminology
 import za.org.congregationassistant.data.afterNoticeRefused
 import za.org.congregationassistant.data.afterNoticeSent
+import za.org.congregationassistant.ui.AwayDatesUiState
+import za.org.congregationassistant.ui.awayClashesAfterChange
+import za.org.congregationassistant.ui.changing
+import za.org.congregationassistant.ui.withDates
 
 class AwayDatesAndNoticesTest {
     private lateinit var originalLocale: Locale
@@ -319,7 +324,7 @@ class AwayDatesAndNoticesTest {
         assertEquals("Away dates saved.", AWAY_DATES_SAVED_TEXT)
         assertEquals("Parts already assigned on these dates", AWAY_CLASH_TITLE)
         assertEquals(
-            "Your away dates are saved, but you still have these parts until a planner replaces you. " +
+            "You still have these parts on your away dates until a planner replaces you. " +
                 "Saving your dates does not tell the planner. " +
                 "For each part you can’t do, tap “Can’t do this part?”.",
             awayClashMessage(listOf(hospitality, talkClash), canAsk = true),
@@ -403,6 +408,58 @@ class AwayDatesAndNoticesTest {
         assertEquals(listOf(reading, host), refused("clm_notice_part_cancelled"))
         // No connection: nothing is known to have changed.
         assertEquals(clashes, refused("local_network_error"))
+    }
+
+    private fun away(start: String, end: String) =
+        AwayPeriod(key = null, start = start, end = end, days = "both", note = "", addedInApp = false)
+
+    @Test
+    fun `the clashing parts stay until dates no longer cover them`() {
+        val reading = AwayClash(date = "2030-01-10", label = "Bible Reading", noticeTarget = "meeting:a-1", canNotify = true)
+        val chairman = AwayClash(date = "2030-01-13", label = "Chairman", noticeTarget = "talk:t-1:chairman", canNotify = true)
+        val host = AwayClash(date = "2030-01-13", label = "Hospitality host", isHospitalityHost = true)
+        val prayer = AwayClash(date = "2030-02-03", label = "Closing prayer", noticeTarget = "talk:t-4:closing_prayer", canNotify = true)
+        val january = away("2030-01-08", "2030-01-13")
+        val february = away("2030-02-01", "2030-02-05")
+        val earlier = listOf(reading, chairman, host)
+
+        // More dates: their parts come with the ones from before, soonest first.
+        val both = dates.copy(periods = listOf(january, february))
+        assertEquals(listOf(reading, chairman, host, prayer), awayClashesAfterChange(earlier, both.copy(clashes = listOf(prayer))))
+        assertEquals(listOf(reading, prayer), awayClashesAfterChange(listOf(prayer), both.copy(clashes = listOf(reading))))
+        assertEquals(earlier, awayClashesAfterChange(earlier, both))
+
+        // A part in both is as WordPress has it now, and is there once.
+        val told = chairman.copy(canNotify = false, alreadyNotified = true)
+        assertEquals(listOf(reading, told, host), awayClashesAfterChange(earlier, both.copy(clashes = listOf(told, host))))
+
+        // Dates removed: only what other dates still cover.
+        assertEquals(listOf(prayer), awayClashesAfterChange(earlier + prayer, dates.copy(periods = listOf(february))))
+        assertEquals(listOf(chairman, host), awayClashesAfterChange(earlier, dates.copy(periods = listOf(away("2030-01-13", "2030-01-13")))))
+        assertEquals(emptyList<AwayClash>(), awayClashesAfterChange(earlier, dates))
+
+        // A notice that was sent stays sent, and a part that went after a refusal stays away.
+        val sent = earlier.afterNoticeSent(listOf(OwnNotice(id = "n-1", target = "talk:t-1:chairman", date = "2030-01-13", seen = false)))
+            .afterNoticeRefused("meeting:a-1", "clm_notice_part_not_found")
+        assertEquals(listOf(told, host, prayer), awayClashesAfterChange(sent, both.copy(clashes = listOf(prayer))))
+    }
+
+    @Test
+    fun `a second change that is refused leaves the clashing parts on the screen`() {
+        val reading = AwayClash(date = "2030-01-10", label = "Bible Reading", noticeTarget = "meeting:a-1", canNotify = true)
+        val saved = dates.copy(periods = listOf(away("2030-01-08", "2030-01-13")), clashes = listOf(reading))
+        val shown = AwayDatesUiState(dates = dates, saving = true).withDates(saved)
+        assertEquals(AwayDatesUiState(dates = saved, clashes = listOf(reading)), shown)
+
+        // On its way, refused, and then the dates read again, as after a conflict.
+        val waiting = shown.copy(saved = "Away dates saved.", saveError = "No connection.").changing()
+        assertEquals(shown.copy(saving = true), waiting)
+        val refused = waiting.copy(saving = false, saveError = "These away dates are already saved.", loading = true)
+        assertEquals(
+            refused.copy(dates = saved.copy(clashes = emptyList()), loading = false),
+            refused.withDates(saved.copy(clashes = emptyList())),
+        )
+        assertEquals(emptyList<AwayClash>(), refused.withDates(dates).clashes)
     }
 
     @Test

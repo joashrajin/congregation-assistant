@@ -465,14 +465,16 @@ final class PickerRecencySortingTest extends TestCase {
 		$weeks    = Support_Roster::admin_month_candidates( 7, 2030 )['weeks'];
 		$platform = $weeks['wk-july']['platform'];
 		// Not p-never, who is not approved; p-holder is not either, but has the duty now.
-		self::assertSame( array( 'p-free', 'p-holder', 'p-later', 'p-next', 'p-away', 'p-chair', 'p-reader' ), array_column( $platform, 'id' ) );
+		self::assertSame( array( 'p-holder', 'p-later', 'p-next', 'p-away', 'p-chair', 'p-free', 'p-reader' ), array_column( $platform, 'id' ) );
 		self::assertSame( array( 'p-away' ), array_column( array_filter( $platform, static fn( array $candidate ): bool => $candidate['away'] ), 'id' ) );
 		self::assertSame(
-			array( 'p-chair' => 'Midweek chairman this week', 'p-reader' => 'Has a weekend meeting part or an away talk this weekend' ),
+			array( 'p-chair' => 'Midweek chairman this week', 'p-free' => 'Has another support duty this week', 'p-reader' => 'Has a weekend meeting part or an away talk this weekend' ),
 			array_filter( array_column( $platform, 'conflictReason', 'id' ) )
 		);
-		// Another support role this week is not said: it changes with each save on the page.
-		self::assertFalse( $platform[0]['sameWeekConflict'] );
+		// Nothing speaks against a brother in the role he has, nor against one with another role in another week.
+		self::assertSame( array( 'p-chair', 'p-free', 'p-reader' ), array_column( array_filter( $platform, static fn( array $candidate ): bool => $candidate['sameWeekConflict'] ), 'id' ) );
+		self::assertNull( array_column( $weeks['wk-july']['soundControl1'], 'conflictReason', 'id' )['p-free'] );
+		self::assertNull( array_column( $weeks['wk-next']['platform'], 'conflictReason', 'id' )['p-free'] );
 		self::assertSame( array( 'p-next' ), array_column( array_filter( $platform, static fn( array $candidate ): bool => $candidate['supportDutyNextWeek'] ), 'id' ) );
 		// He holds it in the first week only.
 		self::assertNotContains( 'p-holder', array_column( $weeks['wk-next']['platform'], 'id' ) );

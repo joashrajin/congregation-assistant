@@ -1192,7 +1192,8 @@ final class Public_Talks {
 											$prospective,
 											'cancelled' !== (string) $prospective['status'],
 											$allow_unlinked,
-											$speaker_assignment_changed
+											$speaker_assignment_changed,
+											(string) $current['date'] === (string) $prospective['date'] && 'cancelled' !== (string) $current['status'] ? $current : array()
 										);
 									}
 									if ( null === $linked_speaker && 1 === (int) ( $prospective['is_local'] ?? 0 ) && '' !== (string) ( $prospective['speaker_participant_id'] ?? '' ) ) {
@@ -2539,8 +2540,10 @@ final class Public_Talks {
 	 * Decide whether a partial talk update must revalidate internal assignees.
 	 *
 	 * An unrelated text edit preserves an historical assignee who later became
-	 * inactive or lost approval. Changing the date, locality, speaker, either
-	 * internal role, or restoring a cancelled talk rechecks the complete state.
+	 * inactive or lost approval. Changing the date or restoring a cancelled talk
+	 * checks everybody again. Changing the locality, the speaker or a role checks
+	 * whoever newly gets one (see $kept in assert_internal_assignments_valid()),
+	 * and the same-date conflicts of everybody.
 	 *
 	 * @param array<string,mixed> $current Current database row.
 	 * @param array<string,mixed> $data    Validated partial update.
@@ -2630,6 +2633,8 @@ final class Public_Talks {
 	 * @param bool                $enforce_eligibility         Whether all active appointment and availability rules apply.
 	 * @param bool                $allow_unlinked_local        Whether one unchanged legacy local speaker may remain unlinked.
 	 * @param bool                $enforce_speaker_eligibility Whether a replacement local speaker must meet current rules.
+	 * @param array<string,mixed> $kept                        Stored talk of the same date. Whoever keeps his role in it does not stop
+	 *                                                         a change of another one, also when he is away by now.
 	 * @return array<string,mixed>|null Locked linked local-speaker row, when present.
 	 * @throws Domain_Error When an assignee is missing, unauthorized, duplicated, or ineligible.
 	 * @throws \RuntimeException When an assignee cannot be locked or decrypted safely.
@@ -2638,7 +2643,8 @@ final class Public_Talks {
 		array $state,
 		bool $enforce_eligibility,
 		bool $allow_unlinked_local = false,
-		bool $enforce_speaker_eligibility = false
+		bool $enforce_speaker_eligibility = false,
+		array $kept = array()
 	): ?array {
 		global $wpdb;
 		self::assert_internal_assignment_structure( $state, $allow_unlinked_local );
@@ -2691,7 +2697,7 @@ final class Public_Talks {
 
 		if (
 			'' !== $speaker_id
-			&& ( $enforce_eligibility || $enforce_speaker_eligibility )
+			&& ( $enforce_speaker_eligibility || ( $enforce_eligibility && array() === $kept ) )
 			&& ! self::eligible_local_speaker( $rows[ $speaker_id ], $date, self::is_weekend_date( $date ) )
 		) {
 			throw new Domain_Error( 'Local speaker must be an active, available elder or ministerial servant in an authorized group.', 409, 'talk_speaker_ineligible' );
@@ -2700,7 +2706,7 @@ final class Public_Talks {
 			return '' === $speaker_id ? null : $rows[ $speaker_id ];
 		}
 		foreach ( $assignments as $role => $participant_id ) {
-			if ( '' === $participant_id ) {
+			if ( '' === $participant_id || (string) ( $kept[ $role . '_participant_id' ] ?? '' ) === $participant_id ) {
 				continue;
 			}
 			if ( ! self::eligible_internal_assignment( $rows[ $participant_id ], $role, $date ) ) {

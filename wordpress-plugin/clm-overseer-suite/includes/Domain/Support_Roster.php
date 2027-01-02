@@ -634,9 +634,9 @@ final class Support_Roster {
 	 * Who may be chosen for each support role in each week of one month, for the console's roster.
 	 *
 	 * Every brother approved for the role, and whoever has it now, in the order of
-	 * compare_support_candidates(). One who is away, chairs the midweek meeting or has a
-	 * part in the weekend meeting stays in the list with that said, as set() refuses him.
-	 * Another support role in the same week is not said: it changes with each save on the page.
+	 * compare_support_candidates(). One who is away, chairs the midweek meeting, has a part
+	 * in the weekend meeting or has another support role that week stays in the list with
+	 * that said, as set() refuses him.
 	 *
 	 * @param int $month Support-roster month.
 	 * @param int $year  Support-roster year.
@@ -731,6 +731,8 @@ final class Support_Roster {
 						$reason = 'Midweek chairman this week';
 					} elseif ( 'midweek' !== $held_scope && isset( $talk_by_week[ $week_id ][ $id ] ) ) {
 						$reason = 'Has a weekend meeting part or an away talk this weekend';
+					} elseif ( array() !== array_diff( array_map( 'strval', array_keys( $holders[ $week_id ] ?? array(), $id, true ) ), array( (string) $role ) ) ) {
+						$reason = 'Has another support duty this week';
 					}
 					$candidates[] = array(
 						'id'               => $id,
@@ -3559,6 +3561,8 @@ final class Support_Roster {
 	 *
 	 * Rotation cooldown is intentionally not applied: manual support assignment
 	 * also treats cooldown as Auto-fill fairness rather than assignment validity.
+	 * Whoever has the very same duty now does not stop the restore with his away
+	 * dates: nothing changes for him.
 	 *
 	 * @param list<array<string,mixed>> $assignments Saved revision rows.
 	 * @param array<string,mixed>       $state       Current locked month state.
@@ -3608,15 +3612,22 @@ final class Support_Roster {
 				);
 			}
 			$participant = Participants::rules_row( $participant_row );
+			$current     = self::state_assignment( $state['assignments'], $week_id, $role );
+			if ( null !== $current && (string) $current['participant_id'] === $participant_id ) {
+				$participant['away_periods_parsed'] = array();
+			}
 			if (
 				empty( $participant['active'] )
 				|| ! self::eligible( $participant, $role, $week, $state['calendars'][ $week_id ] ?? null )
 			) {
-				throw new Domain_Error(
-					'A person in this version no longer meets the current eligibility or availability rules.',
-					409,
-					'support_revision_participant_unavailable'
+				$name    = trim( (string) ( $participant['first_name'] ?? '' ) . ' ' . (string) ( $participant['last_name'] ?? '' ) );
+				$message = sprintf(
+					'This version can’t be restored. In the week of %1$s, %2$s no longer meets the current eligibility or availability rules.',
+					(string) ( $week['week_date'] ?? $week_id ),
+					'' !== $name ? $name : 'one person'
 				);
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Domain exceptions are serialized as JSON, not rendered as HTML.
+				throw new Domain_Error( $message, 409, 'support_revision_participant_unavailable' );
 			}
 			if ( ! isset( $meeting_contexts[ $week_id ] ) ) {
 				$meeting_contexts[ $week_id ] = self::meeting_assignment_context(

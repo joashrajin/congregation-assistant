@@ -8629,6 +8629,8 @@
 		const remindedAt = new Map();
 		// Set by each draw: loads the reports again after an application for the month shown was approved.
 		let reloadReportsFor = () => null;
+		// Set by each draw: shows who was reminded meanwhile, for an answer that comes when another list is shown.
+		let showRemindedRows = () => {};
 		const draw = async () => {
 			releaseFieldServiceUnloadGuard();
 			loading('Loading field-service reports…');
@@ -8759,8 +8761,8 @@
 				let rowRemindControl = null;
 				if (serverRemindStatus && participantId) {
 					const remindKey = `${query.year}-${query.month}:${participantId}`;
-					const alreadyReminded = serverRemindStatus === 'reminded'
-						|| (serverRemindStatus === 'ready' && Date.now() - (remindedAt.get(remindKey) ?? -Infinity) < 24 * 60 * 60 * 1000);
+					const remindedHere = () => Date.now() - (remindedAt.get(remindKey) ?? -Infinity) < 24 * 60 * 60 * 1000;
+					const alreadyReminded = serverRemindStatus === 'reminded' || (serverRemindStatus === 'ready' && remindedHere());
 					const applyRowRemindStatus = (nextStatus, { preserveFocus = false } = {}) => {
 						if (nextStatus === 'reminded') {
 							rowRemindState = 'reminded';
@@ -8881,13 +8883,13 @@
 						index,
 						participantId,
 						name,
-						getStatus: () => {
-							if (rowRemindState === 'ready' && Date.now() - (remindedAt.get(remindKey) ?? -Infinity) < 24 * 60 * 60 * 1000) {
-								return 'reminded';
-							}
-							return rowRemindState;
-						},
+						getStatus: () => (rowRemindState === 'ready' && remindedHere() ? 'reminded' : rowRemindState),
 						applyStatus: (nextStatus) => applyRowRemindStatus(nextStatus, { preserveFocus: false }),
+						showReminded: () => {
+							if (rowRemindState === 'ready' && remindedHere()) {
+								applyRowRemindStatus('reminded', { preserveFocus: document.activeElement === rowRemindControl });
+							}
+						},
 						setBusy: (busy) => {
 							if (rowRemindState === 'ready' && rowRemindControl && rowRemindControl.tagName === 'BUTTON') {
 								rowRemindControl.disabled = busy;
@@ -9074,6 +9076,7 @@
 			]);
 			manualCopyCloseBtn.addEventListener('click', () => {
 				manualCopyPanel.hidden = true;
+				if (!tryFocusElement(copyNoAppBtn)) tryFocusElement(publisherFilterInput);
 			});
 
 			// Not whose report is typed and not saved yet: it was handed in, and the progress counts it.
@@ -9094,11 +9097,18 @@
 				copyNoAppBtn.disabled = bulkRemindBusy;
 				bulkActionsWrap.hidden = readyCount === 0 && noAppCount === 0;
 			};
+			showRemindedRows = () => {
+				rowRemindControllers.forEach((ctrl) => ctrl.showReminded());
+				syncBulkRemindControls();
+			};
 
 			bulkRemindBtn.addEventListener('click', async () => {
 				if (bulkRemindBusy) return;
 				const targets = visibleReadyControllers();
-				if (!targets.length) return;
+				if (!targets.length) {
+					syncBulkRemindControls();
+					return;
+				}
 				const count = targets.length;
 				// The month these rows are for, whatever is picked while the reminders are on their way.
 				const period = { month: query.month, year: query.year };
@@ -9215,6 +9225,7 @@
 					bulkRemindBusy = false;
 					stillReady.forEach((ctrl) => ctrl.setBusy(false));
 					syncBulkRemindControls();
+					if (!form.isConnected) showRemindedRows();
 				}
 			};
 
@@ -13902,7 +13913,7 @@
 		const displayPeriod = supportArchiveView ? supportArchivePeriod : supportPeriod;
 		const readOnly = supportArchiveView;
 		const loadDraft = () => loadMonthDraft('support', periodKey(displayPeriod));
-		const [data, peopleData, groupData, revisionResult, draft, candidateResult] = await Promise.all([
+		const [data, peopleData, groupData, revisionResult, draft, firstCandidates] = await Promise.all([
 			displayPeriod
 				? api(`support?month=${displayPeriod.month}&year=${displayPeriod.year}`)
 				: Promise.resolve({ weeks: [] }),
@@ -13978,6 +13989,23 @@
 		}) : null;
 		let autoAssign = null;
 		let autoAssignPending = false;
+		let candidateResult = firstCandidates;
+		let candidateRequest = 0;
+		// One for each list of the month: puts the newest answer in it.
+		const pickerRefreshers = [];
+		const dutyHelp = Object.keys(firstCandidates?.weeks || {}).length ? p(supportDutyHelp, 'clm-muted') : null;
+		// A saved name changes the dates, the order and the notes of the other weeks too. They are read
+		// again beside the page, which stays as it is; without an answer nothing old is said.
+		const refreshCandidates = async () => {
+			if (!firstCandidates) return;
+			candidateRequest += 1;
+			const request = candidateRequest;
+			const answer = await api(`support/candidates?month=${displayPeriod.month}&year=${displayPeriod.year}`).catch(() => null);
+			if (request !== candidateRequest || !rosterTable.isConnected) return;
+			candidateResult = answer;
+			if (dutyHelp) dutyHelp.hidden = !Object.keys(answer?.weeks || {}).length;
+			for (const refresh of pickerRefreshers) refresh();
+		};
 		const rows = weeks.map((week) => {
 			const state = saveStates.get(String(week.id));
 			const weekLabel = week.weekDate || 'meeting week';
@@ -14100,8 +14128,10 @@
 					.map((date) => String(date || ''))
 					.filter(Boolean);
 				// The brothers approved for this role, in the server's order; whoever has it stays in the list.
-				const offered = candidateResult?.weeks?.[week.id]?.[role];
-				const candidateById = new Map((Array.isArray(offered) ? offered : []).map((candidate) => [String(candidate.id), candidate]));
+				const offeredNow = () => candidateResult?.weeks?.[week.id]?.[role];
+				const offered = offeredNow();
+				const candidatesById = (list) => new Map((Array.isArray(list) ? list : []).map((candidate) => [String(candidate.id), candidate]));
+				let candidateById = candidatesById(offered);
 				// A leave date is the inclusive last day: offer only the brothers still in the
 				// congregation on all of those dates (without dates, today decides).
 				const rolePeople = malePeople.filter((person) => {
@@ -14110,9 +14140,6 @@
 					if (!leaveDate) return true;
 					return roleDates.length ? roleDates.every((date) => date <= leaveDate) : !today || leaveDate >= today;
 				});
-				const order = new Map([...candidateById.keys()].map((id, index) => [id, index]));
-				const place = (person) => order.get(String(person.id)) ?? order.size;
-				rolePeople.sort((left, right) => place(left) - place(right));
 				const optionLabel = (person) => {
 					const candidate = candidateById.get(String(person.id));
 					return [
@@ -14139,6 +14166,7 @@
 					if (retainedOption) retainedOption.disabled = true;
 				}
 				picker.dataset.savedValue = String(current);
+				const optionById = new Map([...picker.options].map((option) => [option.value, option]));
 				state.controls.push(picker);
 				const slot = div({ class: 'clm-support-slot' }, picker);
 				const waits = draftBadge();
@@ -14164,16 +14192,47 @@
 					}
 					const candidate = candidateById.get(picker.value);
 					const against = [candidate?.away ? 'away on this meeting date' : '', candidate?.conflictReason].filter(Boolean);
-					warning.textContent = against.map((reason) => `Warning: ${reason}`).join('. ');
-					if (against.length) slot.append(warning);
-					else warning.remove();
+					const text = against.map((reason) => `Warning: ${reason}`).join('. ');
+					// Written only when it changes: a screen reader would read it out again.
+					if (warning.textContent !== text) warning.textContent = text;
+					if (!against.length) warning.remove();
+					else if (!warning.parentNode) slot.append(warning);
 					describe();
 				};
+				let candidatesWait = false;
+				const showCandidates = () => {
+					candidatesWait = false;
+					candidateById = candidatesById(offeredNow());
+					const order = new Map([...candidateById.keys()].map((id, index) => [id, index]));
+					const place = (person) => order.get(String(person.id)) ?? order.size;
+					const options = ['', ...[...rolePeople].sort((left, right) => place(left) - place(right)).map((person) => String(person.id))]
+						.map((id) => optionById.get(id));
+					if (options.some((option, index) => picker.options[index] !== option)) {
+						const chosen = picker.value;
+						// A retained name stays last.
+						picker.prepend(...options);
+						picker.value = chosen;
+					}
+					showChosen();
+				};
+				// An open list does not change under his hand. Browsers that cannot say whether it is open count it as open while it has the focus.
+				const listIsOpen = () => {
+					if (document.activeElement !== picker) return false;
+					try { return picker.matches(':open'); } catch { return true; }
+				};
+				pickerRefreshers.push(() => {
+					if (listIsOpen()) candidatesWait = true;
+					else showCandidates();
+				});
+				picker.addEventListener('blur', () => { if (candidatesWait) showCandidates(); });
+				for (const type of ['pointerdown', 'keydown']) {
+					picker.addEventListener(type, () => { if (candidatesWait && !listIsOpen()) showCandidates(); });
+				}
 				markDraft();
-				showChosen();
+				showCandidates();
 				picker.addEventListener('change', () => {
 					const requestedValue = picker.value;
-					showChosen();
+					showCandidates();
 					picker.disabled = true;
 					state.prepare.disabled = true;
 					state.pending += 1;
@@ -14193,6 +14252,8 @@
 							state.drafts[saveResult?.assignment?.draft === true ? 'add' : 'delete'](role);
 							markDraft();
 							draftBar?.refresh();
+							// Not waited for: the next save goes on meanwhile.
+							refreshCandidates();
 							clearSupportAutoFillReport();
 							notice(`${roleLabel} updated for ${weekLabel}.`);
 						} catch (error) {
@@ -14501,7 +14562,7 @@
 			]),
 			...(draftBar ? [draftBar.element] : []),
 			...(revisionWarning ? [revisionWarning] : []),
-			...(Object.keys(candidateResult?.weeks || {}).length ? [p(supportDutyHelp, 'clm-muted')] : []),
+			...(dutyHelp ? [dutyHelp] : []),
 			rosterTable
 		);
 		if (pendingTarget) {

@@ -12502,7 +12502,7 @@ export function awayDatesPeriodList(
 export const AWAY_DATES_INTRO_TEXT = "Add the days you\u2019ll be away so planners avoid giving you new parts then. Any parts you already have stay yours until a planner replaces you.";
 export const AWAY_DATES_SAVED_TEXT = "Away dates saved.";
 export const AWAY_CLASH_TITLE = "Parts already assigned on these dates";
-export const AWAY_CLASH_BODY = "Your away dates are saved, but you still have these parts until a planner replaces you. Saving your dates does not tell the planner.";
+export const AWAY_CLASH_BODY = "You still have these parts on your away dates until a planner replaces you. Saving your dates does not tell the planner.";
 export const AWAY_CLASH_ASK = "For each part you can\u2019t do, tap \u201cCan\u2019t do this part?\u201d.";
 export const AWAY_CLASH_HOSPITALITY_TEXT = "If you can\u2019t host the visiting speaker, withdraw your hospitality on that talk.";
 export const AWAY_CLASH_ALREADY_NOTIFIED_TEXT = "Notice already sent.";
@@ -12599,6 +12599,26 @@ export function awayClashesAfterNotice(clashes, { notices = null, target = null,
 		if (refused === "notice_part_not_found" || refused === "notice_part_cancelled") return [];
 		return [refused === "notice_too_late" ? { ...clash, canNotify: false } : clash];
 	});
+}
+
+/**
+ * The clashing parts after away dates were added or removed. WordPress names only the parts of the
+ * dates just added, so those shown before stay while dates that are still saved cover them. A part
+ * in both is as WordPress has it now.
+ *
+ * @template {{date: string, label: string, noticeTarget: string|null}} T
+ * @param {readonly T[]} earlier The parts shown until now.
+ * @param {{periods: readonly {start: string, end: string}[], clashes?: readonly T[]}} updated From parseAwayDates.
+ * @returns {T[]} Soonest first.
+ */
+export function awayClashesAfterChange(earlier, { periods, clashes = [] }) {
+	const key = (clash) => clash.noticeTarget ?? `${clash.date}|${clash.label}`;
+	const named = new Set(clashes.map(key));
+	return [
+		...earlier.filter((clash) => !named.has(key(clash))
+			&& periods.some((period) => period.start <= clash.date && clash.date <= period.end)),
+		...clashes,
+	].sort((a, b) => (a.date < b.date ? -1 : Number(a.date > b.date)));
 }
 
 /**

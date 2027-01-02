@@ -904,6 +904,65 @@ test('the parts new away dates cover come first in the dialog with the focus, an
 	assert.equal(harness.doc.activeElement?.dataset.clmMoreTarget, 'away-dates', 'Close goes back to Away dates');
 });
 
+test('the parts away dates cover stay after another save or a removal, closed or refused, until no dates cover them', async (t) => {
+	const scopes = ['schedule:read', 'assignments:self'];
+	const dates = { today: '2030-01-07', periods: [], canAdd: true, maxLengthDays: 366, latestStart: '2032-01-07', noteMaxLength: 200 };
+	const clash = (date, label, noticeTarget) => ({ date, label, noticeTarget, canNotify: true, alreadyNotified: false, isHospitalityHost: false });
+	const period = (letter, start, end) => ({ key: letter.repeat(64), start, end, days: 'both', note: '', addedInApp: true });
+	const january = period('d', '2030-01-08', '2030-01-14');
+	const february = period('e', '2030-02-01', '2030-02-05');
+	const saves = [
+		json({ ...dates, periods: [january], clashes: [clash('2030-01-13', 'Chairman', 'talk:t-1:chairman')] }),
+		refusal(503, 'clm_unavailable', 'WordPress is busy.'),
+		json({ ...dates, periods: [january, february], clashes: [clash('2030-02-03', 'Closing prayer', 'talk:t-4:closing_prayer')] }),
+	];
+	const removals = [refusal(503, 'clm_unavailable', 'The dates are busy.'), json({ ...dates, periods: [february] })];
+	const base = selfServiceOverview(async () => json(dates));
+	const harness = await mountShell(t, {
+		scopes,
+		fetchHandler: async (call) => {
+			if (call.route === 'away-dates' && call.method === 'POST') return saves.shift();
+			if (call.route === 'away-dates/remove') return removals.shift();
+			return base(call);
+		},
+	});
+	await waitFor(() => harness.navLabels().includes('More'), 'the bar');
+	harness.clickNav('More');
+	await waitFor(() => harness.content.querySelector('[data-clm-more-target="away-dates"]') !== null, 'Away dates under More');
+	await harness.ended();
+	harness.content.querySelector('[data-clm-more-target="away-dates"]').click();
+	await waitFor(() => harness.dialogButton('Save away dates') !== undefined, 'the away dates form');
+	const title = () => harness.dialog()?.querySelector('h2')?.textContent;
+	const parts = () => [...harness.dialog().querySelectorAll('.clm-away-clash-row strong')].map((node) => node.textContent.split(' — ')[1]);
+	const idle = () => harness.dialogButton('Close')?.disabled === false;
+	const save = () => harness.dialog().querySelector('form').dispatchEvent(new harness.dom.window.Event('submit', { bubbles: true, cancelable: true }));
+	save();
+	await waitFor(() => parts().length === 1 && idle(), 'the part');
+	save();
+	await waitFor(() => saves.length === 1 && idle(), 'the refused save');
+	assert.deepEqual(parts(), ['Chairman'], 'after a save that was refused');
+
+	// Closed without removing: back at the list, also after a refusal.
+	harness.dialogButton('Remove').click();
+	assert.equal(title(), 'Remove away dates?');
+	harness.dialogButton('Close').click();
+	assert.equal(title(), 'Away dates');
+	assert.deepEqual(parts(), ['Chairman']);
+	harness.dialogButton('Remove').click();
+	harness.dialogButton('Remove away dates').click();
+	await waitFor(() => removals.length === 1 && idle(), 'the refused removal');
+	harness.dialogButton('Close').click();
+	assert.deepEqual(parts(), ['Chairman']);
+
+	save();
+	await waitFor(() => saves.length === 0 && idle(), 'more dates saved');
+	assert.deepEqual(parts(), ['Chairman', 'Closing prayer']);
+	harness.dialogButton('Remove').click();
+	harness.dialogButton('Remove away dates').click();
+	await waitFor(() => title() === 'Away dates' && idle(), 'the list again');
+	assert.deepEqual(parts(), ['Closing prayer'], 'only what the other dates cover');
+});
+
 test('S7: the Schedule gives the focus back after Edit mode, Dismiss, a week with nothing in it, and Mark handled', async (t) => {
 	const scopes = SWAP_SCOPES;
 	const schedule = liveSchedule();

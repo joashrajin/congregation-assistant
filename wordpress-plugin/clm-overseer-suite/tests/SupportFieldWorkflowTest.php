@@ -852,6 +852,8 @@ final class SupportFieldWorkflowTest extends TestCase {
 			$state = array(
 				'weeks'        => array( $week ),
 				'participants' => array( 'participant-1' => $participant ),
+				// He has the duty now: only his away dates are then left aside.
+				'assignments'  => array( $assignment ),
 				'calendars'    => array(
 					'week-1' => array(
 						'nominalMeeting'   => '2030-07-04',

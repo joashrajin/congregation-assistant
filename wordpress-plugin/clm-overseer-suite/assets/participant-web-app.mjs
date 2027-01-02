@@ -178,6 +178,7 @@ import {
 	NOTIFICATION_OFFER_KINDS,
 	AWAY_DATES_INTRO_TEXT,
 	AWAY_DATES_SAVED_TEXT,
+	awayClashesAfterChange,
 	awayClashesAfterNotice,
 	awayDatesAddForm,
 	awayDatesClashWarning,
@@ -3891,7 +3892,9 @@ if (root) {
 				for (const button of dialog.afterNotice.querySelectorAll("button")) button.disabled = on;
 			};
 
-			const setClashes = (clashes, data = null) => {
+			let shownClashes = [];
+			const setClashes = (clashes, data) => {
+				shownClashes = clashes;
 				dialog.afterNotice.replaceChildren();
 				const warning = awayDatesClashWarning(document, clashes, {
 					formatDate: (iso) => formatSiteDate(iso, currentOverview?.timezone || "UTC", false),
@@ -3931,11 +3934,12 @@ if (root) {
 							if (saving) return;
 							setSaving(true);
 							setDialogError("");
-							setClashes([]);
 							try {
 								const raw = await selfServiceRequest("POST", "away-dates/remove", { key: period.key }, "Away dates could not be removed.");
 								if (raw === null) return;
-								drawAway(parseAwayDates(raw));
+								const parsed = parseAwayDates(raw);
+								drawAway(parsed);
+								setClashes(awayClashesAfterChange(shownClashes, parsed), parsed);
 								setDialogError("Away dates removed.", "success");
 							} catch (error) {
 								setDialogError(errorText(error, "Away dates could not be removed."));
@@ -3951,13 +3955,12 @@ if (root) {
 						if (saving) return;
 						setSaving(true);
 						setDialogError("");
-						setClashes([]);
 						try {
 							const raw = await selfServiceRequest("POST", "away-dates", payload, "Away dates could not be saved.");
 							if (raw === null) return;
 							const parsed = parseAwayDates(raw);
 							drawAway(parsed);
-							const warning = setClashes(parsed.clashes, parsed);
+							const warning = setClashes(awayClashesAfterChange(shownClashes, parsed), parsed);
 							setDialogError(AWAY_DATES_SAVED_TEXT, "success");
 							showAwayClashWarning(warning);
 						} catch (error) {

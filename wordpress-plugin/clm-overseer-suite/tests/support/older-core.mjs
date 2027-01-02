@@ -29,6 +29,7 @@ export const SHARED_UI_BUILDER_EXPORTS = Object.freeze([
 	'SCHEDULE_DRAFT_NAMES',
 	'SCHEDULE_PUBLISH_UNCERTAIN_TEXT',
 	'TOP_NOTICES',
+	'awayClashesAfterChange',
 	'awayClashesAfterNotice',
 	'awayDatesAddForm',
 	'awayDatesClashWarning',

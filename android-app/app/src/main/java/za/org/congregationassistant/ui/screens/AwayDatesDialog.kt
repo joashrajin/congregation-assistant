@@ -83,7 +83,7 @@ internal const val AWAY_DATES_INTRO_TEXT =
 internal const val AWAY_DATES_SAVED_TEXT = "Away dates saved."
 internal const val AWAY_CLASH_TITLE = "Parts already assigned on these dates"
 internal const val AWAY_CLASH_BODY =
-    "Your away dates are saved, but you still have these parts until a planner replaces you. " +
+    "You still have these parts on your away dates until a planner replaces you. " +
         "Saving your dates does not tell the planner."
 internal const val AWAY_CLASH_ASK = "For each part you can’t do, tap “Can’t do this part?”."
 internal const val AWAY_CLASH_HOSPITALITY_TEXT =
@@ -261,7 +261,7 @@ internal fun AwayDatesDialog(
         ) {
             BoxWithConstraints {
                 // In landscape at large text the result below the list must leave the list room.
-                val resultMaxHeight = awayResultMaxHeight(maxHeight, showsClashes = state.clashes.isNotEmpty() && state.saveError == null)
+                val resultMaxHeight = awayResultMaxHeight(maxHeight, showsClashes = state.clashes.isNotEmpty())
                 Column(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -468,7 +468,7 @@ private fun AwaySaveResult(
             live = true,
             modifier = Modifier.testTag(AWAY_SAVE_RESULT_TAG),
         )
-        if (error == null && clashes.isNotEmpty()) {
+        if (clashes.isNotEmpty()) {
             InfoPanel(
                 title = AWAY_CLASH_TITLE,
                 message = awayClashMessage(clashes, canAsk = onCantDo != null),

@@ -827,6 +827,43 @@ final class SupportRevisionWorkflowTest extends TestCase {
 		self::assertContains( 'ROLLBACK', $this->wpdb->queries );
 	}
 
+	public function test_away_dates_stop_a_restore_only_for_somebody_who_newly_gets_the_duty(): void {
+		$before = Support_Roster::month_revisions( 8, 2026 );
+		$reset  = Support_Roster::reset_auto_fill(
+			array(
+				'month'         => 8,
+				'year'          => 2026,
+				'expectedToken' => $before['stateToken'],
+			)
+		);
+		$away   = '[{"start":"2026-08-03","end":"2026-08-09","days":"both","note":""}]';
+		// The reset took the duty of the second brother; the first one still has his.
+		$this->wpdb->participants[1]['away_periods'] = $away;
+		$restore  = static fn(): array => Support_Roster::restore_month_revision( (string) $reset['revisionId'], array( 'expectedToken' => $reset['stateToken'] ) );
+		$baseline = $this->persistentState();
+		try {
+			$restore();
+			self::fail( 'A brother who is away was given a duty.' );
+		} catch ( Domain_Error $error ) {
+			self::assertSame( 'support_revision_participant_unavailable', $error->error_code() );
+			self::assertSame( 'This version can’t be restored. In the week of AUGUST 6, Beta Two no longer meets the current eligibility or availability rules.', $error->getMessage() );
+		}
+		self::assertSame( $baseline, $this->persistentState() );
+
+		$this->wpdb->participants[1]['away_periods'] = '[]';
+		$this->wpdb->participants[0]['away_periods'] = $away;
+		// Every other rule still holds for the one who has his duty.
+		$this->wpdb->participants[0]['is_approved_hall_attendant'] = 0;
+		try {
+			$restore();
+			self::fail( 'A brother who is no longer approved was accepted.' );
+		} catch ( Domain_Error $error ) {
+			self::assertStringContainsString( 'Alpha One', $error->getMessage() );
+		}
+		$this->wpdb->participants[0]['is_approved_hall_attendant'] = 1;
+		self::assertSame( 2, $restore()['restored'] );
+	}
+
 	public function test_restore_rejects_tampered_detail_count_and_authenticated_token_without_writes(): void {
 		$before = Support_Roster::month_revisions( 8, 2026 );
 		$reset  = Support_Roster::reset_auto_fill(
