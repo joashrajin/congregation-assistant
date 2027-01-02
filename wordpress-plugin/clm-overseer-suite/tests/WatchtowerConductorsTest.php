@@ -236,6 +236,55 @@ final class WatchtowerConductorsTest extends TestCase {
 		self::assertSame( 'p-carl', $this->conductors( array( '2030-01-13' ) )['2030-01-13'] );
 	}
 
+	// ----- Two brothers who are away. -----
+
+	public function test_each_of_two_brothers_who_are_away_can_be_replaced_or_cleared_by_himself(): void {
+		$speaks = array( 'isLocal' => true, 'speakerParticipantId' => 'p-dan' );
+		$this->talk( '2030-01-13', $speaks + array( 'chairmanParticipantId' => 'p-carl', 'watchtowerReaderParticipantId' => 'p-rob' ) );
+		$id     = $this->talkId( '2030-01-13' );
+		$stored = $this->db->get_row( "SELECT * FROM wp_clm_public_talks WHERE id = '{$id}'", ARRAY_A );
+		foreach ( array( 'p-carl', 'p-rob', 'p-dan' ) as $away ) {
+			$this->awayOn( $away, '2030-01-13' );
+		}
+		$changes = array(
+			array( 'chairmanParticipantId' => 'p-ray' ),
+			array( 'chairmanParticipantId' => null ),
+			array( 'watchtowerReaderParticipantId' => 'p-sam' ),
+			array( 'watchtowerReaderParticipantId' => null ),
+			array( 'speakerParticipantId' => 'p-ray' ),
+			array( 'isLocal' => false, 'speakerName' => 'Vic Visitor' ),
+		);
+		foreach ( $changes as $change ) {
+			$after = Public_Talks::update( $id, $change );
+			foreach ( $change as $field => $value ) {
+				self::assertSame( $value, $after[ $field ] );
+			}
+			$this->db->update( 'wp_clm_public_talks', $stored, array( 'id' => $id ) );
+		}
+	}
+
+	public function test_whoever_gets_a_role_must_be_there_and_another_date_is_checked_for_everybody(): void {
+		$this->talk( '2030-01-13', array( 'chairmanParticipantId' => 'p-carl', 'watchtowerReaderParticipantId' => 'p-rob' ) );
+		$id = $this->talkId( '2030-01-13' );
+		$this->awayOn( 'p-rob', '2030-01-13' );
+		$this->awayOn( 'p-sam', '2030-01-13' );
+		$this->awayOn( 'p-carl', '2030-01-20' );
+		$refused = array(
+			'Weekend meeting chairman must be an active, available approved elder or ministerial servant.' => array( array( 'chairmanParticipantId' => 'p-sam' ), array( 'date' => '2030-01-20' ) ),
+			'Watchtower reader must be active, available, and approved for that assignment.' => array( array( 'watchtowerReaderParticipantId' => 'p-sam' ) ),
+			// The reader has a part that day already, but not this one.
+			'Local speaker must be an active, available elder or ministerial servant in an authorized group.' => array( array( 'isLocal' => true, 'speakerParticipantId' => 'p-sam' ), array( 'isLocal' => true, 'speakerParticipantId' => 'p-rob', 'watchtowerReaderParticipantId' => null ) ),
+		);
+		foreach ( $refused as $message => $changes ) {
+			foreach ( $changes as $change ) {
+				self::assertSame( $message, $this->refusal( static fn() => Public_Talks::update( $id, $change ) )->getMessage() );
+			}
+		}
+		// Planned again after it was cancelled, everybody is checked.
+		Public_Talks::update( $id, array( 'status' => 'cancelled' ) );
+		self::assertSame( 'talk_assignee_ineligible', $this->refusal( static fn() => Public_Talks::update( $id, array( 'status' => 'planned' ) ) )->error_code() );
+	}
+
 	public function test_an_older_app_that_saves_a_talk_or_its_parts_leaves_the_conductor(): void {
 		$this->regular( 'p-ray' );
 		$this->talk( '2030-01-13' );
@@ -662,6 +711,10 @@ final class WatchtowerConductorsTest extends TestCase {
 			null,
 			array( 'id' => 'phone-' . $participant_id, 'mode' => 'participant', 'participant_id' => $participant_id, 'wp_user_id' => null, 'scopes' => 'schedule:read assignments:self' )
 		);
+	}
+
+	private function awayOn( string $participant_id, string $date ): void {
+		$this->db->update( 'wp_clm_participants', array( 'away_periods' => json_encode( array( array( 'start' => $date, 'end' => $date, 'days' => 'both', 'note' => '' ) ) ) ), array( 'id' => $participant_id ) );
 	}
 
 	private function today( string $date ): void {

@@ -936,6 +936,38 @@ for (const { kind, anchor, button = 0, candidates, part, holder, cleared } of [
 	});
 }
 
+// The last duties of the brothers who can have a weekend or a support duty (plugin 0.1.354), as WordPress and Android say them.
+for (const { kind, anchor, route, holder } of [
+	{ kind: 'weekend', anchor: 'talk:talk-fixture-1:watchtower_reader', route: 'public-talks/talk-fixture-1/candidates', holder: 'Jamie Example' },
+	{ kind: 'support', anchor: 'support:support-fixture-1:midweek support:support-fixture-1:weekend', route: 'support-roster/candidates', holder: 'Jordan Example' },
+]) {
+	test(`the names for a ${kind} duty say when each last had one, in the order of the server, and nothing of whoever has it`, async (t) => {
+		const contract = JSON.parse(readFileSync(new URL('../../../contracts/fixtures/mobile-recent-duties-v1.json', import.meta.url), 'utf8'))[kind];
+		let candidates = contract.answer.candidates.map((candidate) => (candidate.id === contract.currentId ? { ...candidate, displayName: holder } : candidate));
+		const shell = await mountShell(t, { routes: { [route]: () => json({ candidates }) } });
+		await openScheduleTab(shell, 1);
+		const open = async () => {
+			shell.content.querySelector(`[data-clm-schedule-anchor="${anchor}"] button`).click();
+			await waitFor(() => shell.dialog()?.querySelector('input[type="radio"]'), 'the names');
+		};
+		/** What a screen reader reads with a name, without what he does that Sunday. */
+		const under = (id) => (shell.dialog().querySelector(`input[value="${id}"]`).getAttribute('aria-describedby') || '').split(' ').filter(Boolean)
+			.map((note) => shell.document.getElementById(note).textContent).filter((note) => /duty|role/i.test(note));
+		await open();
+		assert.deepEqual([...shell.dialog().querySelectorAll('input[type="radio"]')].map((radio) => radio.value), candidates.map(({ id }) => id));
+		for (const { id } of contract.answer.candidates) assert.deepEqual(under(id), contract.lines[id], id);
+		assert.ok(shell.dialog().textContent.includes(contract.help));
+		assert.equal(shell.dialog().textContent.includes('On the support roster this Sunday'), kind === 'weekend');
+		[...shell.dialog().querySelectorAll('button')].find((node) => node.textContent === 'Close').click();
+
+		// An older plugin sends none of it: nothing is said, and nothing explained.
+		candidates = candidates.map(({ id, displayName, groupId = null }) => ({ id, displayName, groupId }));
+		await open();
+		for (const { id } of contract.answer.candidates) assert.deepEqual(under(id), [], id);
+		assert.ok(!shell.dialog().textContent.includes('six months'));
+	});
+}
+
 test('a support role is changed once for the week, from its one row', async (t) => {
 	const shell = await mountShell(t, {
 		routes: {

@@ -34,6 +34,10 @@ final class FieldServiceOwnershipWpdb {
 	public array $audits = array();
 	/** @var array<string,string> */
 	public array $option_rows = array();
+	/** The next audit event is not recorded. */
+	public bool $fail_next_audit = false;
+	/** Which lock request from now on is refused, once; 0 for none. */
+	public int $refuse_lock_in = 0;
 
 	/** @var array<int,array<string,mixed>> */
 	public array $user_links = array();
@@ -64,6 +68,9 @@ final class FieldServiceOwnershipWpdb {
 		$this->executed[] = array( 'sql' => $sql, 'args' => $args );
 		if ( str_contains( $sql, 'SELECT DATABASE()' ) ) {
 			return 'clm_test';
+		}
+		if ( str_contains( $sql, 'GET_LOCK' ) && $this->refuse_lock_in > 0 && 0 === --$this->refuse_lock_in ) {
+			return '0';
 		}
 		if ( str_contains( $sql, 'GET_LOCK' ) || str_contains( $sql, 'RELEASE_LOCK' ) ) {
 			return '1';
@@ -382,6 +389,10 @@ final class FieldServiceOwnershipWpdb {
 			return 1;
 		}
 		if ( str_ends_with( $table, 'audit_log' ) ) {
+			if ( $this->fail_next_audit ) {
+				$this->fail_next_audit = false;
+				return false;
+			}
 			$this->audits[] = $data;
 			return ++$this->insert_id;
 		}
@@ -1637,6 +1648,49 @@ final class FieldServiceOwnershipTest extends TestCase {
 		self::assertArrayNotHasKey( 'remindStatus', $marked[0] );
 		self::assertArrayNotHasKey( 'canRemind', $marked[1] );
 		self::assertSame( 'reminded', $marked[1]['remindStatus'] ?? null );
+	}
+
+	public function test_a_reminder_that_failed_before_anybody_was_told_can_be_sent_again_at_once(): void {
+		\CLM\OverseerSuite\Domain\Notifications::reset_table_exists_cache();
+		$open  = \CLM\OverseerSuite\Domain\Self_Reports::open_periods()[0];
+		$month = $open['month'];
+		$year  = $open['year'];
+		foreach ( array( 'p-first' => 'Sipho', 'p-second' => 'Naledi', 'p-third' => 'David' ) as $id => $first_name ) {
+			$this->wpdb->participants[ $id ] = array( 'group_id' => 1, 'active' => 1, 'join_date' => '2020-01-01', 'leave_date' => null, 'pioneer_status' => 'none', 'first_name' => $first_name, 'last_name' => 'Example' );
+		}
+		$remind = static fn( array $ids ): array => Field_Service::as_device_leader(
+			'dev-leader',
+			'p-leader',
+			array( 1 => 'overseer' ),
+			static fn(): array => Field_Service::remind( $month, $year, $ids, true )
+		);
+
+		// Somebody else's reminder of today keeps its slot, whatever fails later.
+		self::assertSame( 1, $remind( array( 'p-third' ) )['sent'] );
+		$this->wpdb->notifications = array();
+
+		$failures = array(
+			'the audit event is not recorded' => function (): void {
+				$this->wpdb->fail_next_audit = true;
+			},
+			'the store is busy at the second publisher' => function (): void {
+				$this->wpdb->refuse_lock_in = 2;
+			},
+		);
+		foreach ( $failures as $when => $fail ) {
+			$fail();
+			try {
+				$remind( array( 'p-first', 'p-second', 'p-third' ) );
+				self::fail( "The reminder must fail when $when." );
+			} catch ( RuntimeException $error ) {
+				self::assertNotInstanceOf( \CLM\OverseerSuite\Domain\Domain_Error::class, $error, $when );
+			}
+			self::assertSame( array(), $this->wpdb->notifications, $when );
+		}
+
+		$retry = $remind( array( 'p-first', 'p-second', 'p-third' ) );
+		self::assertSame( array( 'sent', 'sent', 'rate_limited' ), array_column( $retry['results'], 'status' ) );
+		self::assertSame( array( 'p-first', 'p-second' ), array_column( $this->wpdb->notifications, 'recipient_participant_id' ) );
 	}
 
 	/**

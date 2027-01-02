@@ -33,6 +33,7 @@ import za.org.congregationassistant.ui.components.startupMeterAtLoadStart
 import za.org.congregationassistant.data.AdminPairingBlockReason
 import za.org.congregationassistant.data.ApiException
 import za.org.congregationassistant.data.AssignmentSlot
+import za.org.congregationassistant.data.AwayClash
 import za.org.congregationassistant.data.BackgroundCredentialAccessState
 import za.org.congregationassistant.data.Candidate
 import za.org.congregationassistant.data.CredentialDeviceLockedException
@@ -188,6 +189,8 @@ import za.org.congregationassistant.data.TerritoryServantApprovalInput
 import za.org.congregationassistant.data.TerritoryServantState
 import za.org.congregationassistant.data.adminPairingBlockReason
 import za.org.congregationassistant.data.adminSessionRequiresSecureDevice
+import za.org.congregationassistant.data.afterNoticeRefused
+import za.org.congregationassistant.data.afterNoticeSent
 import za.org.congregationassistant.data.classroomLabel
 import za.org.congregationassistant.notifications.CongregationMessageInbox
 import za.org.congregationassistant.notifications.CongregationMessagePublisher
@@ -1003,6 +1006,8 @@ data class AppUiState(
     val fieldServiceSaving: Boolean = false,
     /** Participant IDs whose reminder nudge request is currently in flight. */
     val fieldServiceRemindingIds: Set<String> = emptySet(),
+    /** "Remind all missing" is being sent, not the reminder of one card. */
+    val fieldServiceBulkReminding: Boolean = false,
     /**
      * Whose report was asked for, by period-scoped key ("YYYY-M:participantId"), and when (the
      * phone's clock, in milliseconds). WordPress sends one reminder in 24 hours, so an older one
@@ -1315,9 +1320,32 @@ data class AwayDatesUiState(
     val saveError: String? = null,
     /** What the last add or remove did; the app's own banner is behind this screen. */
     val saved: String? = null,
+    /** The parts the dates added on this screen cover: WordPress names them only in its answer to the save. */
+    val clashes: List<AwayClash> = emptyList(),
     /** Away dates added from this screen so far; the add form clears when this changes. */
     val addedCount: Int = 0,
 )
+
+/** While an add or remove waits for WordPress. The clashing parts stay: a refusal doesn't bring them again. */
+internal fun AwayDatesUiState.changing(): AwayDatesUiState = copy(saving = true, saveError = null, saved = null)
+
+/** The screen with the away dates WordPress has just answered with. */
+internal fun AwayDatesUiState.withDates(dates: AwayDates): AwayDatesUiState =
+    copy(dates = dates, loading = false, saving = false, error = null, clashes = awayClashesAfterChange(clashes, dates))
+
+/**
+ * The clashing parts after away dates were added or removed, soonest first. WordPress names only
+ * the parts of the dates just added, so the [earlier] ones stay while dates that are still saved
+ * cover them. A part in both is as WordPress has it now.
+ */
+internal fun awayClashesAfterChange(earlier: List<AwayClash>, updated: AwayDates): List<AwayClash> {
+    val key = { clash: AwayClash -> clash.noticeTarget ?: "${clash.date}|${clash.label}" }
+    val named = updated.clashes.map(key).toSet()
+    val kept = earlier.filter { clash ->
+        key(clash) !in named && updated.periods.any { clash.date in it.start..it.end }
+    }
+    return (kept + updated.clashes).sortedBy { it.date }
+}
 
 /** Whether this phone may offer away dates and notices: the plugin says so (0.1.177 and later). */
 internal fun AppUiState.canUseAwayDates(): Boolean =
@@ -2715,7 +2743,7 @@ internal fun connectRevokeFailureMessage(
         error.isMissingRoute() -> CONNECT_LINKS_UPDATE_MESSAGE
         error.status == 409 && error.errorCode() == "connect_link_used" ->
             "This $noun was already used, so it can’t be revoked. To sign that " +
-                (if (clientType == ConnectClientType.WEB) "web app" else "phone") + " out, disconnect it under App connections."
+                (if (clientType == ConnectClientType.WEB) "web app" else "device") + " out, disconnect it under App connections."
         error.status == 404 && error.errorCode() == "not_found" -> "This $noun is gone already, so there’s nothing to revoke."
         error.status == 403 -> CONNECT_FORBIDDEN_MESSAGE
         else -> null
@@ -4038,6 +4066,102 @@ internal fun reportNotRemindedNotice(status: String?, displayName: String): Stri
     "no_app" -> "$displayName does not use the app, so no reminder was sent."
     else -> "No reminder was sent to $displayName."
 }
+
+internal const val FIELD_SERVICE_REMIND_BATCH_LIMIT = 250
+
+/** Splits participant IDs into chunks of at most [max] for POST /field-service/remind. */
+internal fun chunkFieldServiceRemindIds(
+    ids: List<String>,
+    max: Int = FIELD_SERVICE_REMIND_BATCH_LIMIT,
+): List<List<String>> {
+    require(max > 0) { "Batch limit must be positive" }
+    return ids.chunked(max)
+}
+
+/** Aggregated notice text after a bulk field-service reminder run. */
+internal fun fieldServiceBulkRemindNotice(
+    sent: Int,
+    rateLimited: Int,
+    alreadyReported: Int,
+    noApp: Int,
+): String {
+    val parts = buildList {
+        if (sent > 0) {
+            add(if (sent == 1) "Reminder sent to 1 publisher" else "Reminders sent to $sent publishers")
+        }
+        if (rateLimited > 0) {
+            add("$rateLimited already reminded in the last 24 hours")
+        }
+        if (alreadyReported > 0) {
+            add("$alreadyReported already reported")
+        }
+        if (noApp > 0) {
+            add("$noApp without the app")
+        }
+    }
+    return if (parts.isNotEmpty()) "${parts.joinToString(", ")}." else "No reminders were sent."
+}
+
+/** What "Remind all missing" did, over all its requests. */
+internal data class BulkRemindTotals(
+    val sent: Int = 0,
+    val rateLimited: Int = 0,
+    val alreadyReported: Int = 0,
+    val noApp: Int = 0,
+) {
+    val any: Boolean get() = sent + rateLimited + alreadyReported + noApp > 0
+    val summary: String get() = fieldServiceBulkRemindNotice(sent, rateLimited, alreadyReported, noApp)
+}
+
+/** What the page says once "Remind all missing" is over, as an [error] or a notice, and whether the month is read again. */
+internal data class BulkRemindEnd(val text: String, val error: Boolean, val reload: Boolean)
+
+internal const val NO_REMINDER_SENT = "No reminder was sent."
+
+private val FIELD_SERVICE_LIST_CHANGED_CODES =
+    setOf("participant_not_found", "group_forbidden", "group_leader_outside_group")
+
+/**
+ * How "Remind all missing" ended after [totals], and with [failure] when a request failed. The
+ * month is read again for a report that came in meanwhile, also while others are typed: those stay
+ * on their rows, and without it the row would still look empty and could be saved over that report.
+ * It is also read again when somebody on it was deleted or moved, as WordPress would refuse the
+ * same names every time. That nobody was reminded is said only when WordPress itself refused it: a
+ * lost answer or a gateway's error says nothing about that. [askedMonth] is the month it was for,
+ * when the page shows another one by now.
+ */
+internal fun bulkRemindEnd(
+    totals: BulkRemindTotals,
+    failure: Throwable?,
+    readable: (Throwable) -> String,
+    askedMonth: String? = null,
+): BulkRemindEnd {
+    val earlier = totals.summary.takeIf { totals.any }
+    val refusal = failure as? ApiException
+    val listChanged = refusal != null && refusal.errorCode() in FIELD_SERVICE_LIST_CHANGED_CODES
+    val text = when {
+        failure == null -> totals.summary
+        listChanged && askedMonth == null ->
+            if (earlier == null) {
+                "The list has changed, so no reminder was sent. Check it and try again."
+            } else {
+                "$earlier The list has changed, so the others were not reminded. Check it and try again."
+            }
+        else -> listOfNotNull(
+            earlier ?: NO_REMINDER_SENT.takeIf { refusal != null && refusal.status in 400..500 },
+            readable(failure),
+        ).joinToString(" ")
+    }
+    return BulkRemindEnd(
+        text = if (askedMonth == null) text else "$askedMonth: $text",
+        error = failure != null,
+        reload = askedMonth == null && (totals.alreadyReported > 0 || listChanged),
+    )
+}
+
+/** The overseer's own list of whom to ask himself; the same words in WordPress and the web app. */
+internal fun formatNoAppReminderList(names: List<String>, periodLabel: String): String =
+    (listOf("No report yet for $periodLabel, and no app: ask them yourself.") + names.map { "- $it" }).joinToString("\n")
 
 /** The month the Field service page shows, as (month, year): the picked one, else the one loaded. */
 internal fun shownFieldServicePeriod(state: AppUiState): Pair<Int, Int>? =
@@ -6697,7 +6821,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val current = state.awayDates ?: return@launch
             state = state.copy(
                 awayDates = result.fold(
-                    onSuccess = { current.copy(dates = it, loading = false, error = null) },
+                    onSuccess = { current.withDates(it) },
                     onFailure = { current.copy(loading = false, error = readable(it)) },
                 ),
             )
@@ -6705,15 +6829,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Add an away period. WordPress refuses one that covers a part the
-     * publisher already has, and says which.
+     * Add an away period. WordPress saves it immediately and returns any
+     * overlapping published parts as non-blocking clashes.
      */
     fun addAwayDate(request: AwayPeriodRequest) {
         val current = state.awayDates ?: return
         if (current.saving || current.loading) return
         val session = api.currentSession() ?: return
         if (blockInsecureAdminAccess(session.mode)) return
-        state = state.copy(awayDates = current.copy(saving = true, saveError = null, saved = null))
+        state = state.copy(awayDates = current.changing())
         viewModelScope.launch {
             val result = captureRequest { api.addAwayDate(request) }
             result.exceptionOrNull()?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
@@ -6722,13 +6846,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             state = result.fold(
                 onSuccess = {
                     state.copy(
-                        awayDates = open.copy(
-                            dates = it,
-                            saving = false,
-                            error = null,
-                            saved = "Your away dates were saved.",
-                            addedCount = open.addedCount + 1,
-                        ),
+                        awayDates = open.withDates(it).copy(saved = "Away dates saved.", addedCount = open.addedCount + 1),
                     )
                 },
                 onFailure = { state.copy(awayDates = open.copy(saving = false, saveError = readable(it))) },
@@ -6744,7 +6862,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (current.dates?.periods?.none { it.key == key && it.addedInApp } != false) return
         val session = api.currentSession() ?: return
         if (blockInsecureAdminAccess(session.mode)) return
-        state = state.copy(awayDates = current.copy(saving = true, saveError = null, saved = null))
+        state = state.copy(awayDates = current.changing())
         viewModelScope.launch {
             val result = captureRequest { api.removeAwayDate(key) }
             result.exceptionOrNull()?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
@@ -6752,9 +6870,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val open = state.awayDates ?: return@launch
             state = result.fold(
                 onSuccess = {
-                    state.copy(
-                        awayDates = open.copy(dates = it, saving = false, error = null, saved = "The away dates were removed."),
-                    )
+                    state.copy(awayDates = open.withDates(it).copy(saved = "The away dates were removed."))
                 },
                 onFailure = { state.copy(awayDates = open.copy(saving = false, saveError = readable(it))) },
             )
@@ -6788,7 +6904,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun sendAssignmentNotice(target: String, reason: String) {
         if (state.noticeSaving) return
         val selfService = state.ownAssignments?.selfService ?: return
-        if (target !in selfService.noticeTargets) return
+        val inAwayClashes = state.awayDates?.clashes?.any { it.noticeTarget == target && it.canNotify && !it.alreadyNotified } == true
+        if (target !in selfService.noticeTargets && !inAwayClashes) return
         val session = api.currentSession() ?: return
         if (blockInsecureAdminAccess(session.mode)) return
         state = state.copy(noticeSaving = true, noticeError = null)
@@ -6805,12 +6922,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     noticeSaving = false,
                     noticeSentCount = state.noticeSentCount + 1,
                     ownAssignments = state.ownAssignments.withOwnNotices(notices),
+                    awayDates = state.awayDates?.let { it.copy(clashes = it.clashes.afterNoticeSent(notices)) },
                     notice = "Sent. They can see that you can't do this part.",
                     error = null,
                 )
             } else {
                 val reason = result.exceptionOrNull()?.let(::readable)
-                state.copy(noticeSaving = false, noticeError = reason, error = if (stale) reason else state.error)
+                val code = (result.exceptionOrNull() as? ApiException)?.code.orEmpty()
+                state.copy(
+                    noticeSaving = false,
+                    noticeError = reason,
+                    error = if (stale) reason else state.error,
+                    awayDates = state.awayDates?.let { it.copy(clashes = it.clashes.afterNoticeRefused(target, code)) },
+                )
             }
             if (stale) {
                 state = state.copy(loading = true, adminDataFresh = false)
@@ -9712,16 +9836,130 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Reminds multiple unreported publishers in batches of up to 250 IDs per request. */
+    fun remindFieldServicePublishers(participantIds: List<String>) {
+        val session = api.currentSession() ?: return
+        if (blockInsecureAdminAccess(session.mode)) return
+        recheckGroupLeaderScreenLock()
+        if (!state.canEnterGroupReports()) {
+            state = state.copy(error = "This phone is no longer allowed to send field-service reminders.")
+            return
+        }
+        if (state.fieldServiceBulkReminding) return
+        val targetIds = participantIds
+            .distinct()
+            .filter { it.isNotBlank() && it !in state.fieldServiceRemindingIds }
+        if (targetIds.isEmpty()) return
+        val period = loadedFieldServicePeriod(state) ?: return
+        val (month, year) = period
+        state = state.copy(
+            fieldServiceRemindingIds = state.fieldServiceRemindingIds + targetIds,
+            fieldServiceBulkReminding = true,
+            error = null,
+            notice = null,
+        )
+        viewModelScope.launch {
+            var totals = BulkRemindTotals()
+            val statusUpdates = mutableMapOf<String, String?>()
+            val remindedEntries = mutableMapOf<String, Long>()
+            var failure: Throwable? = null
+            for (chunk in chunkFieldServiceRemindIds(targetIds)) {
+                val result = captureRequest { api.remindFieldService(month, year, chunk) }
+                val error = result.exceptionOrNull()
+                if (error != null) {
+                    failure = error
+                    break
+                }
+                val answer = result.getOrNull() ?: continue
+                val now = System.currentTimeMillis()
+                if (answer.statuses.isNotEmpty()) {
+                    answer.statuses.forEach { (pid, status) ->
+                        when (status) {
+                            "sent" -> {
+                                totals = totals.copy(sent = totals.sent + 1)
+                                statusUpdates[pid] = "reminded"
+                                remindedEntries["$year-$month:$pid"] = now
+                            }
+                            "rate_limited" -> {
+                                totals = totals.copy(rateLimited = totals.rateLimited + 1)
+                                statusUpdates[pid] = "reminded"
+                                remindedEntries["$year-$month:$pid"] = now
+                            }
+                            "already_reported" -> {
+                                totals = totals.copy(alreadyReported = totals.alreadyReported + 1)
+                                statusUpdates[pid] = null
+                            }
+                            "no_app" -> {
+                                totals = totals.copy(noApp = totals.noApp + 1)
+                                statusUpdates[pid] = "no_app"
+                            }
+                            "self", "inactive" -> {
+                                statusUpdates[pid] = null
+                            }
+                        }
+                    }
+                } else {
+                    totals = totals.copy(
+                        sent = totals.sent + answer.sent,
+                        rateLimited = totals.rateLimited + answer.rateLimited,
+                    )
+                    if (answer.sent > 0 || answer.rateLimited > 0) {
+                        chunk.forEach { pid ->
+                            statusUpdates[pid] = "reminded"
+                            remindedEntries["$year-$month:$pid"] = now
+                        }
+                    }
+                }
+            }
+            state = state.copy(
+                fieldServiceRemindingIds = state.fieldServiceRemindingIds - targetIds.toSet(),
+                fieldServiceBulkReminding = false,
+            )
+            failure?.let { if (returnToPairingIfConnectionWasCleared(it)) return@launch }
+            if (answerArrivedTooLate(session)) return@launch
+            state = state.withFieldServiceRemindStatuses(month, year, statusUpdates).copy(
+                fieldServiceRemindedAt = state.fieldServiceRemindedAt + remindedEntries,
+            )
+            failure?.let {
+                if (handleGroupLeaderRefusal(it, ownLoad = false)) {
+                    if (groupLeaderFailure(it) == GroupLeaderFailure.OUTSIDE_GROUP) {
+                        val before = if (totals.any) totals.summary else NO_REMINDER_SENT
+                        state = state.copy(notice = "$before $GROUP_REPORT_OUTSIDE_GROUP_NOTICE")
+                    }
+                    return@launch
+                }
+            }
+            val shown = shownFieldServicePeriod(state)
+            val end = bulkRemindEnd(
+                totals,
+                failure,
+                ::readable,
+                askedMonth = fieldServicePeriodLabel(year, month).takeIf { shown != null && shown != period },
+            )
+            // Before the message: the read clears the page's error as it starts.
+            if (end.reload) refreshGroupFieldService()
+            state = if (end.error) state.copy(error = end.text) else state.copy(notice = end.text)
+        }
+    }
+
     private fun AppUiState.withFieldServiceRemindStatus(
         month: Int,
         year: Int,
         participantId: String,
         nextStatus: String?,
+    ): AppUiState = withFieldServiceRemindStatuses(month, year, mapOf(participantId to nextStatus))
+
+    private fun AppUiState.withFieldServiceRemindStatuses(
+        month: Int,
+        year: Int,
+        updates: Map<String, String?>,
     ): AppUiState {
+        if (updates.isEmpty()) return this
         val current = fieldService ?: return this
         if (current.month != month || current.year != year) return this
         val updatedReports = current.reports.map { report ->
-            if (report.participantId == participantId) {
+            if (report.participantId in updates) {
+                val nextStatus = updates[report.participantId]
                 report.copy(
                     canRemind = nextStatus == "ready",
                     remindStatus = nextStatus,

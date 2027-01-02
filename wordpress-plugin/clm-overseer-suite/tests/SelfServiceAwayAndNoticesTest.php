@@ -9,6 +9,7 @@ use CLM\OverseerSuite\Domain\Participants;
 use CLM\OverseerSuite\Domain\Security;
 use CLM\OverseerSuite\Domain\Support_Digests;
 use CLM\OverseerSuite\Installer;
+use CLM\OverseerSuite\Mobile;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -99,6 +100,9 @@ final class SelfServiceWpdb {
 		$id = (string) ( $s['args'][ count( $s['args'] ) - 1 ] ?? '' );
 		if ( str_ends_with( $s['table'], 'clm_participants' ) ) {
 			return $this->participants[ $id ] ?? null;
+		}
+		if ( str_ends_with( $s['table'], 'clm_mobile_devices' ) ) {
+			return array( 'revoked_at' => null );
 		}
 		if ( str_ends_with( $s['table'], 'clm_assignment_notices' ) ) {
 			return $this->notices[ $id ] ?? null;
@@ -482,7 +486,7 @@ final class SelfServiceAwayAndNoticesTest extends TestCase {
 		self::assertCount( 1, $this->stored_private( 'ada' )['awayPeriods'] );
 	}
 
-	public function test_an_absence_covering_a_part_i_hold_is_refused_and_names_the_part(): void {
+	public function test_an_absence_covering_a_part_i_hold_saves_immediately_and_returns_clashes(): void {
 		$this->db->meetingParts['a-1'] = array(
 			'id'             => 'a-1',
 			'participant_id' => 'ada',
@@ -490,15 +494,38 @@ final class SelfServiceAwayAndNoticesTest extends TestCase {
 			'title'          => 'Starting a conversation',
 			'week_id'        => 'week-1',
 		);
-		$error = $this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-08', '2030-01-12' ) ), 'away_period_clashes' );
-		self::assertStringContainsString( 'Thu 10 Jan (Starting a conversation)', $error->getMessage() );
-		$this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-10', '2030-01-10', 'midweek' ) ), 'away_period_clashes' );
-		self::assertSame( array(), $this->stored_private( 'ada' )['awayPeriods'] );
+		$saved = Away_Self_Service::add( 'ada', self::period( '2030-01-08', '2030-01-12' ) );
+		self::assertSame(
+			array(
+				array(
+					'date'              => '2030-01-10',
+					'label'             => 'Starting a conversation',
+					'noticeTarget'      => 'meeting:a-1',
+					'canNotify'         => true,
+					'alreadyNotified'   => false,
+					'isHospitalityHost' => false,
+				),
+			),
+			$saved['clashes']
+		);
+		// The away period is persisted immediately and the existing published part is untouched.
+		self::assertCount( 1, $this->stored_private( 'ada' )['awayPeriods'] );
+		self::assertSame( 'ada', $this->db->meetingParts['a-1']['participant_id'] );
+
+		// A midweek-only absence on the same day also saves and reports the clash.
+		$midweek_saved = Away_Self_Service::add( 'ada', self::period( '2030-01-10', '2030-01-10', 'midweek' ) );
+		self::assertCount( 1, $midweek_saved['clashes'] );
+		self::assertSame( 'meeting:a-1', $midweek_saved['clashes'][0]['noticeTarget'] );
+
+		// Clean up so the remaining assertions verify non-clashing saves cleanly.
+		$this->publisher( 'ada', array() );
 
 		// A weekend-only absence doesn't rule out a midweek part; nor does one after it.
-		Away_Self_Service::add( 'ada', self::period( '2030-01-08', '2030-01-13', 'weekend', 'Wedding' ) );
+		$weekend_saved = Away_Self_Service::add( 'ada', self::period( '2030-01-08', '2030-01-13', 'weekend', 'Wedding' ) );
+		self::assertSame( array(), $weekend_saved['clashes'] );
 		$overview = Away_Self_Service::add( 'ada', self::period( '2030-01-11', '2030-01-20' ) );
-		$keys     = array( self::key( '2030-01-08', '2030-01-13', 'weekend', 'Wedding' ), self::key( '2030-01-11', '2030-01-20' ) );
+		self::assertSame( array(), $overview['clashes'] );
+		$keys = array( self::key( '2030-01-08', '2030-01-13', 'weekend', 'Wedding' ), self::key( '2030-01-11', '2030-01-20' ) );
 		self::assertSame( $keys, array_column( $overview['periods'], 'key' ) );
 		self::assertMatchesRegularExpression( '/^[0-9a-f]{64}$/', $keys[0] );
 		self::assertTrue( $overview['periods'][0]['addedInApp'] );
@@ -507,11 +534,137 @@ final class SelfServiceAwayAndNoticesTest extends TestCase {
 		self::assertSame( $keys, $private[ Participants::APP_ADDED_AWAY_FIELD ] );
 		// Every other private field is kept as it was.
 		self::assertSame( 'Private note', $private['notes'] );
-		// The same dates again are refused.
-		$this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-11', '2030-01-20' ) ), 'away_period_exists' );
+		// The same dates again with another note are refused.
+		$this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-11', '2030-01-20', 'both', 'Other' ) ), 'away_period_exists' );
 		// The audit names only the publisher, never the dates.
 		$audit = array_values( array_filter( $this->db->auditRows, static fn( array $row ): bool => 'participant.away_self_add' === ( $row['action_name'] ?? '' ) ) );
-		self::assertSame( array( '{"count":1}', '{"count":2}' ), array_column( $audit, 'metadata' ) );
+		self::assertSame( array( '{"count":1}', '{"count":2}', '{"count":1}', '{"count":2}' ), array_column( $audit, 'metadata' ) );
+	}
+
+	/** The answer to a save was lost: the app asks again, and must still hear which parts the dates cover. */
+	public function test_saving_the_same_dates_again_answers_the_same_and_writes_nothing(): void {
+		$this->db->meetingParts['a-1'] = array(
+			'id'             => 'a-1',
+			'participant_id' => 'ada',
+			'role'           => 'student',
+			'title'          => 'Starting a conversation',
+			'week_id'        => 'week-1',
+		);
+		$period = self::period( '2030-01-08', '2030-01-12', 'both', 'Trip' );
+		$first  = Away_Self_Service::add( 'ada', $period );
+		$stored = $this->db->participants['ada']['private_payload_encrypted'];
+		$audits = count( $this->db->auditRows );
+		self::assertCount( 1, $first['clashes'] );
+
+		self::assertSame( $first, Away_Self_Service::add( 'ada', $period ) );
+		self::assertSame( $stored, $this->db->participants['ada']['private_payload_encrypted'] );
+		self::assertCount( $audits, $this->db->auditRows );
+
+		// Another note, or an app that can't show the parts, hears that the dates are there already.
+		$this->refused( fn() => Away_Self_Service::add( 'ada', array( 'note' => 'Other' ) + $period ), 'away_period_exists' );
+		$this->refused( fn() => Away_Self_Service::add( 'ada', $period, false ), 'away_period_exists' );
+		// So does somebody whose secretary entered the same days.
+		$this->publisher( 'ada', array( $period ) );
+		$this->refused( fn() => Away_Self_Service::add( 'ada', $period ), 'away_period_exists' );
+	}
+
+	/** An app that only says "saved" must not save over a part: the person would think there is none. */
+	public function test_an_app_that_cannot_show_the_parts_is_refused_and_told_which_they_are(): void {
+		$this->db->meetingParts['a-1'] = array(
+			'id'             => 'a-1',
+			'participant_id' => 'ada',
+			'role'           => 'student',
+			'title'          => 'Starting a conversation',
+			'week_id'        => 'week-1',
+		);
+		$error = $this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-08', '2030-01-12' ), false ), 'away_period_clashes' );
+		self::assertSame( 409, $error->status() );
+		self::assertSame(
+			'You already have parts on these dates: Thu 10 Jan (Starting a conversation). Choose other dates. If you can’t do one of those parts, tap “Can’t do this part?” on it in the Overview; once they’ve given it to someone else, you can add those days.',
+			$error->getMessage()
+		);
+		self::assertSame( array(), $this->stored_private( 'ada' )['awayPeriods'] );
+		// Dates without a part are saved as before.
+		self::assertSame( array(), Away_Self_Service::add( 'ada', self::period( '2030-01-11', '2030-01-12' ), false )['clashes'] );
+
+		// A host withdraws on the talk itself.
+		$this->db->talks['t-1'] = array(
+			'id'                               => 't-1',
+			'date'                             => '2030-01-20',
+			'title'                            => 'Keep on the watch',
+			'talk_number'                      => 12,
+			'status'                           => 'planned',
+			'is_local'                         => 0,
+			'speaker_participant_id'           => null,
+			'chairman_participant_id'          => null,
+			'watchtower_reader_participant_id' => null,
+		);
+		$this->db->hosts = array( 't-1' => 'ada' );
+		$hosting         = $this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-20', '2030-01-20' ), false ), 'away_period_clashes' );
+		self::assertSame(
+			'You already have parts on these dates: Sun 20 Jan (Hospitality host). Choose other dates. If you can’t host the visiting speaker, withdraw your hospitality on that talk first.',
+			$hosting->getMessage()
+		);
+	}
+
+	/**
+	 * @return array<string,array{string,string,bool}>
+	 */
+	public static function connected_apps(): array {
+		return array(
+			'the Android app before the warning'   => array( 'android', '0.102.0', false ),
+			'the first Android app with it'        => array( 'android', Mobile::MIN_AWAY_CLASH_ANDROID_APP_VERSION, true ),
+			'a test build of it'                   => array( 'android', Mobile::MIN_AWAY_CLASH_ANDROID_APP_VERSION . '-local-debug', true ),
+			'a later Android app'                  => array( 'android', '1.0', true ),
+			'a web page opened before the update'  => array( 'web', '0.1.353', false ),
+			'the first web app with it'            => array( 'web', Mobile::MIN_AWAY_CLASH_WEB_APP_VERSION, true ),
+			'a phone that never said its version'  => array( 'android', '', false ),
+			'a version that cannot be read'        => array( 'web', 'newest', false ),
+		);
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider( 'connected_apps' )]
+	public function test_dates_over_a_part_are_saved_only_from_an_app_that_shows_the_part( string $platform, string $version, bool $saved ): void {
+		$this->db->meetingParts['a-1'] = array(
+			'id'             => 'a-1',
+			'participant_id' => 'ada',
+			'role'           => 'student',
+			'title'          => 'Starting a conversation',
+			'week_id'        => 'week-1',
+		);
+		$device = new ReflectionProperty( Mobile::class, 'device' );
+		$device->setValue(
+			null,
+			array(
+				'id'             => 'device-1',
+				'participant_id' => 'ada',
+				'mode'           => 'participant',
+				'scopes'         => 'assignments:self',
+				'platform'       => $platform,
+				'app_version'    => $version,
+			)
+		);
+		try {
+			$add = static fn(): array => Mobile::add_away_date( self::period( '2030-01-08', '2030-01-12' ) );
+			if ( $saved ) {
+				self::assertSame( array( 'Starting a conversation' ), array_column( $add()['clashes'], 'label' ) );
+			} else {
+				$this->refused( $add, 'away_period_clashes' );
+			}
+			self::assertCount( $saved ? 1 : 0, $this->stored_private( 'ada' )['awayPeriods'] );
+		} finally {
+			$device->setValue( null, null );
+		}
+	}
+
+	/** The versions above must be ones that exist: a higher one would refuse every app. */
+	public function test_this_release_is_one_that_shows_the_parts(): void {
+		$gradle = (string) file_get_contents( dirname( __DIR__, 3 ) . '/android-app/app/build.gradle.kts' );
+		self::assertSame( 1, preg_match( '/versionName = "([0-9.]+)"/', $gradle, $android ) );
+		self::assertTrue( version_compare( $android[1], Mobile::MIN_AWAY_CLASH_ANDROID_APP_VERSION, '>=' ) );
+		$plugin = (string) file_get_contents( dirname( __DIR__ ) . '/clm-overseer-suite.php' );
+		self::assertSame( 1, preg_match( '/^ \* Version:\s*([0-9.]+)/m', $plugin, $web ) );
+		self::assertTrue( version_compare( $web[1], Mobile::MIN_AWAY_CLASH_WEB_APP_VERSION, '>=' ) );
 	}
 
 	public function test_service_leads_clash_only_with_an_absence_from_both_meetings(): void {
@@ -521,9 +674,23 @@ final class SelfServiceAwayAndNoticesTest extends TestCase {
 			'kind'            => 'weekday_group_lead',
 			'assignment_date' => '2030-01-15',
 		);
-		Away_Self_Service::add( 'ada', self::period( '2030-01-14', '2030-01-16', 'midweek' ) );
-		$error = $this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-15', '2030-01-15' ) ), 'away_period_clashes' );
-		self::assertStringContainsString( 'Tue 15 Jan (Weekday group lead)', $error->getMessage() );
+		$midweek = Away_Self_Service::add( 'ada', self::period( '2030-01-14', '2030-01-16', 'midweek' ) );
+		self::assertSame( array(), $midweek['clashes'] );
+		$both = Away_Self_Service::add( 'ada', self::period( '2030-01-15', '2030-01-15' ) );
+		self::assertSame(
+			array(
+				array(
+					'date'              => '2030-01-15',
+					'label'             => 'Weekday group lead',
+					'noticeTarget'      => 'service:v-1',
+					'canNotify'         => true,
+					'alreadyNotified'   => false,
+					'isHospitalityHost' => false,
+				),
+			),
+			$both['clashes']
+		);
+		self::assertSame( 'ada', $this->db->service['v-1']['participant_id'] );
 	}
 
 	public function test_support_duties_clash_on_the_meetings_their_role_covers(): void {
@@ -534,11 +701,38 @@ final class SelfServiceAwayAndNoticesTest extends TestCase {
 			'week_id'        => 'week-1',
 		);
 		// Hall attendant covers both meetings: Thursday 10 and Sunday 13 January.
-		$error = $this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-13', '2030-01-13', 'weekend' ) ), 'away_period_clashes' );
-		self::assertStringContainsString( 'Sun 13 Jan (Hall attendant)', $error->getMessage() );
-		$this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-10', '2030-01-10', 'midweek' ) ), 'away_period_clashes' );
+		$weekend = Away_Self_Service::add( 'ada', self::period( '2030-01-13', '2030-01-13', 'weekend' ) );
+		self::assertSame(
+			array(
+				array(
+					'date'              => '2030-01-13',
+					'label'             => 'Hall attendant',
+					'noticeTarget'      => 'support:s-1:weekend',
+					'canNotify'         => true,
+					'alreadyNotified'   => false,
+					'isHospitalityHost' => false,
+				),
+			),
+			$weekend['clashes']
+		);
+		$midweek = Away_Self_Service::add( 'ada', self::period( '2030-01-10', '2030-01-10', 'midweek' ) );
+		self::assertSame(
+			array(
+				array(
+					'date'              => '2030-01-10',
+					'label'             => 'Hall attendant',
+					'noticeTarget'      => 'support:s-1:midweek',
+					'canNotify'         => true,
+					'alreadyNotified'   => false,
+					'isHospitalityHost' => false,
+				),
+			),
+			$midweek['clashes']
+		);
 		// Away only on a day without a meeting: fine.
-		Away_Self_Service::add( 'ada', self::period( '2030-01-11', '2030-01-12' ) );
+		$other = Away_Self_Service::add( 'ada', self::period( '2030-01-11', '2030-01-12' ) );
+		self::assertSame( array(), $other['clashes'] );
+		self::assertSame( 'ada', $this->db->support['s-1']['participant_id'] );
 	}
 
 	public function test_public_talk_roles_clash_on_the_weekend_meeting_day(): void {
@@ -552,12 +746,26 @@ final class SelfServiceAwayAndNoticesTest extends TestCase {
 			'chairman_participant_id'          => 'ada',
 			'watchtower_reader_participant_id' => null,
 		);
-		Away_Self_Service::add( 'ada', self::period( '2030-01-13', '2030-01-13', 'midweek' ) );
-		$error = $this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-12', '2030-01-14', 'weekend' ) ), 'away_period_clashes' );
-		self::assertStringContainsString( 'Sun 13 Jan (Chairman)', $error->getMessage() );
+		$midweek = Away_Self_Service::add( 'ada', self::period( '2030-01-13', '2030-01-13', 'midweek' ) );
+		self::assertSame( array(), $midweek['clashes'] );
+		$weekend = Away_Self_Service::add( 'ada', self::period( '2030-01-12', '2030-01-14', 'weekend' ) );
+		self::assertSame(
+			array(
+				array(
+					'date'              => '2030-01-13',
+					'label'             => 'Chairman',
+					'noticeTarget'      => 'talk:t-1:chairman',
+					'canNotify'         => true,
+					'alreadyNotified'   => false,
+					'isHospitalityHost' => false,
+				),
+			),
+			$weekend['clashes']
+		);
+		self::assertSame( 'ada', $this->db->talks['t-1']['chairman_participant_id'] );
 		// A cancelled talk is no clash.
 		$this->db->talks['t-1']['status'] = 'cancelled';
-		Away_Self_Service::add( 'ada', self::period( '2030-01-12', '2030-01-14', 'weekend' ) );
+		self::assertSame( array(), Away_Self_Service::clashes( 'ada', '2030-01-12', '2030-01-14', 'weekend' ) );
 	}
 
 	/** An event cancels the weekend meeting: the talk is kept, but nobody has to be there, or can say that they can't. */
@@ -573,8 +781,8 @@ final class SelfServiceAwayAndNoticesTest extends TestCase {
 			'chairman_participant_id'          => 'ada',
 			'watchtower_reader_participant_id' => null,
 		);
-		$this->db->hosts        = array( 't-1' => 'ada' );
-		$this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-12', '2030-01-14', 'weekend' ) ), 'away_period_clashes' );
+		$this->db->hosts = array( 't-1' => 'ada' );
+		self::assertCount( 2, Away_Self_Service::clashes( 'ada', '2030-01-12', '2030-01-14', 'weekend' ) );
 
 		$this->db->events = array(
 			array(
@@ -589,10 +797,11 @@ final class SelfServiceAwayAndNoticesTest extends TestCase {
 		);
 		Support_Digests::reset_operational_week_cache();
 		$this->refused( fn() => Assignment_Notices::send( 'ada', array( 'target' => 'talk:t-1:chairman', 'reason' => '' ) ), 'notice_part_cancelled' );
-		Away_Self_Service::add( 'ada', self::period( '2030-01-12', '2030-01-14', 'weekend' ) );
+		$saved = Away_Self_Service::add( 'ada', self::period( '2030-01-12', '2030-01-14', 'weekend' ) );
+		self::assertSame( array(), $saved['clashes'] );
 	}
 
-	public function test_hosting_a_visiting_speaker_clashes_on_the_weekend_meeting_day_and_says_how_to_withdraw(): void {
+	public function test_hosting_a_visiting_speaker_clashes_on_the_weekend_meeting_day_and_flags_hospitality_host(): void {
 		$talk = array(
 			'title'                            => 'Keep on the watch',
 			'talk_number'                      => 12,
@@ -605,21 +814,50 @@ final class SelfServiceAwayAndNoticesTest extends TestCase {
 		$this->db->talks['t-1'] = $talk + array( 'id' => 't-1', 'date' => '2030-01-13' );
 		$this->db->hosts        = array( 't-1' => 'ada' );
 		// Away for the midweek meeting only, or before that Sunday: fine.
-		Away_Self_Service::add( 'ada', self::period( '2030-01-13', '2030-01-13', 'midweek' ) );
-		Away_Self_Service::add( 'ada', self::period( '2030-01-11', '2030-01-12' ) );
+		self::assertSame( array(), Away_Self_Service::add( 'ada', self::period( '2030-01-13', '2030-01-13', 'midweek' ) )['clashes'] );
+		self::assertSame( array(), Away_Self_Service::add( 'ada', self::period( '2030-01-11', '2030-01-12' ) )['clashes'] );
 		$sunday = self::period( '2030-01-12', '2030-01-14', 'weekend' );
-		$error  = $this->refused( fn() => Away_Self_Service::add( 'ada', $sunday ), 'away_period_clashes' );
-		// "Can't do this part?" isn't on a hospitality item, so it isn't mentioned.
+		$saved  = Away_Self_Service::add( 'ada', $sunday );
 		self::assertSame(
-			'You already have parts on these dates: Sun 13 Jan (Hospitality host). Choose other dates. If you can’t host the visiting speaker, withdraw your hospitality on that talk first.',
-			$error->getMessage()
+			array(
+				array(
+					'date'              => '2030-01-13',
+					'label'             => 'Hospitality host',
+					'noticeTarget'      => null,
+					'canNotify'         => false,
+					'alreadyNotified'   => false,
+					'isHospitalityHost' => true,
+				),
+			),
+			$saved['clashes']
 		);
+		// Hospitality host is never automatically removed.
+		self::assertSame( 'ada', $this->db->hosts['t-1'] );
 
-		// With another part that day, both ways out are named.
+		// With another part that day, both clashes are returned with accurate flags.
 		$this->db->talks['t-1']['chairman_participant_id'] = 'ada';
-		$error = $this->refused( fn() => Away_Self_Service::add( 'ada', $sunday ), 'away_period_clashes' );
-		self::assertStringContainsString( 'Sun 13 Jan (Chairman), Sun 13 Jan (Hospitality host). Choose other dates. If you can’t do one of those parts, tap “Can’t do this part?”', $error->getMessage() );
-		self::assertStringEndsWith( 'withdraw your hospitality on that talk first.', $error->getMessage() );
+		$both_clashes                                      = Away_Self_Service::clashes( 'ada', '2030-01-12', '2030-01-14', 'weekend' );
+		self::assertSame(
+			array(
+				array(
+					'date'              => '2030-01-13',
+					'label'             => 'Chairman',
+					'noticeTarget'      => 'talk:t-1:chairman',
+					'canNotify'         => true,
+					'alreadyNotified'   => false,
+					'isHospitalityHost' => false,
+				),
+				array(
+					'date'              => '2030-01-13',
+					'label'             => 'Hospitality host',
+					'noticeTarget'      => null,
+					'canNotify'         => false,
+					'alreadyNotified'   => false,
+					'isHospitalityHost' => true,
+				),
+			),
+			$both_clashes
+		);
 		$this->db->talks['t-1']['chairman_participant_id'] = null;
 
 		// Someone else hosting, a cancelled talk or a local speaker is no clash.
@@ -630,7 +868,6 @@ final class SelfServiceAwayAndNoticesTest extends TestCase {
 			$this->db->talks['t-1'] = $change + $talk + array( 'id' => 't-1', 'date' => '2030-01-13' );
 			self::assertSame( array(), Away_Self_Service::clashes( 'ada', '2030-01-12', '2030-01-14', 'weekend' ) );
 		}
-		Away_Self_Service::add( 'ada', $sunday );
 	}
 
 	public function test_adding_away_dates_locks_a_talk_before_its_host(): void {
@@ -804,8 +1041,9 @@ final class SelfServiceAwayAndNoticesTest extends TestCase {
 			'title'          => 'Chairman',
 			'week_id'        => 'week-2',
 		);
-		$error = $this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-15', '2030-01-19' ) ), 'away_period_clashes' );
-		self::assertStringContainsString( 'Thu 17 Jan (Auxiliary Classroom Counselor)', $error->getMessage() );
+		$saved = Away_Self_Service::add( 'ada', self::period( '2030-01-15', '2030-01-19' ) );
+		self::assertSame( 'Auxiliary Classroom Counselor', $saved['clashes'][0]['label'] );
+		self::assertSame( 'meeting:a-1', $saved['clashes'][0]['noticeTarget'] );
 
 		Assignment_Notices::send( 'ada', array( 'target' => 'meeting:a-1', 'reason' => '' ) );
 		$open = Assignment_Notices::open_for( static fn( string $kind ): bool => 'midweek' === $kind );
@@ -1343,19 +1581,27 @@ final class SelfServiceAwayAndNoticesTest extends TestCase {
 		self::assertSame(
 			array(
 				array(
-					'date'  => '2030-01-17',
-					'label' => 'Congregation Bible Study',
+					'date'              => '2030-01-17',
+					'label'             => 'Congregation Bible Study',
+					'noticeTarget'      => 'meeting:cbs-2',
+					'canNotify'         => true,
+					'alreadyNotified'   => false,
+					'isHospitalityHost' => false,
 				),
 				array(
-					'date'  => '2030-01-17',
-					'label' => 'Opening Comments',
+					'date'              => '2030-01-17',
+					'label'             => 'Opening Comments',
+					'noticeTarget'      => 'meeting:opening-2',
+					'canNotify'         => true,
+					'alreadyNotified'   => false,
+					'isHospitalityHost' => false,
 				),
 			),
 			Away_Self_Service::clashes( 'ada', '2030-01-14', '2030-01-20', 'midweek' )
 		);
 	}
 
-	public function test_the_clash_refusal_never_promises_the_dates_after_a_notice(): void {
+	public function test_clash_metadata_tracks_already_notified_and_three_day_notice_window(): void {
 		$this->db->meetingParts['a-1'] = array(
 			'id'             => 'a-1',
 			'participant_id' => 'ada',
@@ -1363,9 +1609,44 @@ final class SelfServiceAwayAndNoticesTest extends TestCase {
 			'title'          => 'Starting a conversation',
 			'week_id'        => 'week-1',
 		);
-		$error = $this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-08', '2030-01-12' ) ), 'away_period_clashes' );
-		self::assertStringContainsString( 'Choose other dates. If you can’t do one of those parts, tap “Can’t do this part?” on it in the Overview; once they’ve given it to someone else, you can add those days.', $error->getMessage() );
-		self::assertStringNotContainsString( 'first', $error->getMessage() );
+		$this->db->service['v-soon']   = array(
+			'id'              => 'v-soon',
+			'participant_id'  => 'ada',
+			'kind'            => 'weekday_group_lead',
+			'assignment_date' => '2030-01-09',
+		);
+		// Today is 2030-01-07: 2030-01-09 is only 2 days away (cannot notify), 2030-01-10 is 3 days away (can notify).
+		$saved = Away_Self_Service::add( 'ada', self::period( '2030-01-08', '2030-01-12' ) );
+		self::assertSame(
+			array(
+				array(
+					'date'              => '2030-01-09',
+					'label'             => 'Weekday group lead',
+					'noticeTarget'      => 'service:v-soon',
+					'canNotify'         => false,
+					'alreadyNotified'   => false,
+					'isHospitalityHost' => false,
+				),
+				array(
+					'date'              => '2030-01-10',
+					'label'             => 'Starting a conversation',
+					'noticeTarget'      => 'meeting:a-1',
+					'canNotify'         => true,
+					'alreadyNotified'   => false,
+					'isHospitalityHost' => false,
+				),
+			),
+			$saved['clashes']
+		);
+
+		// Sending a notice using the returned noticeTarget succeeds without unassigning the part.
+		Assignment_Notices::send( 'ada', array( 'target' => $saved['clashes'][1]['noticeTarget'], 'reason' => 'Away on trip' ) );
+		self::assertSame( 'ada', $this->db->meetingParts['a-1']['participant_id'] );
+
+		// Subsequent clash checks report alreadyNotified=true and canNotify=false for that part.
+		$after = Away_Self_Service::clashes( 'ada', '2030-01-08', '2030-01-12', 'both' );
+		self::assertFalse( $after[1]['canNotify'] );
+		self::assertTrue( $after[1]['alreadyNotified'] );
 	}
 
 	public function test_an_inactive_or_departed_publisher_changes_nothing(): void {

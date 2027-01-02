@@ -418,6 +418,7 @@ describe("Settings domain tabs and structured editors", () => {
 		// Says who gets nothing, and what this card leaves alone.
 		expect(card.textContent).toContain("a WordPress account that is not linked to a publisher record gets no notice");
 		expect(card.textContent).toContain("Away dates need no answer");
+		expect(card.textContent).toContain("A publisher who already has a part on those days is asked to send “Can’t do this part?” for it.");
 		expect(card.textContent).toContain("Auxiliary pioneer applications always tell the Coordinator, Secretary and Service Overseer");
 		expect(card.querySelector(".notice-warning")).toBeNull();
 

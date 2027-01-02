@@ -12,7 +12,11 @@ This first phase is deliberately participant-only. It has:
 - **Away dates** (since plugin 0.1.227) in **More**, when WordPress offers
   them: the person's coming away periods (those recorded in WordPress say so), adding one
   (first and last day, which meetings, an optional note), and removing one
-  added in the app (`GET`/`POST /away-dates`, `POST /away-dates/remove`);
+  added in the app (`GET`/`POST /away-dates`, `POST /away-dates/remove`).
+  Since plugin 0.1.354 dates over a part the person already has are saved
+  too, and the dialog then lists those parts, each with **Can’t do this
+  part?** where it can still be sent; sending or closing that comes back to
+  the list;
 - **Can’t do this part?** on an assignment (since plugin 0.1.227), while it is
   at least three days away in the congregation's time: it tells whoever
   schedules the part, with an optional reason, and does not unassign the
@@ -1145,7 +1149,8 @@ per granted responsibility:
   `clientType`, `kind` and `roleLabel`, and the list `webCodes`
   (contracts/fixtures/mobile-connect-links-v1.json, `combined`). The person
   comes first; when `webCodes` is true, the device next: **Android phone**
-  (a connect link) or **iPhone or iPad** (a one-time code for this web app).
+  (a connect link, which a publisher can also paste in this web app) or
+  **iPhone or iPad** (a one-time code for this web app).
   WordPress decides the kind from the person. This web app makes
   publishers' links and codes only: the server never lets an administrator
   web app make an administrator's code or link (its browser key is not
@@ -1166,7 +1171,7 @@ per granted responsibility:
   web app's address, the code as `XXXX-XXXX-XXXX`, the three steps and "Send
   it only to <name>…", with **Share** and **Copy address and code**, whose
   text is exactly the fixture's `iphoneShareText` (the web app's code
-  box reads its "Connection code:" line). Rows say "Android link" or "Connection
+  box reads its "Connection code:" line). Rows say "Connect link" or "Connection
   code" ("Administrator Android link (Secretary)" for an administrator's),
   a used code says the web app is connected, and revoking a code says
   "code" throughout. 403 `forbidden` and `connect_administrator_forbidden`,
@@ -1386,7 +1391,7 @@ first.
 
 If you are not together, send the app address first, then create the code and
 use **Copy address and code** to send it: the code is not shown again once the
-screen is closed. No QR scan is needed for the web app. Send the code only to
+screen is closed. No QR scan is needed for a code. Send the code only to
 the person it is for, directly (for example by WhatsApp or SMS), never to a
 group, and never enter it into another site. If it went to the wrong person or
 may have been seen, revoke it under **Waiting one-time codes** on the Mobile App
@@ -1405,6 +1410,17 @@ the installed app tries it as a publisher's code, then as an administrator's.
 Such a code works the same way (once, within 24 hours), but it is listed and
 revoked under **Connect links**, on the Mobile App page or the phone, not
 under **Waiting one-time codes**.
+
+A publisher's connect link also connects the installed web app. On the iPhone or
+iPad the link opens the connect page, which says to copy it, open **Cong.
+Assistant** from the Home Screen and paste it in the code box. If the link is
+open on a computer, **Scan pairing QR code** reads the QR code shown there. The
+app then shows the website and connects after **Confirm and connect**. It asks
+for the camera only when scanning, and the pictures stay on the device. Three
+things are refused, with the reason, and their code is not sent: a link for
+another site, an administrator's link (only for an Android phone; make an
+administrator's code for an iPhone or iPad), and the QR code WordPress shows
+with a one-time code for an Android phone.
 
 If an iPhone or iPad that is not yet connected says "Enter the complete
 43-character pairing code", it is still showing the app from before plugin

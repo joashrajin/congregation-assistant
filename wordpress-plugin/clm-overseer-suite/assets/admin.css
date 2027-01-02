@@ -7084,6 +7084,42 @@ button.clm-assignment-slot:focus-visible {
 	gap: 10px;
 }
 
+.clm-field-service-bulk-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+/* The display above, and WordPress's own for .button, would otherwise show what is hidden. */
+.clm-field-service-bulk-actions[hidden],
+.clm-field-service-bulk-actions [hidden] {
+	display: none !important;
+}
+
+.clm-field-service-manual-copy {
+	margin: 0 0 12px;
+	padding: 10px 14px;
+	border: 1px solid var(--clm-border);
+	border-radius: 5px;
+	background: var(--clm-card);
+}
+
+.clm-field-service-manual-copy-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.clm-field-service-manual-copy-text {
+	width: 100%;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-size: 12px;
+	line-height: 1.45;
+}
+
 .clm-field-service-filter-toggle {
 	display: inline-flex;
 	align-items: center;

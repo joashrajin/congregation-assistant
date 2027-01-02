@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.353
+Stable tag: 0.1.354
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -627,6 +627,18 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.354 =
+
+* **Field service:** an overseer can remind everybody on the page whose report is missing in one step (**Remind all missing**), after a confirmation, in WordPress, the web app and the Android app. Whoever has a report typed there or just saved is left out, and what is typed for others stays. **Copy no-app list** copies the names of those without a report and without the app, to ask them yourself.
+* If sending reminders fails before anybody was told, they can be sent again at once instead of after 24 hours.
+* **Choosing a brother for a weekend or support duty:** the list now says when he last had one, for example "Last weekend duty: 12 Jan 2026". It starts with those who are free and had none for the longest time; a brother who has one the week after comes later and says so. The Support roster page in WordPress offers only the brothers approved for each role, and puts a brother who already has a support duty that week last. Auto-fill chooses as before.
+* **Away dates:** they are now saved also when you already have parts on those days. Your parts stay yours until a planner replaces you. The app then lists those parts, each with **Can't do this part?** to tell whoever schedules it. Older Android apps, and web pages opened before the update, can't show that list; they still refuse such dates and name the part.
+* When two brothers with a part on the same weekend are both away, each can be replaced by himself, also from a phone. An earlier version of a midweek or support month can be restored although somebody who still has the same part is away by now.
+* **Connect links also work on iPhone and iPad for publishers:** copy the link and paste it in the web app on the Home Screen. The app shows the website first and connects after you confirm. Each link still works once. An administrator's link still works only on an Android phone; for an iPhone or iPad, make a connection code.
+* **Scan a QR code in the web app:** when a connect link is open on a computer, the web app on an iPhone or iPad can read its QR code with the camera. The pictures are read on the device and are not saved or sent.
+* Opening a connect link on an iPhone or iPad now shows three short steps.
+* Goes with Android app 0.103.0. Older apps keep working. The database does not change.
+
 = 0.1.353 =
 
 * Add `wp clm import-migration` (`CLM\OverseerSuite\Migration_Import`) to dry-run or atomically import encrypted `clm-migration-v1` bundles exported from Congregation Assistant Platform (`/workspace/export`), with strict envelope/key/schema/role-plan validation, symlink and web-root path checks, owner-only key-file enforcement, and audit logging without secrets (`migration.bundle_imported`).
@@ -709,7 +721,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * The administrator web app shows the Overview sooner after it starts.
 * With a keyboard or a screen reader, the focus stays where you were when a page or dialog is drawn again, and what was saved is said inside the dialog.
 * Goes with Android app 0.100.0 and earlier. The database does not change.
-
-= 0.1.343 =
-
-* Retiring or deactivating a service group no longer blocks the midweek and support months that its people have a part in. Their parts go to the group each of them is in now, as when groups are combined, so names stay visible and the month can still be assigned, cleared, auto-filled and printed. For a month that is already blocked: activate the old group and deactivate it once more.

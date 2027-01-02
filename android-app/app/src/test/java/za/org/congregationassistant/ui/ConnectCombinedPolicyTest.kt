@@ -192,7 +192,7 @@ class ConnectCombinedPolicyTest {
         assertEquals("Administrator link revoked. It no longer works.", connectRevokedNotice(ConnectClientType.ANDROID, ConnectKind.ADMINISTRATOR))
         assertEquals("Administrator code revoked. It no longer works.", connectRevokedNotice(ConnectClientType.WEB, ConnectKind.ADMINISTRATOR))
         assertEquals(
-            "This administrator link was already used, so it can’t be revoked. To sign that phone out, disconnect it under App connections.",
+            "This administrator link was already used, so it can’t be revoked. To sign that device out, disconnect it under App connections.",
             connectRevokeFailureMessage(ApiException(409, "connect_link_used", "x"), ConnectClientType.ANDROID, ConnectKind.ADMINISTRATOR),
         )
         assertEquals(

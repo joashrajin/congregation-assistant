@@ -1271,7 +1271,7 @@ test('only a waiting connect link offers Revoke, and Create passes the people Wo
 
 test('a refused revoke shows the list as it is now before the refusal is explained', async () => {
 	const steps = [];
-	const refusal = new Error('This link was already used. To remove that phone, disconnect it under Connected devices.');
+	const refusal = new Error('This link was already used. To remove that device, disconnect it under Connected devices.');
 	await assert.rejects(
 		hooks.revokeConnectLink(connectFixture.overview.links[0], {
 			revoke: async () => { steps.push('revoke'); throw refusal; },
@@ -1306,7 +1306,7 @@ test('the Mobile App page shows connect links beside the pairing options only wh
 
 // Since plugin 0.1.230 the list also holds the iPhone/iPad codes made on the
 // Coordinator's or Secretary's phone, each row saying which it is.
-test('the connect-link list tells an Android link from an iPhone/iPad code', () => {
+test('the connect-link list tells a connect link from an iPhone/iPad code', () => {
 	const model = hooks.connectLinkListModel(connectFixture.overviewSince0_1_230);
 	assert.deepEqual(model.links.map((link) => link.clientType), ['android', 'web', 'android', 'android', 'android']);
 	assert.equal(model.waitingCount, 2);
@@ -1330,7 +1330,7 @@ test('each row names its type, and a waiting iPhone/iPad code offers Revoke as a
 	const rows = all.filter((child) => child.tagName === 'TR').slice(1);
 	assert.deepEqual(
 		rows.map((row) => row.children[1].textContent),
-		['Android link', 'Connection code', 'Android link', 'Android link', 'Android link']
+		['Connect link', 'Connection code', 'Connect link', 'Connect link', 'Connect link']
 	);
 	const revokeButtons = all.filter((child) => child.tagName === 'BUTTON' && child.textContent === 'Revoke');
 	assert.deepEqual(
@@ -1560,7 +1560,7 @@ test('the connect-link list reads each person\'s and each row\'s kind from the c
 	assert.equal(model.people[3].title, 'Chris Coordinator — Group 2 · Administrator (Coordinator)');
 	assert.deepEqual(model.people.map((person) => person.who), ['Jordan Ellis — Group 1', 'Alex Mokoena — Group 2', 'Sam Secretary — Group 1', 'Chris Coordinator — Group 2']);
 	assert.deepEqual(model.links.map((link) => link.kind), ['administrator', 'publisher', 'publisher', 'publisher', 'publisher', 'publisher']);
-	assert.deepEqual(model.links.map(hooks.connectLinkTypeLabel), ['Administrator Android link', 'Android link', 'Connection code', 'Android link', 'Android link', 'Android link']);
+	assert.deepEqual(model.links.map(hooks.connectLinkTypeLabel), ['Administrator Android link', 'Connect link', 'Connection code', 'Connect link', 'Connect link', 'Connect link']);
 	assert.equal(hooks.connectLinkNoun(model.links[0]), 'administrator link');
 	assert.equal(hooks.connectLinkNoun({ kind: 'administrator', clientType: 'web' }), 'administrator connection code');
 	assert.equal(hooks.connectLinkTypeLabel({ kind: 'administrator', clientType: 'web' }), 'Administrator Connection code');

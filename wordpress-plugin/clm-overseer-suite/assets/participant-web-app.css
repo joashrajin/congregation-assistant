@@ -1543,6 +1543,66 @@ button,
   letter-spacing: 0.08em;
 }
 
+.clm-pairing-scan-actions {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0.9rem 0 1.1rem;
+}
+
+.clm-qr-scanner {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.9rem 0 1.1rem;
+  padding: 0.9rem;
+  background: var(--clm-app-surface-low);
+  border: 2px solid var(--clm-app-control-border);
+  border-radius: 0.85rem;
+}
+
+.clm-qr-viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: 20rem;
+  overflow: hidden;
+  border-radius: 0.65rem;
+  background: #0b1420;
+}
+
+.clm-qr-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.clm-pairing-confirm {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.9rem 0 1.1rem;
+  padding: 1rem;
+  background: var(--clm-app-surface-low);
+  border: 2px solid var(--clm-app-accent);
+  border-radius: 0.85rem;
+}
+
+.clm-pairing-confirm h3,
+.clm-pairing-confirm p {
+  margin: 0;
+}
+
+.clm-pairing-confirm-host {
+  font-size: 1.05rem;
+  font-weight: 700;
+  word-break: break-word;
+}
+
+.clm-pairing-confirm-actions {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.25rem;
+}
+
 /* An older saved page: its Paste button, which took two taps on an iPhone and is gone. */
 .clm-app-form .clm-pairing-paste {
   display: none;
@@ -2922,6 +2982,58 @@ button.clm-ops-confirm-back:hover {
 .clm-ops-remind-btn:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+.clm-ops-bulk-remind-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+
+.clm-ops-copy-no-app-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--clm-app-border, #c5cdd8);
+  background: transparent;
+  color: var(--clm-app-text, #1c2430);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.clm-ops-copy-no-app-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.clm-ops-manual-copy {
+  margin: 0.5rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--clm-app-border, #c5cdd8);
+  border-radius: 0.75rem;
+  background: var(--clm-app-surface, #ffffff);
+}
+
+.clm-ops-manual-copy-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.clm-ops-manual-copy-text {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.4;
 }
 
 .clm-ops-reminded-pill {

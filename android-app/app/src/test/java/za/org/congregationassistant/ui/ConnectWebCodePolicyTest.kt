@@ -158,7 +158,7 @@ class ConnectWebCodePolicyTest {
             connectRevokeFailureMessage(used, ConnectClientType.WEB),
         )
         assertEquals(
-            "This link was already used, so it can’t be revoked. To sign that phone out, disconnect it under App connections.",
+            "This link was already used, so it can’t be revoked. To sign that device out, disconnect it under App connections.",
             connectRevokeFailureMessage(used, ConnectClientType.ANDROID),
         )
         assertEquals(

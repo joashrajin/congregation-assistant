@@ -1181,6 +1181,32 @@ object JsonCodec {
             maxLengthDays = maxLengthDays,
             latestStart = validatedDate(json.requiredString("latestStart", "latest away start"), "latest away start").toString(),
             noteMaxLength = noteMaxLength,
+            clashes = awayClashList(json.optionalArray("clashes")),
+        )
+    }
+
+    /**
+     * The dates are saved when this answer comes: a part that cannot be read is left out, or shown
+     * without its button, and never makes the save look failed.
+     */
+    private fun awayClashList(array: JSONArray): List<AwayClash> =
+        List(minOf(array.length(), 1_000)) { index -> array.optJSONObject(index)?.let(::awayClashOrNull) }.filterNotNull()
+
+    private fun awayClashOrNull(clash: JSONObject): AwayClash? {
+        val date = (clash.opt("date") as? String)?.let(::dateOrNull)?.toString() ?: return null
+        // A part is named by its title, which WordPress keeps up to 500 characters long.
+        val label = (clash.opt("label") as? String)?.trim()?.take(500)?.takeIf(String::isNotEmpty) ?: return null
+        val target = (clash.opt("noticeTarget") as? String)?.takeIf(NOTICE_TARGET_PATTERN::matches)
+        val isHospitalityHost = clash.opt("isHospitalityHost") == true
+        val alreadyNotified = clash.opt("alreadyNotified") == true
+        val canNotify = clash.opt("canNotify") == true && !isHospitalityHost && !alreadyNotified && target != null
+        return AwayClash(
+            date = date,
+            label = label,
+            noticeTarget = target,
+            canNotify = canNotify,
+            alreadyNotified = alreadyNotified,
+            isHospitalityHost = isHospitalityHost,
         )
     }
 
@@ -5602,6 +5628,7 @@ object JsonCodec {
             sameWeekConflictToken = sameWeekConflictToken,
             onSupportRoster = candidate.opt("onSupportRoster") == true,
             history = candidateHistory(candidate),
+            recentDuty = recentDuty(candidate),
             blockedReason = when {
                 candidate.opt("conductsWatchtower") == true -> "Conducts the Watchtower study that day"
                 candidate.opt("duty") == "chairman" -> "Weekend chairman that day"
@@ -5629,6 +5656,18 @@ object JsonCodec {
                     lastDate = candidate.historyDate("lastPairedWithCounterpartDate"),
                 )
             },
+        )
+    }
+
+    /** The key for the week after says which duties these are; any other list, and an older plugin, has neither. */
+    private fun recentDuty(candidate: JSONObject): RecentDuty? {
+        val weekend = candidate.opt("weekendDutyNextWeek") as? Boolean
+        val nextWeek = weekend ?: candidate.opt("supportDutyNextWeek") as? Boolean ?: return null
+        return RecentDuty(
+            weekend = weekend != null,
+            lastDate = candidate.historyDate("lastAssignedDate"),
+            lastInRole = candidate.historyDate("lastAssignedForRole"),
+            nextWeek = nextWeek,
         )
     }
 

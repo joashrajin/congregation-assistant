@@ -6,7 +6,10 @@ import { assertButtonsLabelInName } from "./support/label-in-name-guard.mjs";
 
 import {
 	accessibleLabel,
+	awayClashesAfterChange,
+	awayClashesAfterNotice,
 	awayDatesAddForm,
+	awayDatesClashWarning,
 	awayDatesPeriodList,
 	awayDaysLabel,
 	canonicalJson,
@@ -6019,6 +6022,202 @@ describe("shared UI builders", () => {
 			form.querySelector("textarea").value = "  Away for trip  ";
 			form.dispatchEvent(new Event("submit", { cancelable: true }));
 			expect(submitted).toEqual([{ start: "2030-05-10", end: "2030-05-12", days: "weekend", note: "Away for trip" }]);
+		});
+
+		it("parses optional clashes on parseAwayDates and defaults to empty when absent", () => {
+			const withoutClashes = parseAwayDates({
+				today: "2030-01-07",
+				periods: [],
+				canAdd: true,
+				maxLengthDays: 366,
+				latestStart: "2032-01-07",
+				noteMaxLength: 200,
+			});
+			expect(withoutClashes.clashes).toEqual([]);
+
+			const withClashes = parseAwayDates({
+				today: "2030-01-07",
+				periods: [],
+				canAdd: true,
+				maxLengthDays: 366,
+				latestStart: "2032-01-07",
+				noteMaxLength: 200,
+				clashes: [
+					{
+						date: "2030-01-10",
+						label: "Starting a conversation",
+						noticeTarget: "meeting:a-1",
+						canNotify: true,
+						alreadyNotified: false,
+						isHospitalityHost: false,
+					},
+					{
+						date: "2030-01-13",
+						label: "Hospitality host",
+						noticeTarget: null,
+						canNotify: false,
+						alreadyNotified: false,
+						isHospitalityHost: true,
+					},
+				],
+			});
+			expect(withClashes.clashes).toEqual([
+				{
+					date: "2030-01-10",
+					label: "Starting a conversation",
+					noticeTarget: "meeting:a-1",
+					canNotify: true,
+					alreadyNotified: false,
+					isHospitalityHost: false,
+				},
+				{
+					date: "2030-01-13",
+					label: "Hospitality host",
+					noticeTarget: null,
+					canNotify: false,
+					alreadyNotified: false,
+					isHospitalityHost: true,
+				},
+			]);
+		});
+
+		it("renders non-blocking clash warning rows for eligible, notified, too-soon, and hospitality clashes", () => {
+			expect(awayDatesClashWarning(document, [])).toBeNull();
+			const clicked = [];
+			const warning = awayDatesClashWarning(
+				document,
+				[
+					{
+						date: "2030-01-10",
+						label: "Starting a conversation",
+						noticeTarget: "meeting:a-1",
+						canNotify: true,
+						alreadyNotified: false,
+						isHospitalityHost: false,
+					},
+					{
+						date: "2030-01-13",
+						label: "Chairman",
+						noticeTarget: "talk:t-1:chairman",
+						canNotify: false,
+						alreadyNotified: true,
+						isHospitalityHost: false,
+					},
+					{
+						date: "2030-01-09",
+						label: "Weekday group lead",
+						noticeTarget: "service:v-1",
+						canNotify: false,
+						alreadyNotified: false,
+						isHospitalityHost: false,
+					},
+					{
+						date: "2030-01-13",
+						label: "Hospitality host",
+						noticeTarget: null,
+						canNotify: false,
+						alreadyNotified: false,
+						isHospitalityHost: true,
+					},
+				],
+				{
+					formatDate: (iso) => iso,
+					onCantDo: (clash) => clicked.push(clash.noticeTarget),
+				}
+			);
+			expect(warning.textContent).toContain("Parts already assigned on these dates");
+			expect(warning.textContent).toContain("You still have these parts on your away dates until a planner replaces you. Saving your dates does not tell the planner. For each part you can’t do, tap “Can’t do this part?”.");
+			expect(warning.textContent).toContain("Notice already sent.");
+			expect(warning.textContent).toContain("This part is too soon to tell them in the app. Tell whoever schedules it directly.");
+			expect(warning.textContent).toContain("If you can’t host the visiting speaker, withdraw your hospitality on that talk.");
+			const buttons = [...warning.querySelectorAll("button")];
+			expect(buttons).toHaveLength(1);
+			expect(buttons[0].textContent).toBe("Can’t do this part?");
+			buttons[0].click();
+			expect(clicked).toEqual(["meeting:a-1"]);
+
+			// Without a part to tap the button for, it is not mentioned.
+			const host = { date: "2030-01-13", label: "Hospitality host", noticeTarget: null, canNotify: false, alreadyNotified: false, isHospitalityHost: true };
+			expect(awayDatesClashWarning(document, [host], { onCantDo: () => {} }).textContent).not.toContain("tap “Can’t do this part?”");
+		});
+
+		it("never makes a save look failed over a clash that cannot be read", () => {
+			const answer = (clashes) => parseAwayDates({
+				today: "2030-01-07",
+				periods: [],
+				canAdd: true,
+				maxLengthDays: 366,
+				latestStart: "2032-01-07",
+				noteMaxLength: 200,
+				clashes,
+			}).clashes;
+			const long = "x".repeat(450);
+			expect(answer([
+				{ date: "2030-01-10", label: long, noticeTarget: "meeting:a-1", canNotify: true },
+				{ date: "2030-01-11", label: "y".repeat(600), noticeTarget: "no target", canNotify: true },
+				{ date: "2030-02-30", label: "No such day" },
+				{ date: "2030-01-10", label: 7 },
+				{ date: "2030-01-10", label: "  " },
+				"nothing",
+				null,
+			])).toEqual([
+				{ date: "2030-01-10", label: long, noticeTarget: "meeting:a-1", canNotify: true, alreadyNotified: false, isHospitalityHost: false },
+				{ date: "2030-01-11", label: "y".repeat(500), noticeTarget: null, canNotify: false, alreadyNotified: false, isHospitalityHost: false },
+			]);
+			expect(answer("nothing")).toEqual([]);
+			expect(answer(null)).toEqual([]);
+		});
+
+		it("keeps the clashing parts in step with what became of a notice", () => {
+			const part = (noticeTarget, label) => ({ date: "2030-01-13", label, noticeTarget, canNotify: noticeTarget !== null, alreadyNotified: false, isHospitalityHost: noticeTarget === null });
+			const reading = part("meeting:a-1", "Bible Reading");
+			const chairman = part("talk:t-1:chairman", "Chairman");
+			const host = part(null, "Hospitality host");
+			const clashes = [reading, chairman, host];
+			const told = { ...chairman, canNotify: false, alreadyNotified: true };
+			const target = "talk:t-1:chairman";
+			expect(awayClashesAfterNotice(clashes)).toEqual(clashes);
+			expect(awayClashesAfterNotice(clashes, { notices: [{ target }] })).toEqual([reading, told, host]);
+			expect(awayClashesAfterNotice(clashes, { target, refusal: "clm_notice_exists" })).toEqual([reading, told, host]);
+			expect(awayClashesAfterNotice(clashes, { target, refusal: "notice_too_late" })).toEqual([reading, { ...chairman, canNotify: false }, host]);
+			for (const refusal of ["notice_part_not_found", "clm_notice_part_cancelled"]) {
+				expect(awayClashesAfterNotice(clashes, { target, refusal })).toEqual([reading, host]);
+			}
+			expect(awayClashesAfterNotice(clashes, { target, refusal: "unavailable" })).toEqual(clashes);
+		});
+
+		it("keeps the clashing parts until dates no longer cover them", () => {
+			const part = (date, label, noticeTarget) => ({ date, label, noticeTarget, canNotify: noticeTarget !== null, alreadyNotified: false, isHospitalityHost: noticeTarget === null });
+			const reading = part("2030-01-10", "Bible Reading", "meeting:a-1");
+			const chairman = part("2030-01-13", "Chairman", "talk:t-1:chairman");
+			const host = part("2030-01-13", "Hospitality host", null);
+			const prayer = part("2030-02-03", "Closing prayer", "talk:t-4:closing_prayer");
+			const january = { start: "2030-01-08", end: "2030-01-13" };
+			const february = { start: "2030-02-01", end: "2030-02-05" };
+			const earlier = [reading, chairman, host];
+
+			// More dates: their parts come with the ones from before, soonest first.
+			const periods = [january, february];
+			expect(awayClashesAfterChange(earlier, { periods, clashes: [prayer] })).toEqual([reading, chairman, host, prayer]);
+			expect(awayClashesAfterChange([prayer], { periods, clashes: [reading] })).toEqual([reading, prayer]);
+			expect(awayClashesAfterChange(earlier, { periods, clashes: [] })).toEqual(earlier);
+
+			// A part in both is as WordPress has it now, and is there once.
+			const told = { ...chairman, canNotify: false, alreadyNotified: true };
+			expect(awayClashesAfterChange(earlier, { periods, clashes: [told, host] })).toEqual([reading, told, host]);
+
+			// Dates removed: only what other dates still cover.
+			expect(awayClashesAfterChange([...earlier, prayer], { periods: [february] })).toEqual([prayer]);
+			expect(awayClashesAfterChange(earlier, { periods: [{ start: "2030-01-13", end: "2030-01-13" }] })).toEqual([chairman, host]);
+			expect(awayClashesAfterChange(earlier, { periods: [] })).toEqual([]);
+
+			// A notice that was sent stays sent, and a part that went after a refusal stays away.
+			const left = awayClashesAfterNotice(earlier, {
+				notices: [{ target: chairman.noticeTarget }],
+				target: reading.noticeTarget,
+				refusal: "clm_notice_part_not_found",
+			});
+			expect(awayClashesAfterChange(left, { periods, clashes: [prayer] })).toEqual([told, host, prayer]);
 		});
 
 		it("labels Remove buttons with date ranges when confirmInline is false", () => {

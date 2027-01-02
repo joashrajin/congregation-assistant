@@ -845,7 +845,7 @@ function openAt(target, block) {
   block.scrollIntoView({ block: 'start' });
 }
 
-function focusSectionHeading(root) {
+function focusSectionHeading(root, options) {
   if (typeof document === 'undefined') return false;
   const section = root && typeof root.closest === 'function' ? root.closest('.clm-ops-section') : null;
   const heading = (section && section.querySelector('.clm-ops-heading, h1, h2, h3'))
@@ -854,7 +854,7 @@ function focusSectionHeading(root) {
   if (!heading || !heading.isConnected || typeof heading.focus !== 'function') return false;
   if (typeof heading.closest === 'function' && heading.closest('[hidden]')) return false;
   if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
-  heading.focus();
+  heading.focus(options);
   return true;
 }
 
@@ -1588,6 +1588,52 @@ async function renderFieldService(container, ctx, h) {
   summaryWrap.hidden = true;
   shell.body.appendChild(summaryWrap);
 
+  let bulkRemindBusy = false;
+  const bulkRemindBar = document.createElement('div');
+  bulkRemindBar.className = 'clm-ops-toolbar clm-ops-bulk-remind-bar';
+  bulkRemindBar.hidden = true;
+  const bulkRemindBtn = document.createElement('button');
+  bulkRemindBtn.type = 'button';
+  bulkRemindBtn.className = 'clm-ops-remind-btn clm-ops-bulk-remind-btn';
+  bulkRemindBtn.dataset.clmBulkRemind = '1';
+  bulkRemindBtn.hidden = true;
+  bulkRemindBtn.textContent = 'Remind all missing (0)';
+  const copyNoAppBtn = document.createElement('button');
+  copyNoAppBtn.type = 'button';
+  copyNoAppBtn.className = 'clm-ops-copy-no-app-btn';
+  copyNoAppBtn.dataset.clmCopyNoApp = '1';
+  copyNoAppBtn.hidden = true;
+  copyNoAppBtn.textContent = 'Copy no-app list (0)';
+  bulkRemindBar.appendChild(bulkRemindBtn);
+  bulkRemindBar.appendChild(copyNoAppBtn);
+  shell.body.appendChild(bulkRemindBar);
+
+  const manualCopyPanel = document.createElement('div');
+  manualCopyPanel.className = 'clm-ops-manual-copy';
+  manualCopyPanel.dataset.clmNoAppFallback = '1';
+  manualCopyPanel.hidden = true;
+  const manualCopyHeader = document.createElement('div');
+  manualCopyHeader.className = 'clm-ops-manual-copy-header';
+  manualCopyHeader.appendChild(h.text('strong', '', 'Copy no-app list manually'));
+  const manualCopyCloseBtn = document.createElement('button');
+  manualCopyCloseBtn.type = 'button';
+  manualCopyCloseBtn.className = 'clm-ops-manual-copy-close';
+  manualCopyCloseBtn.textContent = 'Close';
+  manualCopyCloseBtn.addEventListener('click', function () {
+    manualCopyPanel.hidden = true;
+    if (!bulkRemindBar.hidden && !copyNoAppBtn.hidden && !copyNoAppBtn.disabled) copyNoAppBtn.focus({ preventScroll: true });
+    else focusSectionHeading(shell.wrap, { preventScroll: true });
+  });
+  manualCopyHeader.appendChild(manualCopyCloseBtn);
+  const manualCopyTextarea = document.createElement('textarea');
+  manualCopyTextarea.className = 'clm-ops-manual-copy-text';
+  manualCopyTextarea.readOnly = true;
+  manualCopyTextarea.rows = 6;
+  manualCopyTextarea.setAttribute('aria-label', 'No-app publisher reminder list');
+  manualCopyPanel.appendChild(manualCopyHeader);
+  manualCopyPanel.appendChild(manualCopyTextarea);
+  shell.body.appendChild(manualCopyPanel);
+
   const refreshNotice = document.createElement('div');
   refreshNotice.className = 'clm-ops-refresh-notice';
   refreshNotice.hidden = true;
@@ -1687,6 +1733,7 @@ async function renderFieldService(container, ctx, h) {
     const visible = stickyBar.setState({ count: count, busy: saving });
     list.classList.toggle('clm-ops-list--has-sticky-bar', visible);
     beforeUnload.setDirty(countDirty(true) > 0);
+    syncBulkRemindBar();
   }
 
   function discardShown() {
@@ -2013,6 +2060,10 @@ async function renderFieldService(container, ctx, h) {
                 else delete raw.canRemind;
               }
             });
+            syncBulkRemindBar();
+          },
+          onRemindStatusApplied: function () {
+            syncBulkRemindBar();
           },
           onAlreadyReported: function (targetReport) {
             if (countDirty(false) === 0 && !saving) {
@@ -2079,6 +2130,262 @@ async function renderFieldService(container, ctx, h) {
     syncDirtyState();
   }
 
+  function editorEffectiveRemindStatus(editor) {
+    if (!editor || typeof editor.getRemindStatus !== 'function') return null;
+    const status = editor.getRemindStatus();
+    if (status === 'ready') {
+      const remindKey = String(state.year) + '-' + String(state.month) + ':' + editor.report.participantId;
+      if (remindedToday(remindedAt.get(remindKey), Date.now())) return 'reminded';
+    }
+    return status;
+  }
+
+  /** Whom the two buttons are for; not who has a report typed here or just sent: it was handed in. */
+  function visibleBulkRemindEditors() {
+    if (!canWrite || !mounted || !Array.isArray(mounted.editors)) return { ready: [], noApp: [] };
+    const ready = [];
+    const noApp = [];
+    mounted.editors.forEach(function (editor) {
+      if (editor.node.hidden || editor.sent || editorDirty(editor)) return;
+      const status = editorEffectiveRemindStatus(editor);
+      if (status === 'ready') ready.push(editor);
+      else if (status === 'no_app') noApp.push(editor);
+    });
+    return { ready: ready, noApp: noApp };
+  }
+
+  function syncBulkRemindBar() {
+    const groups = visibleBulkRemindEditors();
+    const readyCount = groups.ready.length;
+    const noAppCount = groups.noApp.length;
+    bulkRemindBtn.hidden = readyCount === 0;
+    bulkRemindBtn.textContent = bulkRemindBusy ? 'Sending…' : 'Remind all missing (' + readyCount + ')';
+    bulkRemindBtn.disabled = bulkRemindBusy;
+    copyNoAppBtn.hidden = noAppCount === 0;
+    copyNoAppBtn.textContent = 'Copy no-app list (' + noAppCount + ')';
+    copyNoAppBtn.disabled = bulkRemindBusy;
+    bulkRemindBar.hidden = readyCount === 0 && noAppCount === 0;
+  }
+
+  function updateRawRemindStatus(participantId, nextStatus) {
+    if (!loadedData || !Array.isArray(loadedData.reports)) return;
+    loadedData.reports.forEach(function (raw) {
+      if (raw && String(raw.participantId) === String(participantId)) {
+        if (nextStatus) raw.remindStatus = nextStatus;
+        else delete raw.remindStatus;
+        if (nextStatus === 'ready') raw.canRemind = true;
+        else delete raw.canRemind;
+      }
+    });
+  }
+
+  async function runBulkRemind() {
+    if (bulkRemindBusy) return;
+    if (!fieldServiceAllowed(ctx, SCOPE_FIELD_SERVICE_WRITE, 'canWrite')) {
+      shell.showError(new Error('This device is no longer allowed to send field-service reminders.'));
+      return;
+    }
+    const targets = visibleBulkRemindEditors().ready;
+    if (targets.length === 0) {
+      syncBulkRemindBar();
+      return;
+    }
+    bulkRemindBusy = true;
+    targets.forEach(function (editor) {
+      if (typeof editor.setRemindBusy === 'function') editor.setRemindBusy(true);
+    });
+    syncBulkRemindBar();
+    const targetMonth = state.month;
+    const targetYear = state.year;
+    const targetKey = periodKey(state);
+    const targetText = periodText(targetYear, targetMonth);
+    // Another month may be picked while the reminders are on their way, or this one loaded again.
+    function targetShown() {
+      return shell.wrap.isConnected && periodKey(state) === targetKey;
+    }
+    function applyStatus(pid, status) {
+      if (!mounted || mounted.period !== targetKey) return;
+      updateRawRemindStatus(pid, status === 'reminded' || status === 'no_app' ? status : null);
+      mounted.editors.forEach(function (editor) {
+        if (String(editor.report.participantId) === pid && typeof editor.applyRemindStatus === 'function') {
+          editor.applyRemindStatus(status, false);
+        }
+      });
+    }
+    let totalSent = 0;
+    let totalRateLimited = 0;
+    let totalAlreadyReported = 0;
+    let totalNoApp = 0;
+    function summary() {
+      return formatBulkRemindSummary({
+        sent: totalSent,
+        rateLimited: totalRateLimited,
+        alreadyReported: totalAlreadyReported,
+        noApp: totalNoApp,
+      });
+    }
+    // Loads the month again for the reports that came in meanwhile, unless something is typed.
+    function showReportedOnes() {
+      if (countDirty(false) === 0 && !saving) {
+        load();
+        return;
+      }
+      const reportedLabel = totalAlreadyReported === 1
+        ? "1 publisher's report is already in."
+        : totalAlreadyReported + " publishers' reports are already in.";
+      showRefreshNotice(reportedLabel + ' Your unsaved edits on other rows are kept.');
+    }
+    try {
+      const chunks = chunkRemindIds(targets.map(function (editor) { return editor.report.participantId; }));
+      for (let i = 0; i < chunks.length; i += 1) {
+        const chunk = chunks[i];
+        const result = await ctx.request('POST', '/field-service/remind', {
+          body: {
+            month: targetMonth,
+            year: targetYear,
+            participantIds: chunk,
+          },
+        });
+        const results = result && Array.isArray(result.results) ? result.results : [];
+        if (results.length > 0) {
+          results.forEach(function (entry) {
+            const pid = entry && entry.participantId ? String(entry.participantId) : '';
+            const status = entry && entry.status ? String(entry.status) : '';
+            const remindKey = String(targetYear) + '-' + String(targetMonth) + ':' + pid;
+            if (status === 'sent') {
+              totalSent += 1;
+              remindedAt.set(remindKey, Date.now());
+              applyStatus(pid, 'reminded');
+            } else if (status === 'rate_limited') {
+              totalRateLimited += 1;
+              remindedAt.set(remindKey, Date.now());
+              applyStatus(pid, 'reminded');
+            } else if (status === 'already_reported') {
+              totalAlreadyReported += 1;
+              applyStatus(pid, 'already_reported');
+            } else if (status === 'no_app') {
+              totalNoApp += 1;
+              applyStatus(pid, 'no_app');
+            } else if (status === 'self' || status === 'inactive') {
+              applyStatus(pid, status);
+            }
+          });
+        } else {
+          const sent = Number(result && result.sent) || 0;
+          const rateLimited = Number(result && result.rateLimited) || 0;
+          totalSent += sent;
+          totalRateLimited += rateLimited;
+          if (sent > 0 || rateLimited > 0) {
+            chunk.forEach(function (pid) {
+              const remindKey = String(targetYear) + '-' + String(targetMonth) + ':' + pid;
+              remindedAt.set(remindKey, Date.now());
+              applyStatus(String(pid), 'reminded');
+            });
+          }
+        }
+      }
+      const kind = totalSent > 0 ? 'success' : 'info';
+      if (!targetShown()) {
+        h.showMessage(targetText + ': ' + summary(), kind);
+      } else {
+        h.showMessage(summary(), kind);
+        if (totalAlreadyReported > 0) showReportedOnes();
+      }
+    } catch (err) {
+      // What an earlier part of a long list did, if there was one.
+      const earlier = totalSent + totalRateLimited + totalAlreadyReported + totalNoApp > 0 ? summary() : '';
+      const failure = remindFailure(err, earlier);
+      if (!targetShown()) {
+        h.showMessage(targetText + ': ' + failure.message, 'error');
+      } else if (remindListChanged(err)) {
+        // The same publishers would be refused again: the list shows who is there now.
+        captureAdminEdits();
+        await load();
+        if (loadedData && targetShown()) {
+          shell.showError(new Error((earlier
+            ? earlier + ' The list has changed, so the others were not reminded.'
+            : 'The list has changed, so no reminder was sent.') + ' Check it and try again.'));
+        }
+      } else {
+        if (totalAlreadyReported > 0) showReportedOnes();
+        shell.showError(failure);
+      }
+    } finally {
+      bulkRemindBusy = false;
+      targets.forEach(function (editor) {
+        if (typeof editor.setRemindBusy === 'function') editor.setRemindBusy(false);
+      });
+      syncBulkRemindBar();
+      keepBulkRemindFocus();
+    }
+  }
+
+  /** The button that was tapped is gone or was switched off for a while: the focus stays near it. */
+  function keepBulkRemindFocus() {
+    const active = document.activeElement;
+    if (!shell.wrap.isConnected || (active && active !== document.body && active !== bulkRemindBtn)) return;
+    const next = [bulkRemindBtn, copyNoAppBtn].find(function (button) {
+      return !bulkRemindBar.hidden && !button.hidden && !button.disabled;
+    });
+    if (next) next.focus({ preventScroll: true });
+    else focusSectionHeading(shell.wrap, { preventScroll: true });
+  }
+
+  bulkRemindBtn.addEventListener('click', function () {
+    if (bulkRemindBusy) return;
+    if (!fieldServiceAllowed(ctx, SCOPE_FIELD_SERVICE_WRITE, 'canWrite')) {
+      shell.showError(new Error('This device is no longer allowed to send field-service reminders.'));
+      return;
+    }
+    const targets = visibleBulkRemindEditors().ready;
+    if (targets.length === 0) return;
+    const count = targets.length;
+    const box = openOpsModalShell(h, 'Remind all missing?');
+    box.dialog.appendChild(h.text(
+      'p',
+      'clm-ops-message',
+      'Send a field-service report reminder to ' + count + ' ' + (count === 1 ? 'publisher' : 'publishers') + ' for ' + periodText(state.year, state.month) + '?'
+    ));
+    const confirmBtn = document.createElement('button');
+    confirmBtn.type = 'button';
+    confirmBtn.dataset.clmBulkRemindConfirm = '1';
+    confirmBtn.textContent = 'Send reminders';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.textContent = 'Cancel';
+    box.dialog.appendChild(confirmBtn);
+    box.dialog.appendChild(cancelBtn);
+    const closeModal = mountOverlayModal(box.overlay, cancelBtn, function () { return true; });
+    cancelBtn.addEventListener('click', function () { closeModal(); });
+    confirmBtn.addEventListener('click', function () {
+      closeModal();
+      runBulkRemind();
+    });
+  });
+
+  copyNoAppBtn.addEventListener('click', async function () {
+    if (bulkRemindBusy) return;
+    const targets = visibleBulkRemindEditors().noApp;
+    if (targets.length === 0) return;
+    const names = targets.map(function (editor) { return editor.report.displayName; });
+    const copyText = formatNoAppReminderList(names, state.year, state.month);
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(copyText);
+        manualCopyPanel.hidden = true;
+        h.showMessage('Copied no-app list (' + names.length + ').', 'success');
+        return;
+      } catch {
+        // Fall through to manual copy fallback.
+      }
+    }
+    manualCopyTextarea.value = copyText;
+    manualCopyPanel.hidden = false;
+    if (typeof manualCopyTextarea.focus === 'function') manualCopyTextarea.focus();
+    if (typeof manualCopyTextarea.select === 'function') manualCopyTextarea.select();
+    h.showMessage('Automatic copying is unavailable. Copy the list manually.', 'info');
+  });
+
   function paintPeriod() {
     periodLabel.textContent = '';
     periodLabel.appendChild(document.createTextNode(state.month ? periodText(state.year, state.month) : LATEST_DUE_MONTH_LABEL));
@@ -2112,6 +2419,8 @@ async function renderFieldService(container, ctx, h) {
     countLine.hidden = true;
     countAnnouncer.cancel();
     summaryWrap.hidden = true;
+    bulkRemindBar.hidden = true;
+    manualCopyPanel.hidden = true;
     shell.clearError();
     if (typeof document !== 'undefined' && list.contains(document.activeElement)) {
       focusSectionHeading(shell.wrap);
@@ -2150,7 +2459,7 @@ async function renderFieldService(container, ctx, h) {
             carried.delete(typedReportKey(shown.period, editor.report));
           });
         }
-        // Their Save button and the bar work on these cards again.
+        // Their Save button, the bar and the reminder buttons work on these cards again.
         activeSave = previous.activeSave;
         syncDirtyState();
         return;
@@ -3026,6 +3335,7 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
   const hasGroupBadges = !leader && groups.length > 1;
   const remindedAt = hooks && hooks.remindedAt instanceof Map ? hooks.remindedAt : new Map();
   const onStatusUpdate = hooks && typeof hooks.onStatusUpdate === 'function' ? hooks.onStatusUpdate : function () {};
+  const onRemindStatusApplied = hooks && typeof hooks.onRemindStatusApplied === 'function' ? hooks.onRemindStatusApplied : function () {};
   const onAlreadyReported = hooks && typeof hooks.onAlreadyReported === 'function' ? hooks.onAlreadyReported : function () {};
   const fragment = document.createDocumentFragment();
   const emptyMessage = h.text('p', 'clm-ops-message', '');
@@ -3077,6 +3387,7 @@ function paintReports(list, data, state, canWrite, ctx, h, shell, reload, typed,
     }
     const editor = renderReportCard(h, report, canWrite && report.canEdit, leader, badgeLabel, onDirtyChange, {
       remindStatus: initialRemindStatus,
+      onRemindStatusApplied: onRemindStatusApplied,
       onRemind: async function (targetReport) {
         if (!fieldServiceAllowed(ctx, SCOPE_FIELD_SERVICE_WRITE, 'canWrite')) {
           shell.showError(new Error('This device is no longer allowed to send field-service reminders.'));
@@ -3345,6 +3656,60 @@ export function remindedToday(at, now) {
   return typeof at === 'number' && now >= at && now - at < 24 * 60 * 60 * 1000;
 }
 
+const FIELD_SERVICE_REMIND_BATCH_LIMIT = 250;
+
+/** Splits participant IDs into batches of at most `max` items for POST /field-service/remind. */
+export function chunkRemindIds(ids, max = FIELD_SERVICE_REMIND_BATCH_LIMIT) {
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += max) {
+    chunks.push(ids.slice(i, i + max));
+  }
+  return chunks;
+}
+
+/** Aggregated feedback sentence after a bulk field-service reminder request. */
+export function formatBulkRemindSummary(counts) {
+  const sent = Number(counts && counts.sent) || 0;
+  const rateLimited = Number(counts && counts.rateLimited) || 0;
+  const alreadyReported = Number(counts && counts.alreadyReported) || 0;
+  const noApp = Number(counts && counts.noApp) || 0;
+  const parts = [];
+  if (sent > 0) parts.push(sent === 1 ? 'Reminder sent to 1 publisher' : 'Reminders sent to ' + sent + ' publishers');
+  if (rateLimited > 0) parts.push(rateLimited + ' already reminded in the last 24 hours');
+  if (alreadyReported > 0) parts.push(alreadyReported + ' already reported');
+  if (noApp > 0) parts.push(noApp + ' without the app');
+  return parts.length > 0 ? parts.join(', ') + '.' : 'No reminders were sent.';
+}
+
+/** The overseer's own list of whom to ask himself; the same words in WordPress and the Android app. */
+export function formatNoAppReminderList(names, year, month) {
+  return ['No report yet for ' + periodText(year, month) + ', and no app: ask them yourself.']
+    .concat(names.map(function (name) { return '- ' + name; }))
+    .join('\n');
+}
+
+/** Somebody on the list was deleted or moved to another group since it was loaded. */
+function remindListChanged(err) {
+  return ['participant_not_found', 'group_forbidden', 'group_leader_outside_group'].indexOf(plainErrorCode(err)) !== -1;
+}
+
+/**
+ * The error of a bulk reminder to show, after what an earlier part of the list did (earlier, or
+ * ''). It says that nobody was reminded only when WordPress itself refused it: a lost answer or
+ * a gateway's error says nothing about that.
+ */
+function remindFailure(err, earlier) {
+  const message = (err && err.message) ? String(err.message) : 'Could not send reminders.';
+  const status = err && typeof err.status === 'number' ? err.status : 0;
+  const start = earlier || (status >= 400 && status <= 500 ? 'No reminder was sent.' : '');
+  const failure = new Error(start ? start + ' ' + message : message);
+  if (err) {
+    failure.status = err.status;
+    failure.code = err.code;
+  }
+  return failure;
+}
+
 /** Why WordPress reminded nobody, from the answer of POST /field-service/remind for one publisher. */
 export function reportNotRemindedMessage(result, name) {
   const results = result && Array.isArray(result.results) ? result.results : [];
@@ -3363,47 +3728,75 @@ function renderReportCard(h, report, enabled, leader, groupBadgeLabel, onDirtyCh
   head.appendChild(h.text('h3', 'clm-ops-card-title', report.displayName));
   const unsavedBadge = createUnsavedBadge();
   const remindStatus = remindOptions ? remindOptions.remindStatus : null;
-  if (remindStatus) {
-    const createRemindedPill = function () {
-      const pill = document.createElement('span');
-      pill.className = 'clm-ops-reminded-pill';
-      pill.setAttribute('data-clm-reminded', report.participantId);
-      pill.setAttribute('data-clm-remind-status', 'reminded');
-      pill.textContent = 'Reminded';
-      return pill;
-    };
-    const createNoAppLabel = function () {
-      const label = document.createElement('span');
-      label.className = 'clm-ops-remind-no-app';
-      label.setAttribute('data-clm-remind-status', 'no_app');
-      label.setAttribute('data-clm-remind-participant', report.participantId);
-      label.textContent = 'No app';
-      return label;
-    };
-    const createReportReceivedPill = function () {
-      const pill = document.createElement('span');
-      pill.className = 'clm-ops-remind-received-pill';
-      pill.setAttribute('data-clm-remind-status', 'already_reported');
-      pill.setAttribute('data-clm-remind-participant', report.participantId);
-      pill.textContent = 'Report received';
-      return pill;
-    };
-    const replaceButton = function (btn, replacement) {
-      const focused = document.activeElement === btn || document.activeElement === document.body;
-      if (replacement) {
-        btn.replaceWith(replacement);
-        if (focused) {
-          replacement.tabIndex = -1;
-          replacement.focus({ preventScroll: true });
-        }
-      } else {
-        btn.remove();
+  let currentRemindStatus = remindStatus || null;
+  let remindControl = null;
+  const createRemindedPill = function () {
+    const pill = document.createElement('span');
+    pill.className = 'clm-ops-reminded-pill';
+    pill.setAttribute('data-clm-reminded', report.participantId);
+    pill.setAttribute('data-clm-remind-status', 'reminded');
+    pill.textContent = 'Reminded';
+    return pill;
+  };
+  const createNoAppLabel = function () {
+    const label = document.createElement('span');
+    label.className = 'clm-ops-remind-no-app';
+    label.setAttribute('data-clm-remind-status', 'no_app');
+    label.setAttribute('data-clm-remind-participant', report.participantId);
+    label.textContent = 'No app';
+    return label;
+  };
+  const createReportReceivedPill = function () {
+    const pill = document.createElement('span');
+    pill.className = 'clm-ops-remind-received-pill';
+    pill.setAttribute('data-clm-remind-status', 'already_reported');
+    pill.setAttribute('data-clm-remind-participant', report.participantId);
+    pill.textContent = 'Report received';
+    return pill;
+  };
+  const replaceRemindControl = function (replacement, preserveFocus) {
+    if (!remindControl) return;
+    const focused = preserveFocus && (document.activeElement === remindControl || document.activeElement === document.body);
+    if (replacement) {
+      remindControl.replaceWith(replacement);
+      remindControl = replacement;
+      if (focused) {
+        replacement.tabIndex = -1;
+        replacement.focus({ preventScroll: true });
       }
-    };
+    } else {
+      remindControl.remove();
+      remindControl = null;
+    }
+  };
+  const applyRemindStatus = function (nextStatus, preserveFocus) {
+    if (nextStatus === 'reminded') {
+      currentRemindStatus = 'reminded';
+      replaceRemindControl(createRemindedPill(), preserveFocus);
+    } else if (nextStatus === 'no_app') {
+      currentRemindStatus = 'no_app';
+      replaceRemindControl(createNoAppLabel(), preserveFocus);
+    } else if (nextStatus === 'already_reported') {
+      currentRemindStatus = 'already_reported';
+      replaceRemindControl(createReportReceivedPill(), preserveFocus);
+    } else if (nextStatus === 'self' || nextStatus === 'inactive' || nextStatus === null) {
+      currentRemindStatus = null;
+      replaceRemindControl(null, preserveFocus);
+    }
+  };
+  const setRemindBusy = function (busy) {
+    if (currentRemindStatus === 'ready' && remindControl && remindControl.tagName === 'BUTTON') {
+      remindControl.disabled = busy;
+      remindControl.textContent = busy ? 'Sending…' : 'Remind';
+    }
+  };
+  if (remindStatus) {
     if (remindStatus === 'reminded') {
-      head.appendChild(createRemindedPill());
+      remindControl = createRemindedPill();
+      head.appendChild(remindControl);
     } else if (remindStatus === 'no_app') {
-      head.appendChild(createNoAppLabel());
+      remindControl = createNoAppLabel();
+      head.appendChild(remindControl);
     } else if (remindStatus === 'ready') {
       const remindBtn = document.createElement('button');
       remindBtn.type = 'button';
@@ -3411,19 +3804,24 @@ function renderReportCard(h, report, enabled, leader, groupBadgeLabel, onDirtyCh
       remindBtn.setAttribute('data-clm-remind', report.participantId);
       remindBtn.setAttribute('aria-label', 'Remind ' + report.displayName);
       remindBtn.textContent = 'Remind';
+      remindControl = remindBtn;
       remindBtn.addEventListener('click', async function () {
         if (remindBtn.disabled) return;
         remindBtn.disabled = true;
         remindBtn.textContent = 'Sending…';
         const outcome = await remindOptions.onRemind(report);
         if (outcome && outcome.status === 'reminded') {
-          replaceButton(remindBtn, createRemindedPill());
+          applyRemindStatus('reminded', true);
+          if (typeof remindOptions.onRemindStatusApplied === 'function') remindOptions.onRemindStatusApplied();
         } else if (outcome && outcome.status === 'no_app') {
-          replaceButton(remindBtn, createNoAppLabel());
+          applyRemindStatus('no_app', true);
+          if (typeof remindOptions.onRemindStatusApplied === 'function') remindOptions.onRemindStatusApplied();
         } else if (outcome && outcome.status === 'already_reported') {
-          replaceButton(remindBtn, createReportReceivedPill());
+          applyRemindStatus('already_reported', true);
+          if (typeof remindOptions.onRemindStatusApplied === 'function') remindOptions.onRemindStatusApplied();
         } else if (outcome && outcome.status === 'self') {
-          replaceButton(remindBtn, null);
+          applyRemindStatus('self', true);
+          if (typeof remindOptions.onRemindStatusApplied === 'function') remindOptions.onRemindStatusApplied();
         } else {
           remindBtn.disabled = false;
           remindBtn.textContent = 'Remind';
@@ -3465,6 +3863,9 @@ function renderReportCard(h, report, enabled, leader, groupBadgeLabel, onDirtyCh
       },
       write: function () {},
       reset: function () {},
+      getRemindStatus: function () { return currentRemindStatus; },
+      applyRemindStatus: applyRemindStatus,
+      setRemindBusy: setRemindBusy,
     };
   }
   if (!report.canEdit) {
@@ -3622,6 +4023,9 @@ function renderReportCard(h, report, enabled, leader, groupBadgeLabel, onDirtyCh
     enabled: enabled,
     groupBadge: groupBadge,
     displayNameLower: displayNameLower,
+    getRemindStatus: function () { return currentRemindStatus; },
+    applyRemindStatus: applyRemindStatus,
+    setRemindBusy: setRemindBusy,
     read: readValues,
     // Put back what was typed before a reload (see restoreTyped).
     write: function (values) {
@@ -11060,6 +11464,9 @@ function openVisitPeopleDialog(h, ctx, shell, weekend, onSaved, onTaken) {
   summary.appendChild(h.text('p', 'clm-ops-visit-summary-line', watchtowerSummary));
   dialog.appendChild(summary);
 
+  const dutyHelp = weekendDutyHelp(h);
+  dialog.appendChild(dutyHelp.note);
+
   const chairmanWrap = document.createElement('label');
   chairmanWrap.className = 'clm-ops-field';
   chairmanWrap.appendChild(h.text('span', 'clm-ops-field-label', 'Chairman (optional)'));
@@ -11092,7 +11499,7 @@ function openVisitPeopleDialog(h, ctx, shell, weekend, onSaved, onTaken) {
     candidates.forEach(function (candidate) {
       const option = document.createElement('option');
       option.value = candidate.id;
-      option.textContent = candidate.displayName + (candidate.conductsWatchtower || candidate.alsoConductsWatchtower ? ' \u2014 conducts the Watchtower study that day' : '');
+      option.textContent = candidateOptionText(candidate);
       option.disabled = candidate.conductsWatchtower === true;
       select.appendChild(option);
     });
@@ -11133,6 +11540,7 @@ function openVisitPeopleDialog(h, ctx, shell, weekend, onSaved, onTaken) {
       fillOptionalSelect(chairmanSelect, chairmen);
       fillOptionalSelect(readerSelect, readers);
       conductorNote.hidden = !chairmen.concat(readers).some(function (candidate) { return candidate.conductsWatchtower; });
+      dutyHelp.show(chairmen.concat(readers));
       paintCandidateNotes(chairmen, readers);
       if (!dialog.contains(document.activeElement)) chairmanSelect.focus();
     }).catch(function (err) {
@@ -11839,7 +12247,7 @@ function fillPeopleSelect(select, candidates, optional) {
   candidates.forEach(function (candidate) {
     const option = document.createElement('option');
     option.value = candidate.id;
-    option.textContent = candidate.displayName + (candidate.conductsWatchtower || candidate.alsoConductsWatchtower ? ' \u2014 conducts the Watchtower study that day' : '');
+    option.textContent = candidateOptionText(candidate);
     // As the chairman or the reader WordPress refuses him; as the speaker he may do both.
     option.disabled = candidate.conductsWatchtower === true;
     select.appendChild(option);
@@ -11850,6 +12258,30 @@ function fillPeopleSelect(select, candidates, optional) {
     empty.textContent = 'Nobody free on this date';
     select.appendChild(empty);
   }
+}
+
+/** "4 Oct 2026"; "" for anything that is no date. */
+function shortIsoDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+  const parts = value.split('-').map(Number);
+  return parts[2] + ' ' + 'JanFebMarAprMayJunJulAugSepOctNovDec'.slice(parts[1] * 3 - 3, parts[1] * 3) + ' ' + parts[0];
+}
+
+/** A brother's name in a list for a weekend duty, with his last one, one the week after, and what he does that day. */
+function candidateOptionText(candidate) {
+  return [candidate.displayName, candidate.recentDuties.join(' \u00b7 ')]
+    .concat(candidate.conductsWatchtower || candidate.alsoConductsWatchtower ? 'conducts the Watchtower study that day' : '')
+    .filter(Boolean).join(' \u2014 ');
+}
+
+/** What "Last weekend duty" counts, under the lists that say it; hidden for a plugin that sends no dates. */
+function weekendDutyHelp(h) {
+  const note = h.text('p', 'clm-ops-note', '\u201cLast weekend duty\u201d is the last one in the six months before this meeting: the talk, chairman, reader, a prayer or hosting. Midweek parts, talks in other congregations and conducting the Watchtower study do not count. No date: none in that time.');
+  note.hidden = true;
+  return {
+    note: note,
+    show: function (candidates) { note.hidden = !candidates.some(function (candidate) { return candidate.hasRecentDuties; }); },
+  };
 }
 
 function candidateNote(candidate) {
@@ -11933,11 +12365,12 @@ function buildLivestreamFields(h, livestream) {
   titleInput.setAttribute('aria-describedby', titleHint.id);
   const openingSelect = document.createElement('select');
   const closingSelect = document.createElement('select');
+  const dutyHelp = weekendDutyHelp(h);
   const peopleNote = h.text('p', 'clm-ops-message', '');
   const current = livestream
     ? [
-      { id: livestream.openingPrayerParticipantId, displayName: livestream.openingPrayerName || 'Unnamed brother' },
-      { id: livestream.closingPrayerParticipantId, displayName: livestream.closingPrayerName || 'Unnamed brother' },
+      { id: livestream.openingPrayerParticipantId, displayName: livestream.openingPrayerName || 'Unnamed brother', recentDuties: [] },
+      { id: livestream.closingPrayerParticipantId, displayName: livestream.closingPrayerName || 'Unnamed brother', recentDuties: [] },
     ].filter(function (brother) { return brother.id !== null; })
     : [];
 
@@ -11951,6 +12384,7 @@ function buildLivestreamFields(h, livestream) {
       // Who was chosen for another date may not be free on this one.
       if (offered.some(function (candidate) { return candidate.id === chosen; })) select.value = chosen;
     });
+    dutyHelp.show(prayers);
     paintPeopleNote(peopleNote, prayers);
   }
 
@@ -11963,6 +12397,7 @@ function buildLivestreamFields(h, livestream) {
     part: dialogPart([
       makeOpsField(h, 'Title', titleInput),
       titleHint,
+      dutyHelp.note,
       makeOpsField(h, 'Opening prayer', openingSelect),
       makeOpsField(h, 'Closing prayer', closingSelect),
       peopleNote,
@@ -12345,6 +12780,7 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
   const readerSelect = document.createElement('select');
   readerWrap.appendChild(readerSelect);
 
+  const dutyHelp = weekendDutyHelp(h);
   const peopleNote = h.text('p', 'clm-ops-message', '');
   peopleNote.hidden = true;
 
@@ -12365,6 +12801,7 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
     visiting.wrap,
     fields.nameWrap,
     fields.congregationWrap,
+    dutyHelp.note,
     speakerWrap,
     peopleNote,
     chairmanWrap,
@@ -12424,6 +12861,7 @@ function openTalkCreateDialog(h, ctx, shell, onSaved, groupChoices, prefill) {
     fillPeopleSelect(speakerSelect, people.speakers, false);
     fillPeopleSelect(chairmanSelect, people.chairmen, true);
     fillPeopleSelect(readerSelect, people.readers, true);
+    dutyHelp.show(people.speakers.concat(people.chairmen, people.readers));
     paintPeopleNote(peopleNote, people.speakers);
     if (people.prayers) {
       livestream.setPrayers(people.prayers);
@@ -12541,6 +12979,8 @@ function normalizeCandidates(raw) {
   if (!Array.isArray(raw)) return out;
   raw.forEach(function (row) {
     if (!row || row.id === undefined || row.id === null) return;
+    const lastDate = shortIsoDate(row.lastAssignedDate);
+    const lastInRole = shortIsoDate(row.lastAssignedForRole);
     out.push({
       id: String(row.id),
       displayName: row.displayName !== undefined && row.displayName !== null
@@ -12549,6 +12989,13 @@ function normalizeCandidates(raw) {
       onSupportRoster: row.onSupportRoster === true,
       conductsWatchtower: row.conductsWatchtower === true,
       alsoConductsWatchtower: row.alsoConductsWatchtower === true,
+      // In WordPress's words; an older plugin sends none of it.
+      hasRecentDuties: typeof row.weekendDutyNextWeek === 'boolean',
+      recentDuties: typeof row.weekendDutyNextWeek !== 'boolean' ? [] : [
+        lastDate ? 'Last weekend duty: ' + lastDate : '',
+        lastInRole && lastInRole !== lastDate ? 'Last in this role: ' + lastInRole : '',
+        row.weekendDutyNextWeek ? 'Has a weekend duty the next weekend' : '',
+      ].filter(Boolean),
     });
   });
   return out;

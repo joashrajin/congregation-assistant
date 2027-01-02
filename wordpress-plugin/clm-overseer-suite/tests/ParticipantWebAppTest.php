@@ -356,6 +356,16 @@ final class ParticipantWebAppTest extends TestCase {
 			self::assertContains('X-Content-Type-Options: nosniff', $headers);
 			self::assertContains('Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0', $headers);
 			self::assertContains('X-Robots-Tag: noindex, nofollow, noarchive, nosnippet', $headers);
+			self::assertContains('Permissions-Policy: camera=(self), geolocation=(), microphone=(), payment=(), usb=()', $headers);
+
+			// Non-app resources keep camera disabled.
+			foreach (array('connect', 'manifest', 'script', 'core', 'admin', 'admin-ops') as $otherResource) {
+				self::assertContains(
+					'Permissions-Policy: camera=(), geolocation=(), microphone=(), payment=(), usb=()',
+					self::headers_for($otherResource),
+					$otherResource
+				);
+			}
 
 			// The nonce must be the per-response value, not an unrelated literal.
 			$nonce->setValue(null, 'second-nonce-value');
@@ -406,6 +416,7 @@ final class ParticipantWebAppTest extends TestCase {
 
 		// Only the service worker may widen its own scope.
 		$worker = self::headers_for('service-worker');
+		self::assertContains('Permissions-Policy: camera=(), geolocation=(), microphone=(), payment=(), usb=()', $worker);
 		$scopes = array_values(array_filter(
 			$worker,
 			static fn (string $header): bool => str_starts_with($header, 'Service-Worker-Allowed:')
@@ -1572,7 +1583,7 @@ final class ParticipantWebAppTest extends TestCase {
 		}
 		// No Paste button: iOS answers one with a Paste button of its own. The help says how to paste.
 		self::assertStringNotContainsString('clm-pairing-paste', $template);
-		self::assertStringContainsString('To paste a copied code, press and hold in the box, then tap Paste.', $template);
+		self::assertStringContainsString('To paste a copied code or link, press and hold in the box, then tap Paste.', $template);
 		// Never under 16px, so iOS does not zoom into the box.
 		self::assertStringContainsString("#clm-pairing-code {\n  font-family: ui-monospace", $styles);
 		self::assertStringContainsString('font-size: max(20px, 1.25rem);', $styles);

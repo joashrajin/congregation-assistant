@@ -1782,8 +1782,12 @@ try {
 	// Adding away dates finds the talk the publisher hosts, on the weekend meeting day.
 	$smoke_date = current_datetime()->modify( '+7 days' )->format( 'Y-m-d' );
 	$smoke_part = array(
-		'date'  => $smoke_date,
-		'label' => 'Hospitality host',
+		'date'              => $smoke_date,
+		'label'             => 'Hospitality host',
+		'noticeTarget'      => null,
+		'canNotify'         => false,
+		'alreadyNotified'   => false,
+		'isHospitalityHost' => true,
 	);
 	if ( ( \CLM\OverseerSuite\Domain\Public_Talks::is_weekend_date( $smoke_date ) ? array( $smoke_part ) : array() )
 		!== \CLM\OverseerSuite\Domain\Away_Self_Service::clashes( 'smoke-host-a', $smoke_date, $smoke_date, 'both' ) ) {
@@ -4599,17 +4603,30 @@ try {
 		'note'  => $note,
 	);
 
-	// The whole week, both meetings: refused, naming both parts.
+	// An app that can't show the parts is refused, with both named, and nothing is saved.
 	$self_message = $self_refused(
-		static fn() => \CLM\OverseerSuite\Domain\Away_Self_Service::add( $self_ada, $self_period( $self_monday->format( 'Y-m-d' ), $self_sunday, 'both' ) ),
+		static fn() => \CLM\OverseerSuite\Domain\Away_Self_Service::add( $self_ada, $self_period( $self_monday->format( 'Y-m-d' ), $self_sunday, 'both' ), false ),
 		'away_period_clashes'
 	);
 	if ( ! str_contains( $self_message, 'Starting a conversation' ) || ! str_contains( $self_message, 'Chairman' ) ) {
 		$fail( 'the away-date refusal did not name both clashing parts: ' . $self_message );
 	}
-	if ( ! str_contains( $self_message, 'once they’ve given it to someone else, you can add those days' ) || str_contains( $self_message, 'first' ) ) {
-		$fail( 'the away-date refusal suggests a notice frees the dates: ' . $self_message );
+	// The whole week, both meetings: saved immediately with both clashing parts returned.
+	$self_overlap = \CLM\OverseerSuite\Domain\Away_Self_Service::add( $self_ada, $self_period( $self_monday->format( 'Y-m-d' ), $self_sunday, 'both' ) );
+	$self_labels  = array_column( $self_overlap['clashes'] ?? array(), 'label' );
+	if ( ! in_array( 'Starting a conversation', $self_labels, true ) || ! in_array( 'Chairman', $self_labels, true ) ) {
+		$fail( 'the away-date save did not return both clashing parts: ' . wp_json_encode( $self_overlap['clashes'] ?? array() ) );
 	}
+	$self_overlap_key = \CLM\OverseerSuite\Domain\Participants::away_period_key( $self_period( $self_monday->format( 'Y-m-d' ), $self_sunday, 'both' ) );
+	if ( ! in_array( $self_overlap_key, array_column( $self_overlap['periods'], 'key' ), true ) ) {
+		$fail( 'the overlapping away period was not saved immediately.' );
+	}
+	// The same dates again, after a lost answer, give the same answer.
+	if ( \CLM\OverseerSuite\Domain\Away_Self_Service::add( $self_ada, $self_period( $self_monday->format( 'Y-m-d' ), $self_sunday, 'both' ) ) !== $self_overlap ) {
+		$fail( 'saving the same away dates again did not answer the same.' );
+	}
+	// Remove the overlapping smoke period before the remaining checks.
+	\CLM\OverseerSuite\Domain\Away_Self_Service::remove( $self_ada, array( 'key' => $self_overlap_key ) );
 	// A cancelled talk is no clash.
 	$wpdb->update( $self_talks_table, array( 'status' => 'cancelled' ), array( 'id' => $self_talk ) );
 	$self_cancelled_clashes = \CLM\OverseerSuite\Domain\Away_Self_Service::clashes( $self_ada, $self_sunday, $self_sunday, 'weekend' );

@@ -799,9 +799,11 @@ See [`MOBILE-API.md`](MOBILE-API.md) and
 
 ### Connect links
 
-A connect link is a credential: whoever opens it first connects an Android
-phone as the person it names (since plugin 0.1.230 as an administrator when
-the person is one; see Administrators' codes and links below). Only an exact
+A connect link is a credential: whoever uses it first connects a device as the
+person it names: an Android phone, or, for a publisher's link, the web app on
+an iPhone or iPad (since plugin 0.1.230 as an administrator when the person is
+one, and then only an Android phone; see Administrators' codes and links
+below). Only an exact
 Coordinator or Secretary can make or revoke one, in WordPress or on their own
 phone. A link names one
 active participant, carries a 256-bit random code, works once, expires 24 hours
@@ -811,8 +813,13 @@ logs never receive it, and the `/clm/connect/` page sends nothing anywhere; it
 hands the code to the app through an `intent:` link that names the app's
 package. Redemption is the ordinary pairing exchange, with its rate limit and
 generic errors, and ends in the same device-bound pairing as a one-time code:
-the phone creates its own Keystore key. The app shows the website and connects
-only after a tap. A link stops working when its maker's password changes, when
+an Android phone creates its own Keystore key, and the web app its own
+non-exportable browser key, as with a web code. Both show the website and
+connect only after a tap. A publisher's link used in the web app must come from
+the site's own origin, gives the web app's publisher scopes, never more than a
+web code does, and is refused on the device, without sending its code, when it
+belongs to another site. The audit entry for its use names the app that used it
+(`participant:web:link`), while the entry for making it says `android`. A link stops working when its maker's password changes, when
 they lose the Coordinator or Secretary role, or when the participant departs or
 is deactivated. Making, using and revoking a link is audited without the link
 or the participant's name. The Mobile App page lists links of about the last
@@ -835,13 +842,20 @@ until it is used, and is listed with the links on the Mobile App page and on
 administrator devices (never under Waiting one-time codes). It is a
 12-character code (60 random bits) like WordPress's web codes, with the same
 guessing limits (see One-time codes below), and it connects only the installed
-web app on the site's own HTTPS origin: the Android app cannot use it, and the
-web app cannot use a link. WordPress stores only its HMAC and returns the code
-once, to the device that asked, with the web app's address; making, using and
-revoking it is audited (`kind` `participant:web:link`) without the code or the
-participant's name. A site that cannot serve the web app refuses to make one.
+web app on the site's own HTTPS origin: the Android app cannot use it.
+WordPress stores only its HMAC and returns the code once, to the device that
+asked, with the web app's address; making, using and revoking it is audited
+(`kind` `participant:web:link`) without the code or the participant's name. A site that cannot serve the web app refuses to make one.
 Like a link, it is a credential: whoever enters it first connects as the person
 it names, so it should go only to that person, directly.
+
+The web app can read a connect link's QR code with the camera (the connect page
+draws it when a link is opened on a computer). It asks for the camera only when
+somebody taps **Scan pairing QR code**. The pictures are read on the device and
+are neither kept nor sent, and the camera is turned off once a code is read,
+scanning is cancelled or the app is left. Only the `/clm/app/` page may ask for
+it (`Permissions-Policy: camera=(self)`); every other page and file of the web
+app, the connect page included, keeps `camera=()`.
 
 #### Codes and links for publishers whose app opens more
 
@@ -896,7 +910,11 @@ administrator code made in WordPress is, and every rule is the server's:
   own); the account is rechecked as for every administrator pairing.
 - An Android administrator link carries `m=a` after `#`, so the connect page
   asks the app for administrator mode, and the app then applies its
-  administrator screen-lock rules. A code or link connects only in its own
+  administrator screen-lock rules. A browser can check neither a screen lock
+  nor a hardware-backed key, so the web app cannot use an administrator's
+  link: it does not send the code, and WordPress refuses it from a web client
+  in either mode without using it up. An administrator's iPhone or iPad is
+  connected with a web code, which its maker chooses for that device. A code or link connects only in its own
   mode: a publisher-mode attempt is refused without using it up.
 - An app before 0.64.0 cannot pair from an administrator's link, so it is
   refused one (426 `administrator_needs_new_app`, which those apps show as
@@ -1285,8 +1303,11 @@ each period's dates, meetings and note) marks which were added in the app.
 The app shows the publisher their current and upcoming away dates. The
 secretary's entries, including a copy of the same days or a period whose
 note the secretary changed, come without their notes, and only the
-publisher's own entries can be removed from the app. A period is refused when it covers a part the
-publisher already holds, so a made schedule is never changed by it.
+publisher's own entries can be removed from the app. A period that covers a
+part the publisher already holds is saved as well: the answer names those
+parts to the publisher only, and the schedule is not changed by it. An app
+that can't show them (before Android app 0.103.0, or a web page opened before
+plugin 0.1.354) is refused instead, as before.
 Audit events (`participant.away_self_add`, `participant.away_self_remove`)
 name only the publisher, never the dates.
 

@@ -9315,7 +9315,7 @@ final class MobileBackendTest extends TestCase {
 			self::fail('A used connect link was revoked.');
 		} catch (Domain_Error $error) {
 			self::assertSame('connect_link_used', $error->error_code());
-			self::assertSame('This link was already used. To remove that phone, disconnect it under Connected devices.', $error->getMessage());
+			self::assertSame('This link was already used. To remove that device, disconnect it under Connected devices.', $error->getMessage());
 		}
 		// The phone calls its own list App connections, so its refusal names both places.
 		try {
@@ -9324,7 +9324,7 @@ final class MobileBackendTest extends TestCase {
 		} catch (Domain_Error $error) {
 			self::assertSame(409, $error->status());
 			self::assertSame('connect_link_used', $error->error_code());
-			self::assertSame('This link was already used. To remove that phone, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.', $error->getMessage());
+			self::assertSame('This link was already used. To remove that device, disconnect it under App connections on your phone, or under Connected devices in the web app or WordPress.', $error->getMessage());
 		}
 		self::assertNull($this->protocolDb->grant['revoked_at']);
 
@@ -9570,26 +9570,64 @@ final class MobileBackendTest extends TestCase {
 		Mobile::pair($this->pairingInput($web['code'], 'web'), $this->webPairRequest('https://example.test', 'same-origin'));
 		self::assertSame('web', $this->protocolDb->lastDeviceInsert['platform']);
 
-		// The web app cannot use a connect link, whichever way the phone asked for it.
+		// A connect link works on both Android and the iPhone/iPad web app,
+		// enforcing web same-origin rules and web participant scopes when
+		// redeemed by the web app.
 		$link = $this->onAdminPhone(static fn (): array => Mobile::device_create_connect_link(array('participantId' => 'participant-1', 'clientType' => 'android')));
 		self::assertSame(array('id', 'url', 'expiresAt', 'participantName', 'clientType', 'kind'), array_keys($link));
 		self::assertSame('android', $this->protocolDb->grant['client_type']);
 		$code = $this->connectLinkCode($link['url']);
+		foreach (
+			array(
+				$this->webPairRequest('https://other.example', 'same-origin'),
+				$this->webPairRequest('https://example.test', 'cross-site'),
+				$this->webPairRequest(null, 'same-origin'),
+				null,
+			) as $request
+		) {
+			try {
+				Mobile::pair($this->pairingInput($code, 'web'), $request);
+				self::fail('A connect link paired the web app without a same-origin request.');
+			} catch (Domain_Error $error) {
+				self::assertSame('invalid_pairing', $error->error_code());
+				self::assertSame(401, $error->status());
+			}
+		}
+		self::assertNull($this->protocolDb->grant['consumed_at']);
+		$webLinkCredentials = Mobile::pair($this->pairingInput($code, 'web'), $this->webPairRequest('https://example.test', 'same-origin'));
+		self::assertSame('web', $this->protocolDb->lastDeviceInsert['platform']);
+		self::assertSame(
+			(new ReflectionClassConstant(Mobile::class, 'WEB_PARTICIPANT_SCOPE'))->getValue(),
+			$webLinkCredentials['scopes']
+		);
+		self::assertSame(
+			implode(' ', $webLinkCredentials['scopes']),
+			$this->protocolDb->lastDeviceInsert['scopes']
+		);
+		// Consumed connect link cannot be reused by Android or web.
 		try {
-			Mobile::pair($this->pairingInput($code, 'web'), $this->webPairRequest('https://example.test', 'same-origin'));
-			self::fail('The web app connected with a connect link.');
+			Mobile::pair($this->pairingInput($code, 'android'));
+			self::fail('A consumed connect link paired a second device.');
 		} catch (Domain_Error $error) {
 			self::assertSame('invalid_pairing', $error->error_code());
 			self::assertSame(401, $error->status());
 		}
-		self::assertNull($this->protocolDb->grant['consumed_at']);
-		Mobile::pair($this->pairingInput($code, 'android'));
+
+		// A fresh connect link still pairs Android with Android participant scopes.
+		$androidLink = $this->onAdminPhone(static fn (): array => Mobile::device_create_connect_link(array('participantId' => 'participant-1', 'clientType' => 'android')));
+		$androidCode = $this->connectLinkCode($androidLink['url']);
+		$androidCredentials = Mobile::pair($this->pairingInput($androidCode, 'android'));
 		self::assertSame('android', $this->protocolDb->lastDeviceInsert['platform']);
-		self::assertSame(2, $this->protocolDb->deviceInsertCount);
+		self::assertSame(
+			(new ReflectionClassConstant(Mobile::class, 'ANDROID_PARTICIPANT_SCOPE'))->getValue(),
+			$androidCredentials['scopes']
+		);
+		self::assertSame(3, $this->protocolDb->deviceInsertCount);
 		$redeemed = $this->auditRows('mobile.connect_link.redeem');
-		self::assertCount(2, $redeemed);
+		self::assertCount(3, $redeemed);
 		self::assertStringContainsString('"kind":"participant:web:link"', (string) $redeemed[0]['metadata']);
-		self::assertStringContainsString('"kind":"participant:android:link"', (string) $redeemed[1]['metadata']);
+		self::assertStringContainsString('"kind":"participant:web:link"', (string) $redeemed[1]['metadata']);
+		self::assertStringContainsString('"kind":"participant:android:link"', (string) $redeemed[2]['metadata']);
 	}
 
 	/** The phone asks with exactly {participantId} or {participantId, clientType}; WordPress still makes links only. */
@@ -9950,7 +9988,8 @@ final class MobileBackendTest extends TestCase {
 		WP_Session_Tokens::get_instance(17)->destroy_all();
 		$this->assertCodeRefused($code, 'android');
 		self::assertNull($this->protocolDb->grant['consumed_at']);
-		$this->assertCodeRefused($code, 'web', 'admin');
+		$this->assertCodeRefused($code, 'web', 'participant');
+		self::assertNull($this->protocolDb->grant['consumed_at']);
 		$credentials = Mobile::pair($this->pairingInput($code, 'android', 'admin'));
 
 		self::assertSame('admin', $credentials['mode']);
@@ -9964,7 +10003,34 @@ final class MobileBackendTest extends TestCase {
 		self::assertStringContainsString('"kind":"admin:android"', (string) $redeemed[0]['metadata']);
 		self::assertStringContainsString('"kind":"admin"', (string) $this->auditRows('mobile.device.paired')[0]['metadata']);
 		$this->assertCodeRefused($code, 'android', 'admin');
+		$this->assertCodeRefused($code, 'web', 'admin');
 		self::assertSame(1, $this->protocolDb->deviceInsertCount);
+	}
+
+	/**
+	 * An administrator's link is made for an Android phone, which the app checks
+	 * for a screen lock. The web app is refused in either mode, nothing is used
+	 * up, and the phone it was made for still connects. Administrators' iPhones
+	 * and iPads are connected with a web code.
+	 */
+	public function test_an_administrator_connect_link_never_connects_the_web_app(): void {
+		$fixture = $this->connectLinksFixture();
+		$this->seedConnectPeople(Capabilities::ROLE_SECRETARY);
+
+		foreach (
+			array(
+				'made on a phone'   => fn (): array => $this->onAdminPhone(static fn (): array => Mobile::device_create_connect_link($fixture['combined']['adminLinkRequest'])),
+				'made in WordPress' => static fn (): array => Mobile::create_connect_link($fixture['combined']['adminLinkRequest']),
+			) as $made => $create
+		) {
+			$code = $this->connectLinkCode($create()['url']);
+			foreach (array('participant', 'admin') as $mode) {
+				$this->assertCodeRefused($code, 'web', $mode);
+			}
+			self::assertNull($this->protocolDb->grant['consumed_at'], $made);
+			Mobile::pair($this->pairingInput($code, 'android', 'admin'));
+			self::assertSame('android', $this->protocolDb->lastDeviceInsert['platform'], $made);
+		}
 	}
 
 	/**

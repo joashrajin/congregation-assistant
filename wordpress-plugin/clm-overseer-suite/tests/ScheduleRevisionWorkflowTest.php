@@ -3640,6 +3640,32 @@ final class ScheduleRevisionWorkflowTest extends TestCase {
 		self::assertCount( 0, $this->wpdb->audits );
 	}
 
+	public function test_away_dates_stop_a_restore_only_for_somebody_who_newly_gets_the_part(): void {
+		$talk_now = $this->snapshotAssignment( 'saved-talk', 'part-july-talk', 'participant-two', 'speaker' );
+		foreach ( array( 'participant-one' => true, 'participant-two' => false ) as $holder => $restored ) {
+			$this->wpdb->assignments = array_values( array_filter( $this->wpdb->assignments, static fn( array $row ): bool => 'assignment-august' === $row['id'] ) );
+			$revision                = 'revision-holder-' . $holder;
+			$this->seedRevision( $revision, array( $this->snapshotAssignment( 'saved-reading', 'part-july-reading', 'participant-one', 'student' ), $talk_now ) );
+			// Now the reading is the only part of July that somebody has.
+			$this->wpdb->assignments[] = array( 'id' => 'reading-now', 'meeting_part_id' => 'part-july-reading', 'participant_id' => $holder ) + $this->wpdb->assignments[0];
+			foreach ( $this->wpdb->participants as &$participant ) {
+				$participant['away_periods'] = 'participant-one' === $participant['id'] ? '[{"start":"2026-07-01","end":"2026-07-31","days":"both","note":""}]' : '[]';
+			}
+			unset( $participant );
+			$before = $this->wpdb->assignments;
+			try {
+				$answer = Schedule::restore_month_revision( $revision, array( 'expectedToken' => $this->stateHashes( 7, 2026 )['stateToken'] ) );
+				self::assertTrue( $restored, 'Somebody who is away was given a part.' );
+				self::assertSame( 2, $answer['restored'] );
+			} catch ( Domain_Error $error ) {
+				self::assertFalse( $restored, $error->getMessage() );
+				self::assertSame( 'revision_participant_unavailable', $error->error_code() );
+				self::assertMatchesRegularExpression( '/^This version can’t be restored\. In the week of \S.*, \S.* no longer meets the current eligibility, availability, or conflict rules\.$/u', $error->getMessage() );
+				self::assertSame( $before, $this->wpdb->assignments );
+			}
+		}
+	}
+
 	public function test_restore_rejects_same_week_role_conflicts_inside_the_snapshot(): void {
 		$this->wpdb->assignments = array_values(
 			array_filter(

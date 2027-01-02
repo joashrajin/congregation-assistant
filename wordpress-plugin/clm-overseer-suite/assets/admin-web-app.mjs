@@ -1626,15 +1626,18 @@ export function connectNoun(clientType, kind) {
 }
 
 /**
- * What a listed link or code is, as its card says (as on Android): "Android link",
- * "iPhone/iPad code", or "Administrator Android link (Secretary)". Null when neither is known.
+ * What a listed link or code is, as its card says (as on Android): "Connect link",
+ * "Connection code", or "Administrator Android link (Secretary)". An administrator's link works
+ * only on an Android phone; a publisher's also in the web app. Null when neither is known.
  *
  * @param {{clientType?: string, kind?: string, roleLabel?: string|null}} link A listed row.
  * @returns {string|null}
  */
 export function connectLinkKindLabel(link) {
-	const device = link.clientType === "web" ? "Connection code" : link.clientType === "other" ? null : "Android link";
-	if (link.kind !== "administrator") return device;
+	const administrator = link.kind === "administrator";
+	const linkLabel = administrator ? "Android link" : "Connect link";
+	const device = link.clientType === "web" ? "Connection code" : link.clientType === "other" ? null : linkLabel;
+	if (!administrator) return device;
 	const role = typeof link.roleLabel === "string" && link.roleLabel.trim() !== "" ? ` (${link.roleLabel.trim()})` : "";
 	return `${["Administrator", device].filter(Boolean).join(" ")}${role}`;
 }
@@ -2271,6 +2274,43 @@ export function candidateHistoryHelp(candidates) {
 }
 
 /**
+ * A candidate's weekend duties, or support duties, before and after the meeting. Null for any
+ * other list, and from an older plugin. Which of the two it is shows in the key that says
+ * whether he has such a duty the week after.
+ */
+function parseRecentDuty(raw) {
+	const kind = ["weekend", "support"].find((name) => typeof raw[`${name}DutyNextWeek`] === "boolean");
+	if (!kind) return null;
+	const day = (value) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null);
+	return Object.freeze({
+		kind,
+		lastDate: day(raw.lastAssignedDate),
+		lastInRole: day(raw.lastAssignedForRole),
+		nextWeek: raw[`${kind}DutyNextWeek`],
+	});
+}
+
+/** The lines about it under a name, in WordPress's words; not for whoever has the duty now. */
+export function recentDutyLines({ recentDuty }) {
+	if (!recentDuty) return [];
+	const { kind, lastDate, lastInRole, nextWeek } = recentDuty;
+	const lines = [];
+	if (lastDate) lines.push(`Last ${kind} duty: ${shortDateWithYear(lastDate)}`);
+	if (lastInRole && lastInRole !== lastDate) lines.push(`Last in this role: ${shortDateWithYear(lastInRole)}`);
+	if (nextWeek) lines.push(kind === "weekend" ? "Has a weekend duty the next weekend" : "Has a support duty the next week");
+	return lines;
+}
+
+/** What those dates count; "" where there are none to explain. */
+export function recentDutyHelp(candidates) {
+	const kind = candidates.find((candidate) => candidate.recentDuty)?.recentDuty.kind;
+	if (!kind) return "";
+	return kind === "weekend"
+		? "\u201cLast weekend duty\u201d is the last one in the six months before this meeting: the talk, chairman, reader, a prayer or hosting. Midweek parts, talks in other congregations and conducting the Watchtower study do not count. No date: none in that time."
+		: "\u201cLast support duty\u201d is the last one in the six months before that week. Parts in the meetings do not count. No date: none in that time.";
+}
+
+/**
  * What the Watchtower study adds to a candidate: `blockedReason` when he has the other duty that day
  * (nobody is both the conductor and the chairman or the reader; WordPress refuses it too),
  * `regularConductor`, and `dutyNote`: he conducts and gives the local talk, which he may.
@@ -2317,7 +2357,9 @@ export function parseAdminCandidates(response, { requireGroupId = false } = {}) 
 			groupId,
 			sameWeekConflict,
 			sameWeekConflictToken: sameWeekConflict ? token : null,
+			onSupportRoster: optBool(raw.onSupportRoster, false),
 			history: parseCandidateHistory(raw),
+			recentDuty: parseRecentDuty(raw),
 			...weekendDutyOf(raw),
 		});
 	}));
@@ -6169,15 +6211,26 @@ export async function mountAdminShell(handover) {
 	/**
 	 * The person's away dates, Remove on those added in the app, and a form to add more.
 	 * [shown], when given, is the list WordPress has just answered with (after a removal),
-	 * drawn at once instead of loaded.
+	 * drawn at once instead of loaded. [clashes] are the parts new dates cover, when coming back
+	 * from "Can’t do this part?" on one of them or from Remove: WordPress names them only in its
+	 * answer to the save.
 	 */
-	function openAwayDatesDialog(shown = null) {
+	function openAwayDatesDialog(shown = null, clashes = []) {
 		const parseAway = newerCoreFunction("parseAwayDates");
 		if (!parseAway) return;
 		// A page opened before an update holds a core without the shared builders: this shell's own copies then.
 		const buildPeriodList = newerCoreFunction("awayDatesPeriodList") || legacyAwayDatesPeriodList;
 		const buildAddForm = newerCoreFunction("awayDatesAddForm") || legacyAwayDatesAddForm;
+		const buildClashWarning = newerCoreFunction("awayDatesClashWarning");
+		const showClashWarning = newerCoreFunction("showAwayClashWarning");
+		const clashesAfterNotice = newerCoreFunction("awayClashesAfterNotice");
+		const clashesAfterChange = newerCoreFunction("awayClashesAfterChange") || ((earlier, updated) => updated.clashes || []);
+		const shiftDate = newerCoreFunction("shiftIsoDate");
 		const daysLabel = newerCoreFunction("awayDaysLabel") || legacyAwayDaysLabel;
+		const introText = typeof coreNamespace.AWAY_DATES_INTRO_TEXT === "string"
+			? coreNamespace.AWAY_DATES_INTRO_TEXT
+			: "Add the days you\u2019ll be away so planners avoid giving you new parts then. Any parts you already have stay yours until a planner replaces you.";
+		let warning = null;
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", "Away dates"));
 			const body = element("div", "clm-dialog-stack");
@@ -6206,10 +6259,32 @@ export async function mountAdminShell(handover) {
 				}
 			};
 
-			const drawAwayContent = (data) => {
+			const drawAwayContent = (data, clashes = []) => {
+				warning = buildClashWarning?.(document, clashes, {
+					formatDate: friendlyDate,
+					onCantDo: (clash) => {
+						if (!clash.noticeTarget || !state.overviewSelfService) return;
+						const overviewItem = state.overview?.items?.find((item) => item.id === clash.noticeTarget) || {
+							id: clash.noticeTarget,
+							title: clash.label,
+							roleLabel: clash.label,
+							occurrenceDate: clash.date,
+							askLabel: "Can\u2019t do this part?",
+						};
+						const until = state.overviewSelfService.noticeTargets?.[clash.noticeTarget]?.until
+							|| (shiftDate ? shiftDate(clash.date, -(state.overviewSelfService.noticeMinDays || 3)) : clash.date);
+						openSendNoticeDialog(overviewItem, until, ({ refusal = "" }) => {
+							openAwayDatesDialog(data, clashesAfterNotice
+								? clashesAfterNotice(clashes, { notices: state.overviewSelfService?.notices, target: clash.noticeTarget, refusal })
+								: clashes);
+						});
+					},
+				}) ?? null;
 				body.replaceChildren();
 				body.append(
-					element("p", "clm-help", "Tell schedulers which dates you are unavailable."),
+					element("p", "clm-help", introText),
+					// Above the list, which may be long: this is what there is to do now.
+					...(warning ? [warning] : []),
 					buildPeriodList(document, data.periods, {
 						formatDate: friendlyDate,
 						onRemove: (period, range) => {
@@ -6218,6 +6293,7 @@ export async function mountAdminShell(handover) {
 								body: `Remove ${range} (${daysLabel(period.days).toLowerCase()})?`,
 								confirmLabel: "Remove away dates",
 								danger: true,
+								onCancel: () => openAwayDatesDialog(data, clashes),
 								onConfirm: panelBusyWhile(async () => {
 									const confirmDialog = state.dialog;
 									if (!(await scopeAllowsWrite("away-dates/remove"))) return;
@@ -6235,7 +6311,7 @@ export async function mountAdminShell(handover) {
 									}
 									// Back to the list the dates were removed from, as WordPress has it now
 									// (unless an alert opened the Inbox meanwhile).
-									if (state.dialog === confirmDialog) openAwayDatesDialog(updated);
+									if (state.dialog === confirmDialog) openAwayDatesDialog(updated, clashesAfterChange(clashes, updated));
 									message("Away dates removed.", "success");
 									toast("Away dates removed.", "success");
 								}),
@@ -6254,9 +6330,10 @@ export async function mountAdminShell(handover) {
 						try {
 							const updated = parseAway(await client.request("POST", "away-dates", { body: payload }));
 							// Closed meanwhile (an alert opened the Inbox): nothing is drawn.
-							if (state.dialog === overlay) drawAwayContent(updated);
+							if (state.dialog === overlay) drawAwayContent(updated, clashesAfterChange(clashes, updated));
 							message("Away dates saved.", "success");
 							toast("Away dates saved.", "success");
+							if (state.dialog === overlay) showClashWarning?.(warning);
 						} catch (error) {
 							if (isScopeError(error)) {
 								if (state.dialog === overlay) closeDialog();
@@ -6273,11 +6350,12 @@ export async function mountAdminShell(handover) {
 			};
 
 			if (shown) {
-				drawAwayContent(shown);
+				drawAwayContent(shown, clashes);
 				return;
 			}
 			refreshList(false);
 		});
+		showClashWarning?.(warning);
 	}
 
 	/*
@@ -7720,9 +7798,12 @@ export async function mountAdminShell(handover) {
 		return item.roleLabel && item.roleLabel !== item.title ? `${item.title} (${item.roleLabel})` : item.title;
 	}
 
-	function openSendNoticeDialog(item, until) {
+	/** [goBack], from the Away dates dialog, opens that again once the notice is sent or this is closed ({ refusal }). */
+	function openSendNoticeDialog(item, until, goBack = null) {
 		const selfService = state.overviewSelfService;
 		if (!selfService) return;
+		// What WordPress refused the notice with, if it did.
+		let refusal = "";
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", item.askLabel || "Can\u2019t do this part?"));
 			overlay.append(element("p", "", `${ownPartName(item)} on ${friendlyDate(item.occurrenceDate)}.`));
@@ -7766,9 +7847,12 @@ export async function mountAdminShell(handover) {
 							notices: parseOwn(response),
 						});
 					}
+					const back = state.dialog === dialog ? goBack : null;
 					if (state.dialog === dialog) closeDialog();
 					redrawOverview({ returnFocus: true });
-					message("Notice sent to the scheduler.", "success", true);
+					back?.({});
+					// Back in the Away dates dialog the focus stays on the parts, where this one now says so.
+					message("Notice sent to the scheduler.", "success", back === null, { inDialog: back !== null });
 					toast("Notice sent to the scheduler.", "success");
 					// The part is open again, and one more request waits.
 					readAgainAfterChange("schedule");
@@ -7777,6 +7861,7 @@ export async function mountAdminShell(handover) {
 						if (state.dialog === dialog) closeDialog();
 						await handleScopeError(error);
 					} else {
+						refusal = serverErrorCode(error);
 						if (!isRefusal(error)) readAgainAfterChange("schedule");
 						message(error instanceof Error ? error.message : "The notice could not be sent.", "error", true);
 					}
@@ -7785,7 +7870,7 @@ export async function mountAdminShell(handover) {
 				}
 			});
 			overlay.append(form);
-		});
+		}, null, undefined, { onCancel: () => goBack?.({ refusal }) });
 	}
 
 	function confirmWithdrawNotice(item, notice) {
@@ -9565,7 +9650,7 @@ export async function mountAdminShell(handover) {
 			overlay.classList.add("clm-admin-dialog--swap");
 			overlay.append(element("h3", "clm-section-title", currentName ? "Choose a replacement" : "Choose a name"));
 			overlay.append(element("p", "clm-help", "Select one name. You will review the change before it is saved."));
-			const historyHelp = candidateHistoryHelp(candidates);
+			const historyHelp = candidateHistoryHelp(candidates) || recentDutyHelp(candidates);
 			if (historyHelp) overlay.append(element("p", "clm-help", historyHelp));
 
 			const controls = element("div", "clm-swap-controls");
@@ -9663,7 +9748,9 @@ export async function mountAdminShell(handover) {
 					addNote("clm-help", "Had an assignment last week");
 				}
 				if (candidate.dutyNote) addNote("clm-help", candidate.dutyNote);
+				if (!isCurrent && candidate.onSupportRoster) addNote("clm-help", "On the support roster this Sunday");
 				for (const line of candidateHistoryLines(candidate)) addNote("clm-help", line);
+				if (!isCurrent) for (const line of recentDutyLines(candidate)) addNote("clm-help", line);
 				if (notes.length > 0) radio.setAttribute("aria-describedby", notes.map((note) => note.id).join(" "));
 				list.append(row);
 				return {
@@ -19357,7 +19444,7 @@ export async function mountAdminShell(handover) {
 							? [
 								element("p", "", "Make a link or a code for one person and send it by WhatsApp, SMS or email."),
 								element("p", "", "A link is for an Android phone: when they open it and confirm, the app connects as them."),
-								element("p", "", "A code is for an iPhone or iPad: they open the web app’s address and enter the code there."),
+								element("p", "", "A code is for an iPhone or iPad: they open the web app’s address and enter the code there. A publisher can also paste a link there."),
 							]
 							: [element("p", "", "Make a link for one person and send it by WhatsApp, SMS or email. When they open it on their Android phone and confirm, the app connects as them.")]),
 						element("p", "clm-help", `An administrator’s ${offerCodes ? "link or code" : "link"} (the Coordinator, the Secretary, the Service Overseer or a Group Overseer who coordinates public talks) is made on an Android administrator phone or on the Mobile App page in WordPress.`),
@@ -19410,14 +19497,14 @@ export async function mountAdminShell(handover) {
 							}
 							if (link.status === "used") {
 								const when = link.usedAt ? (formatTime ? formatTime(link.usedAt) : link.usedAt) : "already";
-								return `Used ${when}. ${link.clientType === "web" ? "The web app is connected." : "The phone is connected."}`;
+								return `Used ${when}. ${link.clientType === "web" ? "The web app is connected." : "The device is connected."}`;
 							}
 							if (link.status === "revoked") {
 								return `Revoked${link.revokedByName ? ` by ${link.revokedByName}` : ""}. It no longer works.`;
 							}
 							return "Expired without being used.";
 						})();
-						// What it is ("Android link", "iPhone/iPad code", "Administrator Android link (Secretary)"),
+						// What it is ("Connect link", "Connection code", "Administrator Android link (Secretary)"),
 						// once the plugin says so.
 						const kindLabel = combined || withCodes ? connectLinkKindLabel(link) : null;
 						card.append(

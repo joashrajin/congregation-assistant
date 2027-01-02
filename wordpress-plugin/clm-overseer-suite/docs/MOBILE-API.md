@@ -220,8 +220,9 @@ IndexedDB, never in local storage, Cache Storage, or the service worker (see
    seen, revoke it under **Waiting one-time codes** (below). A connect link
    (below) is the alternative a participant can open with one tap.
 
-   For the web app, participant or administrator, there is no QR step. Open
-   the canonical app address shown by WordPress in Safari, use **Share → Add to
+   For the web app, participant or administrator, WordPress shows no QR code
+   with the code, and the web app refuses the Android square above. Open the
+   canonical app address shown by WordPress in Safari, use **Share → Add to
    Home Screen**, leave **Open as Web App** on if that option is shown, and
    open the installed icon. When the person is with you, complete
    installation before creating the code. Otherwise send them the non-secret
@@ -545,6 +546,16 @@ link or code for an administrator is an administrator's (see
 - Redeeming uses the ordinary `POST /clm-mobile/v1/pair` exchange with
   `mode: "participant"` and `platform: "android"`, so its rate limit, generic
   errors and the phone's own Keystore key are the same as for a code.
+- A publisher's link (`source = 'link'`, `client_type = 'android'`, `mode =
+  'participant'`) may be redeemed with `platform: "web"` instead, by the
+  installed web app on the same origin. The device then gets the web app's
+  publisher scopes (`session:self assignments:self`), not the grant's Android
+  ones, and the `.redeem` audit says `participant:web:link`. The link still
+  works once, on one device. An administrator's link is refused for `web` in
+  either mode (401 `clm_invalid_pairing`, and the grant stays unused). No
+  other kind crosses over: a WordPress one-time code for Android works only in
+  the Android app, and a web code only in the web app. An older plugin refuses
+  every link from the web app.
 - `/clm/connect/` is a standalone page (no theme, no `wp_head`) with a
   per-response CSP nonce and `connect-src 'none'`. Its script removes the code
   from the address bar and history and offers
@@ -571,9 +582,9 @@ make a one-time code for the iPhone/iPad web app on an administrator device
 (a publisher's on any of them; an administrator's on an Android phone only,
 see [Administrators' links and codes](#administrators-links-and-codes)). The Android app offers it under More > Connect phones; the
 iPhone/iPad administrator web app, which already makes connect links on this
-route, may ask for one too. A link cannot do this: iOS keeps a Home Screen web
-app's storage apart from Safari's, so a code has to be entered in the installed
-app. The person gets the web app's address and a code, as WordPress's **Copy
+route, may ask for one too. Opening a link cannot do this: iOS keeps a Home
+Screen web app's storage apart from Safari's, so a code, or a publisher's
+copied link, has to be entered in the installed app. The person gets the web app's address and a code, as WordPress's **Copy
 address and code** gives them.
 
 - Request: `POST /clm-mobile/v1/connect-links` with exactly
@@ -615,9 +626,8 @@ address and code** gives them.
   `webCodes` is false.
 - Using it is the ordinary `POST /clm-mobile/v1/pair` exchange from the
   installed web app (`platform: "web"`), with the web app's same-origin rules
-  and the short-code guessing limits. A grant is bound to its client type: the
-  Android app cannot use a web code, and the web app cannot use a link (401
-  `clm_invalid_pairing`, and the grant stays unused).
+  and the short-code guessing limits. The Android app cannot use a web code
+  (401 `clm_invalid_pairing`, and the grant stays unused).
 - These codes are not WordPress one-time codes: they are never listed under
   **Waiting one-time codes**, and `DELETE /clm/v1/mobile/pairings/{id}`
   answers 404 for them. A used code cannot be revoked (409
@@ -680,7 +690,8 @@ WordPress administrator code for him instead.)
 - Pairing: the Android app (0.64.0) pairs an administrator's link in
   administrator mode (`mode: "admin"`), as its manual **WordPress account**
   setup does, with the same screen-lock rules; a publisher-mode pairing is
-  refused with the generic 401 and uses nothing up. The web app tries
+  refused with the generic 401 and uses nothing up. The web app cannot use an
+  administrator's link (see [Connect links](#connect-links)). It tries
   publisher, then administrator, with the same code, so a web code needs no
   marker.
 - Audits: `mobile.connect_link.create` with `kind` `admin:android` or
@@ -1006,13 +1017,13 @@ encode as:
 | `PUT /assignment-slots` | `schedule:swap` | Create, replace, or clear one assignment slot. Without `classroom` the main hall is meant |
 | `GET /service-schedule/candidates?kind=...&date=...` | `service-schedule:candidates` | Return eligible service groups or appointed participants |
 | `PUT /service-schedule/assignment-slots` | `service-schedule:swap` | Replace or clear one versioned service-schedule slot |
-| `GET /support-roster/candidates?weekId=...&role=...` | `support-roster:candidates` | Return basic-eligible support publishers (conflicts enforced on write) |
+| `GET /support-roster/candidates?weekId=...&role=...` | `support-roster:candidates` | Return basic-eligible support publishers (conflicts enforced on write). Since plugin 0.1.354 each also says when he last had a support duty; see [Recent weekend and support duties](#recent-weekend-and-support-duties) |
 | `PUT /support-roster/assignment-slots` | `support-roster:swap` | Assign, replace, or clear one support slot with holder comparison |
-| `GET /public-talks/{id}/candidates?role=...` | `public-talks:candidates` | Return eligible local speaker, chairman, or reader candidates; of a livestream (since plugin 0.1.337) `opening_prayer` or `closing_prayer`, and nothing else |
-| `PUT /public-talks/{id}/assignment-slot` | `public-talks:swap` | Replace or clear one versioned weekend public-talk assignment; a local speaker may replace a visiting one. Since plugin 0.1.337 also `opening_prayer` and `closing_prayer` of a livestream; a speaker, chairman or reader for a livestream is refused (409 `talk_assignment_conflict`) |
+| `GET /public-talks/{id}/candidates?role=...` | `public-talks:candidates` | Return eligible local speaker, chairman, or reader candidates; of a livestream (since plugin 0.1.337) `opening_prayer` or `closing_prayer`, and nothing else. Since plugin 0.1.354 each also says when he last had a weekend duty; see [Recent weekend and support duties](#recent-weekend-and-support-duties) |
+| `PUT /public-talks/{id}/assignment-slot` | `public-talks:swap` | Replace or clear one versioned weekend public-talk assignment; a local speaker may replace a visiting one. Since plugin 0.1.337 also `opening_prayer` and `closing_prayer` of a livestream; a speaker, chairman or reader for a livestream is refused (409 `talk_assignment_conflict`). Since plugin 0.1.354 only who gets a role is checked for his approval and away dates: a brother who keeps another role that day, and is away by now, does not stop the change |
 | `POST /public-talks/{id}/hospitality` | `assignments:self` | Offer (`{"offer": true}`) or withdraw your own offer (`{"offer": false}`) to host a visiting speaker; the first offer wins |
 | `GET /public-talks/schedule-pdf?month=&year=[&months=]` | `public-talks:swap` | Stream the public talk schedule PDF that WordPress's Public Talks export makes, for 1, 2 or 3 months (`months`, default 1) from that month: one row per weekend meeting. `application/pdf`, `no-store`, served once on this exact route like the field-service report. The scope's live permission (or a valid Public Talk Coordinator duty) is checked again, `Public_Talks::between()` checks it once more, and a metadata-only `mobile.public_talks.schedule_pdf` audit event is written. It shares the field-service report's allowance of 20 PDFs per device per 15 minutes (429 `rate_limited`). Since plugin 0.1.182 (app 0.31.0): the app offers it only when `/schedule` says `canExportPublicTalks`; an older plugin answers 404 `rest_no_route` |
-| `GET /public-talks/speakers?date=YYYY-MM-DD` | `public-talks:candidates` | Return `{candidates, chairmen, readers}` for a new talk on that date: the local speakers, approved chairmen and Watchtower readers eligible and free that day. Each is `{id, displayName, workedPreviousWeek, onSupportRoster}`; a brother on that Sunday's support roster is listed, marked, and may be chosen. Since plugin 0.1.325 a chairman and a reader also have `conductsWatchtower`: he conducts the Watchtower study that day, so choosing him is refused until another conductor is chosen. A local speaker has `alsoConductsWatchtower` instead: he may do both, and the app only says so. Since plugin 0.1.337 also `prayers`: who may pray at a livestream that day; without that list an app offers no livestream. `talkId`, also since plugin 0.1.337, is the talk that a livestream takes the place of: whoever has a part in it is then listed too |
+| `GET /public-talks/speakers?date=YYYY-MM-DD` | `public-talks:candidates` | Return `{candidates, chairmen, readers}` for a new talk on that date: the local speakers, approved chairmen and Watchtower readers eligible and free that day. Each is `{id, displayName, workedPreviousWeek, onSupportRoster}`; a brother on that Sunday's support roster is listed, marked, and may be chosen. Since plugin 0.1.325 a chairman and a reader also have `conductsWatchtower`: he conducts the Watchtower study that day, so choosing him is refused until another conductor is chosen. A local speaker has `alsoConductsWatchtower` instead: he may do both, and the app only says so. Since plugin 0.1.337 also `prayers`: who may pray at a livestream that day; without that list an app offers no livestream. `talkId`, also since plugin 0.1.337, is the talk that a livestream takes the place of: whoever has a part in it is then listed too. Since plugin 0.1.354 each also says when he last had a weekend duty; see [Recent weekend and support duties](#recent-weekend-and-support-duties) |
 | `GET /public-talks/conductor-candidates?date=YYYY-MM-DD` | `public-talks:candidates` | Since plugin 0.1.325. Who may conduct the Watchtower study on that weekend: `{date, conductor, regularName, candidates}`. `conductor` is the one in `weekends` of `GET /schedule`; each candidate is `{id, displayName, regular, duty, givesPublicTalk, onSupportRoster}`, where `duty` is `chairman`, `watchtower_reader` or null: a brother with a duty is listed, but choosing him is refused. `givesPublicTalk` is only a note: he is the local speaker that day and may do both. 409 `conductor_not_set` without a regular conductor, 409 `conductor_no_meeting` on a date without a weekend meeting, 400 `conductor_date_past` |
 | `PUT /public-talks/conductor` | `public-talks:swap` | Since plugin 0.1.325. Choose who conducts on one weekend: `{date, participantId, expectedVersion}`. `participantId` null means the regular conductor. Answers `{conductor}`. 409 `talk_assignment_conflict` when he is the chairman or the reader that day, 409 `talk_assignee_ineligible` when he is away or no longer an elder, 409 `version_conflict` when somebody else changed it meanwhile |
 | `POST /public-talks` | `public-talks:swap` | Add a talk from a phone that manages public talks: `{date, talkNumber, title, songNumber, speakerParticipantId, speaker, hasMedia, speakerStays}`, plus optional `chairmanParticipantId` and `watchtowerReaderParticipantId` (null or omitted: chosen later) and, for a visiting speaker, `hospitalityGroupIds` (since plugin 0.1.192). A local talk sends `speakerParticipantId` (from `/public-talks/speakers`) and `speaker: null`; a visiting one sends `speakerParticipantId: null` and `speaker: {name, congregation}`. Neither is refused (400 `local_speaker_required`), both too (400 `invalid_speaker`). Refuses a past date and a date with a talk that is not cancelled (409 `talk_date_taken`). Answers 201 with `{talk}`. Since plugin 0.1.337 a livestream is exactly `{kind: "livestream", date, title, openingPrayerParticipantId, closingPrayerParticipantId}`; see [A livestream from the branch office](#a-livestream-from-the-branch-office) |
@@ -1062,7 +1073,7 @@ encode as:
 | `GET /my-public-talk-outlines`, `POST /my-public-talk-outlines` | `assignments:self` | The signed-in approved speaker only, and only while suggestions are on. POST `{outlineIds}` replaces their pending suggestion and does not change the schedule |
 | `POST /public-talks/{id}/delete` | `public-talks:swap` | Delete a talk as WordPress's Delete does: `{"expectedVersion": n}` (the talk's `rowVersion` the phone showed). Answers `{"success": true}`; 409 `clm_version_conflict` when the talk changed since, 404 `clm_not_found` when it is gone. Since plugin 0.1.176, WordPress reads the phone and the duty again under the access lock first, so a phone revoked meanwhile deletes nothing (401). Since plugin 0.1.175 (app 0.26.0); an older plugin answers 404 `rest_no_route` |
 | `GET /away-dates` | `assignments:self` | The linked publisher's current and upcoming away dates (since plugin 0.1.177) |
-| `POST /away-dates` | `assignments:self` | Add an away period: exactly `{start, end, days, note}`. Answers 201 with the away dates; 409 `away_period_clashes` when it covers a part the publisher already holds |
+| `POST /away-dates` | `assignments:self` | Add an away period: exactly `{start, end, days, note}`. Answers 200 with the away dates plus an additive `clashes` list (`{date, label, noticeTarget, canNotify, alreadyNotified, isHospitalityHost}`) for any overlapping published parts; existing parts are never unassigned. An app that can't show them gets 409 `away_period_clashes` instead |
 | `POST /away-dates/remove` | `assignments:self` | Remove an away period the publisher added in the app: exactly `{key}`, the period's `key` from `GET /away-dates` |
 | `POST /assignment-notices` | `assignments:self` | Tell whoever schedules a part that the publisher can't do it: exactly `{target, reason}`. Answers 201 with `{notices}` |
 | `POST /assignment-notices/{id}/withdraw` | `assignments:self` | Withdraw the publisher's own open notice ("I can do it after all" in the Android app) while its part is at least 7 days after the congregation's today; later: 409 `notice_too_late`. Since plugin 0.1.181; before that any open notice could be withdrawn |
@@ -1444,18 +1455,30 @@ checks the period exactly as WordPress does, and also refuses:
 - a start before today (400 `away_start_past`), or more than two years ahead
   (400 `away_start_too_far`);
 - more than 366 days (400 `away_period_too_long`);
-- the same start, end and days again (409 `away_period_exists`);
-- a period covering a part the publisher already holds that the absence would
-  rule them out of, by the schedulers' own rules: a midweek part on its
-  meeting's actual date, a support duty on the meetings its role covers, a
-  public-talk role (hosting a visiting speaker too) on the weekend meeting day,
-  and a field-service lead only for an absence from both meetings. Cancelled meetings and talks don't
-  count, nor does a Bible Study part kept aside during a circuit visit or
-  the opening and concluding comments that come with being chairman. The
-  refusal (409 `away_period_clashes`) names up to four parts and says to
-  choose other dates, or to tell the scheduler with "Can't do this part?";
-  once the part is given to someone else, those days can be added. A host
-  withdraws the hospitality on the talk instead.
+- the same start, end and days again (409 `away_period_exists`), unless the
+  saved period is the publisher's own with the same note: that is the same
+  request after a lost answer, and it gets the same answer, `clashes`
+  included, without writing anything.
+
+Since plugin 0.1.354 (app 0.103.0), a period covering a part the publisher already holds is
+saved immediately instead of being refused, and the HTTP 200 response includes
+an additive `clashes` list (soonest first) computed by the schedulers' own
+rules: a midweek part on its meeting's actual date, a support duty on the
+meetings its role covers, a public-talk role (hosting a visiting speaker too)
+on the weekend meeting day, and a field-service lead only for an absence from
+both meetings. Cancelled meetings and talks don't count, nor does a Bible Study
+part kept aside during a circuit visit or the opening and concluding comments
+that come with being chairman. Each clash entry carries `{date, label,
+noticeTarget, canNotify, alreadyNotified, isHospitalityHost}`. Existing
+published assignments are never unassigned or altered, and nobody is told;
+publishers can open "Can't do this part?" for eligible clashes or withdraw
+hospitality on the talk.
+
+An Android app before 0.103.0, or a web page opened before plugin 0.1.354
+(WordPress goes by the version in `X-CLM-App-Version`), would only say that the
+dates were saved. It still gets the refusal: 409 `away_period_clashes`, whose
+message names up to four parts and says to choose other dates, or to tell the
+scheduler with "Can't do this part?", and nothing is saved.
 
 An unreadable availability record answers 409 `away_dates_unreadable`
 instead of showing no away dates. Periods are stored in the encrypted
@@ -2686,6 +2709,12 @@ by Undo either: HTTP 409 `clm_revision_classroom_closed`. The message names the
 room and the setting to change first, so an app shows it as it is. Someone who
 still has that assignment does not stop the restore.
 
+Since plugin 0.1.354 nor do the away dates of someone who still has that very
+midweek part or support duty. Everybody else in the version is checked as before.
+When somebody is away, or no longer approved for the part, the 409
+`clm_revision_participant_unavailable` (for the support roster
+`clm_support_revision_participant_unavailable`) names the week and the person.
+
 During the student parts one person cannot be in two rooms: the students, the
 counselor of a room, and the chairman in the main hall. A counselor can also not
 be the chairman or a second counselor. These saves are refused with HTTP 409
@@ -2720,6 +2749,53 @@ classroom: both answers are then the same.
 `contracts/fixtures/mobile-schedule-classrooms-v1.json` holds both answers for
 one week, the counselor's and a student's own `GET /assignments`, and the exact
 request keys.
+
+### Recent weekend and support duties
+
+Since plugin 0.1.354 (app 0.103.0) whoever chooses a brother for a weekend duty
+or a support duty sees when he last had one. Each candidate of
+`GET /public-talks/{id}/candidates`, of every list of `GET /public-talks/speakers`
+and of `GET /support-roster/candidates` has four more keys:
+
+| Key | Meaning |
+| --- | --- |
+| `lastAssignedDate` | `YYYY-MM-DD` of his last weekend duty (support duty for the support roster) in the six months before; null when he had none |
+| `lastAssignedForRole` | The same for the role that is being chosen; an opening and a closing prayer are one role |
+| `recentCount` | How many he had in that time. It only decides the order; no screen shows it |
+| `weekendDutyNextWeek`, or `supportDutyNextWeek` for the support roster | Whether he has such a duty in the week after |
+
+- A weekend duty is giving the public talk here, the chairman, the Watchtower
+  reader, a prayer at a livestream, or hosting. Midweek parts, talks in other
+  congregations and conducting the Watchtower study do not count. The six months
+  end the day before the talk's date, and that talk itself never counts.
+- A support duty is any role of the support roster. The six months end before the
+  week that is being filled. The date is that of the meeting the duty was for.
+- A duty that did not take place does not count: a meeting that an event cancels,
+  and the local speaker and the host of a circuit overseer's weekend.
+- Names that are still a draft count too. Only an account that plans the schedule
+  may ask for these lists.
+
+The server's order is the order to show. First come the brothers who are free,
+then those with a duty in the week after, then those on that Sunday's support
+roster or who conduct the Watchtower study and may give the talk too, and last
+the conductor, who can't be chosen. Within each of these: who never had one in
+that time, then whose last one is longest ago, then who had the fewest, then by
+name. It changes nothing in Auto-fill.
+
+WordPress, the web app and Android show the same lines under a name: "Last weekend
+duty: 12 Jan 2026" (or "Last support duty"), "Last in this role: 4 Jan 2026" only
+when that is another date, and "Has a weekend duty the next weekend" (or "Has a
+support duty the next week"). Without a date there is no line, and nothing is said
+about whoever has the duty now. An app older than 0.103.0 ignores the keys; with an
+older plugin they are missing, and the app shows the names as before.
+
+WordPress's own Support roster page reads `GET /clm/v1/support/candidates?month=&year=`
+for the same keys, which also says who is away, has a part in that week's
+meetings or has another support duty that week. It lists the brothers approved for each role and whoever has it now. Its
+Public Talks page asks without a date while none is chosen, and then no candidate
+has these keys and the names are in alphabetical order.
+
+Contract: `contracts/fixtures/mobile-recent-duties-v1.json`.
 
 ### A branch programme, as a livestream or a recording
 
@@ -4799,7 +4875,9 @@ kinds above.
   gets after the two minutes. Android's 15-minute check posts one notification
   per item, grouped, as for every inbox item.
 - **Not covered.** Away dates are written straight to the publisher's record
-  and need no answer, so nobody is told. Auxiliary pioneer applications tell
+  and need no answer, so nobody is told. Someone who already has a part on
+  those days is asked to send "Can't do this part?" for it, which does tell
+  whoever schedules it. Auxiliary pioneer applications tell
   their own approvers, whatever is chosen here, and so do notices that wait for
   approval: always the Coordinator and the Secretary. The WordPress console has
   no Inbox: there, requests show on the Overview and under Territory Admin as

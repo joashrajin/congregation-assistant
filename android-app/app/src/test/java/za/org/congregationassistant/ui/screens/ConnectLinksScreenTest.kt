@@ -37,7 +37,7 @@ class ConnectLinksScreenTest {
         val waiting = link(ConnectLinkStatus.WAITING)
         assertEquals("Not used yet. Works until Wed 2 Jan, 14:00.", connectLinkStatusLabel(waiting, zone, true, Locale.UK))
         assertEquals(
-            "Used Tue 1 Jan, 11:20. The phone is connected.",
+            "Used Tue 1 Jan, 11:20. The device is connected.",
             connectLinkStatusLabel(link(ConnectLinkStatus.USED, usedAt = "2030-01-01 09:20:00"), zone, true, Locale.UK),
         )
         assertEquals(
@@ -58,7 +58,7 @@ class ConnectLinksScreenTest {
 
     @Test
     fun `each recent one says which app it is for, and a used code that the web app is connected`() {
-        assertEquals("Android link", connectLinkKindLabel(link(ConnectLinkStatus.WAITING, kind = ConnectClientType.ANDROID)))
+        assertEquals("Connect link", connectLinkKindLabel(link(ConnectLinkStatus.WAITING, kind = ConnectClientType.ANDROID)))
         assertEquals("Connection code", connectLinkKindLabel(link(ConnectLinkStatus.WAITING, kind = ConnectClientType.WEB)))
         // A kind from a newer plugin is listed without a name.
         assertNull(connectLinkKindLabel(link(ConnectLinkStatus.WAITING, kind = ConnectClientType.OTHER)))
@@ -143,12 +143,12 @@ class ConnectLinksScreenTest {
         assertEquals("Administrator (Secretary)", connectLinkKindLabel(admin(ConnectClientType.OTHER, "Secretary")))
         // A kind from a newer plugin is named by its device only.
         assertEquals(
-            "Android link",
+            "Connect link",
             connectLinkKindLabel(link(ConnectLinkStatus.WAITING, who = ConnectKind.OTHER, roleLabel = "Secretary")),
         )
-        // A used administrator link's phone is connected, as a publisher's is.
+        // A used administrator link's device is connected, as a publisher's is.
         assertEquals(
-            "Used Tue 1 Jan, 11:20. The phone is connected.",
+            "Used Tue 1 Jan, 11:20. The device is connected.",
             connectLinkStatusLabel(
                 link(ConnectLinkStatus.USED, usedAt = "2030-01-01 09:20:00", who = ConnectKind.ADMINISTRATOR),
                 zone,

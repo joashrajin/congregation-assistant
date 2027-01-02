@@ -3847,7 +3847,7 @@
 				id: link.id,
 				// Since plugin 0.1.230 a row may be a one-time code for the
 				// iPhone/iPad web app, made on the Coordinator's or Secretary's
-				// phone. A missing or unknown clientType is an Android link.
+				// phone. A missing or unknown clientType is a connect link.
 				clientType: link.clientType === 'web' ? 'web' : 'android',
 				// Since plugin 0.1.230 a row may be an administrator's link or code.
 				kind: link.kind === 'administrator' ? 'administrator' : 'publisher',
@@ -3871,8 +3871,10 @@
 
 	// What a row in the connect links list is, as the phone's list says it.
 	function connectLinkTypeLabel(link) {
-		const type = link?.clientType === 'web' ? 'Connection code' : 'Android link';
-		return link?.kind === 'administrator' ? `Administrator ${type}` : type;
+		const administrator = link?.kind === 'administrator';
+		// A publisher's link also works in the web app; an administrator's only on Android.
+		const type = link?.clientType === 'web' ? 'Connection code' : (administrator ? 'Android link' : 'Connect link');
+		return administrator ? `Administrator ${type}` : type;
 	}
 
 	// How a sentence names one row: "the connect link", "the connection code",
@@ -4150,7 +4152,7 @@
 		const scanSection = pairingQr
 			? div({ class: 'clm-mobile-pairing-scan' }, [
 				node('h3', { text: 'Scan with the Congregation Assistant app' }),
-				p('1. On the phone, open Congregation Assistant and choose “Scan pairing QR code”.'),
+				p('1. On the Android phone, open Congregation Assistant and choose “Scan pairing QR code”.'),
 				p('2. Point the phone camera at the square below. Keep this window open until the phone confirms it is connected.'),
 				node('figure', { class: 'clm-mobile-pairing-qr-wrap' }, [
 					node('img', {
@@ -4795,7 +4797,7 @@
 	// cannot know the person's app version, and an app before 0.64.0 reads
 	// only a publisher's link, so the person is asked to update first.
 	function administratorLinkNeeds() {
-		return 'Update Congregation Assistant to the latest version first: older versions cannot open an administrator link. The phone needs Android 10 or newer and a screen lock.';
+		return 'Update Congregation Assistant to the latest version first: older versions cannot open an administrator link. The phone needs Android 10 or newer and a screen lock. The link does not work on an iPhone or iPad.';
 	}
 
 	// The message a connect link goes out in, the same as the phone's share text.
@@ -4838,7 +4840,7 @@
 		const content = div({ class: 'clm-card clm-sensitive-panel clm-connect-link-ready' }, [
 			p(administrator
 				? `Send this administrator link only to ${participantLabel || created.participantName}, by WhatsApp, SMS or email. When they open it on their Android phone and confirm, the app connects as them, as an administrator${roleLabel}, with their own current permissions. ${administratorLinkNeeds()}`
-				: `Send this link only to ${participantLabel || created.participantName}, by WhatsApp, SMS or email. When they open it on their Android phone and confirm, the app connects as them.`),
+				: `Send this link only to ${participantLabel || created.participantName}, by WhatsApp, SMS or email. When they open it on their Android phone and confirm, the app connects as them. On an iPhone or iPad they paste it in the web app.`),
 			field('Connect link', linkField),
 			div({ class: 'clm-actions' }, [copy]),
 			copied,
@@ -4880,7 +4882,7 @@
 					? `${person.name} cannot be connected here: ${person.reason || 'WordPress offers no link for this person.'}`
 					: (person.kind === 'administrator'
 						? `This is an administrator link: it connects the Android app as ${person.name}${person.roleLabel ? ` (${person.roleLabel})` : ''}, with their own current permissions, and stops working if their access or password changes. ${administratorLinkNeeds()}`
-						: 'The link connects the participant Android app: their own assignments and the congregation schedule, read-only.'));
+						: 'The link connects the Android app, or the web app on an iPhone or iPad: their own assignments and the congregation schedule, read-only.'));
 		};
 		participantControl.addEventListener('change', refresh);
 		refresh();
@@ -4958,8 +4960,8 @@
 		});
 		return div({ class: 'clm-card clm-connect-links' }, [
 			node('h2', { text: 'Connect links' }),
-			p('Make a link for one participant and send it to them by WhatsApp, SMS or email. Opening it on their Android phone connects the app as them, after they confirm the website. Each link works once and expires 24 hours after it is made.'),
-			p('WordPress decides from the person what the link is: a Coordinator, Secretary or Service Overseer linked to their publisher, or a Group Overseer who coordinates public talks, gets an administrator link, which connects the app as an administrator, and everyone else a publisher link. Only the Coordinator can make a link for another administrator.', 'clm-muted'),
+			p('Make a link for one participant and send it to them by WhatsApp, SMS or email. Opening it on their Android phone connects the app as them, after they confirm the website. On an iPhone or iPad they paste it in the web app. Each link works once and expires 24 hours after it is made.'),
+			p('WordPress decides from the person what the link is: a Coordinator, Secretary or Service Overseer linked to their publisher, or a Group Overseer who coordinates public talks, gets an administrator link, which connects the Android app as an administrator, and everyone else a publisher link. Only the Coordinator can make a link for another administrator.', 'clm-muted'),
 			p('Connection codes made on the Coordinator’s or Secretary’s phone are listed here too. Each works once within 24 hours and can be revoked here until it is used.', 'clm-muted'),
 			div({ class: 'clm-actions' }, [createButton]),
 			table(['For', 'Type', 'Made by', 'Made', 'Expires or used', 'Status', 'Action'], rows, 'No links or codes in the last day.'),
@@ -8565,6 +8567,41 @@
 		return periodFromKey(preferences?.latestDueReportMonth) || sitePeriod(preferences?.siteDate);
 	}
 
+	const FIELD_SERVICE_REMIND_BATCH_LIMIT = 250;
+
+	function chunkFieldServiceIds(ids, max = FIELD_SERVICE_REMIND_BATCH_LIMIT) {
+		const chunks = [];
+		for (let i = 0; i < ids.length; i += max) {
+			chunks.push(ids.slice(i, i + max));
+		}
+		return chunks;
+	}
+
+	function formatFieldServiceBulkRemindSummary({ sent = 0, rateLimited = 0, alreadyReported = 0, noApp = 0 }) {
+		const parts = [];
+		if (sent > 0) parts.push(sent === 1 ? 'Reminder sent to 1 publisher' : `Reminders sent to ${sent} publishers`);
+		if (rateLimited > 0) parts.push(`${rateLimited} already reminded in the last 24 hours`);
+		if (alreadyReported > 0) parts.push(`${alreadyReported} already reported`);
+		if (noApp > 0) parts.push(`${noApp} without the app`);
+		return parts.length ? `${parts.join(', ')}.` : 'No reminders were sent.';
+	}
+
+	// The overseer's own list of whom to ask himself; the same words in the web app and the Android app.
+	function formatFieldServiceNoAppList(names, period) {
+		return [`No report yet for ${periodLabel(period)}, and no app: ask them yourself.`, ...names.map((name) => `- ${name}`)].join('\n');
+	}
+
+	// WordPress refused the reminder itself, so nobody was told. A lost answer or a gateway's error says nothing about that.
+	function fieldServiceRemindRefused(err) {
+		const status = Number(err?.status) || 0;
+		return status >= 400 && status <= 500;
+	}
+
+	// Somebody on the list was deleted or moved to another group since it was loaded.
+	function fieldServiceListChanged(err) {
+		return ['participant_not_found', 'group_forbidden', 'group_leader_outside_group'].includes(String(err?.code || '').replace(/^clm_/, ''));
+	}
+
 	let fieldServiceUnloadCleanup = null;
 	function releaseFieldServiceUnloadGuard() {
 		if (typeof fieldServiceUnloadCleanup !== 'function') return;
@@ -8584,6 +8621,7 @@
 		let selectedGroupId = null;
 		let focusTargetName = '';
 		let lastSaveMessage = '';
+		let lastSaveMessageKind = 'success';
 		// What was typed when a save was refused because a report had changed meanwhile, and the month
 		// it is for: the month is loaded again, and it goes back on every report that is still the same.
 		let typedBeforeReload = null;
@@ -8591,6 +8629,8 @@
 		const remindedAt = new Map();
 		// Set by each draw: loads the reports again after an application for the month shown was approved.
 		let reloadReportsFor = () => null;
+		// Set by each draw: shows who was reminded meanwhile, for an answer that comes when another list is shown.
+		let showRemindedRows = () => {};
 		const draw = async () => {
 			releaseFieldServiceUnloadGuard();
 			loading('Loading field-service reports…');
@@ -8698,6 +8738,8 @@
 			};
 
 			const rowNames = [];
+			const rowRemindControllers = [];
+			let syncBulkRemindControls = () => {};
 			const rows = reports.map((row, index) => {
 				const prefix = `r${index}`;
 				const name = fullName(row.participant || row) || 'participant';
@@ -8715,15 +8757,57 @@
 				const serverRemindStatus = row.remindStatus === 'ready' || row.remindStatus === 'reminded' || row.remindStatus === 'no_app'
 					? row.remindStatus
 					: (row.canRemind === true ? 'ready' : '');
+				let rowRemindState = '';
+				let rowRemindControl = null;
 				if (serverRemindStatus && participantId) {
 					const remindKey = `${query.year}-${query.month}:${participantId}`;
-					const alreadyReminded = serverRemindStatus === 'reminded'
-						|| (serverRemindStatus === 'ready' && Date.now() - (remindedAt.get(remindKey) ?? -Infinity) < 24 * 60 * 60 * 1000);
+					const remindedHere = () => Date.now() - (remindedAt.get(remindKey) ?? -Infinity) < 24 * 60 * 60 * 1000;
+					const alreadyReminded = serverRemindStatus === 'reminded' || (serverRemindStatus === 'ready' && remindedHere());
+					const applyRowRemindStatus = (nextStatus, { preserveFocus = false } = {}) => {
+						if (nextStatus === 'reminded') {
+							rowRemindState = 'reminded';
+							remindedAt.set(remindKey, Date.now());
+							if (rowRemindControl) {
+								const nextEl = createRemindedPill(participantId, name);
+								if (preserveFocus) replaceRemindButton(rowRemindControl, nextEl);
+								else rowRemindControl.replaceWith(nextEl);
+								rowRemindControl = nextEl;
+							}
+						} else if (nextStatus === 'already_reported') {
+							rowRemindState = 'already_reported';
+							if (rowRemindControl) {
+								const nextEl = createReportReceivedPill(participantId);
+								if (preserveFocus) replaceRemindButton(rowRemindControl, nextEl);
+								else rowRemindControl.replaceWith(nextEl);
+								rowRemindControl = nextEl;
+							}
+						} else if (nextStatus === 'no_app') {
+							rowRemindState = 'no_app';
+							if (rowRemindControl) {
+								const nextEl = createNoAppLabel(participantId);
+								if (preserveFocus) replaceRemindButton(rowRemindControl, nextEl);
+								else rowRemindControl.replaceWith(nextEl);
+								rowRemindControl = nextEl;
+							}
+						} else if (nextStatus === 'self' || nextStatus === 'inactive' || nextStatus === null) {
+							rowRemindState = '';
+							if (rowRemindControl) {
+								if (preserveFocus) replaceRemindButton(rowRemindControl, null);
+								else rowRemindControl.remove();
+								rowRemindControl = null;
+							}
+						}
+					};
 					if (serverRemindStatus === 'no_app') {
-						badges.push(createNoAppLabel(participantId));
+						rowRemindState = 'no_app';
+						rowRemindControl = createNoAppLabel(participantId);
+						badges.push(rowRemindControl);
 					} else if (alreadyReminded) {
-						badges.push(createRemindedPill(participantId, name));
+						rowRemindState = 'reminded';
+						rowRemindControl = createRemindedPill(participantId, name);
+						badges.push(rowRemindControl);
 					} else {
+						rowRemindState = 'ready';
 						const remindBtn = node('button', {
 							type: 'button',
 							class: 'button button-small clm-field-service-remind-btn',
@@ -8731,6 +8815,7 @@
 							'aria-label': `Remind ${name}`,
 							text: 'Remind'
 						});
+						rowRemindControl = remindBtn;
 						const sendReminder = async () => {
 							remindBtn.disabled = true;
 							remindBtn.textContent = 'Sending…';
@@ -8746,14 +8831,15 @@
 								const sent = Number(result?.sent) || 0;
 								const rateLimited = Number(result?.rateLimited) || 0;
 								if (sent > 0 || rateLimited > 0) {
-									remindedAt.set(remindKey, Date.now());
-									replaceRemindButton(remindBtn, createRemindedPill(participantId, name));
+									applyRowRemindStatus('reminded', { preserveFocus: true });
+									syncBulkRemindControls();
 									if (sent > 0) showSaveFeedback(`Reminder sent to ${name}.`, 'success');
 									else showSaveFeedback(`${name} was already reminded in the last 24 hours.`, 'info');
 								} else {
 									const status = result?.results?.[0]?.status;
 									if (status === 'already_reported') {
-										replaceRemindButton(remindBtn, createReportReceivedPill(participantId));
+										applyRowRemindStatus('already_reported', { preserveFocus: true });
+										syncBulkRemindControls();
 										if (!reportDirty && form.getAttribute('aria-busy') !== 'true') {
 											showSaveFeedback(`${name}'s report is already in.`, 'info');
 											draw().catch(fail);
@@ -8762,10 +8848,12 @@
 											showSaveFeedback(`${name}'s report is already in.`, 'info');
 										}
 									} else if (status === 'no_app') {
-										replaceRemindButton(remindBtn, createNoAppLabel(participantId));
+										applyRowRemindStatus('no_app', { preserveFocus: true });
+										syncBulkRemindControls();
 										showSaveFeedback(`${name} does not use the app, so no reminder was sent.`, 'info');
 									} else if (status === 'self') {
-										replaceRemindButton(remindBtn, null);
+										applyRowRemindStatus('self', { preserveFocus: true });
+										syncBulkRemindControls();
 										showSaveFeedback(`No reminder was sent to ${name}.`, 'info');
 									} else {
 										remindBtn.disabled = false;
@@ -8791,6 +8879,24 @@
 						});
 						badges.push(remindBtn);
 					}
+					rowRemindControllers.push({
+						index,
+						participantId,
+						name,
+						getStatus: () => (rowRemindState === 'ready' && remindedHere() ? 'reminded' : rowRemindState),
+						applyStatus: (nextStatus) => applyRowRemindStatus(nextStatus, { preserveFocus: false }),
+						showReminded: () => {
+							if (rowRemindState === 'ready' && remindedHere()) {
+								applyRowRemindStatus('reminded', { preserveFocus: document.activeElement === rowRemindControl });
+							}
+						},
+						setBusy: (busy) => {
+							if (rowRemindState === 'ready' && rowRemindControl && rowRemindControl.tagName === 'BUTTON') {
+								rowRemindControl.disabled = busy;
+								rowRemindControl.textContent = busy ? 'Sending…' : 'Remind';
+							}
+						}
+					});
 				}
 				const hoursInput = input(`${prefix}_hours`, row.hours ?? '', 'number', { min: 0, max: 1000, step: '0.01', 'aria-label': `Hours for ${name}` });
 				const auxiliaryInput = node('input', { type: 'checkbox', name: `${prefix}_pioneerAux`, checked: auxiliaryDefault, 'aria-label': `Pioneer or auxiliary pioneer: ${name}` });
@@ -8930,8 +9036,225 @@
 				'aria-label': 'Filter by publisher',
 				autocomplete: 'off'
 			});
+			let bulkRemindBusy = false;
+			const bulkRemindBtn = node('button', {
+				type: 'button',
+				class: 'button button-secondary clm-field-service-bulk-remind-btn',
+				'data-clm-bulk-remind': '',
+				hidden: true,
+				text: 'Remind all missing (0)'
+			});
+			const copyNoAppBtn = node('button', {
+				type: 'button',
+				class: 'button button-secondary clm-field-service-copy-no-app-btn',
+				'data-clm-copy-no-app': '',
+				hidden: true,
+				text: 'Copy no-app list (0)'
+			});
+			const bulkActionsWrap = div({ class: 'clm-field-service-bulk-actions', hidden: true }, [bulkRemindBtn, copyNoAppBtn]);
+			const manualCopyTextarea = node('textarea', {
+				class: 'clm-field-service-manual-copy-text',
+				readonly: true,
+				rows: '6',
+				'aria-label': 'No-app publisher reminder list'
+			});
+			const manualCopyCloseBtn = node('button', {
+				type: 'button',
+				class: 'button-link clm-field-service-manual-copy-close',
+				text: 'Close'
+			});
+			const manualCopyPanel = div({
+				class: 'clm-field-service-manual-copy',
+				'data-clm-no-app-fallback': '',
+				hidden: true
+			}, [
+				div({ class: 'clm-field-service-manual-copy-header' }, [
+					node('strong', { text: 'Copy no-app list manually' }),
+					manualCopyCloseBtn
+				]),
+				manualCopyTextarea
+			]);
+			manualCopyCloseBtn.addEventListener('click', () => {
+				manualCopyPanel.hidden = true;
+				if (!tryFocusElement(copyNoAppBtn)) tryFocusElement(publisherFilterInput);
+			});
+
+			// Not whose report is typed and not saved yet: it was handed in, and the progress counts it.
+			const visibleControllers = (status) => rowRemindControllers.filter((ctrl) => (
+				tableRows[ctrl.index] && !tableRows[ctrl.index].hidden && ctrl.getStatus() === status
+				&& !isRowReported(reports[ctrl.index], ctrl.index)
+			));
+			const visibleReadyControllers = () => visibleControllers('ready');
+			const visibleNoAppControllers = () => visibleControllers('no_app');
+			syncBulkRemindControls = () => {
+				const readyCount = visibleReadyControllers().length;
+				const noAppCount = visibleNoAppControllers().length;
+				bulkRemindBtn.hidden = readyCount === 0;
+				bulkRemindBtn.textContent = bulkRemindBusy ? 'Sending…' : `Remind all missing (${readyCount})`;
+				bulkRemindBtn.disabled = bulkRemindBusy;
+				copyNoAppBtn.hidden = noAppCount === 0;
+				copyNoAppBtn.textContent = `Copy no-app list (${noAppCount})`;
+				copyNoAppBtn.disabled = bulkRemindBusy;
+				bulkActionsWrap.hidden = readyCount === 0 && noAppCount === 0;
+			};
+			showRemindedRows = () => {
+				rowRemindControllers.forEach((ctrl) => ctrl.showReminded());
+				syncBulkRemindControls();
+			};
+
+			bulkRemindBtn.addEventListener('click', async () => {
+				if (bulkRemindBusy) return;
+				const targets = visibleReadyControllers();
+				if (!targets.length) {
+					syncBulkRemindControls();
+					return;
+				}
+				const count = targets.length;
+				// The month these rows are for, whatever is picked while the reminders are on their way.
+				const period = { month: query.month, year: query.year };
+				const confirmed = await openConfirmDialog({
+					title: 'Remind all missing?',
+					message: `Send a field-service report reminder to ${count} ${count === 1 ? 'publisher' : 'publishers'} for ${periodLabel(period)}?`,
+					confirmLabel: 'Send reminders',
+					cancelLabel: 'Cancel'
+				});
+				if (!confirmed) return;
+				await runWithBusyButtonFocus(bulkRemindBtn, () => sendBulkReminders(period), {
+					restoreIfBlurred: true,
+					fallback: () => saveFeedback
+				});
+			});
+
+			const sendBulkReminders = async (period) => {
+				const stillReady = visibleReadyControllers();
+				if (!stillReady.length) {
+					syncBulkRemindControls();
+					return;
+				}
+				bulkRemindBusy = true;
+				stillReady.forEach((ctrl) => ctrl.setBusy(true));
+				syncBulkRemindControls();
+				const byId = new Map(stillReady.map((ctrl) => [ctrl.participantId, ctrl]));
+				let totalSent = 0;
+				let totalRateLimited = 0;
+				let totalAlreadyReported = 0;
+				let totalNoApp = 0;
+				const summary = () => formatFieldServiceBulkRemindSummary({
+					sent: totalSent,
+					rateLimited: totalRateLimited,
+					alreadyReported: totalAlreadyReported,
+					noApp: totalNoApp
+				});
+				const showReportedNotice = () => {
+					const reportedLabel = totalAlreadyReported === 1
+						? '1 publisher\'s report is already in.'
+						: `${totalAlreadyReported} publishers' reports are already in.`;
+					showRefreshNotice(reportDirty ? `${reportedLabel} Your unsaved edits on other rows are kept.` : reportedLabel);
+				};
+				try {
+					const chunks = chunkFieldServiceIds(stillReady.map((ctrl) => ctrl.participantId));
+					for (const chunk of chunks) {
+						const result = await api('field-service/remind', {
+							method: 'POST',
+							body: JSON.stringify({
+								...period,
+								participantIds: chunk
+							})
+						});
+						const resultList = Array.isArray(result?.results) ? result.results : [];
+						if (resultList.length > 0) {
+							resultList.forEach((entry) => {
+								const pid = String(entry?.participantId || '');
+								const status = String(entry?.status || '');
+								const ctrl = byId.get(pid);
+								if (status === 'sent') {
+									totalSent += 1;
+									if (ctrl) ctrl.applyStatus('reminded');
+								} else if (status === 'rate_limited') {
+									totalRateLimited += 1;
+									if (ctrl) ctrl.applyStatus('reminded');
+								} else if (status === 'already_reported') {
+									totalAlreadyReported += 1;
+									if (ctrl) ctrl.applyStatus('already_reported');
+								} else if (status === 'no_app') {
+									totalNoApp += 1;
+									if (ctrl) ctrl.applyStatus('no_app');
+								} else if (status === 'self' || status === 'inactive') {
+									if (ctrl) ctrl.applyStatus(status);
+								}
+							});
+						} else {
+							const sent = Number(result?.sent) || 0;
+							const rateLimited = Number(result?.rateLimited) || 0;
+							totalSent += sent;
+							totalRateLimited += rateLimited;
+							if (sent > 0 || rateLimited > 0) {
+								chunk.forEach((pid) => {
+									const ctrl = byId.get(pid);
+									if (ctrl) ctrl.applyStatus('reminded');
+								});
+							}
+						}
+					}
+					const kind = totalSent > 0 ? 'success' : 'info';
+					if (!form.isConnected) {
+						notice(`${periodLabel(period)}: ${summary()}`, kind);
+					} else if (totalAlreadyReported > 0 && !reportDirty && form.getAttribute('aria-busy') !== 'true') {
+						// Nothing typed can get lost: the list is loaded again and shows those reports.
+						lastSaveMessage = summary();
+						lastSaveMessageKind = kind;
+						if (document.activeElement === document.body || form.contains(document.activeElement)) focusTargetName = 'feedback';
+						await draw().catch(fail);
+					} else {
+						if (totalAlreadyReported > 0) showReportedNotice();
+						showSaveFeedback(summary(), kind);
+					}
+				} catch (err) {
+					const someAnswered = totalSent + totalRateLimited + totalAlreadyReported + totalNoApp > 0;
+					let message = err?.message || 'Could not send reminders.';
+					if (someAnswered) message = `${summary()} ${message}`;
+					else if (fieldServiceRemindRefused(err)) message = `No reminder was sent. ${message}`;
+					if (!form.isConnected) {
+						notice(`${periodLabel(period)}: ${message}`, 'error');
+					} else {
+						if (fieldServiceListChanged(err)) showRefreshNotice('The list has changed. Refresh it, then try again.');
+						else if (totalAlreadyReported > 0) showReportedNotice();
+						showSaveFeedback(message, 'error', true);
+					}
+				} finally {
+					bulkRemindBusy = false;
+					stillReady.forEach((ctrl) => ctrl.setBusy(false));
+					syncBulkRemindControls();
+					if (!form.isConnected) showRemindedRows();
+				}
+			};
+
+			copyNoAppBtn.addEventListener('click', async () => {
+				if (bulkRemindBusy) return;
+				const targets = visibleNoAppControllers();
+				if (!targets.length) return;
+				const names = targets.map((ctrl) => ctrl.name);
+				const copyText = formatFieldServiceNoAppList(names, query);
+				if (navigator.clipboard?.writeText) {
+					try {
+						await navigator.clipboard.writeText(copyText);
+						manualCopyPanel.hidden = true;
+						showSaveFeedback(`Copied no-app list (${names.length}).`, 'success');
+						return;
+					} catch {
+						// Fall through to manual copy panel.
+					}
+				}
+				manualCopyTextarea.value = copyText;
+				manualCopyPanel.hidden = false;
+				manualCopyTextarea.focus();
+				if (typeof manualCopyTextarea.select === 'function') manualCopyTextarea.select();
+				showSaveFeedback('Automatic copying is unavailable. Copy the list manually.', 'info');
+			});
+
 			const summaryStrip = div({ class: 'clm-field-service-summary' }, [
 				div({ class: 'clm-field-service-progress' }, [progressText, progressBar]),
+				bulkActionsWrap,
 				div({ class: 'clm-field-service-filters' }, [unreportedToggle, publisherFilterInput])
 			]);
 			const emptyFilterMessage = 'No publishers match the current filter.';
@@ -9057,6 +9380,7 @@
 				} else if (!isEmpty && wasEmpty) {
 					retractAnnouncement(emptyFilterMessage);
 				}
+				syncBulkRemindControls();
 			};
 
 			const refreshFieldServiceState = (clearFeedback = false) => {
@@ -9083,6 +9407,7 @@
 				progressBar.setAttribute('aria-valuenow', String(reportedCount));
 				progressFill.style.width = `${percent}%`;
 				if (clearFeedback) clearSaveFeedback();
+				syncBulkRemindControls();
 			};
 
 			unreportedToggle.addEventListener('click', () => {
@@ -9107,7 +9432,7 @@
 			tableWrap.addEventListener('input', () => refreshFieldServiceState(true));
 			tableWrap.addEventListener('change', () => refreshFieldServiceState(true));
 
-			form.append(summaryStrip, refreshNoticeBanner, tableWrap, pioneerAuxHintPopover, emptyFilterNotice, stickySaveBar);
+			form.append(summaryStrip, manualCopyPanel, refreshNoticeBanner, tableWrap, pioneerAuxHintPopover, emptyFilterNotice, stickySaveBar);
 			const monthOptions = Array.from({ length: 12 }, (_, i) => [i + 1, new Date(2000, i, 1).toLocaleString(browserLocale, { month: 'long' })]);
 			const monthSelect = select('month', monthOptions, query.month, { onchange: async (event) => {
 				const nextMonth = Number(event.target.value);
@@ -9224,10 +9549,11 @@
 					: `Nothing was saved, because a report changed meanwhile.${others}`, 'error', true);
 			}
 			if (lastSaveMessage) {
-				showSaveFeedback(lastSaveMessage, 'success');
+				showSaveFeedback(lastSaveMessage, lastSaveMessageKind);
 				lastSaveMessage = '';
+				lastSaveMessageKind = 'success';
 			}
-			const focusTarget = { group: groupSelect, month: monthSelect, year: yearInput }[focusTargetName];
+			const focusTarget = { group: groupSelect, month: monthSelect, year: yearInput, feedback: saveFeedback }[focusTargetName];
 			focusTargetName = '';
 			focusTarget?.focus();
 		};
@@ -13587,7 +13913,7 @@
 		const displayPeriod = supportArchiveView ? supportArchivePeriod : supportPeriod;
 		const readOnly = supportArchiveView;
 		const loadDraft = () => loadMonthDraft('support', periodKey(displayPeriod));
-		const [data, peopleData, groupData, revisionResult, draft] = await Promise.all([
+		const [data, peopleData, groupData, revisionResult, draft, firstCandidates] = await Promise.all([
 			displayPeriod
 				? api(`support?month=${displayPeriod.month}&year=${displayPeriod.year}`)
 				: Promise.resolve({ weeks: [] }),
@@ -13598,7 +13924,11 @@
 					.then((revisionData) => ({ data: revisionData, error: null }))
 					.catch((error) => ({ data: null, error }))
 				: Promise.resolve({ data: null, error: null }),
-			displayPeriod ? loadDraft() : null
+			displayPeriod ? loadDraft() : null,
+			// Only says who was busy and who comes first: without it every brother is offered, by name.
+			displayPeriod && !readOnly
+				? api(`support/candidates?month=${displayPeriod.month}&year=${displayPeriod.year}`).catch(() => null)
+				: null
 		]);
 		const pendingTarget = !supportArchiveView ? consumePendingNoticeTarget() : null;
 		const supportTargetMatch = pendingTarget ? /^support:([^:]+):(midweek|weekend)$/.exec(pendingTarget.target) : null;
@@ -13659,6 +13989,23 @@
 		}) : null;
 		let autoAssign = null;
 		let autoAssignPending = false;
+		let candidateResult = firstCandidates;
+		let candidateRequest = 0;
+		// One for each list of the month: puts the newest answer in it.
+		const pickerRefreshers = [];
+		const dutyHelp = Object.keys(firstCandidates?.weeks || {}).length ? p(supportDutyHelp, 'clm-muted') : null;
+		// A saved name changes the dates, the order and the notes of the other weeks too. They are read
+		// again beside the page, which stays as it is; without an answer nothing old is said.
+		const refreshCandidates = async () => {
+			if (!firstCandidates) return;
+			candidateRequest += 1;
+			const request = candidateRequest;
+			const answer = await api(`support/candidates?month=${displayPeriod.month}&year=${displayPeriod.year}`).catch(() => null);
+			if (request !== candidateRequest || !rosterTable.isConnected) return;
+			candidateResult = answer;
+			if (dutyHelp) dutyHelp.hidden = !Object.keys(answer?.weeks || {}).length;
+			for (const refresh of pickerRefreshers) refresh();
+		};
 		const rows = weeks.map((week) => {
 			const state = saveStates.get(String(week.id));
 			const weekLabel = week.weekDate || 'meeting week';
@@ -13780,14 +14127,28 @@
 				const roleDates = [held.midweek ? week.meetingDate : '', held.weekend ? week.weekendDate : '']
 					.map((date) => String(date || ''))
 					.filter(Boolean);
+				// The brothers approved for this role, in the server's order; whoever has it stays in the list.
+				const offeredNow = () => candidateResult?.weeks?.[week.id]?.[role];
+				const offered = offeredNow();
+				const candidatesById = (list) => new Map((Array.isArray(list) ? list : []).map((candidate) => [String(candidate.id), candidate]));
+				let candidateById = candidatesById(offered);
 				// A leave date is the inclusive last day: offer only the brothers still in the
 				// congregation on all of those dates (without dates, today decides).
 				const rolePeople = malePeople.filter((person) => {
+					if (Array.isArray(offered) && !candidateById.has(String(person.id)) && String(person.id) !== String(current)) return false;
 					const leaveDate = participantSiteDate(person?.leaveDate);
 					if (!leaveDate) return true;
 					return roleDates.length ? roleDates.every((date) => date <= leaveDate) : !today || leaveDate >= today;
 				});
-				const rolePersonIds = new Set(rolePeople.map((person) => String(person.id)));
+				const optionLabel = (person) => {
+					const candidate = candidateById.get(String(person.id));
+					return [
+						fullName(person),
+						[recentDutyText(candidate), candidate?.away ? 'Away' : '', candidate?.conflictReason].filter(Boolean).join(' · ')
+					].filter(Boolean).join(' — ');
+				};
+				const personById = new Map(rolePeople.map((person) => [String(person.id), person]));
+				const rolePersonIds = new Set(personById.keys());
 				const roleOptions = [['', 'Unassigned'], ...rolePeople.map((person) => [person.id, fullName(person)])];
 				// Once those meetings have all happened, a retained name is history, so its
 				// label doesn't invite clearing it.
@@ -13805,28 +14166,80 @@
 					if (retainedOption) retainedOption.disabled = true;
 				}
 				picker.dataset.savedValue = String(current);
+				const optionById = new Map([...picker.options].map((option) => [option.value, option]));
 				state.controls.push(picker);
 				const slot = div({ class: 'clm-support-slot' }, picker);
 				const waits = draftBadge();
 				waits.id = `clm-support-draft-${week.id}-${role}`;
-				const markDraft = () => {
-					if (state.drafts.has(role)) {
-						slot.append(waits);
-						picker.setAttribute('aria-describedby', waits.id);
-					} else {
-						waits.remove();
-						picker.removeAttribute('aria-describedby');
-					}
+				const warning = node('p', { class: 'clm-inline-note', role: 'status', 'aria-live': 'polite' });
+				warning.id = `clm-support-warning-${week.id}-${role}`;
+				const describe = () => {
+					const ids = [waits, warning].filter((note) => note.parentNode).map((note) => note.id);
+					if (ids.length) picker.setAttribute('aria-describedby', ids.join(' '));
+					else picker.removeAttribute('aria-describedby');
 				};
+				const markDraft = () => {
+					if (state.drafts.has(role)) slot.append(waits);
+					else waits.remove();
+					describe();
+				};
+				// The closed picker shows the chosen option, so that one is the name alone; what speaks
+				// against him stands under it.
+				const showChosen = () => {
+					for (const option of picker.options) {
+						const person = personById.get(option.value);
+						if (person) option.textContent = option.value === picker.value ? fullName(person) : optionLabel(person);
+					}
+					const candidate = candidateById.get(picker.value);
+					const against = [candidate?.away ? 'away on this meeting date' : '', candidate?.conflictReason].filter(Boolean);
+					const text = against.map((reason) => `Warning: ${reason}`).join('. ');
+					// Written only when it changes: a screen reader would read it out again.
+					if (warning.textContent !== text) warning.textContent = text;
+					if (!against.length) warning.remove();
+					else if (!warning.parentNode) slot.append(warning);
+					describe();
+				};
+				let candidatesWait = false;
+				const showCandidates = () => {
+					candidatesWait = false;
+					candidateById = candidatesById(offeredNow());
+					const order = new Map([...candidateById.keys()].map((id, index) => [id, index]));
+					const place = (person) => order.get(String(person.id)) ?? order.size;
+					const options = ['', ...[...rolePeople].sort((left, right) => place(left) - place(right)).map((person) => String(person.id))]
+						.map((id) => optionById.get(id));
+					if (options.some((option, index) => picker.options[index] !== option)) {
+						const chosen = picker.value;
+						// A retained name stays last.
+						picker.prepend(...options);
+						picker.value = chosen;
+					}
+					showChosen();
+				};
+				// An open list does not change under his hand. Browsers that cannot say whether it is open count it as open while it has the focus.
+				const listIsOpen = () => {
+					if (document.activeElement !== picker) return false;
+					try { return picker.matches(':open'); } catch { return true; }
+				};
+				pickerRefreshers.push(() => {
+					if (listIsOpen()) candidatesWait = true;
+					else showCandidates();
+				});
+				picker.addEventListener('blur', () => { if (candidatesWait) showCandidates(); });
+				for (const type of ['pointerdown', 'keydown']) {
+					picker.addEventListener(type, () => { if (candidatesWait && !listIsOpen()) showCandidates(); });
+				}
 				markDraft();
+				showCandidates();
 				picker.addEventListener('change', () => {
 					const requestedValue = picker.value;
+					showCandidates();
 					picker.disabled = true;
 					state.prepare.disabled = true;
 					state.pending += 1;
 					state.queue = state.queue.then(async () => {
 						if (state.failed) {
 							picker.value = picker.dataset.savedValue;
+							showChosen();
 							return;
 						}
 						try {
@@ -13839,11 +14252,14 @@
 							state.drafts[saveResult?.assignment?.draft === true ? 'add' : 'delete'](role);
 							markDraft();
 							draftBar?.refresh();
+							// Not waited for: the next save goes on meanwhile.
+							refreshCandidates();
 							clearSupportAutoFillReport();
 							notice(`${roleLabel} updated for ${weekLabel}.`);
 						} catch (error) {
 							state.failed = true;
 							picker.value = picker.dataset.savedValue;
+							showChosen();
 							const saveError = error?.message || `The ${roleLabel} assignment could not be saved.`;
 							try {
 								await renderSupport();
@@ -14146,6 +14562,7 @@
 			]),
 			...(draftBar ? [draftBar.element] : []),
 			...(revisionWarning ? [revisionWarning] : []),
+			...(dutyHelp ? [dutyHelp] : []),
 			rosterTable
 		);
 		if (pendingTarget) {
@@ -14172,6 +14589,35 @@
 		}
 	}
 
+	/** Which duties the server sent a candidate's dates of: 'weekend' or 'support'; undefined where it sent none. */
+	function recentDutyKind(candidate) {
+		return ['weekend', 'support'].find((name) => typeof candidate?.[`${name}DutyNextWeek`] === 'boolean');
+	}
+
+	/**
+	 * His last duty in the six months before the meeting, and one the week after, as the server
+	 * sent them for a list of weekend duties or of support duties; '' where it sent none.
+	 */
+	function recentDutyText(candidate) {
+		const kind = recentDutyKind(candidate);
+		if (!kind) return '';
+		const day = (iso) => {
+			const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(String(iso || ''));
+			return match ? `${Number(match[3])} ${'JanFebMarAprMayJunJulAugSepOctNovDec'.slice(match[2] * 3 - 3, match[2] * 3)} ${match[1]}` : '';
+		};
+		const last = day(candidate.lastAssignedDate);
+		const lastInRole = day(candidate.lastAssignedForRole);
+		return [
+			last ? `Last ${kind} duty: ${last}` : '',
+			lastInRole && lastInRole !== last ? `Last in this role: ${lastInRole}` : '',
+			candidate[`${kind}DutyNextWeek`] ? (kind === 'weekend' ? 'Has a weekend duty the next weekend' : 'Has a support duty the next week') : ''
+		].filter(Boolean).join(' · ');
+	}
+
+	/** What those dates count, in the web app's and Android's words. */
+	const weekendDutyHelp = '“Last weekend duty” is the last one in the six months before this meeting: the talk, chairman, reader, a prayer or hosting. Midweek parts, talks in other congregations and conducting the Watchtower study do not count. No date: none in that time.';
+	const supportDutyHelp = '“Last support duty” is the last one in the six months before that week. Parts in the meetings do not count. No date: none in that time.';
+
 	function talkAssigneeBaseLabel(label) {
 		return String(label || 'Current assignee').replace(/(?: — retained; review eligibility)+$/u, '');
 	}
@@ -14179,18 +14625,20 @@
 	function talkCandidateOptions(candidates, selectedId, selectedName, excludedIds = new Set(), placeholder = 'Unassigned') {
 		const options = [['', placeholder]];
 		const seen = new Set();
+		const current = String(selectedId || '');
 		for (const candidate of candidates || []) {
 			const id = String(candidate?.id || '');
 			if (!id || seen.has(id) || excludedIds.has(id)) continue;
 			seen.add(id);
 			const group = String(candidate?.groupLabel || '').trim();
+			// Not for whoever has the duty: the closed list shows his name, and it is this duty that counts.
+			const recent = id === current ? '' : recentDutyText(candidate);
 			// He may still take the duty; the support roster then needs someone else.
 			const supportNote = candidate?.onSupportRoster === true ? ' — on the support roster this Sunday' : '';
 			// As the chairman or the reader he is refused; as the local speaker he may do both.
 			const conductorNote = candidate?.conductsWatchtower === true || candidate?.alsoConductsWatchtower === true ? ' — conducts the Watchtower study that day' : '';
-			options.push([id, `${fullName(candidate) || 'Unnamed participant'}${group ? ` — ${group}` : ''}${supportNote}${conductorNote}`]);
+			options.push([id, `${fullName(candidate) || 'Unnamed participant'}${group ? ` — ${group}` : ''}${recent ? ` — ${recent}` : ''}${supportNote}${conductorNote}`]);
 		}
-		const current = String(selectedId || '');
 		if (current && !seen.has(current) && !excludedIds.has(current)) {
 			options.push([current, `${talkAssigneeBaseLabel(selectedName)} — retained; review eligibility`]);
 		}
@@ -14592,7 +15040,9 @@
 			const id = String(control.value || '');
 			if (id) labels.set(id, talkAssigneeBaseLabel(control.selectedOptions[0]?.textContent));
 		};
+		const dutyHelp = p(weekendDutyHelp, 'clm-muted');
 		const syncAssignmentOptions = () => {
+			dutyHelp.hidden = !Object.values(candidatePools).flat().some((candidate) => recentDutyKind(candidate));
 			rememberLabel(localSpeakerControl);
 			rememberLabel(chairmanControl);
 			rememberLabel(readerControl);
@@ -14647,7 +15097,7 @@
 		mediaNotesControl.addEventListener('change', rememberSpeakerDetails);
 		staysControl.addEventListener('change', rememberSpeakerDetails);
 		hospitalityHostControl.addEventListener('change', () => {
-			rememberLabel(hospitalityHostControl);
+			syncAssignmentOptions();
 			rememberSpeakerDetails();
 		});
 		const applySpeakerMode = () => {
@@ -14679,7 +15129,7 @@
 			...children
 		]);
 		const talkCheck = (control, label) => node('label', { class: 'clm-talk-check' }, [control, ` ${label}`]);
-		// One button: applyKind() puts it under the lists that show.
+		// One button and one help text: applyKind() puts them under the lists that show.
 		const refreshChoicesButton = button('Refresh assignment choices', () => refreshTalkCandidates().catch((error) => notice(error.message, 'error')), true);
 		const outlineErrorSlot = div({ class: 'clm-inline-retry-slot' });
 		// Always there, empty or not: a screen reader reads only what is added to a box it already knows.
@@ -14841,7 +15291,7 @@
 					section.disabled = !shown;
 				}
 			}
-			(livestream ? livestreamFooter : talkFooter).append(refreshChoicesButton);
+			(livestream ? livestreamFooter : talkFooter).append(dutyHelp, refreshChoicesButton);
 			for (const option of statusControl.options) {
 				option.disabled = livestream && !['planned', 'cancelled'].includes(option.value);
 			}
@@ -15148,6 +15598,7 @@
 		]);
 		const content = div({ class: 'clm-visit-people-dialog' }, [
 			summaryBox,
+			[...chairmenPool, ...readersPool].some((candidate) => recentDutyKind(candidate)) ? p(weekendDutyHelp, 'clm-muted') : null,
 			div({}, [
 				field('Chairman (optional)', chairmanControl),
 				[...chairmenPool, ...readersPool].some((candidate) => candidate?.conductsWatchtower === true)
@@ -28117,7 +28568,7 @@
 				p('When a request arrives, the people ticked here get a notice in the Inbox of their phone or web app, as long as they can answer that request. Untick every box to send none of that kind.', 'clm-muted'),
 				...requestNoticeFieldsets,
 				p('The number is how many people would be told now. The Inbox belongs to a publisher, so a WordPress account that is not linked to a publisher record gets no notice, also not the reminder that a schedule still waits to be published. The person who made the request is never told. A notice nobody has read goes away once the request is answered or withdrawn.', 'clm-muted'),
-				p('Away dates need no answer, so no notice is sent about them. Auxiliary pioneer applications always tell the Coordinator, Secretary and Service Overseer.', 'clm-muted')
+				p('Away dates need no answer, so no notice is sent about them. A publisher who already has a part on those days is asked to send “Can’t do this part?” for it. Auxiliary pioneer applications always tell the Coordinator, Secretary and Service Overseer.', 'clm-muted')
 			]),
 			div({ class: 'clm-card clm-settings-card' }, [
 				node('h2', { text: 'Weekly support-assignment digest' }),

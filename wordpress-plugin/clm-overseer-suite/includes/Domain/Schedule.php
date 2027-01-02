@@ -9146,17 +9146,19 @@ final class Schedule {
 	 * @return list<int> 1 for each row that waits, 0 for one that everybody sees.
 	 */
 	private static function restored_draft_flags( array $assignments, array $state ): array {
-		$slot    = static fn( array $row ): string => implode( '|', array( (string) ( $row['meeting_part_id'] ?? '' ), (string) ( $row['classroom'] ?? 'main' ), (string) ( $row['role'] ?? '' ), (string) ( $row['participant_id'] ?? '' ) ) );
 		$current = array();
 		foreach ( $state['assignments'] as $row ) {
-			$current[ $slot( $row ) ] = empty( $row['is_draft'] ) ? 0 : 1;
+			$current[ self::revision_slot_key( $row ) ] = empty( $row['is_draft'] ) ? 0 : 1;
 		}
 		$waits = (int) Schedule_Drafts::waits( Schedule_Drafts::MIDWEEK, sprintf( '%04d-%02d', (int) $state['year'], (int) $state['month'] ) );
-		return array_map( static fn( array $row ): int => $current[ $slot( $row ) ] ?? ( empty( $row['is_draft'] ) ? $waits : 1 ), $assignments );
+		return array_map( static fn( array $row ): int => $current[ self::revision_slot_key( $row ) ] ?? ( empty( $row['is_draft'] ) ? $waits : 1 ), $assignments );
 	}
 
 	/**
 	 * Validate a saved snapshot against current month structure and participants.
+	 *
+	 * Whoever has the very same assignment now does not stop the restore with his
+	 * away dates: nothing changes for him.
 	 *
 	 * @param list<array<string,mixed>> $assignments Saved revision rows.
 	 * @param array<string,mixed>       $state       Current locked month state.
@@ -9194,7 +9196,8 @@ final class Schedule {
 		foreach ( $participant_rows as $participant_id => $row ) {
 			$participants[ $participant_id ] = Participants::rules_row( $row );
 		}
-		self::assert_revision_classrooms_in_use( $assignments, $state['assignments'] );
+		$kept = array_fill_keys( array_map( array( self::class, 'revision_slot_key' ), $state['assignments'] ), true );
+		self::assert_revision_classrooms_in_use( $assignments, $kept );
 		$contexts       = self::revision_week_contexts( $assignments, $parts );
 		$base_rows      = $uses_conflict_overrides
 			? array_values(
@@ -9231,6 +9234,9 @@ final class Schedule {
 			$participant = $participants[ $participant_id ] ?? null;
 			if ( ! is_array( $participant ) || empty( $participant['active'] ) || ! empty( $participant['is_excluded_from_meeting_parts'] ) ) {
 				throw new Domain_Error( 'A person in this version is no longer active or eligible for meeting assignments.', 409, 'revision_participant_unavailable' );
+			}
+			if ( isset( $kept[ self::revision_slot_key( $assignment ) ] ) ) {
+				$participant['away_periods_parsed'] = array();
 			}
 			$week_id = (string) $part['meeting_week_id'];
 			$week    = $weeks[ $week_id ] ?? null;
@@ -9285,7 +9291,9 @@ final class Schedule {
 				( self::is_primary_chairman_slot( $part, $role ) && self::has_support_duty( $participant_id, $week_id ) )
 				|| ! self::eligible( $participant, $part, $role, $week, false, null, $history, $context, $has_conflict_override, null, null, $classroom )
 			) {
-				throw new Domain_Error( 'A person in this version no longer meets the current eligibility, availability, or conflict rules.', 409, 'revision_participant_unavailable' );
+				list( $week_label, $name ) = self::revision_refusal_labels( $participant, $week );
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Domain exceptions are serialized as JSON, not rendered as HTML.
+				throw new Domain_Error( sprintf( 'This version can’t be restored. In the week of %1$s, %2$s no longer meets the current eligibility, availability, or conflict rules.', $week_label, $name ), 409, 'revision_participant_unavailable' );
 			}
 			if ( 1 !== preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', (string) ( $assignment['assignment_created_at'] ?? '' ) ) ) {
 				throw new \RuntimeException( 'A saved assignment timestamp is invalid.' );
@@ -9300,6 +9308,15 @@ final class Schedule {
 	}
 
 	/**
+	 * One person in one slot, to find out whether a saved row is also there now.
+	 *
+	 * @param array<string,mixed> $row Saved revision row or current assignment row.
+	 */
+	private static function revision_slot_key( array $row ): string {
+		return implode( '|', array( (string) ( $row['meeting_part_id'] ?? '' ), (string) ( $row['classroom'] ?? 'main' ), (string) ( $row['role'] ?? '' ), (string) ( $row['participant_id'] ?? '' ) ) );
+	}
+
+	/**
 	 * Refuse a version that puts people into a classroom that is no longer used.
 	 *
 	 * They would be told about a room that is not there. Someone who still has
@@ -9307,16 +9324,14 @@ final class Schedule {
 	 * restore: nothing changes for him.
 	 *
 	 * @param list<array<string,mixed>> $assignments Saved revision rows.
-	 * @param list<array<string,mixed>> $current     Current assignment rows.
+	 * @param array<string,bool>        $kept        revision_slot_key() of the current assignment rows.
 	 * @throws Domain_Error When the version needs more classrooms than are set now.
 	 */
-	private static function assert_revision_classrooms_in_use( array $assignments, array $current ): void {
-		$slot_key = static fn( array $row ): string => implode( '|', array( $row['meeting_part_id'] ?? '', $row['classroom'] ?? 'main', $row['role'] ?? '', $row['participant_id'] ?? '' ) );
-		$kept     = array_fill_keys( array_map( $slot_key, $current ), true );
-		$in_use   = count( self::active_classrooms() );
-		$needed   = $in_use;
+	private static function assert_revision_classrooms_in_use( array $assignments, array $kept ): void {
+		$in_use = count( self::active_classrooms() );
+		$needed = $in_use;
 		foreach ( $assignments as $assignment ) {
-			if ( ! isset( $kept[ $slot_key( $assignment ) ] ) ) {
+			if ( ! isset( $kept[ self::revision_slot_key( $assignment ) ] ) ) {
 				$needed = max( $needed, 1 + (int) array_search( self::normalize_classroom( $assignment['classroom'] ?? 'main' ), self::CLASSROOMS, true ) );
 			}
 		}
@@ -9329,6 +9344,19 @@ final class Schedule {
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Domain exceptions are serialized as JSON, not rendered as HTML.
 			throw new Domain_Error( $message, 409, 'revision_classroom_closed' );
 		}
+	}
+
+	/**
+	 * The week and the person that a refused restore names.
+	 *
+	 * @param array<string,mixed> $participant Participant rule row.
+	 * @param array<string,mixed> $week        Meeting week row.
+	 * @return array{0:string,1:string} Week label and name.
+	 */
+	private static function revision_refusal_labels( array $participant, array $week ): array {
+		$name       = trim( (string) ( $participant['first_name'] ?? '' ) . ' ' . (string) ( $participant['last_name'] ?? '' ) );
+		$week_label = trim( (string) ( $week['week_date'] ?? '' ) );
+		return array( '' !== $week_label ? $week_label : (string) ( $week['id'] ?? '' ), '' !== $name ? $name : 'one person' );
 	}
 
 	/**
@@ -9353,11 +9381,9 @@ final class Schedule {
 		$duties          = is_array( $context['duties'][ $participant['id'] ] ?? null )
 			? $context['duties'][ $participant['id'] ]
 			: array();
-		$name            = trim( (string) ( $participant['first_name'] ?? '' ) . ' ' . (string) ( $participant['last_name'] ?? '' ) );
-		$name            = '' !== $name ? $name : 'one person';
-		$week_label      = trim( (string) ( $week['week_date'] ?? '' ) );
-		$week_label      = '' !== $week_label ? $week_label : (string) ( $week['id'] ?? '' );
 		$other           = 'another part';
+
+		list( $week_label, $name ) = self::revision_refusal_labels( $participant, $week );
 		foreach ( $duties as $duty ) {
 			if ( self::is_in_another_classroom( $part, $role, $classroom, $duty ) ) {
 				$rooms = array_intersect( self::CLASSROOMS, array( $classroom, $duty['classroom'] ?? 'main' ) );
