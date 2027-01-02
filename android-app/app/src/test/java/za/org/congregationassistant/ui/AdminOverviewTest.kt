@@ -415,6 +415,8 @@ class AdminOverviewTest {
         assertEquals(6, savedCopy.needs().count(AdminNeedKind.REQUESTS))
         // A refresh of numbers already here does not take them back.
         assertTrue(saysNothingWaiting(adminNeeds(nothingLeft.copy(loading = true, adminDataFresh = false), fullWeek)))
+        // The app's first load shows its schedule before the rest has been answered.
+        assertEquals(AdminNeedsKnown.CHECKING, adminNeeds(nothingLeft.copy(startupLoad = true, loading = true, adminDataFresh = false), fullWeek).known)
         // But one after a load that failed starts from a schedule that is already out of date.
         val failed = nothingLeft.copy(adminDataFresh = false).withScheduleStanding()
         assertEquals(AdminNeedsKnown.SOME, adminNeeds(failed, fullWeek).known)
@@ -1110,8 +1112,10 @@ class AdminOverviewTest {
         listOf(
             "val olderSchedule = state.schedule != null && scheduleReads.isOlder(scheduleRead)",
             "if (scheduleLoaded) scheduleReads.show(scheduleRead)",
-            "olderAssignments -> state.ownAssignments",
-            "scheduleRevision = if (scheduleLoaded) {",
+            // Nor does the load's end undo what was done to the answers it had shown already.
+            "olderAssignments || (firstShown?.assignments != null && state.ownAssignments != null) -> state.ownAssignments",
+            "scheduleRevision = if (scheduleLoaded && (firstShown?.schedule == null || state.schedule == null)) {",
+            "state.messages.takeIf { firstShown != null } ?: it, sent)",
             "schedule = scheduleLoaded,",
         ).forEach { assertEquals(it, 3, source.split(it).size) }
     }

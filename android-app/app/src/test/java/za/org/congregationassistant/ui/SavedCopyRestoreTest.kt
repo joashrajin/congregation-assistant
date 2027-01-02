@@ -118,6 +118,9 @@ class SavedCopyRestoreTest {
         // A phone linked to nobody marks no rows, whatever was saved before.
         val nobody = AppUiState(profile = profile(both, participantId = null), savedParticipantId = "p-1")
         assertNull(scheduleOwnParticipantId(nobody))
+        // The first load showed its schedule, and whose rows are this phone's (or nobody's), before it ends.
+        val first = AppUiState(startupLoad = true, loading = true, schedule = freshSchedule)
+        assertNull(planSavedCopyRestore(first, both, schedule, assignments, "p-1")?.participantId)
         // A phone that may no longer see the schedule restores no id.
         val withoutSchedule = listOf(ASSIGNMENTS_SELF_SCOPE)
         assertNull(planSavedCopyRestore(AppUiState(), withoutSchedule, null, assignments, "p-1")?.participantId)

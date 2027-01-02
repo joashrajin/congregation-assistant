@@ -108,6 +108,7 @@ import za.org.congregationassistant.ui.screens.NEXT_PART_HEADING
 import za.org.congregationassistant.ui.screens.OWN_WEEK_HEADING
 import za.org.congregationassistant.ui.screens.PAIRING_ADVANCED_TAG
 import za.org.congregationassistant.ui.screens.PAIRING_CONNECT_BUTTON_TAG
+import za.org.congregationassistant.ui.screens.PRIVACY_NOTICE_SCREEN_TAG
 import za.org.congregationassistant.ui.screens.PAIRING_PASTE_LINK_FIELD_TAG
 import za.org.congregationassistant.ui.screens.SCHEDULE_PULL_TO_REFRESH_TAG
 import za.org.congregationassistant.ui.screens.assignmentsLoadMessage
@@ -115,6 +116,8 @@ import za.org.congregationassistant.ui.screens.scheduleLoadMessage
 import za.org.congregationassistant.ui.theme.CongregationAssistantTheme
 import za.org.congregationassistant.ui.theme.DarkColors
 import za.org.congregationassistant.ui.theme.LightColors
+import za.org.congregationassistant.ui.MOBILE_PAIRING_REQUIRED_MESSAGE
+import za.org.congregationassistant.ui.scheduleOwnParticipantId
 
 /**
  * The first load after the app opens: the app's mark and the start screen's loading line until
@@ -156,6 +159,26 @@ class AppStartLoadingTest {
     @Volatile
     private var scheduleGate: CompletableDeferred<Unit>? = null
 
+    /**
+     * Hold the hall cleaning plan, which the first load asks for and no start screen shows. Only
+     * this one: the phone has four requests on their way at most, in no fixed order, so four held
+     * ones could keep the first answers waiting as well.
+     */
+    @Volatile
+    private var restGate: CompletableDeferred<Unit>? = null
+
+    /** While set, this phone's person still has to read the congregation's privacy notice. */
+    @Volatile
+    private var privacyNoticeWaits = false
+
+    /** While set, Ruth has no part anywhere. */
+    @Volatile
+    private var nothingAssigned = false
+
+    /** While set, WordPress refuses this phone's login, and its renewal. */
+    @Volatile
+    private var loginEnded = false
+
     /** While set, the fake server can't read the publisher's assignments. */
     @Volatile
     private var assignmentsFailing = false
@@ -176,8 +199,13 @@ class AppStartLoadingTest {
     fun tearDown() {
         assignmentsGate?.complete(Unit)
         scheduleGate?.complete(Unit)
+        restGate?.complete(Unit)
         assignmentsGate = null
         scheduleGate = null
+        restGate = null
+        loginEnded = false
+        privacyNoticeWaits = false
+        nothingAssigned = false
         assignmentsFailing = false
         instrumentation.runOnMainSync {
             shown = null
@@ -283,6 +311,87 @@ class AppStartLoadingTest {
         waitFor("the mark to go") { !exists(STARTUP_LOADING_TAG) }
         composeRule.onNodeWithText(NEXT_PART_HEADING).assertIsDisplayed()
         composeRule.onAllNodesWithText(LOADING_LINE).assertCountEquals(0)
+    }
+
+    @Test
+    fun firstAnswers_theAppOpensWithThemWhileTheRestOfTheLoadIsOnItsWay() {
+        val rest = CompletableDeferred<Unit>().also { restGate = it }
+        showApp()
+        val viewModel = showNewViewModel()
+
+        // No copy is saved for this connection, and WordPress has not answered the rest: the
+        // Overview shows all the same, with the schedule behind it and its own rows known.
+        waitFor("the first answers") { viewModel.state.ownAssignments != null }
+        waitFor("the mark to go") { !exists(STARTUP_LOADING_TAG) }
+        composeRule.onNodeWithText(NEXT_PART_HEADING).assertIsDisplayed()
+        assertEquals(1, viewModel.state.schedule?.weeks?.size)
+        assertEquals(PUBLISHER, scheduleOwnParticipantId(viewModel.state))
+        // Fresh, so nothing calls it a saved copy; and the load goes on, with all that follows from its end.
+        assertEquals(null, viewModel.state.savedScheduleAt)
+        assertEquals(null, viewModel.state.savedOverviewAt)
+        assertTrue("The app must still say that it loads", viewModel.state.loading)
+        assertFalse(viewModel.connectedLoadFinished)
+        assertEquals(null, viewModel.state.profile)
+
+        rest.complete(Unit)
+        waitFor("the load to end") { !viewModel.state.loading && viewModel.connectedLoadFinished }
+        composeRule.onNodeWithText(NEXT_PART_HEADING).assertIsDisplayed()
+        assertEquals(PUBLISHER, viewModel.state.profile?.participant?.id)
+        assertEquals(PUBLISHER, scheduleOwnParticipantId(viewModel.state))
+    }
+
+    @Test
+    fun firstAnswers_aPrivacyNoticeThatWaitsComesBeforeThem() {
+        privacyNoticeWaits = true
+        val rest = CompletableDeferred<Unit>().also { restGate = it }
+        showApp()
+        val viewModel = showNewViewModel()
+        waitFor("the first answers") { viewModel.state.ownAssignments != null }
+        waitFor("the privacy notice") { exists(PRIVACY_NOTICE_SCREEN_TAG) }
+        assertTrue(viewModel.state.loading)
+        composeRule.onAllNodesWithText(NEXT_PART_HEADING).assertCountEquals(0)
+
+        rest.complete(Unit)
+        waitFor("the load to end") { !viewModel.state.loading }
+        composeRule.onNodeWithTag(PRIVACY_NOTICE_SCREEN_TAG).assertIsDisplayed()
+        composeRule.onAllNodesWithText(NEXT_PART_HEADING).assertCountEquals(0)
+    }
+
+    @Test
+    fun firstAnswers_nothingIsSaidToBeAssignedUntilTheHallCleaningIsKnown() {
+        nothingAssigned = true
+        val rest = CompletableDeferred<Unit>().also { restGate = it }
+        showApp()
+        val viewModel = showNewViewModel()
+        waitFor("the first answers") { viewModel.state.ownAssignments != null }
+        waitFor("the mark to go") { !exists(STARTUP_LOADING_TAG) }
+        composeRule.onNodeWithText(LOADING_LINE).assertIsDisplayed()
+        composeRule.onAllNodesWithText(NOTHING_COMING_UP).assertCountEquals(0)
+
+        rest.complete(Unit)
+        waitFor("the load to end") { !viewModel.state.loading }
+        composeRule.onNodeWithText(NOTHING_COMING_UP).assertIsDisplayed()
+        composeRule.onAllNodesWithText(LOADING_LINE).assertCountEquals(0)
+    }
+
+    @Test
+    fun firstAnswers_aLoginEndedBeforeTheRestArrivesLeavesNothingOnTheScreen() {
+        val rest = CompletableDeferred<Unit>().also { restGate = it }
+        showApp()
+        val viewModel = showNewViewModel()
+        waitFor("the first answers") { viewModel.state.ownAssignments != null }
+        waitFor("the mark to go") { !exists(STARTUP_LOADING_TAG) }
+        composeRule.onNodeWithText(NEXT_PART_HEADING).assertIsDisplayed()
+
+        // An administrator disconnects this phone while the rest is on its way.
+        loginEnded = true
+        rest.complete(Unit)
+        waitFor("the connection to end") { viewModel.state.session == null }
+        waitFor("the pairing screen") { exists(PAIRING_ADVANCED_TAG) || exists(PAIRING_PASTE_LINK_FIELD_TAG) }
+        composeRule.onAllNodesWithText(NEXT_PART_HEADING).assertCountEquals(0)
+        assertEquals(null, viewModel.state.ownAssignments)
+        assertEquals(null, viewModel.state.schedule)
+        assertEquals(MOBILE_PAIRING_REQUIRED_MESSAGE, viewModel.state.error)
     }
 
     @Test
@@ -668,6 +777,7 @@ class AppStartLoadingTest {
                     val path = Uri.parse(request.url).path.orEmpty()
                     if (path.endsWith("/assignments")) assignmentsGate?.await()
                     if (path.endsWith("/schedule")) scheduleGate?.await()
+                    if (path.endsWith("/hall-duties")) restGate?.await()
                     respond(request)
                 },
             ),
@@ -761,6 +871,7 @@ class AppStartLoadingTest {
         val from = uri.getQueryParameter("from").orEmpty()
         val to = uri.getQueryParameter("to").orEmpty()
         return when {
+            loginEnded -> MobileHttpResponse(401, """{"code":"clm_mobile_auth_failed","message":"Connect this phone again."}""")
             path.endsWith("/me") -> MobileHttpResponse(200, profile())
             path.endsWith("/schedule") -> MobileHttpResponse(200, schedule(from, to))
             path.endsWith("/assignments") && assignmentsFailing ->
@@ -788,6 +899,11 @@ class AppStartLoadingTest {
         .put("participant", JSONObject().put("participantId", PUBLISHER).put("displayName", "Ruth Reader"))
         .put("accessExpiresAt", "2099-01-01 00:15:00")
         .put("refreshExpiresAt", "2099-01-31 00:00:00")
+        .apply {
+            if (!privacyNoticeWaits) return@apply
+            val notice = JSONObject().put("revision", 3).put("text", "How we use your information").put("buttonLabel", "I have read it")
+            put("privacyNotice", notice)
+        }
         .toString()
 
     private fun terminology(): JSONObject = JSONObject()
@@ -893,10 +1009,10 @@ class AppStartLoadingTest {
                         .put("today", 0)
                         .put("restOfWeek", 0)
                         .put("thisWeek", 0)
-                        .put("upcoming", 1)
+                        .put("upcoming", if (nothingAssigned) 0 else 1)
                         .put("past", 0)
                         .put("cancelled", 0)
-                        .put("total", 1),
+                        .put("total", if (nothingAssigned) 0 else 1),
                 )
                 .put(
                     "items",
@@ -918,6 +1034,7 @@ class AppStartLoadingTest {
                     ),
                 ),
         )
+        .apply { if (nothingAssigned) getJSONObject("overview").put("items", JSONArray()) }
         .toString()
 
     /** Compose's MotionDurationScale, which the tests set as Android's animation setting would. */
@@ -928,6 +1045,7 @@ class AppStartLoadingTest {
     private companion object {
         val LOADING_LINE = assignmentsLoadMessage(loading = true)
         val NOT_AVAILABLE_LINE = assignmentsLoadMessage(loading = false)
+        const val NOTHING_COMING_UP = "Nothing coming up"
         const val FRAME_TAG = "startup-frame"
         const val SCREEN_TAG = "startup-screen"
         const val SERVER = "https://example.org/wp-json/clm-mobile/v1"

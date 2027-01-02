@@ -2901,9 +2901,11 @@ internal fun planSavedCopyRestore(
     val scopes = state.profile?.scopes ?: sessionScopes
     val restoredSchedule = schedule?.takeIf { state.schedule == null && canViewSchedule(scopes) }
     val restoredAssignments = assignments?.takeIf { state.ownAssignments == null && canViewOwnAssignments(scopes) }
-    // A profile that loaded meanwhile already says who this phone is (or that it is nobody's).
+    // A profile that loaded meanwhile already says who this phone is (or that it is nobody's),
+    // and the first load's schedule came with the same answer.
+    val firstAnswered = state.startupLoad && state.schedule != null
     val restoredParticipant = participantId?.trim()?.takeIf {
-        it.isNotEmpty() && state.profile == null && canViewSchedule(scopes)
+        it.isNotEmpty() && state.profile == null && !firstAnswered && canViewSchedule(scopes)
     }
     if (restoredSchedule == null && restoredAssignments == null && restoredParticipant == null) return null
     return SavedCopyRestore(
@@ -2913,6 +2915,90 @@ internal fun planSavedCopyRestore(
         overviewSavedAt = restoredAssignments?.second,
         context = state.schedule ?: restoredSchedule?.first,
         participantId = restoredParticipant,
+    )
+}
+
+/** These assignments, with what [schedule] knows of their meetings, roles and labels. */
+internal fun OwnAssignments.withScheduleContext(schedule: Schedule): OwnAssignments {
+    val weeksById = schedule.weeks.associateBy { it.id }
+    val kindsById = schedule.serviceAssignments.associateBy { it.id }
+    return copy(
+        contractVersion = maxOf(contractVersion, schedule.contractVersion),
+        terminology = schedule.terminology,
+        assignments = assignments.map { assignment ->
+            val week = weeksById[assignment.weekId]
+            if (week == null) {
+                assignment
+            } else {
+                assignment.copy(
+                    meetingDate = week.meetingDate,
+                    cancelled = week.cancels(MIDWEEK_MEETING),
+                    nominalMeetingDate = week.nominalMeetingDate,
+                    circuitVisit = week.circuitVisit,
+                    rescheduled = week.rescheduled,
+                )
+            }
+        },
+        supportAssignments = supportAssignments.map { assignment ->
+            val week = weeksById[assignment.weekId]
+            val configuredRole = schedule.supportRoles[assignment.role]
+            assignment.copy(
+                meetingDate = week?.meetingDate ?: assignment.meetingDate,
+                sundayDate = week?.sundayDate ?: assignment.sundayDate,
+                weekendDate = week?.weekendDate ?: assignment.weekendDate,
+                cancelled = week?.let { supportRoleMeetings(configuredRole?.meetingScope ?: assignment.meetingScope).all(it::cancels) }
+                    ?: assignment.cancelled,
+                roleLabel = configuredRole?.label ?: assignment.roleLabel,
+                nominalMeetingDate = week?.nominalMeetingDate ?: assignment.nominalMeetingDate,
+                circuitVisit = week?.circuitVisit ?: assignment.circuitVisit,
+                rescheduled = week?.rescheduled ?: assignment.rescheduled,
+                meetingScope = configuredRole?.meetingScope ?: assignment.meetingScope,
+            )
+        },
+        serviceAssignments = serviceAssignments.map { assignment ->
+            kindsById[assignment.id] ?: assignment.copy(
+                kindLabel = schedule.serviceKinds[assignment.kind]?.label ?: assignment.kindLabel,
+                kindEnabled = schedule.serviceKinds[assignment.kind]?.enabled ?: assignment.kindEnabled,
+            )
+        },
+    )
+}
+
+/** The first load shows its first answers, and the profile, which says whose phone this is, comes with its end. */
+internal fun AppUiState.publisherNotKnownYet(): Boolean = startupLoad && profile == null
+
+/** What the first load shows before it ends (see [planFirstAnswers]). */
+internal data class FirstAnswers(
+    val schedule: Schedule?,
+    val assignments: OwnAssignments?,
+    /** Whose rows the schedule marks; null for a phone linked to nobody, and for one without the schedule. */
+    val participantId: String?,
+)
+
+/**
+ * As the app opens, its first load shows the schedule and the phone's own assignments as soon as
+ * they are here, in the place of the saved copy, while everything else it asks for is still on its
+ * way. The load itself goes on: the app keeps saying that it loads, and the load's end decides
+ * the rest, the phone's rights and tabs included. So this is null, and all of it waits for that
+ * end, unless WordPress answered who this phone is and every one of these requests (null for one
+ * this phone does not send), and still allows what it answered.
+ */
+internal fun planFirstAnswers(
+    state: AppUiState,
+    profile: Result<DeviceProfile>,
+    schedule: Result<Schedule>?,
+    assignments: Result<OwnAssignments>?,
+): FirstAnswers? {
+    if (!state.startupLoad) return null
+    val loadedProfile = profile.getOrNull() ?: return null
+    if (schedule == null && assignments == null) return null
+    if (schedule != null && (schedule.isFailure || !canViewSchedule(loadedProfile.scopes))) return null
+    if (assignments != null && (assignments.isFailure || !canViewOwnAssignments(loadedProfile.scopes))) return null
+    val loadedSchedule = schedule?.getOrNull()
+    return FirstAnswers(
+        schedule = loadedSchedule,
+        assignments = assignments?.getOrNull()?.let { own -> loadedSchedule?.let { own.withScheduleContext(it) } ?: own },
+        participantId = loadedProfile.participant.id?.trim()?.takeIf { it.isNotEmpty() && loadedSchedule != null },
     )
 }
 
@@ -3982,6 +4068,27 @@ internal fun fieldServiceRequest(state: AppUiState, thisMonth: YearMonth): Field
 }
 
 /**
+ * The month that stays picked (or that none is) once a full load's [answer], asked for as [ask], is
+ * shown; null when it is not to be shown. Another month may have been picked while the load was on
+ * its way: reports of that very month are its answer as well, and any others would take its place.
+ */
+internal fun AppUiState.fieldServiceAnswerPicked(
+    ask: FieldServiceRequest,
+    answer: FieldServiceMonth?,
+    thisMonth: YearMonth,
+): FieldServiceAnswerMonth? {
+    val now = fieldServiceRequest(this, thisMonth).picked
+    return when {
+        now == null || now == ask.picked -> FieldServiceAnswerMonth(ask.picked)
+        answer != null && now == answer.month to answer.year -> FieldServiceAnswerMonth(now)
+        else -> null
+    }
+}
+
+/** See [fieldServiceAnswerPicked]. */
+internal data class FieldServiceAnswerMonth(val picked: Pair<Int, Int>?)
+
+/**
  * The state as a report alert about [month] of [year] opens a group leader's Field service page:
  * that month is picked, as with the arrows, so the report it is about shows. Reports typed and
  * not saved yet keep their month (the alert's then waits for the arrows).
@@ -4220,7 +4327,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * The group's month was asked for while a read of it, a save or a full load was under way:
      * it is read once that is over (see [readPendingGroupMonth]), not skipped.
      */
-    private var groupMonthReadPending = false
+    private var groupMonthReadPending by androidx.compose.runtime.mutableStateOf(false)
+
+    /** The Field service page has no month yet and one is still to be asked for: nothing has failed. */
+    internal val fieldServiceAwaited: Boolean
+        get() = groupMonthReadPending && state.fieldService == null
 
     /**
      * Counts territory servant changes: each servant write as it starts, and each servant state
@@ -6128,8 +6239,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * failure shows on the board itself, which stays usable without it.
      */
     fun refreshNoticeProposals() {
-        // Under the saved copy it is not known what this phone may do; the load on its way comes back here.
-        if (state.messages?.hasProposals != true || state.messagesFromSavedCopy) return
+        // Under the saved copy it is not known what this phone may do, nor under the first answers
+        // whose phone it is; the load on its way comes back here.
+        if (state.messages?.hasProposals != true || state.messagesFromSavedCopy || state.publisherNotKnownYet()) return
         // What is being sent is answered with the whole list.
         if (state.noticeProposals.saving) return
         val session = api.currentSession() ?: return
@@ -12811,7 +12923,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             coroutineScope {
                 if (session.mode == DeviceMode.PARTICIPANT) {
                     loadParticipantData(
-                        deviceId = session.deviceId,
+                        session = session,
                         from = from,
                         to = to,
                         includeOwnAssignments = canViewOwnAssignments(session.scopes),
@@ -12910,12 +13022,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     noteStartupMeter { it.copy(scheduleSettled = true) }
                     val assignmentsResult = assignmentsRequest?.await()
                     noteStartupMeter { it.copy(assignmentsSettled = true) }
+                    val messagesResult = messagesRequest?.await()
+                    val firstShown = showFirstAnswers(
+                        session, profileResult, scheduleResult, assignmentsResult, messagesResult,
+                        scheduleRead, witnessingChangesBefore,
+                    )
                     val territoriesResult = territoriesRequest?.await()
                     val fieldServiceResult = fieldServiceRequest?.await()
                     val territoryRequestsResult = territoryRequestsRequest?.await()
                     val directoryResult = directoryRequest?.await()
                     val emergencyResult = emergencyRequest?.await()
-                    val messagesResult = messagesRequest?.await()
                     val inboxResult = inboxRequest?.await()
                     val hallDutiesResult = hallDutiesRequest?.await()
                     val territoryServantResult = territoryServantRequest?.await()
@@ -13048,6 +13164,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         loadedSchedule != null -> loadedSchedule
                         else -> state.schedule
                     }
+                    // Null when another month was picked while this load was on its way: that one is
+                    // read as it ends ([readPendingGroupMonth]).
+                    val fieldServiceMonth = state.fieldServiceAnswerPicked(fieldServiceAsk, fieldServiceResult?.getOrNull(), YearMonth.now())
+                    val fieldServiceAnswer = fieldServiceResult.takeIf { fieldServiceMonth != null }
+                    if (fieldServiceResult != null && fieldServiceMonth == null) groupMonthReadPending = true
                     // As withFullLoadFieldService keeps it below: it says whether a phone without a schedule arranges meetings.
                     val fieldServiceAfterLoad = when {
                         !fieldServicePermitted || fieldServiceAuthorizationLost -> null
@@ -13119,14 +13240,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         ),
                         savedParticipantId = state.savedParticipantId.takeIf { loadedProfile == null },
                         schedule = scheduleAfterLoad,
-                        scheduleRevision = if (scheduleLoaded) {
+                        scheduleRevision = if (scheduleLoaded && (firstShown?.schedule == null || state.schedule == null)) {
                             nextScheduleRevision(state.scheduleRevision)
                         } else {
                             state.scheduleRevision
                         },
                         ownAssignments = when {
                             !assignmentsPermitted -> null
-                            olderAssignments -> state.ownAssignments
+                            olderAssignments || (firstShown?.assignments != null && state.ownAssignments != null) -> state.ownAssignments
                             contextualAssignmentsResult?.isSuccess == true ->
                                 contextualAssignmentsResult.getOrNull()
                             else -> state.ownAssignments.afterFailedRead(loadedProfile)
@@ -13239,8 +13360,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         reminders = remindersShownAfterLoad(remindersRead),
                     ).withFullLoadFieldService(
                         allowed = fieldServicePermitted && !fieldServiceAuthorizationLost,
-                        answer = fieldServiceResult,
-                        picked = fieldServiceAsk.picked,
+                        answer = fieldServiceAnswer,
+                        picked = fieldServiceMonth?.picked,
                         drafts = fieldServiceDraftState,
                     ).withNumbersRead(
                         *numbersLoaded(
@@ -13261,14 +13382,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     if (!(fieldServicePermitted && !fieldServiceAuthorizationLost)) {
                         if (fieldServiceDraftState.isNotEmpty()) fieldServiceDraftState = FieldServiceDraftState()
                     } else {
-                        fieldServiceResult?.getOrNull()?.let { fieldServiceDraftState = fieldServiceDraftState.prunedFor(it) }
+                        fieldServiceAnswer?.getOrNull()?.let { fieldServiceDraftState = fieldServiceDraftState.prunedFor(it) }
                     }
                     // At once, so that no screen says in between that a number could not be loaded.
                     if (state.adminOverview.changes > sent) readOutdatedSchedule()
-                    if (fieldServiceResult?.isSuccess == true) {
+                    if (fieldServiceAnswer?.isSuccess == true) {
                         state = state.withGroupReportsRead(sent).withoutOldReminders(System.currentTimeMillis())
                     }
-                    loadedMessages?.let { showMessages(current.deviceId, it, sent) }
+                    loadedMessages?.let { showMessages(current.deviceId, state.messages.takeIf { firstShown != null } ?: it, sent) }
                     inboxResult?.getOrNull()?.let { showInbox(current.deviceId, it, inboxTicket) }
                     // Connect opened before the profile said this phone makes connect links.
                     if (state.connectLinksStillToLoad()) refreshConnectLinks()
@@ -13338,6 +13459,56 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 syncOfflineMaps(current.deviceId, canViewTerritoryCards(current.scopes), loadedTerritories = null)
             }
         }
+    }
+
+    /**
+     * The first load's first answers, on screen while it still waits for the others (see
+     * [planFirstAnswers]), with the notices, or the Overview would move down for them a moment
+     * later, and a privacy notice that waits to be read. Only what is shown changes, as when the
+     * saved copy is shown: all that follows from
+     * these answers (reminders, notices seen, changes allowed) follows as the load ends. Returns
+     * what it showed: the load's end leaves that as it is by then, or it would undo what this
+     * person did meanwhile, such as saying that they can't do a part.
+     */
+    private suspend fun showFirstAnswers(
+        session: MobileSession,
+        profile: Result<DeviceProfile>,
+        schedule: Result<Schedule>?,
+        assignments: Result<OwnAssignments>?,
+        messages: Result<CongregationMessages>?,
+        scheduleRead: Long,
+        witnessingChangesBefore: Int,
+    ): FirstAnswers? {
+        if (planFirstAnswers(state, profile, schedule, assignments) == null) return null
+        val notices = messages?.getOrNull()
+        val opened = notices?.let {
+            withContext(Dispatchers.IO) { CongregationMessageInbox.opened(getApplication(), session.deviceId, it) }
+        }
+        if (adminAccess.blocksOnceAsked(session.mode)) return null
+        // Checked after the last suspension: a disconnect meanwhile replaced the state.
+        if (state.session?.deviceId != session.deviceId) return null
+        // Something newer is on screen, or on its way, already.
+        if (scheduleReads.isOlder(scheduleRead) || witnessingChanges != witnessingChangesBefore) return null
+        val first = planFirstAnswers(state, profile, schedule, assignments) ?: return null
+        if (first.schedule != null) scheduleReads.show(scheduleRead)
+        state = state.copy(
+            // Before any page of a phone whose person still has to read it.
+            privacyNotice = privacyNoticeAfterProfile(
+                shown = state.privacyNotice,
+                loaded = profile.getOrNull(),
+                acknowledgedRevision = state.privacyNoticeAcknowledgedRevision,
+            ),
+            schedule = first.schedule ?: state.schedule,
+            scheduleRevision = if (first.schedule != null) nextScheduleRevision(state.scheduleRevision) else state.scheduleRevision,
+            savedScheduleAt = state.savedScheduleAt.takeIf { first.schedule == null },
+            savedParticipantId = if (first.schedule != null) first.participantId else state.savedParticipantId,
+            ownAssignments = first.assignments ?: state.ownAssignments,
+            savedOverviewAt = state.savedOverviewAt.takeIf { first.assignments == null },
+            messages = notices ?: state.messages,
+            messagesFromSavedCopy = state.messagesFromSavedCopy && notices == null,
+            hiddenMessageIds = opened ?: state.hiddenMessageIds,
+        )
+        return first
     }
 
     /**
@@ -13601,7 +13772,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun loadParticipantData(
-        deviceId: String,
+        session: MobileSession,
         from: String,
         to: String,
         includeOwnAssignments: Boolean,
@@ -13621,6 +13792,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         /** A reload after a change or a refusal: an open Shepherding page is not read again here. */
         scheduleOnly: Boolean = false,
     ) = coroutineScope {
+        val deviceId = session.deviceId
         val loadStartedAt = lastLoadStartedAt
         // Which group-leader refusals had come in when GET /me answered (see [groupLeaderRefusals]).
         var refusalsWhenProfileAnswered = groupLeaderRefusals
@@ -13663,6 +13835,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val assignmentsResult = assignmentsRequest?.await()
         noteStartupMeter { it.copy(assignmentsSettled = true) }
         val messagesResult = messagesRequest.await()
+        val firstShown = showFirstAnswers(
+            session, profileResult, scheduleResult, assignmentsResult, messagesResult,
+            scheduleRead, witnessingChangesBefore,
+        )
         if (messagesResult.isSuccess) messagesReadStartedAt = loadStartedAt
         val inboxResult = inboxRequest?.await()
         val territoryServantResult = territoryServantRequest.await()
@@ -13803,14 +13979,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             deviceSecure = deviceSecure,
             savedParticipantId = state.savedParticipantId.takeIf { profileResult.isFailure },
             schedule = loadedSchedule ?: state.schedule,
-            scheduleRevision = if (scheduleLoaded) {
+            scheduleRevision = if (scheduleLoaded && (firstShown?.schedule == null || state.schedule == null)) {
                 nextScheduleRevision(state.scheduleRevision)
             } else {
                 state.scheduleRevision
             },
             ownAssignments = when {
                 assignmentsRequest == null -> null
-                olderAssignments -> state.ownAssignments
+                olderAssignments || (firstShown?.assignments != null && state.ownAssignments != null) -> state.ownAssignments
                 loadedAssignments != null -> loadedAssignments
                 else -> state.ownAssignments.afterFailedRead(profileResult.getOrNull())
             },
@@ -13856,7 +14032,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             )
             .withValidatedTerritoryDialog()
             .withValidatedDirectoryDialog()
-        messagesResult.getOrNull()?.let { showMessages(current.deviceId, it, sent) }
+        messagesResult.getOrNull()?.let { showMessages(current.deviceId, state.messages.takeIf { firstShown != null } ?: it, sent) }
         inboxResult?.getOrNull()?.let { showInbox(current.deviceId, it, inboxTicket) }
         if (assignmentsResult?.isSuccess == true && !olderAssignments) {
             onAssignmentsRead(current.deviceId, remindersRead?.accessState)
@@ -14397,50 +14573,5 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         jobs.cancelAll(includeAdminCredentialRefresh = true)
         state.territoryDetail?.mapImage?.fill(0)
-    }
-
-    private fun OwnAssignments.withScheduleContext(schedule: Schedule): OwnAssignments {
-        val weeksById = schedule.weeks.associateBy { it.id }
-        val kindsById = schedule.serviceAssignments.associateBy { it.id }
-        return copy(
-            contractVersion = maxOf(contractVersion, schedule.contractVersion),
-            terminology = schedule.terminology,
-            assignments = assignments.map { assignment ->
-                val week = weeksById[assignment.weekId]
-                if (week == null) {
-                    assignment
-                } else {
-                    assignment.copy(
-                        meetingDate = week.meetingDate,
-                        cancelled = week.cancels(MIDWEEK_MEETING),
-                        nominalMeetingDate = week.nominalMeetingDate,
-                        circuitVisit = week.circuitVisit,
-                        rescheduled = week.rescheduled,
-                    )
-                }
-            },
-            supportAssignments = supportAssignments.map { assignment ->
-                val week = weeksById[assignment.weekId]
-                val configuredRole = schedule.supportRoles[assignment.role]
-                assignment.copy(
-                    meetingDate = week?.meetingDate ?: assignment.meetingDate,
-                    sundayDate = week?.sundayDate ?: assignment.sundayDate,
-                    weekendDate = week?.weekendDate ?: assignment.weekendDate,
-                    cancelled = week?.let { supportRoleMeetings(configuredRole?.meetingScope ?: assignment.meetingScope).all(it::cancels) }
-                        ?: assignment.cancelled,
-                    roleLabel = configuredRole?.label ?: assignment.roleLabel,
-                    nominalMeetingDate = week?.nominalMeetingDate ?: assignment.nominalMeetingDate,
-                    circuitVisit = week?.circuitVisit ?: assignment.circuitVisit,
-                    rescheduled = week?.rescheduled ?: assignment.rescheduled,
-                    meetingScope = configuredRole?.meetingScope ?: assignment.meetingScope,
-                )
-            },
-            serviceAssignments = serviceAssignments.map { assignment ->
-                kindsById[assignment.id] ?: assignment.copy(
-                    kindLabel = schedule.serviceKinds[assignment.kind]?.label ?: assignment.kindLabel,
-                    kindEnabled = schedule.serviceKinds[assignment.kind]?.enabled ?: assignment.kindEnabled,
-                )
-            },
-        )
     }
 }

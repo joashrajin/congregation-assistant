@@ -140,7 +140,7 @@ internal data class NoticeApprovals(
 )
 
 internal fun AppUiState.noticeApprovals(): NoticeApprovals? {
-    val board = messages?.takeIf { it.hasProposals && !messagesFromSavedCopy } ?: return null
+    val board = messages?.takeIf { it.hasProposals && !messagesFromSavedCopy && !publisherNotKnownYet() } ?: return null
     val proposals = noticeProposals.takeUnless { it.unavailable } ?: return null
     val list = proposals.held?.readFor(session?.deviceId, profile?.participant?.id)
     return NoticeApprovals(

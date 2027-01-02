@@ -456,7 +456,7 @@ class GroupLeaderReportsPolicyTest {
         assertTrue(save.contains("readPendingGroupMonth()"))
         // The page shows the month's read as loading too.
         val app = Files.readString(findRepositoryFile("android-app/app/src/main/java/za/org/congregationassistant/CongregationAssistantApp.kt"))
-        assertTrue(app.contains("loading = state.loading || state.fieldServiceLoading,"))
+        assertTrue(app.contains("loading = state.loading || state.fieldServiceLoading || viewModel.fieldServiceAwaited,"))
     }
 
     // ---- his own or his family's report sent above (kept 10) ----------------------------------

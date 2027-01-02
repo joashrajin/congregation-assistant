@@ -24,7 +24,7 @@ data class PrivacyNoticeUiState(
 )
 
 /**
- * The notice to show once a load has ended. A GET /me that failed ([loaded] is null) changes
+ * The notice to show once a load has ended, or has its first answers. A GET /me that failed ([loaded] is null) changes
  * nothing: a waiting notice keeps waiting, and one already answered does not come back. A
  * fresh answer decides: no notice, a new one, or the one on screen (kept as it is, with a send
  * in progress). An answer older than this phone's own "I have read" ([acknowledgedRevision])
