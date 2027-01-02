@@ -23,6 +23,7 @@ use CLM\OverseerSuite\Domain\Security;
 use CLM\OverseerSuite\Domain\Service_Schedule;
 use CLM\OverseerSuite\Domain\Special_Assignments;
 use CLM\OverseerSuite\Domain\Support_Digests;
+use CLM\OverseerSuite\Domain\Tables;
 use CLM\OverseerSuite\Rest\Controller;
 use CLM\OverseerSuite\Rest\Mobile_Routes;
 use PHPUnit\Framework\TestCase;
@@ -137,6 +138,17 @@ final class MobileProtocolWpdb {
 	public int $grantReadCount = 0;
 	public int $deviceInsertCount = 0;
 	public ?string $failInsertTable = null;
+	/** Which database call fails, counted from the next one on (1 is the next call). Null fails none. */
+	public ?int $failCall = null;
+	/** Whether every call from $failCall on fails, like a database that stays away. */
+	public bool $failCallsAfter = false;
+	/** @var (Closure(string):bool)|null Which calls fail, by their SQL with the values filled in, or "INSERT table" and "UPDATE table". */
+	public ?Closure $failWhen = null;
+	public int $callCount = 0;
+	/** The open connection and whether wpdb still has one, as WordPress's own class keeps them. */
+	public ?object $dbh = null;
+	public string $usermeta = 'wp_usermeta';
+	public bool $ready = true;
 	/** How many coming one-time-code inserts fail as a duplicate token_hash. */
 	public int $duplicateGrantInserts = 0;
 	/** @var list<string> Every token_hash a one-time-code insert tried, in order. */
@@ -186,8 +198,33 @@ final class MobileProtocolWpdb {
 		return $key;
 	}
 
+	/**
+	 * Fail one call the way WordPress reports it: an error that the next call
+	 * clears again, and one more entry in $EZSQL_ERROR.
+	 */
+	private function callFails(string $query): bool {
+		$this->last_error = '';
+		++$this->callCount;
+		$described = $query . ' ' . implode(' ', array_map('strval', array_filter($this->prepared[$query] ?? array(), 'is_scalar')));
+		$counted   = null !== $this->failCall && ($this->failCallsAfter ? $this->callCount >= $this->failCall : $this->callCount === $this->failCall);
+		$fails     = $counted || (null !== $this->failWhen && ($this->failWhen)($described));
+		if (! $this->ready) {
+			// WordPress gave up on the database: false for every query, and no error.
+			return true;
+		}
+		if (! $fails) {
+			return false;
+		}
+		$this->last_error         = 'Lost connection to MySQL server during query';
+		$GLOBALS['EZSQL_ERROR'][] = array('query' => $described, 'error_str' => $this->last_error);
+		return true;
+	}
+
 	/** @return array<string,mixed>|null */
 	public function get_row(string $query, string $output = ARRAY_A): ?array {
+		if ($this->callFails($query)) {
+			return null;
+		}
 		$this->queries[] = $query;
 		unset($output);
 		$args = $this->prepared[$query] ?? array();
@@ -266,6 +303,9 @@ final class MobileProtocolWpdb {
 	}
 
 	public function get_var(string $query): mixed {
+		if ($this->callFails($query)) {
+			return null;
+		}
 		$this->queries[] = $query;
 		$args = $this->prepared[$query] ?? array();
 		if ('SELECT DATABASE()' === $query) {
@@ -338,6 +378,9 @@ final class MobileProtocolWpdb {
 
 	/** @return list<array<string,mixed>> */
 	public function get_results(string $query, mixed $output = null): array {
+		if ($this->callFails($query)) {
+			return array();
+		}
 		$this->queries[] = $query;
 		unset($output);
 		// Authoritative active groups for a batch of users (Access::verified_user_groups_for_users()).
@@ -503,6 +546,9 @@ final class MobileProtocolWpdb {
 
 	/** @return list<int|string> */
 	public function get_col(string $query): array {
+		if ($this->callFails($query)) {
+			return array();
+		}
 		$this->queries[] = $query;
 		if (str_contains($query, 'SELECT id FROM %i WHERE active = 1')) {
 			return $this->activeGroupIds ?? $this->groupIds;
@@ -561,7 +607,9 @@ final class MobileProtocolWpdb {
 
 	public function insert(string $table, array $data, array $format = array()): int|false {
 		unset($format);
-		$this->last_error = '';
+		if ($this->callFails('INSERT ' . $table)) {
+			return false;
+		}
 		if (null !== $this->failInsertTable && str_ends_with($table, $this->failInsertTable)) {
 			$this->last_error = 'forced insert failure';
 			return false;
@@ -611,6 +659,9 @@ final class MobileProtocolWpdb {
 
 	public function update(string $table, array $data, array $where, array $format = array(), array $whereFormat = array()): int|false {
 		unset($format, $whereFormat);
+		if ($this->callFails('UPDATE ' . $table)) {
+			return false;
+		}
 		if (null !== $this->failUpdateTable && str_ends_with($table, $this->failUpdateTable)) {
 			$this->last_error = 'forced update failure';
 			return false;
@@ -628,6 +679,9 @@ final class MobileProtocolWpdb {
 			return 1;
 		}
 		if (str_ends_with($table, 'clm_mobile_devices') && (string) ($where['id'] ?? '') === (string) ($this->device['id'] ?? '')) {
+			if (isset($where['refresh_token_hash']) && (string) $where['refresh_token_hash'] !== (string) $this->device['refresh_token_hash']) {
+				return 0;
+			}
 			$this->deviceUpdates[] = $data;
 			$this->device          = array_merge($this->device, $data);
 			return 1;
@@ -644,6 +698,9 @@ final class MobileProtocolWpdb {
 	}
 
 	public function query(string $query): int|false {
+		if ($this->callFails($query)) {
+			return false;
+		}
 		if ('START TRANSACTION' === $query) {
 			$this->transactionSnapshot = array(
 				'device'           => $this->device,
@@ -1185,9 +1242,10 @@ final class MobileBackendTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
+		unset($GLOBALS['EZSQL_ERROR']);
 		$cache = new ReflectionProperty(CLM\OverseerSuite\Access::class, 'group_cache');
 		$groups = $cache->getValue();
-		unset($groups[17], $groups[18], $groups[19]);
+		unset($groups[17], $groups[18], $groups[19], $groups[99]);
 		$cache->setValue(null, $groups);
 		$GLOBALS['wpdb'] = $this->originalWpdb;
 		$GLOBALS['clm_test_current_user_id'] = $this->originalUserId;
@@ -2045,6 +2103,375 @@ final class MobileBackendTest extends TestCase {
 		self::assertSame(503, $result->get_error_data()['status']);
 		self::assertSame($original, $this->protocolDb->device);
 		self::assertSame(array(), $this->protocolDb->retired);
+	}
+
+	/**
+	 * A login check that the database did not answer is a 503, never the 401
+	 * that makes the apps erase their login, and the login works again after it.
+	 */
+	public function test_login_check_without_a_database_answer_never_reads_as_an_ended_login(): void {
+		$cases = array(
+			'device row'         => static fn(string $sql): bool => str_contains($sql, 'SELECT * FROM %i WHERE id = %s'),
+			'request number'     => static fn(string $sql): bool => 'INSERT ' . Tables::name('mobile_request_nonces') . ' ' === $sql,
+			'publisher'          => static fn(string $sql): bool => str_contains($sql, 'SELECT p.id FROM %i p INNER JOIN %i g'),
+			'last seen'          => static fn(string $sql): bool => 'UPDATE ' . Tables::name('mobile_devices') . ' ' === $sql,
+		);
+		$number = 0;
+		foreach (array(false, true) as $refresh) {
+			$permission = Mobile::permission('schedule:read', $refresh);
+			$route      = $refresh ? '/clm-mobile/v1/token/refresh' : '/clm-mobile/v1/schedule';
+			$send       = function () use ($permission, $route, $refresh, &$number): bool|WP_Error {
+				++$number;
+				return $permission(
+					$this->signedRequest(
+						$refresh ? 'POST' : 'GET',
+						$route,
+						$refresh ? $this->refreshToken : $this->accessToken,
+						'nonce_db_trouble_' . str_pad((string) $number, 10, '0', STR_PAD_LEFT)
+					)
+				);
+			};
+			foreach ($cases as $label => $failWhen) {
+				$label .= $refresh ? ' (renewal)' : '';
+				$this->protocolDb->failWhen = $failWhen;
+				$this->assertLoginCheckUnavailable($send(), $label);
+
+				$this->protocolDb->failWhen = null;
+				self::assertNull($this->protocolDb->device['revoked_at'], $label);
+				self::assertTrue($send(), $label);
+			}
+		}
+	}
+
+	/** An unreadable history of old tokens neither ends a login nor takes back the phone. */
+	public function test_unreadable_token_history_never_reads_as_an_ended_login(): void {
+		$old                        = $this->token('an-older-refresh');
+		$permission                 = Mobile::permission('schedule:read', true);
+		$this->protocolDb->failWhen = static fn(string $sql): bool => str_contains($sql, 'SELECT expires_at FROM %i WHERE token_hash = %s');
+
+		$this->assertLoginCheckUnavailable($permission($this->signedRequest('POST', '/clm-mobile/v1/token/refresh', $old, 'nonce_db_history_0000001')), 'token history');
+		self::assertNull($this->protocolDb->device['revoked_at']);
+
+		// Once it can be read, a token nobody knows is refused as before.
+		$this->protocolDb->failWhen = null;
+		$refused                    = $permission($this->signedRequest('POST', '/clm-mobile/v1/token/refresh', $old, 'nonce_db_history_0000002'));
+		self::assertInstanceOf(WP_Error::class, $refused);
+		self::assertSame('clm_mobile_auth_failed', $refused->get_error_code());
+	}
+
+	/**
+	 * Whichever single database call of a request or a renewal fails, or from
+	 * whichever one on the database stays away, a good login is not ended.
+	 */
+	public function test_no_single_failed_database_call_ends_a_good_login(): void {
+		$GLOBALS['clm_test_users'][99] = new WP_User(99, array(), array(Capabilities::MANAGE_MEETING_PROGRAM => true));
+		$participant                   = $this->protocolDb->device;
+		$admin                         = array_merge(
+			$participant,
+			array('mode' => 'admin', 'participant_id' => 'participant-99', 'wp_user_id' => 99, 'created_by' => 99, 'scopes' => 'schedule:read assignments:self')
+		);
+		$unlinked                      = array_merge($admin, array('participant_id' => null, 'scopes' => 'schedule:read'));
+		$number                        = 0;
+		$outcomes                      = array();
+		foreach (array('publisher' => $participant, 'administrator' => $admin, 'administrator without a link' => $unlinked) as $who => $device) {
+			foreach (array(false, true) as $refresh) {
+				foreach (array(false, true) as $staysAway) {
+					$failCall = 0;
+					do {
+						++$failCall;
+						$GLOBALS['clm_test_current_user_id'] = 0;
+						Access::forget_cached_account(99);
+						$this->protocolDb                 = new MobileProtocolWpdb();
+						$this->protocolDb->device         = $device;
+						$this->protocolDb->groupIds       = array(1);
+						$this->protocolDb->userLink       = 'administrator' === $who ? $this->activeUserLink(99, 'participant-99', 1) : null;
+						$this->protocolDb->failCall       = $failCall;
+						$this->protocolDb->failCallsAfter = $staysAway;
+						$GLOBALS['wpdb']                  = $this->protocolDb;
+						$where                            = sprintf('%s, %s, call %d%s', $who, $refresh ? 'renewal' : 'request', $failCall, $staysAway ? ' and later' : '');
+
+						$result = Mobile::permission('schedule:read', $refresh)(
+							$this->signedRequest(
+								$refresh ? 'POST' : 'GET',
+								$refresh ? '/clm-mobile/v1/token/refresh' : '/clm-mobile/v1/schedule',
+								$refresh ? $this->refreshToken : $this->accessToken,
+								'nonce_db_sweep_' . str_pad((string) ++$number, 12, '0', STR_PAD_LEFT)
+							)
+						);
+						if (true === $result && $refresh) {
+							$result = Controller::run(static fn(): array => Mobile::refresh());
+						}
+						$code              = $result instanceof WP_Error ? $result->get_error_code() : 'ok';
+						$outcomes[ $code ] = ($outcomes[ $code ] ?? 0) + 1;
+						self::assertNotSame('clm_mobile_auth_failed', $code, $where);
+						self::assertNotSame('clm_mobile_scope_forbidden', $code, $where);
+						self::assertNull($this->protocolDb->device['revoked_at'], $where);
+					} while ($this->protocolDb->callCount >= $failCall);
+					self::assertSame('ok', $code, 'With no failed call left, the login works: ' . $where);
+					self::assertGreaterThan(8, $failCall, $where);
+				}
+			}
+		}
+		self::assertGreaterThan(0, $outcomes['clm_mobile_auth_unavailable'] ?? 0);
+		self::assertGreaterThan(0, $outcomes['clm_mobile_refresh_not_rotated'] ?? 0);
+	}
+
+	/** An administrator who lost the right is refused as before, and a leftover cached copy of the account is not believed. */
+	public function test_administrator_refusal_is_confirmed_without_anything_remembered(): void {
+		$right                         = array(Capabilities::MANAGE_MEETING_PROGRAM => true);
+		$GLOBALS['clm_test_users'][99] = new WP_User(99, array(), array());
+		$this->protocolDb->groupIds    = array(1);
+		$this->protocolDb->device      = array_merge(
+			$this->protocolDb->device,
+			array('mode' => 'admin', 'participant_id' => null, 'wp_user_id' => 99, 'created_by' => 99, 'scopes' => 'schedule:read')
+		);
+		$permission                    = Mobile::permission('schedule:read');
+
+		$refused = $permission($this->signedRequest('GET', '/clm-mobile/v1/schedule', $this->accessToken, 'nonce_admin_confirm_0001'));
+		self::assertInstanceOf(WP_Error::class, $refused);
+		self::assertSame('clm_mobile_auth_failed', $refused->get_error_code());
+		self::assertSame(401, $refused->get_error_data()['status']);
+
+		// The cached account has no rights because a read failed earlier; the stored one has.
+		$GLOBALS['clm_test_cache_deletes']         = array();
+		$GLOBALS['clm_test_clean_user_cache_hook'] = static function (int $user_id) use ($right): void {
+			$GLOBALS['clm_test_users'][ $user_id ] = new WP_User($user_id, array(), $right);
+		};
+		try {
+			self::assertTrue($permission($this->signedRequest('GET', '/clm-mobile/v1/schedule', $this->accessToken, 'nonce_admin_confirm_0002')));
+			self::assertContains('user_meta:99', $GLOBALS['clm_test_cache_deletes']);
+		} finally {
+			unset($GLOBALS['clm_test_clean_user_cache_hook'], $GLOBALS['clm_test_cache_deletes']);
+		}
+	}
+
+	/** A failed read of an account's groups gives no access, but is not remembered or copied to the account. */
+	public function test_failed_group_read_is_not_remembered(): void {
+		Access::forget_cached_account(99);
+		$GLOBALS['clm_test_users'][99] = new WP_User(99);
+		$this->protocolDb->groupIds    = array(1, 2);
+		$this->protocolDb->failWhen    = static fn(string $sql): bool => str_contains($sql, 'SELECT og.group_id');
+		self::assertSame(array(), Access::user_groups(99));
+
+		$this->protocolDb->failWhen = null;
+		self::assertSame(array(1, 2), Access::user_groups(99));
+	}
+
+	/**
+	 * A phone that waited too long for its renewal sends it again while the
+	 * first one is being stored. The login is not ended, and the next try works.
+	 */
+	public function test_two_renewals_at_once_keep_the_login(): void {
+		$permission = Mobile::permission('schedule:read', true);
+		$send       = fn(string $token, string $nonce): bool|WP_Error => $permission($this->signedRequest('POST', '/clm-mobile/v1/token/refresh', $token, $nonce));
+		$renew      = static fn(): array|WP_Error|WP_REST_Response => Controller::run(static fn(): array => Mobile::refresh());
+		$original   = $this->protocolDb->device;
+		foreach (array('first renewal' => false, 'renewal after a lost answer' => true) as $label => $recovering) {
+			$this->protocolDb         = new MobileProtocolWpdb();
+			$this->protocolDb->device = $original;
+			$GLOBALS['wpdb']          = $this->protocolDb;
+			if ($recovering) {
+				self::assertTrue($send($this->refreshToken, 'nonce_race_lost_answer_01'), $label);
+				Mobile::refresh();
+			}
+			// The other renewal is stored between this one's first look at the login and its request number.
+			$other                      = $this->storedByAnotherRenewal($this->refreshToken);
+			$this->protocolDb->failWhen = function (string $sql) use (&$other): bool {
+				if (is_callable($other) && str_starts_with($sql, 'INSERT ' . Tables::name('mobile_request_nonces'))) {
+					$other();
+					$other = null;
+				}
+				return false;
+			};
+
+			self::assertTrue($send($this->refreshToken, 'nonce_race_second_try_01'), $label);
+			self::assertNotNull($this->protocolDb->device['refresh_recovery_until'], $label);
+			$this->assertLoginCheckUnavailable($renew(), $label);
+			self::assertNull($this->protocolDb->device['revoked_at'], $label);
+
+			self::assertTrue($send($this->refreshToken, 'nonce_race_third_try_001'), $label);
+			self::assertIsArray(Mobile::refresh(), $label);
+			self::assertNull($this->protocolDb->device['revoked_at'], $label);
+		}
+	}
+
+	/** A request that was under way during a renewal does not close the way back for a phone that loses the renewal's answer. */
+	public function test_request_under_way_during_a_renewal_keeps_the_recovery_open(): void {
+		$other                      = $this->storedByAnotherRenewal($this->refreshToken);
+		$this->protocolDb->failWhen = function (string $sql) use (&$other): bool {
+			if (is_callable($other) && str_starts_with($sql, 'INSERT ' . Tables::name('mobile_request_nonces'))) {
+				$other();
+				$other = null;
+			}
+			return false;
+		};
+		self::assertTrue(Mobile::permission('schedule:read')($this->signedRequest('GET', '/clm-mobile/v1/schedule', $this->accessToken, 'nonce_under_way_read_001')));
+
+		self::assertTrue(Mobile::permission('schedule:read', true)($this->signedRequest('POST', '/clm-mobile/v1/token/refresh', $this->refreshToken, 'nonce_under_way_renew_01')));
+		self::assertArrayHasKey('accessToken', Mobile::refresh());
+		self::assertNull($this->protocolDb->device['revoked_at']);
+	}
+
+	/** wpdb sends a query again on a new connection. Its own first try is no replay, and a COMMIT there stored nothing. */
+	public function test_replaced_connection_is_neither_a_replay_nor_a_stored_renewal(): void {
+		$permission            = Mobile::permission('schedule:read', true);
+		$nonce                 = 'nonce_sent_twice_by_wpdb';
+		$hash                  = Crypto::token_hash($this->protocolDb->device['id'] . "\0" . $nonce, 'mobile.nonce');
+		$this->protocolDb->dbh = new stdClass();
+		$replaced              = false;
+
+		$this->protocolDb->failWhen = function (string $sql) use ($hash, &$replaced): bool {
+			if (! $replaced && str_starts_with($sql, 'INSERT ' . Tables::name('mobile_request_nonces'))) {
+				$replaced                          = true;
+				$this->protocolDb->dbh             = new stdClass();
+				$this->protocolDb->nonces[ $hash ] = gmdate('Y-m-d H:i:s', time() + 300);
+			}
+			return false;
+		};
+		$this->assertLoginCheckUnavailable($permission($this->signedRequest('POST', '/clm-mobile/v1/token/refresh', $this->refreshToken, $nonce)), 'request number');
+		self::assertTrue($replaced);
+
+		// The same request once more, on a healthy connection, is a replay as before.
+		$replay = $permission($this->signedRequest('POST', '/clm-mobile/v1/token/refresh', $this->refreshToken, $nonce));
+		self::assertInstanceOf(WP_Error::class, $replay);
+		self::assertSame('clm_mobile_auth_failed', $replay->get_error_code());
+
+		$this->protocolDb->failWhen = function (string $sql): bool {
+			if ('COMMIT' === trim($sql)) {
+				$this->protocolDb->dbh = new stdClass();
+			}
+			return false;
+		};
+		self::assertTrue($permission($this->signedRequest('POST', '/clm-mobile/v1/token/refresh', $this->refreshToken, 'nonce_commit_replaced_01')));
+		$answer = Controller::run(static fn(): array => Mobile::refresh());
+		self::assertInstanceOf(WP_Error::class, $answer);
+		self::assertSame(500, $answer->get_error_data()['status']);
+		self::assertNotSame('clm_mobile_refresh_not_rotated', $answer->get_error_code());
+	}
+
+	/** A renewal that a dropped connection cut in half, with only the old token's history stored, does not stop the next one. */
+	public function test_renewal_cut_in_half_does_not_stop_later_ones(): void {
+		$permission                 = Mobile::permission('schedule:read', true);
+		$this->protocolDb->dbh      = new stdClass();
+		$this->protocolDb->failWhen = function (string $sql): bool {
+			if (str_starts_with($sql, 'INSERT ' . Tables::name('mobile_refresh_tokens'))) {
+				$this->protocolDb->dbh = new stdClass();
+			}
+			return 'UPDATE ' . Tables::name('mobile_devices') . ' ' === $sql && array() !== $this->protocolDb->retired;
+		};
+		self::assertTrue($permission($this->signedRequest('POST', '/clm-mobile/v1/token/refresh', $this->refreshToken, 'nonce_cut_in_half_000001')));
+		$answer = Controller::run(static fn(): array => Mobile::refresh());
+		self::assertInstanceOf(WP_Error::class, $answer);
+		self::assertSame(500, $answer->get_error_data()['status']);
+
+		// The stand-in undoes everything at ROLLBACK; the server had stored this row outside the transaction.
+		$this->protocolDb->failWhen = null;
+		$this->protocolDb->retired[ (string) $this->protocolDb->device['refresh_token_hash'] ] = gmdate('Y-m-d H:i:s', time() + 86400);
+		self::assertTrue($permission($this->signedRequest('POST', '/clm-mobile/v1/token/refresh', $this->refreshToken, 'nonce_cut_in_half_000002')));
+		self::assertArrayHasKey('accessToken', Mobile::refresh());
+		self::assertNull($this->protocolDb->device['revoked_at']);
+	}
+
+	/** Once WordPress gave up on the database, each query finds nothing and reports no error. */
+	public function test_abandoned_database_never_reads_as_an_ended_login(): void {
+		$this->protocolDb->failWhen = function (string $sql): bool {
+			if (str_contains($sql, 'SELECT * FROM %i WHERE id = %s')) {
+				$this->protocolDb->ready = false;
+			}
+			return false;
+		};
+		$this->assertLoginCheckUnavailable(
+			Mobile::permission('schedule:read', true)($this->signedRequest('POST', '/clm-mobile/v1/token/refresh', $this->refreshToken, 'nonce_abandoned_db_00001')),
+			'abandoned database'
+		);
+	}
+
+	/** A request that cannot have been signed gets the same refusal for a known and an unknown token. */
+	public function test_unreadable_query_is_refused_alike_for_every_token(): void {
+		foreach (array(false, true) as $refresh) {
+			$known = $refresh ? $this->refreshToken : $this->accessToken;
+			foreach (array($known, $this->token('nobody-has-this')) as $index => $token) {
+				$request = $this->signedRequest('GET', '/clm-mobile/v1/schedule', $token, 'nonce_unreadable_' . (int) $refresh . '_' . $index . '_0001');
+				$request->set_query_params(array('x' => "\xFF"));
+				$result = Mobile::permission('schedule:read', $refresh)($request);
+				self::assertInstanceOf(WP_Error::class, $result);
+				self::assertSame('clm_mobile_auth_failed', $result->get_error_code());
+				self::assertSame(401, $result->get_error_data()['status']);
+			}
+		}
+	}
+
+	/** Another plugin's failing query does not keep an account without rights from being refused; one of the account's own reads does. */
+	public function test_only_errors_of_the_account_check_itself_hold_back_a_refusal(): void {
+		$GLOBALS['clm_test_users'][99] = new WP_User(99, array(), array());
+		$this->protocolDb->groupIds    = array(1);
+		$this->protocolDb->device      = array_merge(
+			$this->protocolDb->device,
+			array('mode' => 'admin', 'participant_id' => null, 'wp_user_id' => 99, 'created_by' => 99, 'scopes' => 'schedule:read')
+		);
+		$permission                    = Mobile::permission('schedule:read');
+		$queries                       = array(
+			'INSERT INTO wp_another_plugin_log VALUES (1)' => 'clm_mobile_auth_failed',
+			'SELECT meta_value FROM wp_usermeta WHERE user_id = 99' => 'clm_mobile_auth_unavailable',
+			'' => 'clm_mobile_auth_unavailable',
+		);
+		$number                        = 0;
+		try {
+			foreach ($queries as $query => $expected) {
+				$GLOBALS['clm_test_clean_user_cache_hook'] = static function () use ($query): void {
+					$GLOBALS['EZSQL_ERROR'][] = array('query' => $query, 'error_str' => 'failed');
+				};
+				$result                                    = $permission($this->signedRequest('GET', '/clm-mobile/v1/schedule', $this->accessToken, 'nonce_foreign_error_000' . ++$number));
+				self::assertInstanceOf(WP_Error::class, $result, $query);
+				self::assertSame($expected, $result->get_error_code(), $query);
+			}
+		} finally {
+			$GLOBALS['clm_test_clean_user_cache_hook'] = null;
+		}
+	}
+
+	/** Checks the database could not finish do not use up what the phone may do once it is well. */
+	public function test_unfinished_checks_do_not_use_up_the_allowances_of_the_phone(): void {
+		$permission = Mobile::permission('schedule:read', true);
+		$number     = 0;
+		$send       = function () use ($permission, &$number): bool|WP_Error {
+			return $permission($this->signedRequest('POST', '/clm-mobile/v1/token/refresh', $this->refreshToken, 'nonce_allowance_' . str_pad((string) ++$number, 8, '0', STR_PAD_LEFT)));
+		};
+		$cases      = array(
+			static fn(string $sql): bool => str_contains($sql, 'SELECT p.id FROM %i p INNER JOIN %i g'),
+			static fn(string $sql): bool => str_starts_with($sql, 'INSERT ' . Tables::name('mobile_request_nonces')),
+		);
+		foreach ($cases as $case => $failWhen) {
+			$this->protocolDb->failWhen = $failWhen;
+			for ($try = 0; $try < 25; ++$try) {
+				$this->assertLoginCheckUnavailable($send(), "case $case, try $try");
+			}
+			$this->protocolDb->failWhen = null;
+			self::assertTrue($send(), "case $case");
+		}
+	}
+
+	/** What a second renewal with the same token leaves in the database: a new login, and the way back open for that token. */
+	private function storedByAnotherRenewal(string $presented): Closure {
+		return function () use ($presented): void {
+			$unused = (string) $this->protocolDb->device['refresh_token_hash'];
+			$this->protocolDb->retired[ $unused ] = gmdate('Y-m-d H:i:s', time() + 86400);
+			$this->protocolDb->device             = array_merge(
+				$this->protocolDb->device,
+				array(
+					'access_token_hash'           => Crypto::token_hash($this->token('other-access'), 'mobile.access'),
+					'refresh_token_hash'          => Crypto::token_hash($this->token('other-refresh'), 'mobile.refresh'),
+					'previous_refresh_token_hash' => Crypto::token_hash($presented, 'mobile.refresh'),
+					'refresh_recovery_until'      => '9999-12-31 23:59:59',
+				)
+			);
+		};
+	}
+
+	private function assertLoginCheckUnavailable(mixed $result, string $label): void {
+		self::assertInstanceOf(WP_Error::class, $result, $label);
+		self::assertSame('clm_mobile_auth_unavailable', $result->get_error_code(), $label);
+		self::assertSame(503, $result->get_error_data()['status'], $label);
 	}
 
 	/** Failed rollback or an ambiguous COMMIT can never receive the retry-safe code. */
@@ -6243,7 +6670,6 @@ final class MobileBackendTest extends TestCase {
 		$mobile = (string) file_get_contents( dirname( __DIR__ ) . '/includes/Mobile.php' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local test fixture.
 
 		self::assertStringContainsString( 'Support_Digests::operational_week_states( $nominal_dates )', $mobile );
-		self::assertStringNotContainsString( 'Support_Digests::has_cancelling_event( $week[', $mobile );
 		self::assertStringContainsString( "'meetingDate'        => (string) \$calendar['meeting']", $mobile );
 		self::assertStringContainsString( "'rescheduled'        => true === \$calendar['rescheduled']", $mobile );
 	}

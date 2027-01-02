@@ -1230,18 +1230,43 @@ if (root) {
 		});
 	}
 
-	async function readConnection() {
+	async function readStoreValue(key, errorMessage) {
 		const database = await openDatabase();
 		try {
 			return await new Promise((resolve, reject) => {
 				const transaction = database.transaction(storeName, "readonly");
-				const request = transaction.objectStore(storeName).get(connectionKey);
+				const request = transaction.objectStore(storeName).get(key);
 				request.onsuccess = () => resolve(request.result || null);
-				request.onerror = () => reject(new Error("The saved connection could not be read."));
+				request.onerror = () => reject(new Error(errorMessage));
 			});
 		} finally {
 			database.close();
 		}
+	}
+
+	async function runStoreWrite(errorMessage, work, options = { durability: "strict" }) {
+		const database = await openDatabase();
+		try {
+			return await new Promise((resolve, reject) => {
+				const transaction = options
+					? database.transaction(storeName, "readwrite", options)
+					: database.transaction(storeName, "readwrite");
+				const store = transaction.objectStore(storeName);
+				let result;
+				work(store, (value) => {
+					result = value;
+				});
+				transaction.oncomplete = () => resolve(result);
+				transaction.onerror = () => reject(new Error(errorMessage));
+				transaction.onabort = () => reject(new Error(errorMessage));
+			});
+		} finally {
+			database.close();
+		}
+	}
+
+	async function readConnection() {
+		return readStoreValue(connectionKey, "The saved connection could not be read.");
 	}
 
 	function recoveryRecord(reason) {
@@ -1287,118 +1312,78 @@ if (root) {
 	}
 
 	async function replaceOwnedPairingWithRecovery(owner, deviceId, replacement) {
-		const database = await openDatabase();
-		try {
-			return await new Promise((resolve, reject) => {
-				const transaction = database.transaction(storeName, "readwrite", { durability: "strict" });
-				const store = transaction.objectStore(storeName);
-				const request = store.get(connectionKey);
-				let replaced = false;
-				request.onsuccess = () => {
-					const current = request.result;
-					const ownsProvisional = ownsEnrollmentJournal(
+		return runStoreWrite("The pairing recovery warning could not be saved.", (store, setResult) => {
+			setResult(false);
+			const request = store.get(connectionKey);
+			request.onsuccess = () => {
+				const current = request.result;
+				const ownsProvisional = ownsEnrollmentJournal(
+					current,
+					connectionSchema,
+					owner,
+					window.location.origin
+				);
+				const ownsConnected = Boolean(
+					deviceId &&
+					ownsConnectedRecord(
 						current,
 						connectionSchema,
 						owner,
-						window.location.origin
-					);
-					const ownsConnected = Boolean(
-						deviceId &&
-						ownsConnectedRecord(
-							current,
-							connectionSchema,
-							owner,
-							window.location.origin,
-							deviceId
-						)
-					);
-					if (!ownsProvisional && !ownsConnected) return;
-					store.put(replacement, connectionKey);
-					replaced = true;
-				};
-				transaction.oncomplete = () => resolve(replaced);
-				transaction.onerror = () => reject(new Error("The pairing recovery warning could not be saved."));
-				transaction.onabort = () => reject(new Error("The pairing recovery warning could not be saved."));
-			});
-		} finally {
-			database.close();
-		}
+						window.location.origin,
+						deviceId
+					)
+				);
+				if (!ownsProvisional && !ownsConnected) return;
+				store.put(replacement, connectionKey);
+				setResult(true);
+			};
+		});
 	}
 
 	async function replaceConnectedWithRecovery(record, replacement) {
-		const database = await openDatabase();
-		try {
-			return await new Promise((resolve, reject) => {
-				const transaction = database.transaction(storeName, "readwrite", { durability: "strict" });
-				const store = transaction.objectStore(storeName);
-				const request = store.get(connectionKey);
-				let replaced = false;
-				request.onsuccess = () => {
-					const current = request.result;
-					if (
-						!ownsConnectedRecord(
-							current,
-							connectionSchema,
-							record.connectionOwner,
-							window.location.origin,
-							record.deviceId
-						) ||
-						current.sessionVersion !== record.sessionVersion
-					) return;
-					store.put(replacement, connectionKey);
-					replaced = true;
-				};
-				transaction.oncomplete = () => resolve(replaced);
-				transaction.onerror = () => reject(new Error("The connection recovery warning could not be saved."));
-				transaction.onabort = () => reject(new Error("The connection recovery warning could not be saved."));
-			});
-		} finally {
-			database.close();
-		}
+		return runStoreWrite("The connection recovery warning could not be saved.", (store, setResult) => {
+			setResult(false);
+			const request = store.get(connectionKey);
+			request.onsuccess = () => {
+				const current = request.result;
+				if (
+					!ownsConnectedRecord(
+						current,
+						connectionSchema,
+						record.connectionOwner,
+						window.location.origin,
+						record.deviceId
+					) ||
+					current.sessionVersion !== record.sessionVersion
+				) return;
+				store.put(replacement, connectionKey);
+				setResult(true);
+			};
+		});
 	}
 
 	async function createRecoveryIfMissing(replacement) {
-		const database = await openDatabase();
-		try {
-			return await new Promise((resolve, reject) => {
-				const transaction = database.transaction(storeName, "readwrite", { durability: "strict" });
-				const store = transaction.objectStore(storeName);
-				const request = store.get(connectionKey);
-				let created = false;
-				request.onsuccess = () => {
-					if (request.result != null) return;
-					store.put(replacement, connectionKey);
-					created = true;
-				};
-				transaction.oncomplete = () => resolve(created);
-				transaction.onerror = () => reject(new Error("The connection recovery warning could not be saved."));
-				transaction.onabort = () => reject(new Error("The connection recovery warning could not be saved."));
-			});
-		} finally {
-			database.close();
-		}
+		return runStoreWrite("The connection recovery warning could not be saved.", (store, setResult) => {
+			setResult(false);
+			const request = store.get(connectionKey);
+			request.onsuccess = () => {
+				if (request.result != null) return;
+				store.put(replacement, connectionKey);
+				setResult(true);
+			};
+		});
 	}
 
 	async function deleteConnectionRecoveryCandidate(candidate) {
-		const database = await openDatabase();
-		try {
-			return await new Promise((resolve, reject) => {
-				const transaction = database.transaction(storeName, "readwrite", { durability: "strict" });
-				const store = transaction.objectStore(storeName);
-				const request = store.get(connectionKey);
-				let deleted = false;
-				request.onsuccess = () => {
-					if (!matchesConnectionRecoveryCandidate(request.result, candidate)) return;
-					store.delete(connectionKey);
-					deleted = true;
-				};
-				transaction.oncomplete = () => resolve(deleted);
-				transaction.onerror = () => reject(new Error("The unusable saved connection could not be erased."));
-				transaction.onabort = () => reject(new Error("The unusable saved connection could not be erased."));
-			});
-		} finally {
-			database.close();
-		}
+		return runStoreWrite("The unusable saved connection could not be erased.", (store, setResult) => {
+			setResult(false);
+			const request = store.get(connectionKey);
+			request.onsuccess = () => {
+				if (!matchesConnectionRecoveryCandidate(request.result, candidate)) return;
+				store.delete(connectionKey);
+				setResult(true);
+			};
+		});
 	}
 
 	function sessionAad(deviceId) {
@@ -2378,79 +2363,59 @@ if (root) {
 	}
 
 	async function claimEnrollment(owner, provisional) {
-		const database = await openDatabase();
-		try {
-			return await new Promise((resolve, reject) => {
-				const transaction = database.transaction(storeName, "readwrite", { durability: "strict" });
-				const store = transaction.objectStore(storeName);
-				const request = store.get(connectionKey);
-				let result = { kind: "blocked" };
-				request.onsuccess = () => {
-					const current = request.result;
-					const now = Date.now();
-					const decision = enrollmentClaimDecision(
-						current,
-						now,
-						connectionSchema,
-						window.location.origin,
-						enrollmentLeaseMilliseconds
-					);
-					if (
-						decision === "busy" &&
-						!validStoredEnrollmentJournal(current, now)
-					) {
-						result = { kind: "blocked" };
-						return;
-					}
-					if (decision !== "claim") {
-						result = { kind: decision };
-						return;
-					}
-					if (current != null) {
-						// An expired enrollment may already have reached
-						// WordPress. Replace its key-bearing journal with a
-						// key-free barrier; never overwrite it with a new code.
-						store.put(recoveryRecord("pairing"), connectionKey);
-						result = { kind: "recovery" };
-						return;
-					}
-					store.put(provisional, connectionKey);
-					result = { kind: "claimed" };
-				};
-				transaction.oncomplete = () => resolve(result);
-				transaction.onerror = () => reject(new Error("The secure enrollment journal could not be saved."));
-				transaction.onabort = () => reject(new Error("The secure enrollment journal could not be saved."));
-			});
-		} finally {
-			database.close();
-		}
+		return runStoreWrite("The secure enrollment journal could not be saved.", (store, setResult) => {
+			setResult({ kind: "blocked" });
+			const request = store.get(connectionKey);
+			request.onsuccess = () => {
+				const current = request.result;
+				const now = Date.now();
+				const decision = enrollmentClaimDecision(
+					current,
+					now,
+					connectionSchema,
+					window.location.origin,
+					enrollmentLeaseMilliseconds
+				);
+				if (
+					decision === "busy" &&
+					!validStoredEnrollmentJournal(current, now)
+				) {
+					setResult({ kind: "blocked" });
+					return;
+				}
+				if (decision !== "claim") {
+					setResult({ kind: decision });
+					return;
+				}
+				if (current != null) {
+					// An expired enrollment may already have reached
+					// WordPress. Replace its key-bearing journal with a
+					// key-free barrier; never overwrite it with a new code.
+					store.put(recoveryRecord("pairing"), connectionKey);
+					setResult({ kind: "recovery" });
+					return;
+				}
+				store.put(provisional, connectionKey);
+				setResult({ kind: "claimed" });
+			};
+		});
 	}
 
 	async function settleEnrollmentClaim(owner, replacement = null) {
-		const database = await openDatabase();
-		try {
-			return await new Promise((resolve, reject) => {
-				const transaction = database.transaction(storeName, "readwrite", { durability: "strict" });
-				const store = transaction.objectStore(storeName);
-				const request = store.get(connectionKey);
-				let settled = false;
-				request.onsuccess = () => {
-					const current = request.result;
-					if (!ownsEnrollmentJournal(current, connectionSchema, owner, window.location.origin)) return;
-					if (replacement) {
-						store.put(replacement, connectionKey);
-					} else {
-						store.delete(connectionKey);
-					}
-					settled = true;
-				};
-				transaction.oncomplete = () => resolve(settled);
-				transaction.onerror = () => reject(new Error("The secure enrollment journal could not be updated."));
-				transaction.onabort = () => reject(new Error("The secure enrollment journal could not be updated."));
-			});
-		} finally {
-			database.close();
-		}
+		return runStoreWrite("The secure enrollment journal could not be updated.", (store, setResult) => {
+			setResult(false);
+			const request = store.get(connectionKey);
+			request.onsuccess = () => {
+				const current = request.result;
+				if (!ownsEnrollmentJournal(current, connectionSchema, owner, window.location.origin)) return;
+				if (replacement) {
+					store.put(replacement, connectionKey);
+				} else {
+					store.delete(connectionKey);
+				}
+				setResult(true);
+			};
+		});
 	}
 
 	async function createVerifiedKeyMaterial(owner) {
@@ -2838,83 +2803,63 @@ if (root) {
 	}
 
 	async function claimRefresh(expectedVersion, owner, expectedDeviceId) {
-		const database = await openDatabase();
-		try {
-			return await new Promise((resolve, reject) => {
-				const transaction = database.transaction(storeName, "readwrite", { durability: "strict" });
-				const store = transaction.objectStore(storeName);
-				const request = store.get(connectionKey);
-				let result = { kind: "missing" };
-				request.onsuccess = () => {
-					const record = request.result;
-					const now = Date.now();
-					if (!record) return;
-					if (validRecoveryRecord(record)) {
-						// Another tab, or a request this shell did not make, ended the connection.
-						result = { kind: "ended", record };
+		return runStoreWrite("The refresh safety journal could not be saved.", (store, setResult) => {
+			setResult({ kind: "missing" });
+			const request = store.get(connectionKey);
+			request.onsuccess = () => {
+				const record = request.result;
+				const now = Date.now();
+				if (!record) return;
+				if (validRecoveryRecord(record)) {
+					// Another tab, or a request this shell did not make, ended the connection.
+					setResult({ kind: "ended", record });
+					return;
+				}
+				if (record.deviceId !== expectedDeviceId) {
+					setResult({ kind: "changed" });
+					return;
+				}
+				if (record.sessionVersion !== expectedVersion) {
+					setResult({ kind: "updated", record });
+					return;
+				}
+				if (record.refreshStartedAt) {
+					if (!validRefreshJournal(record)) {
+						setResult({ kind: "uncertain", record });
 						return;
 					}
-					if (record.deviceId !== expectedDeviceId) {
-						result = { kind: "changed" };
-						return;
-					}
-					if (record.sessionVersion !== expectedVersion) {
-						result = { kind: "updated", record };
-						return;
-					}
-					if (record.refreshStartedAt) {
-						if (!validRefreshJournal(record)) {
-							result = { kind: "uncertain", record };
-							return;
-						}
-						result = refreshMayBeUnderWay(record, now)
-							? { kind: "busy" }
-							: { kind: "stale", record };
-						return;
-					}
-					const updated = {
-						...record,
-						refreshStartedAt: new Date(now).toISOString(),
-						refreshOwner: owner,
-						refreshLeaseUntil: now + refreshLeaseMilliseconds,
-					};
-					store.put(updated, connectionKey);
-					result = { kind: "claimed", record: updated };
+					setResult(refreshMayBeUnderWay(record, now)
+						? { kind: "busy" }
+						: { kind: "stale", record });
+					return;
+				}
+				const updated = {
+					...record,
+					refreshStartedAt: new Date(now).toISOString(),
+					refreshOwner: owner,
+					refreshLeaseUntil: now + refreshLeaseMilliseconds,
 				};
-				transaction.oncomplete = () => resolve(result);
-				transaction.onerror = () => reject(new Error("The refresh safety journal could not be saved."));
-				transaction.onabort = () => reject(new Error("The refresh safety journal could not be saved."));
-			});
-		} finally {
-			database.close();
-		}
+				store.put(updated, connectionKey);
+				setResult({ kind: "claimed", record: updated });
+			};
+		});
 	}
 
 	async function settleRefreshClaim(expectedVersion, owner, deviceId, replacement = null) {
-		const database = await openDatabase();
-		try {
-			return await new Promise((resolve, reject) => {
-				const transaction = database.transaction(storeName, "readwrite", { durability: "strict" });
-				const store = transaction.objectStore(storeName);
-				const request = store.get(connectionKey);
-				let settled = false;
-				request.onsuccess = () => {
-					const current = request.result;
-					if (!ownsRefreshJournal(current, expectedVersion, owner, deviceId)) return;
-					if (replacement) {
-						store.put(replacement, connectionKey);
-					} else {
-						store.delete(connectionKey);
-					}
-					settled = true;
-				};
-				transaction.oncomplete = () => resolve(settled);
-				transaction.onerror = () => reject(new Error("The refresh safety journal could not be updated."));
-				transaction.onabort = () => reject(new Error("The refresh safety journal could not be updated."));
-			});
-		} finally {
-			database.close();
-		}
+		return runStoreWrite("The refresh safety journal could not be updated.", (store, setResult) => {
+			setResult(false);
+			const request = store.get(connectionKey);
+			request.onsuccess = () => {
+				const current = request.result;
+				if (!ownsRefreshJournal(current, expectedVersion, owner, deviceId)) return;
+				if (replacement) {
+					store.put(replacement, connectionKey);
+				} else {
+					store.delete(connectionKey);
+				}
+				setResult(true);
+			};
+		});
 	}
 
 	// A refresh whose page closed, or whose answer never arrived, never stored
@@ -5259,21 +5204,12 @@ if (root) {
 		if (overviewMarks.deviceId === deviceId) return;
 		const marks = emptyOverviewMarks(deviceId);
 		try {
-			const database = await openDatabase();
-			try {
-				const saved = await new Promise((resolve, reject) => {
-					const request = database.transaction(storeName, "readonly").objectStore(storeName).get(overviewMarksKey);
-					request.onsuccess = () => resolve(request.result || null);
-					request.onerror = () => reject(new Error("The Overview's marks could not be read."));
-				});
-				if (saved?.deviceId === deviceId) {
-					marks.openedNotices = readOpenedNotices(saved.openedNotices);
-					if (typeof saved.reportHiddenFor === "string") marks.reportHiddenFor = saved.reportHiddenFor;
-					if (typeof saved.missingReportsHiddenFor === "string") marks.missingReportsHiddenFor = saved.missingReportsHiddenFor;
-					if (typeof saved.reportDueFor === "string") marks.reportDueFor = saved.reportDueFor;
-				}
-			} finally {
-				database.close();
+			const saved = await readStoreValue(overviewMarksKey, "The Overview's marks could not be read.");
+			if (saved?.deviceId === deviceId) {
+				marks.openedNotices = readOpenedNotices(saved.openedNotices);
+				if (typeof saved.reportHiddenFor === "string") marks.reportHiddenFor = saved.reportHiddenFor;
+				if (typeof saved.missingReportsHiddenFor === "string") marks.missingReportsHiddenFor = saved.missingReportsHiddenFor;
+				if (typeof saved.reportDueFor === "string") marks.reportDueFor = saved.reportDueFor;
 			}
 		} catch {
 			// Nothing is remembered.
@@ -5288,22 +5224,12 @@ if (root) {
 		if (deviceId === null) return;
 		const marks = { ...overviewMarks, openedNotices: [...openedNotices] };
 		try {
-			const database = await openDatabase();
-			try {
-				await new Promise((resolve, reject) => {
-					const transaction = database.transaction(storeName, "readwrite");
-					const store = transaction.objectStore(storeName);
-					const request = store.get(connectionKey);
-					request.onsuccess = () => {
-						if (request.result?.deviceId === deviceId) store.put(marks, overviewMarksKey);
-					};
-					transaction.oncomplete = () => resolve();
-					transaction.onerror = () => reject(new Error("The Overview's marks could not be saved."));
-					transaction.onabort = () => reject(new Error("The Overview's marks could not be saved."));
-				});
-			} finally {
-				database.close();
-			}
+			await runStoreWrite("The Overview's marks could not be saved.", (store) => {
+				const request = store.get(connectionKey);
+				request.onsuccess = () => {
+					if (request.result?.deviceId === deviceId) store.put(marks, overviewMarksKey);
+				};
+			}, null);
 		} catch {
 			// They still hold until the app is closed.
 		}
@@ -5313,18 +5239,9 @@ if (root) {
 	async function forgetOverviewMarks() {
 		overviewMarks = emptyOverviewMarks(null);
 		try {
-			const database = await openDatabase();
-			try {
-				await new Promise((resolve, reject) => {
-					const transaction = database.transaction(storeName, "readwrite", { durability: "strict" });
-					transaction.objectStore(storeName).delete(overviewMarksKey);
-					transaction.oncomplete = () => resolve();
-					transaction.onerror = () => reject(new Error("The Overview's marks could not be erased."));
-					transaction.onabort = () => reject(new Error("The Overview's marks could not be erased."));
-				});
-			} finally {
-				database.close();
-			}
+			await runStoreWrite("The Overview's marks could not be erased.", (store) => {
+				store.delete(overviewMarksKey);
+			});
 		} catch {
 			// Another connection does not use them: they are for one device only.
 		}

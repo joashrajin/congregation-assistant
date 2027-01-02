@@ -5775,27 +5775,6 @@ export function ownHallDutySentence(week) {
 }
 
 /**
- * The Overview's Hall cleaning section, or null when the person's group has nothing this week or
- * next. [overview], the one on the page, tells the congregation's time zone, and so its date now.
- */
-export function ownHallDutySection(doc, plan, overview = null, nowMs = Date.now()) {
-	const weeks = ownHallDutyWeeks(plan, rebaseAssignmentOverview(overview, nowMs)?.today);
-	if (weeks.length === 0) return null;
-	const section = overviewNode(doc, "section", "clm-hall-duty");
-	section.setAttribute("aria-labelledby", "clm-hall-duty-title");
-	const heading = overviewNode(doc, "h2", "clm-section-title", "Hall cleaning");
-	heading.id = "clm-hall-duty-title";
-	section.append(heading);
-	for (const week of weeks) {
-		section.append(
-			overviewNode(doc, "p", "clm-hall-duty-text", ownHallDutySentence(week)),
-			overviewNode(doc, "p", "clm-assignment-date", scheduleWeekRangeLabel(week.weekStart))
-		);
-	}
-	return section;
-}
-
-/**
  * An editor choice for one duty: "" (not planned), a group id, "c:<id>" for
  * another congregation at the hall, or "shared" when an older server knows
  * one other congregation only.
