@@ -23,13 +23,14 @@ const week = {
 	month: 12, year: 2026, bibleReading: 'ISAIAH 1', cancelled: false, classroomCount: 1
 };
 
-async function openWeek(t, parts, { share, authorize = () => json({ message: 'No.' }, 500) } = {}) {
+async function openWeek(t, parts, { share, canShare, authorize = () => json({ message: 'No.' }, 500), adminPost = null } = {}) {
 	const copied = [];
 	const page = startConsole(t, {
 		module: 'schedule',
 		caps: { clm_manage_meeting_program: true },
 		siteDate: '2026-11-10',
 		answer: (request) => {
+			if (request.path === '/wp-admin/admin-post.php' && adminPost) return adminPost(request);
 			if (request.path === 'exports/authorize') return authorize(request);
 			if (request.path === 'weeks') return json({ weeks: [{ ...week, parts }] });
 			if (request.path === 'weeks/week-1') return json({ ...week, parts });
@@ -43,6 +44,7 @@ async function openWeek(t, parts, { share, authorize = () => json({ message: 'No
 	const clipboard = { refuse: false, writeText: async (text) => { if (clipboard.refuse) throw new Error('blocked'); copied.push(text); } };
 	Object.defineProperty(page.window.navigator, 'clipboard', { configurable: true, value: clipboard });
 	if (share) Object.defineProperty(page.window.navigator, 'share', { configurable: true, value: share });
+	if (canShare) Object.defineProperty(page.window.navigator, 'canShare', { configurable: true, value: canShare });
 	await waitFor(() => page.hasButton('Assign people'), 'the month');
 	page.button('Assign people').click();
 	await waitFor(() => page.mount.querySelector('.clm-schedule-slips') !== null, 'the slips');
@@ -97,3 +99,134 @@ test('a PDF is asked for in the month of the week\'s Monday', async (t) => {
 	const { body } = page.requests.find(({ path }) => path === 'exports/authorize');
 	assert.deepEqual([body.month, body.year, body.weekId, body.partId, body.classroom], [11, 2026, 'week-1', 'one', 'main']);
 });
+
+test('submitAuthorizedExport accepts valid same-origin /admin-post.php authorization and rejects invalid endpoints or fields', async (t) => {
+	let authorizedReply = {
+		actionUrl: 'https://example.test/wp-admin/admin-post.php',
+		fields: {
+			action: 'clm_export',
+			export_type: 'schedule-single-slip-pdf',
+			month: 11,
+			year: 2026,
+			week_id: 'week-1',
+			part_id: 'one',
+			classroom: 'main',
+			_wpnonce: 'nonce-123'
+		}
+	};
+	const { page, slips } = await openWeek(t, [part('one', 4, person('Amy', 'Student', true))], {
+		authorize: () => json(authorizedReply)
+	});
+	const slipStatus = () => [...slips.querySelectorAll('[role="status"]')].at(-1).textContent;
+	const submitted = [];
+	page.window.HTMLFormElement.prototype.submit = function submit() {
+		const inputs = Object.fromEntries([...this.querySelectorAll('input[type="hidden"]')].map((el) => [el.name, el.value]));
+		submitted.push({ action: this.action, method: this.method, hidden: this.hidden, inputs });
+	};
+	const downloadBtn = page.button('Download PDF for Part 4: Conversation 4, Sis Amy Student', slips);
+
+	downloadBtn.click();
+	await waitFor(() => submitted.length === 1 && !downloadBtn.disabled, 'valid form submit');
+	assert.equal(submitted[0].action, 'https://example.test/wp-admin/admin-post.php');
+	assert.equal(submitted[0].method, 'post');
+	assert.equal(submitted[0].hidden, true);
+	assert.deepEqual(submitted[0].inputs, {
+		action: 'clm_export',
+		export_type: 'schedule-single-slip-pdf',
+		month: '11',
+		year: '2026',
+		week_id: 'week-1',
+		part_id: 'one',
+		classroom: 'main',
+		_wpnonce: 'nonce-123'
+	});
+
+	for (const badUrl of [
+		'https://evil.example/wp-admin/admin-post.php',
+		'https://example.test/wp-admin/other.php',
+		'https://example.test/wp-admin/admin-post.php?extra=1',
+		'https://example.test/wp-admin/admin-post.php#frag'
+	]) {
+		authorizedReply = {
+			actionUrl: badUrl,
+			fields: { action: 'clm_export', _wpnonce: 'nonce-123' }
+		};
+		downloadBtn.click();
+		await waitFor(() => !downloadBtn.disabled && slipStatus() === 'The export endpoint was not accepted.', `rejected endpoint ${badUrl}`);
+		assert.equal(submitted.length, 1);
+	}
+
+	for (const badFields of [
+		null,
+		{ action: 'not_clm_export', _wpnonce: 'nonce-123' },
+		{ action: 'clm_export', unexpected_field: '1', _wpnonce: 'nonce-123' }
+	]) {
+		authorizedReply = {
+			actionUrl: 'https://example.test/wp-admin/admin-post.php',
+			fields: badFields
+		};
+		downloadBtn.click();
+		await waitFor(() => !downloadBtn.disabled && slipStatus() === 'The export authorization was not accepted.', 'rejected authorization fields');
+		assert.equal(submitted.length, 1);
+	}
+});
+
+test('fetchAuthorizedExportBlob validates endpoints and fields identically to submitAuthorizedExport', async (t) => {
+	let authorizedReply = {
+		actionUrl: 'https://example.test/wp-admin/admin-post.php',
+		fields: {
+			action: 'clm_export',
+			export_type: 'schedule-single-slip-pdf',
+			month: 11,
+			year: 2026,
+			week_id: 'week-1',
+			part_id: 'one',
+			classroom: 'main',
+			_wpnonce: 'nonce-456'
+		}
+	};
+	const shared = [];
+	const adminPosts = [];
+	const { page, slips } = await openWeek(t, [part('one', 4, person('Amy', 'Student', true))], {
+		authorize: () => json(authorizedReply),
+		adminPost: (request) => {
+			adminPosts.push(request);
+			return new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46]), {
+				status: 200,
+				headers: {
+					'Content-Type': 'application/pdf',
+					'Content-Disposition': 'attachment; filename="S-89_part4.pdf"'
+				}
+			});
+		},
+		canShare: () => true,
+		share: async (payload) => { shared.push(payload); }
+	});
+	const slipStatus = () => [...slips.querySelectorAll('[role="status"]')].at(-1).textContent;
+	const shareBtn = page.button('Share slip for Part 4: Conversation 4, Sis Amy Student', slips);
+
+	shareBtn.click();
+	await waitFor(() => shared.length === 1 && !shareBtn.disabled, 'shared slip PDF');
+	assert.equal(adminPosts.length, 1);
+	assert.equal(adminPosts[0].method, 'POST');
+	assert.equal(adminPosts[0].formData.action, 'clm_export');
+	assert.equal(adminPosts[0].formData._wpnonce, 'nonce-456');
+	assert.equal(shared[0].files[0].name, 'S-89_part4.pdf');
+
+	authorizedReply = {
+		actionUrl: 'https://evil.example/wp-admin/admin-post.php',
+		fields: { action: 'clm_export', _wpnonce: 'nonce-456' }
+	};
+	shareBtn.click();
+	await waitFor(() => !shareBtn.disabled && slipStatus() === 'The export endpoint was not accepted.', 'rejected share endpoint');
+	assert.equal(adminPosts.length, 1);
+
+	authorizedReply = {
+		actionUrl: 'https://example.test/wp-admin/admin-post.php',
+		fields: { action: 'clm_export', disallowed_param: 'x', _wpnonce: 'nonce-456' }
+	};
+	shareBtn.click();
+	await waitFor(() => !shareBtn.disabled && slipStatus() === 'The export authorization was not accepted.', 'rejected share fields');
+	assert.equal(adminPosts.length, 1);
+});
+

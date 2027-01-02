@@ -217,26 +217,6 @@ final class Support_Roles {
 	}
 
 	/**
-	 * Return stored role IDs applicable to one meeting scope.
-	 *
-	 * Disabled roles remain included because an existing saved assignment still
-	 * represents a real duty until an overseer explicitly clears it.
-	 *
-	 * @param string $scope Meeting scope to test.
-	 * @return list<string>
-	 * @throws \InvalidArgumentException When the meeting scope is unknown.
-	 */
-	public static function applicable_stored_ids( string $scope ): array {
-		$out = array();
-		foreach ( array_keys( self::all() ) as $role ) {
-			if ( self::applies_to( $role, $scope ) ) {
-				$out[] = $role;
-			}
-		}
-		return $out;
-	}
-
-	/**
 	 * Largest configured cooldown, used to bound history reads.
 	 */
 	public static function max_cooldown_weeks(): int {

@@ -119,23 +119,6 @@ internal fun fieldServiceRemindKey(year: Int, month: Int, participantId: String)
 internal enum class FieldServiceRemindStatus { READY, REMINDED, NO_APP }
 
 /**
- * Whether a publisher's card offers Remind: where WordPress says so ([FieldServiceReport.canRemind]),
- * so never for a month that is not due, nor with a plugin that has no reminders. Never on the
- * phone's own row.
- */
-internal fun fieldServiceRowCanRemind(
-    month: FieldServiceMonth,
-    report: FieldServiceReport,
-    canWrite: Boolean,
-): Boolean =
-    canWrite &&
-        report.canRemind &&
-        report.id == null &&
-        report.participantActive &&
-        report.canEdit &&
-        report.participantId != month.ownParticipantId
-
-/**
  * Server-authoritative reminder display state for a publisher's card: READY (Remind button),
  * REMINDED (passive pill), NO_APP (passive label), or null (no control).
  */

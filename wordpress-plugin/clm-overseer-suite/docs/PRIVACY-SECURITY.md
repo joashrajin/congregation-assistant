@@ -514,6 +514,8 @@ rotation therefore cut off access without relying on the phone to cooperate.
 A login itself never expires: since schema 1.0.60 a phone or web app stays
 connected, however long it goes unused, until it is disconnected or one of
 those checks fails (before, it ended 30 days after its last renewal).
+A check that could not be finished because the database failed refuses that one
+request with a 503 and ends nothing (since plugin 0.1.349).
 A device may retry one refresh with the token its last rotation retired, only
 while the credentials that rotation issued have never been used, so a lost
 answer does not force re-pairing; every other signed reuse of a refresh token

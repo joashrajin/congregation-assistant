@@ -17,7 +17,7 @@ defined( 'ABSPATH' ) || exit;
 $purpose              = Public_Forms::current_page_purpose();
 $is_emergency         = 'emergency' === $purpose;
 $page_title           = $is_emergency ? __( 'Emergency information', 'clm-overseer-suite' ) : __( 'Public talk confirmation', 'clm-overseer-suite' );
-$version              = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.348';
+$version              = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.350';
 $wordpress_com_hosted = Security_Hardening::wordpress_com_hosted();
 try {
 	$session_url        = Public_Forms::public_rest_url( 'clm/v1/public/session' );

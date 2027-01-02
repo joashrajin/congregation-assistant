@@ -1336,8 +1336,8 @@ final class UserParticipantLinksTest extends TestCase {
 	}
 
 	public function test_admin_binding_matches_only_the_current_active_link(): void {
-		self::assertTrue(User_Links::admin_binding_matches(200, null));
-		self::assertFalse(User_Links::admin_binding_matches(200, 'participant-1'));
+		self::assertTrue(User_Links::admin_binding_state(200, null)['matches']);
+		self::assertFalse(User_Links::admin_binding_state(200, 'participant-1')['matches']);
 
 		$linked = User_Links::update(
 			200,
@@ -1347,12 +1347,12 @@ final class UserParticipantLinksTest extends TestCase {
 			)
 		);
 		self::assertIsArray($linked);
-		self::assertTrue(User_Links::admin_binding_matches(200, 'participant-1'));
-		self::assertFalse(User_Links::admin_binding_matches(200, null));
-		self::assertFalse(User_Links::admin_binding_matches(200, 'participant-2'));
+		self::assertTrue(User_Links::admin_binding_state(200, 'participant-1')['matches']);
+		self::assertFalse(User_Links::admin_binding_state(200, null)['matches']);
+		self::assertFalse(User_Links::admin_binding_state(200, 'participant-2')['matches']);
 
 		$this->db->participants['participant-1']['active'] = 0;
-		self::assertFalse(User_Links::admin_binding_matches(200, 'participant-1'));
+		self::assertFalse(User_Links::admin_binding_state(200, 'participant-1')['matches']);
 	}
 
 	public function test_unlinking_a_dangling_participant_never_records_group_zero(): void {

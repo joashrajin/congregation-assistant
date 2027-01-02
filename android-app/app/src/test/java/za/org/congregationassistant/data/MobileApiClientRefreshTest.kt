@@ -1177,6 +1177,71 @@ class MobileApiClientRefreshTest {
         assertTrue(store.clearDeleteKey.isEmpty())
     }
 
+    @Test
+    fun `binary 401 auth failure refreshes once, retries, and zeroes the discarded error bytes`() = runBlocking {
+        val store = FakeSessionStore(oldSession())
+        val refreshes = AtomicInteger()
+        val discardedAuthError = errorJson("clm_mobile_auth_failed").toByteArray()
+        val pdfBytes = "%PDF-1.7\n1 0 obj\n<<>>\nendobj\ntrailer\n%%EOF\n".toByteArray(Charsets.US_ASCII)
+        val client = MobileApiClient(
+            sessionStore = store,
+            keyManager = FakeSigningKey,
+            transport = { request ->
+                when (request.bearerToken()) {
+                    OLD_REFRESH -> {
+                        refreshes.incrementAndGet()
+                        MobileHttpResponse(200, refreshedCredentials())
+                    }
+                    else -> kotlin.error("Unexpected JSON bearer token")
+                }
+            },
+            binaryTransport = { request ->
+                when (request.bearerToken()) {
+                    OLD_ACCESS -> MobileBinaryHttpResponse(401, discardedAuthError, "application/json")
+                    NEW_ACCESS -> MobileBinaryHttpResponse(200, pdfBytes.copyOf(), "application/pdf")
+                    else -> kotlin.error("Unexpected binary bearer token")
+                }
+            },
+        )
+
+        val report = client.fieldServiceReportPdf(month = 9, year = 2026, groupId = null)
+        try {
+            assertEquals(1, refreshes.get())
+            assertTrue(discardedAuthError.all { it == 0.toByte() })
+            assertTrue(report.bytes.contentEquals(pdfBytes))
+            assertEquals(NEW_REFRESH, store.session?.refreshToken)
+        } finally {
+            report.bytes.fill(0)
+        }
+    }
+
+    @Test
+    fun `binary response rejects a session ownership change and zeroes the discarded bytes`() = runBlocking {
+        val store = FakeSessionStore(oldSession())
+        val responseBody = "%PDF-1.7\n1 0 obj\n<<>>\nendobj\ntrailer\n%%EOF\n".toByteArray(Charsets.US_ASCII)
+        val client = MobileApiClient(
+            sessionStore = store,
+            keyManager = FakeSigningKey,
+            transport = { kotlin.error("JSON transport must not run during binary ownership test") },
+            binaryTransport = {
+                store.save(
+                    oldSession().copy(
+                        deviceId = "device-2",
+                        accessToken = REPLACEMENT_ACCESS,
+                        refreshToken = REPLACEMENT_REFRESH,
+                    ),
+                )
+                MobileBinaryHttpResponse(200, responseBody, "application/pdf")
+            },
+        )
+
+        val failure = apiFailure { client.fieldServiceReportPdf(month = 9, year = 2026, groupId = null) }
+
+        assertEquals(409, failure.status)
+        assertEquals("local_session_changed", failure.code)
+        assertTrue(responseBody.all { it == 0.toByte() })
+    }
+
     /** The renewal's outcome is unknown: nothing is erased and the next renewal retries. */
     private fun assertKeptForRetry(
         failure: ApiException,

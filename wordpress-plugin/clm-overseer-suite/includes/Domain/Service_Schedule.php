@@ -68,12 +68,25 @@ final class Service_Schedule {
 	 * @throws \RuntimeException When a database read or mandatory audit fails.
 	 */
 	public static function month( int $month, int $year ): array {
-		return Access::with_provisioning_lock(
-			static function () use ( $month, $year ): array {
-				Security::require_fresh_cap( Capabilities::MANAGE_SERVICE_SCHEDULE );
-				return self::month_authorized( $month, $year );
-			}
+		Security::require_fresh_cap( Capabilities::MANAGE_SERVICE_SCHEDULE );
+		$payload              = Db::read_snapshot(
+			static fn(): array => self::month_authorized( $month, $year )
 		);
+		$assignments          = $payload['assignments'];
+		$adjacent_assignments = $payload['adjacentAssignments'];
+		Security::require_audit(
+			'service_schedule.view',
+			'service_schedule',
+			sprintf( '%04d-%02d', (int) $payload['year'], (int) $payload['month'] ),
+			null,
+			'success',
+			array(
+				'count'          => count( $assignments ),
+				'adjacent_count' => count( $adjacent_assignments ),
+				'archived'       => (bool) $payload['archived'],
+			)
+		);
+		return $payload;
 	}
 
 	/**
@@ -97,11 +110,9 @@ final class Service_Schedule {
 		if ( null === $date ) {
 			throw new Domain_Error( 'A service assignment date is required.' );
 		}
-		return Access::with_provisioning_lock(
-			static function () use ( $kind, $date ): array {
-				Security::require_fresh_cap( Capabilities::MANAGE_SERVICE_SCHEDULE );
-				return self::eligible_candidates_for_date_authorized( $kind, $date );
-			}
+		Security::require_fresh_cap( Capabilities::MANAGE_SERVICE_SCHEDULE );
+		return Db::read_snapshot(
+			static fn(): array => self::eligible_candidates_for_date_authorized( $kind, $date )
 		);
 	}
 
@@ -270,19 +281,6 @@ final class Service_Schedule {
 		$state          = self::month_state( $month, $year, false );
 		$revision_count = self::revision_count( $month, $year );
 
-		Security::require_audit(
-			'service_schedule.view',
-			'service_schedule',
-			sprintf( '%04d-%02d', $year, $month ),
-			null,
-			'success',
-			array(
-				'count'          => count( $assignments ),
-				'adjacent_count' => count( $adjacent_assignments ),
-				'archived'       => $archived,
-			)
-		);
-
 		return array(
 			'month'               => $month,
 			'year'                => $year,
@@ -324,10 +322,10 @@ final class Service_Schedule {
 	 * @throws \RuntimeException When complete month state or history cannot be read safely.
 	 */
 	public static function month_revisions( int $month, int $year ): array {
-		return Access::with_provisioning_lock(
+		Security::require_fresh_cap( Capabilities::MANAGE_SERVICE_SCHEDULE );
+		return Db::read_snapshot(
 			static function () use ( $month, $year ): array {
 				global $wpdb;
-				Security::require_fresh_cap( Capabilities::MANAGE_SERVICE_SCHEDULE );
 				$month    = Input::integer( $month, 1, 12, 'month' );
 				$year     = Input::integer( $year, 2000, 2200, 'year' );
 				$period   = self::period( $month, $year );

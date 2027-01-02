@@ -35,7 +35,7 @@ from typing import Iterable, Iterator, Sequence
 # original Kotlin namespace, CODE_PACKAGE.
 EXPECTED_PACKAGE = "com.congregation_assistant"
 CODE_PACKAGE = "za.org.congregationassistant"
-EXPECTED_VERSION_CODE = "193"
+EXPECTED_VERSION_CODE = "194"
 EXPECTED_VERSION_NAME = "0.102.0"
 EXPECTED_MIN_SDK = "29"
 EXPECTED_TARGET_SDK = "37"

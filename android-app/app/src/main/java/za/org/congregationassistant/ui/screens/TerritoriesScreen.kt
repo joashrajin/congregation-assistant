@@ -1127,8 +1127,6 @@ internal fun TerritoryCompleteDialog(
 internal const val TERRITORY_COMPLETE_DATE_TAG = "territory-complete-date"
 internal const val TERRITORY_APPROVE_DATE_TAG = "territory-approve-date"
 
-internal fun todayIsoDate(): String = LocalDate.now().toString()
-
 @Composable
 internal fun TerritoryApproveDialog(
     request: TerritoryRequest,
