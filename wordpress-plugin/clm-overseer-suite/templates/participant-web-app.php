@@ -14,7 +14,7 @@ namespace CLM\OverseerSuite;
 
 defined( 'ABSPATH' ) || exit;
 
-$version = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.351';
+$version = defined( 'CLM_OVERSEER_SUITE_VERSION' ) ? CLM_OVERSEER_SUITE_VERSION : '0.1.352';
 
 try {
 	$nonce              = Participant_Web_App::csp_nonce();

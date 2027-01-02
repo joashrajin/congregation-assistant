@@ -4,10 +4,16 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
-= 0.1.351 =
+= 0.1.352 =
 
 * **Field service:** overseers can send reminders to all visible missing publishers in one step (`Remind all missing`) with confirmation, and copy a plain-text follow-up list of publishers without the app (`Copy no-app list`), in WordPress, the iPhone/iPad web app, and the Android app. Unsaved report edits stay intact.
 * Goes with Android app 0.103.0. Older apps keep working. The database does not change.
+
+= 0.1.351 =
+
+* Add the Hall Bridge REST API (`clm-hall-bridge/v1`), encrypted `clm-migration-v1` CLI export, and a **Hall Bridge** tab in **Privacy & Access** for pairing, linking congregations by stable ID, and disconnecting partners.
+* Hardened Hall Bridge pairing, storage, and signing: reject conflicting active peer IDs (`409`), fail closed (`503`) on unreadable peer or pairing stores, persist peers before consuming pairing codes, return `501` when no push handler is registered, emit cleared cleaning week tombstones, validate outbound HTTPS partner URLs, use atomic nonce replay protection, and verify HMAC signatures against the full subfolder request path.
+* Hardened `wp clm export-migration` with capability checks, private non-web-root non-symlink path validation, exclusive `0600` file creation, and audit logging with rollback cleanup, and updated exported bundles to include `meetingParts`, real `sourceSite` and `roleKind` values, `meetingWeeks`, device metadata, and `deferredModules` counts.
 
 = 0.1.350 =
 

@@ -325,7 +325,7 @@ final class AdminHubsTest extends TestCase {
 				self::assertStringContainsString('admin.php?page=' . $hubPage . '&tab=' . $tab, (string) $location);
 				++$checked;
 			}
-			self::assertSame(25, $checked);
+			self::assertSame(26, $checked);
 			self::assertSame(302, $GLOBALS['clm_test_redirects'][0]['status']);
 
 			// A slug the plugin never had is left to WordPress, and so is an account without console access.
