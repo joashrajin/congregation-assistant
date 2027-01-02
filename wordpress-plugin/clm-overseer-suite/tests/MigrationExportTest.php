@@ -615,6 +615,92 @@ final class MigrationExportTest extends TestCase {
 		self::assertArrayNotHasKey( 'territories', $deferred );
 	}
 
+	/** What Migration_Import needs to rebuild a week: the date of a heading as WordPress stores it, both names of a part, and who is a sister. */
+	public function test_build_bundle_has_week_dates_both_names_and_gender(): void {
+		$person = array(
+			'group_id'               => 1,
+			'active'                 => 1,
+			'is_elder'               => 0,
+			'is_ministerial_servant' => 0,
+			'last_name'              => 'Example',
+		);
+		$this->install_stub_wpdb(
+			array(
+				'existing_tables' => array( 'wp_clm_meeting_weeks', 'wp_clm_meeting_parts', 'wp_clm_assignments' ),
+				'rows'            => array(
+					'groups'        => array(
+						array(
+							'id'    => 1,
+							'label' => 'North Group',
+						),
+					),
+					'participants'  => array(
+						array(
+							'id'         => 'person-0001',
+							'first_name' => 'Ben',
+							'gender'     => 'M',
+						) + $person,
+						array(
+							'id'         => 'person-0002',
+							'first_name' => 'Eva',
+							'gender'     => 'F',
+						) + $person,
+						array(
+							'id'         => 'person-0003',
+							'first_name' => 'Sam',
+							'gender'     => '',
+						) + $person,
+					),
+					'meeting_weeks' => array(
+						array(
+							'id'        => 'week-wednesday',
+							'week_date' => 'DECEMBER 30',
+							'month'     => 12,
+							'year'      => 2026,
+						),
+						// Made when the meeting was still on Tuesday.
+						array(
+							'id'        => 'week-tuesday',
+							'week_date' => 'JANUARY 5',
+							'month'     => 1,
+							'year'      => 2027,
+						),
+					),
+					'meeting_parts' => array(
+						array(
+							'id'                 => 'part-study',
+							'meeting_week_id'    => 'week-wednesday',
+							'section'            => 'living',
+							'part_number'        => 8,
+							'title'              => 'Congregation Bible Study',
+							'duration'           => 30,
+							'part_type'          => 'cbs',
+							'requires_assistant' => 0,
+						),
+					),
+					'assignments'   => array(
+						array(
+							'meeting_part_id' => 'part-study',
+							'participant_id'  => 'person-0001',
+							'role'            => 'conductor',
+						),
+						array(
+							'meeting_part_id' => 'part-study',
+							'participant_id'  => 'person-0003',
+							'role'            => 'reader',
+						),
+					),
+				),
+			)
+		);
+		$bundle = Migration_Export::build_bundle();
+
+		self::assertSame( array( '2026-12-30', '2027-01-06' ), array_column( $bundle['meetingWeeks'], 'meetingDate' ) );
+		self::assertSame( array( 'person-0001', 'person-0003' ), array( $bundle['meetingParts'][0]['assignedParticipantUid'], $bundle['meetingParts'][0]['assistantParticipantUid'] ) );
+		self::assertSame( array( 'M', 'F' ), array_column( $bundle['participants'], 'gender' ) );
+		self::assertArrayNotHasKey( 'gender', $bundle['participants'][2] );
+	}
+
 	/** Problem #9: neutral UTC timezone fallback and empty meetingParts array always present. */
 	public function test_build_bundle_uses_utc_fallback_and_always_includes_meeting_parts(): void {
 		$GLOBALS['clm_test_timezone'] = '+02:00';

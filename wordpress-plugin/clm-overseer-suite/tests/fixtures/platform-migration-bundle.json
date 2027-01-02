@@ -1,0 +1,394 @@
+{
+	"schemaVersion": 1,
+	"exportedAt": "2027-01-02T09:30:00.000Z",
+	"sourceSite": {
+		"congregationName": "Riverside",
+		"timezone": "Europe/Zurich",
+		"midweekMeetingDay": "thursday",
+		"weekendMeetingDay": "sunday",
+		"publicTalkLabel": "Public talk",
+		"privacyNoticeEnabled": true,
+		"privacyNoticeRevision": 2,
+		"privacyNoticeText": "We keep your name and phone number for the meeting schedule.",
+		"privacyNoticeButtonLabel": "I have read and understand"
+	},
+	"participants": [
+		{
+			"participantUid": "00000001-0000-4000-8000-000000000001",
+			"displayName": "Alex Example",
+			"groupLabel": "Riverside North",
+			"roleKind": "coordinator",
+			"active": true,
+			"privacyNoticeRevisionAck": 2
+		},
+		{
+			"participantUid": "00000002-0000-4000-8000-000000000002",
+			"displayName": "Ben Example",
+			"groupLabel": "Riverside North",
+			"roleKind": "elder",
+			"active": true,
+			"privacyNoticeRevisionAck": 2
+		},
+		{
+			"participantUid": "00000003-0000-4000-8000-000000000003",
+			"displayName": "Carl Example",
+			"groupLabel": "Riverside South",
+			"roleKind": "ministerial_servant",
+			"active": true,
+			"privacyNoticeRevisionAck": 0
+		},
+		{
+			"participantUid": "00000004-0000-4000-8000-000000000004",
+			"displayName": "Dan Example",
+			"groupLabel": "Riverside South",
+			"roleKind": "publisher",
+			"active": true,
+			"privacyNoticeRevisionAck": 0
+		},
+		{
+			"participantUid": "00000005-0000-4000-8000-000000000005",
+			"displayName": "Eva Example",
+			"groupLabel": "Riverside North",
+			"roleKind": "publisher",
+			"active": true,
+			"privacyNoticeRevisionAck": 1
+		},
+		{
+			"participantUid": "00000006-0000-4000-8000-000000000006",
+			"displayName": "Fay van Example",
+			"groupLabel": "Riverside South",
+			"roleKind": "publisher",
+			"active": true,
+			"privacyNoticeRevisionAck": 0
+		},
+		{
+			"participantUid": "00000007-0000-4000-8000-000000000007",
+			"displayName": "Gus Example",
+			"groupLabel": "Riverside South",
+			"roleKind": "publisher",
+			"active": false,
+			"privacyNoticeRevisionAck": 0
+		}
+	],
+	"meetingWeeks": [
+		{
+			"weekUid": "00000065-0000-4000-8000-000000000065",
+			"weekDate": "DECEMBER 28",
+			"bibleReading": "ISAIAH 11-13",
+			"meetingDate": "2026-12-31",
+			"weekendDate": "2027-01-03",
+			"scheduleMonth": "2026-12",
+			"cancelled": false,
+			"circuitVisit": false,
+			"rescheduled": false,
+			"archived": false,
+			"rowVersion": "00000000000000000000000000000001"
+		},
+		{
+			"weekUid": "00000066-0000-4000-8000-000000000066",
+			"weekDate": "JANUARY 4",
+			"bibleReading": null,
+			"meetingDate": "2027-01-07",
+			"weekendDate": "2027-01-10",
+			"scheduleMonth": "2027-01",
+			"cancelled": false,
+			"circuitVisit": false,
+			"rescheduled": false,
+			"archived": false,
+			"rowVersion": "00000000000000000000000000000002"
+		}
+	],
+	"meetingParts": [
+		{
+			"partUid": "000003f2-0000-4000-8000-0000000003f2",
+			"weekUid": "00000065-0000-4000-8000-000000000065",
+			"section": "treasures",
+			"partNumber": 0,
+			"title": "Chairman",
+			"duration": null,
+			"partType": "chairman",
+			"requiresAssistant": false,
+			"assignedParticipantUid": "00000001-0000-4000-8000-000000000001",
+			"assistantParticipantUid": null
+		},
+		{
+			"partUid": "000003f3-0000-4000-8000-0000000003f3",
+			"weekUid": "00000065-0000-4000-8000-000000000065",
+			"section": "treasures",
+			"partNumber": 1,
+			"title": "Opening Comments",
+			"duration": 1,
+			"partType": "openingComments",
+			"requiresAssistant": false,
+			"assignedParticipantUid": "00000001-0000-4000-8000-000000000001",
+			"assistantParticipantUid": null
+		},
+		{
+			"partUid": "000003f4-0000-4000-8000-0000000003f4",
+			"weekUid": "00000065-0000-4000-8000-000000000065",
+			"section": "treasures",
+			"partNumber": 2,
+			"title": "Treasures From God’s Word",
+			"duration": 10,
+			"partType": "talk",
+			"requiresAssistant": false,
+			"assignedParticipantUid": "00000002-0000-4000-8000-000000000002",
+			"assistantParticipantUid": null
+		},
+		{
+			"partUid": "000003f5-0000-4000-8000-0000000003f5",
+			"weekUid": "00000065-0000-4000-8000-000000000065",
+			"section": "treasures",
+			"partNumber": 3,
+			"title": "Spiritual Gems",
+			"duration": 10,
+			"partType": "gems",
+			"requiresAssistant": false,
+			"assignedParticipantUid": "00000003-0000-4000-8000-000000000003",
+			"assistantParticipantUid": null
+		},
+		{
+			"partUid": "000003f6-0000-4000-8000-0000000003f6",
+			"weekUid": "00000065-0000-4000-8000-000000000065",
+			"section": "treasures",
+			"partNumber": 4,
+			"title": "Bible Reading",
+			"duration": 4,
+			"partType": "bibleReading",
+			"requiresAssistant": false,
+			"assignedParticipantUid": "00000004-0000-4000-8000-000000000004",
+			"assistantParticipantUid": null
+		},
+		{
+			"partUid": "000003f7-0000-4000-8000-0000000003f7",
+			"weekUid": "00000065-0000-4000-8000-000000000065",
+			"section": "ministry",
+			"partNumber": 5,
+			"title": "Starting a Conversation",
+			"duration": 3,
+			"partType": "conversation",
+			"requiresAssistant": true,
+			"assignedParticipantUid": "00000005-0000-4000-8000-000000000005",
+			"assistantParticipantUid": "00000006-0000-4000-8000-000000000006"
+		},
+		{
+			"partUid": "000003f8-0000-4000-8000-0000000003f8",
+			"weekUid": "00000065-0000-4000-8000-000000000065",
+			"section": "living",
+			"partNumber": 7,
+			"title": "Local Needs",
+			"duration": 15,
+			"partType": "localNeeds",
+			"requiresAssistant": false,
+			"assignedParticipantUid": null,
+			"assistantParticipantUid": null
+		},
+		{
+			"partUid": "000003f9-0000-4000-8000-0000000003f9",
+			"weekUid": "00000065-0000-4000-8000-000000000065",
+			"section": "living",
+			"partNumber": 8,
+			"title": "Congregation Bible Study",
+			"duration": 30,
+			"partType": "bibleStudy",
+			"requiresAssistant": true,
+			"assignedParticipantUid": "00000002-0000-4000-8000-000000000002",
+			"assistantParticipantUid": "00000003-0000-4000-8000-000000000003"
+		},
+		{
+			"partUid": "000003fa-0000-4000-8000-0000000003fa",
+			"weekUid": "00000065-0000-4000-8000-000000000065",
+			"section": "weekend",
+			"partNumber": 20,
+			"title": "Public Talk Chairman",
+			"duration": null,
+			"partType": "weekendChairman",
+			"requiresAssistant": false,
+			"assignedParticipantUid": "00000002-0000-4000-8000-000000000002",
+			"assistantParticipantUid": null
+		},
+		{
+			"partUid": "000003fc-0000-4000-8000-0000000003fc",
+			"weekUid": "00000066-0000-4000-8000-000000000066",
+			"section": "treasures",
+			"partNumber": 0,
+			"title": "Chairman",
+			"duration": null,
+			"partType": "chairman",
+			"requiresAssistant": false,
+			"assignedParticipantUid": "00000002-0000-4000-8000-000000000002",
+			"assistantParticipantUid": null
+		},
+		{
+			"partUid": "000003fd-0000-4000-8000-0000000003fd",
+			"weekUid": "00000066-0000-4000-8000-000000000066",
+			"section": "treasures",
+			"partNumber": 1,
+			"title": "Opening Comments",
+			"duration": 1,
+			"partType": "openingComments",
+			"requiresAssistant": false,
+			"assignedParticipantUid": "00000002-0000-4000-8000-000000000002",
+			"assistantParticipantUid": null
+		},
+		{
+			"partUid": "000003fe-0000-4000-8000-0000000003fe",
+			"weekUid": "00000066-0000-4000-8000-000000000066",
+			"section": "treasures",
+			"partNumber": 2,
+			"title": "Treasures From God’s Word",
+			"duration": 10,
+			"partType": "talk",
+			"requiresAssistant": false,
+			"assignedParticipantUid": "00000001-0000-4000-8000-000000000001",
+			"assistantParticipantUid": null
+		},
+		{
+			"partUid": "000003ff-0000-4000-8000-0000000003ff",
+			"weekUid": "00000066-0000-4000-8000-000000000066",
+			"section": "treasures",
+			"partNumber": 3,
+			"title": "Spiritual Gems",
+			"duration": 10,
+			"partType": "gems",
+			"requiresAssistant": false,
+			"assignedParticipantUid": null,
+			"assistantParticipantUid": null
+		},
+		{
+			"partUid": "00000400-0000-4000-8000-000000000400",
+			"weekUid": "00000066-0000-4000-8000-000000000066",
+			"section": "treasures",
+			"partNumber": 4,
+			"title": "Bible Reading",
+			"duration": 4,
+			"partType": "bibleReading",
+			"requiresAssistant": false,
+			"assignedParticipantUid": "00000004-0000-4000-8000-000000000004",
+			"assistantParticipantUid": null
+		},
+		{
+			"partUid": "00000401-0000-4000-8000-000000000401",
+			"weekUid": "00000066-0000-4000-8000-000000000066",
+			"section": "ministry",
+			"partNumber": 5,
+			"title": "Starting a Conversation",
+			"duration": 3,
+			"partType": "conversation",
+			"requiresAssistant": true,
+			"assignedParticipantUid": null,
+			"assistantParticipantUid": null
+		},
+		{
+			"partUid": "00000402-0000-4000-8000-000000000402",
+			"weekUid": "00000066-0000-4000-8000-000000000066",
+			"section": "living",
+			"partNumber": 7,
+			"title": "Local Needs",
+			"duration": 15,
+			"partType": "localNeeds",
+			"requiresAssistant": false,
+			"assignedParticipantUid": null,
+			"assistantParticipantUid": null
+		},
+		{
+			"partUid": "00000403-0000-4000-8000-000000000403",
+			"weekUid": "00000066-0000-4000-8000-000000000066",
+			"section": "living",
+			"partNumber": 8,
+			"title": "Congregation Bible Study",
+			"duration": 30,
+			"partType": "bibleStudy",
+			"requiresAssistant": true,
+			"assignedParticipantUid": "00000001-0000-4000-8000-000000000001",
+			"assistantParticipantUid": "00000003-0000-4000-8000-000000000003"
+		},
+		{
+			"partUid": "00000404-0000-4000-8000-000000000404",
+			"weekUid": "00000066-0000-4000-8000-000000000066",
+			"section": "weekend",
+			"partNumber": 20,
+			"title": "Public Talk Chairman",
+			"duration": null,
+			"partType": "weekendChairman",
+			"requiresAssistant": false,
+			"assignedParticipantUid": null,
+			"assistantParticipantUid": null
+		}
+	],
+	"mobileDevices": [
+		{
+			"deviceUid": "0000012c-0000-4000-8000-00000000012c",
+			"participantUid": "00000001-0000-4000-8000-000000000001",
+			"mode": "admin",
+			"platform": "ios",
+			"deviceName": "Phone",
+			"appVersion": "1.0.0",
+			"publicKeySpkiB64": "AAAA",
+			"scopes": [
+				"schedule:read"
+			],
+			"accessTokenHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"accessExpiresAt": "2027-02-01T00:00:00.000Z",
+			"refreshTokenHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+			"refreshExpiresAt": "9999-12-31T23:59:59.000Z",
+			"inboxVersionTokenHash": null,
+			"lastSeenAt": null
+		},
+		{
+			"deviceUid": "0000012d-0000-4000-8000-00000000012d",
+			"participantUid": "00000004-0000-4000-8000-000000000004",
+			"mode": "participant",
+			"platform": "android",
+			"deviceName": "Phone",
+			"appVersion": "1.0.0",
+			"publicKeySpkiB64": "AAAA",
+			"scopes": [
+				"schedule:read"
+			],
+			"accessTokenHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+			"accessExpiresAt": "2027-02-01T00:00:00.000Z",
+			"refreshTokenHash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+			"refreshExpiresAt": "9999-12-31T23:59:59.000Z",
+			"inboxVersionTokenHash": null,
+			"lastSeenAt": null
+		}
+	],
+	"deferredModules": [
+		{
+			"module": "field_service_reports",
+			"count": 12
+		},
+		{
+			"module": "notices",
+			"count": 1
+		},
+		{
+			"module": "emergency_records_encrypted",
+			"count": 4
+		}
+	],
+	"extended": {
+		"fieldServiceReports": [
+			{
+				"participantUid": "00000004-0000-4000-8000-000000000004",
+				"month": "2026-12"
+			},
+			{
+				"participantUid": "00000004-0000-4000-8000-000000000004",
+				"month": "2026-12"
+			}
+		],
+		"meetingAttendance": [],
+		"notices": [
+			{
+				"title": "Cleaning"
+			}
+		],
+		"specialEvents": [],
+		"publicTalks": [],
+		"territories": [],
+		"fieldServiceArrangements": [],
+		"groupVisits": []
+	}
+}

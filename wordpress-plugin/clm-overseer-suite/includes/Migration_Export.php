@@ -12,6 +12,7 @@ namespace CLM\OverseerSuite;
 use CLM\OverseerSuite\Domain\Congregation_Profile;
 use CLM\OverseerSuite\Domain\Db;
 use CLM\OverseerSuite\Domain\Privacy_Notice;
+use CLM\OverseerSuite\Domain\Support_Digests;
 use CLM\OverseerSuite\Domain\Tables;
 
 defined( 'ABSPATH' ) || exit;
@@ -140,7 +141,7 @@ final class Migration_Export {
 		Db::clear_error();
 		$participant_rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT id, first_name, last_name, group_id, active, is_elder, is_ministerial_servant FROM %i ORDER BY id ASC LIMIT %d',
+				'SELECT id, first_name, last_name, gender, group_id, active, is_elder, is_ministerial_servant FROM %i ORDER BY id ASC LIMIT %d',
 				$participants_table,
 				self::MAX_PARTICIPANTS
 			),
@@ -175,7 +176,7 @@ final class Migration_Export {
 			$participant_role_map[ $raw_id ] = $role_kind;
 			$ack_rev                         = $privacy_acks[ $raw_id ] ?? 0;
 
-			$participants[] = array(
+			$participant = array(
 				'participantUid'           => $uid,
 				'displayName'              => $name,
 				'groupLabel'               => $group_map[ $gid ] ?? null,
@@ -183,6 +184,12 @@ final class Migration_Export {
 				'active'                   => $active,
 				'privacyNoticeRevisionAck' => max( 0, min( Privacy_Notice::REVISION_MAX, $ack_rev ) ),
 			);
+			// Not part of clm-migration-v1. The platform reads only the fields it
+			// knows, and Migration_Import must never have to guess this one.
+			if ( in_array( $row['gender'] ?? null, array( 'M', 'F' ), true ) ) {
+				$participant['gender'] = $row['gender'];
+			}
+			$participants[] = $participant;
 			if ( count( $participants ) >= self::MAX_PARTICIPANTS ) {
 				break;
 			}
@@ -332,38 +339,7 @@ final class Migration_Export {
 			throw new \RuntimeException( 'Could not encode encrypted migration envelope JSON.' );
 		}
 
-		$handle   = self::open_private_export( $path );
-		$identity = self::export_identity( $handle );
-		try {
-			$total   = strlen( $encoded );
-			$written = 0;
-			while ( $written < $total ) {
-				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Exclusive local handle outside web roots.
-				$chunk = fwrite( $handle, substr( $encoded, $written ) );
-				if ( false === $chunk || 0 === $chunk ) {
-					throw new \RuntimeException( 'Could not write encrypted migration bundle.' );
-				}
-				$written += $chunk;
-			}
-			if ( ! fflush( $handle ) ) {
-				throw new \RuntimeException( 'Could not flush encrypted migration bundle.' );
-			}
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Exclusive local handle outside web roots.
-			if ( ! fclose( $handle ) ) {
-				throw new \RuntimeException( 'Could not close encrypted migration bundle safely.' );
-			}
-		} catch ( \Throwable $error ) {
-			if ( is_resource( $handle ) ) {
-				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Cleanup of failed exclusive handle.
-				fclose( $handle );
-			}
-			$removed = self::remove_private_export( $path, $identity );
-			$prefix  = $removed
-				? 'Export stopped safely and its partial file was removed: '
-				: 'Export stopped, but its partial file could not be removed; delete it securely: ';
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal CLI diagnostic text, not HTML output.
-			throw new \RuntimeException( $prefix . $error->getMessage(), 0, $error );
-		}
+		$identity = self::write_private_export( $path, $encoded );
 
 		$counts = array(
 			'participants'    => count( is_array( $bundle['participants'] ?? null ) ? $bundle['participants'] : array() ),
@@ -463,7 +439,7 @@ final class Migration_Export {
 	 * @return string Canonical validated destination path.
 	 * @throws \RuntimeException When the destination violates any safeguard.
 	 */
-	private static function validate_output_path( string $input ): string {
+	public static function validate_output_path( string $input ): string {
 		$raw = trim( $input );
 		if ( '' === $raw || 1 === preg_match( '/[\x00-\x1F\x7F]/', $raw ) ) {
 			throw new \RuntimeException( 'Output path is required and must not contain control characters.' );
@@ -574,7 +550,7 @@ final class Migration_Export {
 	 * @param string $path Canonical candidate path.
 	 * @throws \RuntimeException When the path falls within a web root.
 	 */
-	private static function assert_outside_known_web_roots( string $path ): void {
+	public static function assert_outside_known_web_roots( string $path ): void {
 		$path  = rtrim( self::normalize_path( $path ), '/' );
 		$roots = array( ABSPATH );
 		if ( defined( 'WP_CONTENT_DIR' ) ) {
@@ -598,7 +574,7 @@ final class Migration_Export {
 			}
 			foreach ( array_unique( $candidates ) as $candidate ) {
 				if ( '' !== $candidate && ( $path === $candidate || str_starts_with( $path . '/', $candidate . '/' ) ) ) {
-					throw new \RuntimeException( 'Output path must be outside ABSPATH, WP_CONTENT_DIR, WP_PLUGIN_DIR, and any detected DOCUMENT_ROOT.' );
+					throw new \RuntimeException( 'Path must be outside ABSPATH, WP_CONTENT_DIR, WP_PLUGIN_DIR, and any detected DOCUMENT_ROOT.' );
 				}
 			}
 		}
@@ -609,7 +585,7 @@ final class Migration_Export {
 	 *
 	 * @param string $path Filesystem path to normalize.
 	 */
-	private static function normalize_path( string $path ): string {
+	public static function normalize_path( string $path ): string {
 		if ( function_exists( 'wp_normalize_path' ) ) {
 			return wp_normalize_path( $path );
 		}
@@ -670,6 +646,50 @@ final class Migration_Export {
 			);
 		}
 		return $handle;
+	}
+
+	/**
+	 * Write a new owner-only file and remove it again when that fails halfway.
+	 *
+	 * @param string $path     Path from validate_output_path().
+	 * @param string $contents What the file holds.
+	 * @return array{dev:int,ino:int} Identity of the written file.
+	 * @throws \RuntimeException When the file cannot be created or written.
+	 */
+	public static function write_private_export( string $path, string $contents ): array {
+		$handle   = self::open_private_export( $path );
+		$identity = self::export_identity( $handle );
+		try {
+			$total   = strlen( $contents );
+			$written = 0;
+			while ( $written < $total ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Exclusive local handle outside web roots.
+				$chunk = fwrite( $handle, substr( $contents, $written ) );
+				if ( false === $chunk || 0 === $chunk ) {
+					throw new \RuntimeException( 'Could not write the output file.' );
+				}
+				$written += $chunk;
+			}
+			if ( ! fflush( $handle ) ) {
+				throw new \RuntimeException( 'Could not flush the output file.' );
+			}
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Exclusive local handle outside web roots.
+			if ( ! fclose( $handle ) ) {
+				throw new \RuntimeException( 'Could not close the output file safely.' );
+			}
+		} catch ( \Throwable $error ) {
+			if ( is_resource( $handle ) ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Cleanup of failed exclusive handle.
+				fclose( $handle );
+			}
+			$removed = self::remove_private_export( $path, $identity );
+			$prefix  = $removed
+				? 'Export stopped safely and its partial file was removed: '
+				: 'Export stopped, but its partial file could not be removed; delete it securely: ';
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal CLI diagnostic text, not HTML output.
+			throw new \RuntimeException( $prefix . $error->getMessage(), 0, $error );
+		}
+		return $identity;
 	}
 
 	/**
@@ -1132,7 +1152,8 @@ final class Migration_Export {
 					'assistant' => null,
 				);
 			}
-			if ( 'assistant' === $role ) {
+			// The second name of a part: the student's assistant, or the reader of the Congregation Bible Study.
+			if ( in_array( $role, array( 'assistant', 'reader' ), true ) ) {
 				if ( null === $map[ $part_id ]['assistant'] ) {
 					$map[ $part_id ]['assistant'] = $participant_uid_map[ $raw_pid ];
 				}
@@ -1154,19 +1175,20 @@ final class Migration_Export {
 	 * @return array{meeting:string,weekend:string}
 	 */
 	private static function resolve_week_dates( string $week_date, int $year, int $month, string $midweek_day, string $weekend_day ): array {
-		$anchor = null;
-		if ( 1 === preg_match( '/\A(\d{4}-\d{2}-\d{2})/', $week_date, $match ) ) {
-			$parsed = \DateTimeImmutable::createFromFormat( '!Y-m-d', $match[1], new \DateTimeZone( 'UTC' ) );
-			if ( $parsed instanceof \DateTimeImmutable && $parsed->format( 'Y-m-d' ) === $match[1] ) {
-				$anchor = $parsed;
-			}
+		$resolved = Support_Digests::resolved_dates(
+			array(
+				'week_date' => $week_date,
+				'year'      => $year,
+				'month'     => $month,
+			)
+		);
+		if ( null !== $resolved ) {
+			return array(
+				'meeting' => $resolved['meeting'],
+				'weekend' => $resolved['weekend'],
+			);
 		}
-		if ( null === $anchor ) {
-			$fallback = sprintf( '%04d-%02d-01', $year, $month );
-			$parsed   = \DateTimeImmutable::createFromFormat( '!Y-m-d', $fallback, new \DateTimeZone( 'UTC' ) );
-			$anchor   = $parsed instanceof \DateTimeImmutable ? $parsed : new \DateTimeImmutable( '2026-01-05', new \DateTimeZone( 'UTC' ) );
-		}
-
+		$anchor      = self::first_date_of_label( $week_date, $year, $month ) ?? new \DateTimeImmutable( sprintf( '%04d-%02d-01', $year, $month ), new \DateTimeZone( 'UTC' ) );
 		$monday      = $anchor->modify( sprintf( '-%d days', (int) $anchor->format( 'N' ) - 1 ) );
 		$midweek_iso = Congregation_Profile::weekday_iso( $midweek_day );
 		$weekend_iso = Congregation_Profile::weekday_iso( $weekend_day );
@@ -1175,6 +1197,32 @@ final class Migration_Export {
 			'meeting' => $monday->modify( sprintf( '+%d days', $midweek_iso - 1 ) )->format( 'Y-m-d' ),
 			'weekend' => $monday->modify( sprintf( '+%d days', $weekend_iso - 1 ) )->format( 'Y-m-d' ),
 		);
+	}
+
+	/**
+	 * Read the first date of a week heading Support_Digests::resolved_dates() does
+	 * not resolve, as "JANUARY 5" where the meeting is on another weekday now.
+	 *
+	 * @param string $label Heading, or an ISO date.
+	 * @param int    $year  Stored year.
+	 * @param int    $month Stored month (1..12).
+	 */
+	public static function first_date_of_label( string $label, int $year, int $month ): ?\DateTimeImmutable {
+		$utc = new \DateTimeZone( 'UTC' );
+		if ( 1 === preg_match( '/\A(\d{4}-\d{2}-\d{2})/', $label, $match ) ) {
+			$date = \DateTimeImmutable::createFromFormat( '!Y-m-d', $match[1], $utc );
+			return $date instanceof \DateTimeImmutable && $date->format( 'Y-m-d' ) === $match[1] ? $date : null;
+		}
+		if ( 1 !== preg_match( '/\A\s*([A-Z]{3,9})\s*(\d{1,2})\b/i', $label, $match ) ) {
+			return null;
+		}
+		$date = \DateTimeImmutable::createFromFormat( '!F j Y', $match[1] . ' ' . $match[2] . ' ' . $year, $utc );
+		if ( ! $date instanceof \DateTimeImmutable || (int) $date->format( 'j' ) !== (int) $match[2] ) {
+			return null;
+		}
+		// The stored year belongs to the stored month; the heading can be across New Year.
+		$apart = (int) $date->format( 'n' ) - $month;
+		return abs( $apart ) > 6 ? $date->modify( $apart > 0 ? '-1 year' : '+1 year' ) : $date;
 	}
 
 	/**

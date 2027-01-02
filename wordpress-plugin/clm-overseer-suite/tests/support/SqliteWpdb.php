@@ -36,9 +36,24 @@ final class SqliteWpdb {
 	public string $failWritesTo = '';
 	/** The connection drops once, at the first statement this pattern finds. */
 	public string $dropConnectionAt = '';
+	/** How often wpdb tries to connect again; with 0 it ends the request instead. */
+	public int $reconnect_retries = 5;
+	/** A database drop-in of its own, which connects again whatever reconnect_retries says. */
+	public bool $always_reconnects = false;
+	/** The connection, where a test needs to see it replaced. */
+	public ?object $dbh = null;
+	/** What last_error says of a refused write. */
+	public string $writeError = 'write refused';
+	/** @var array<string,true> Names of the advisory locks held. */
+	public array $locks = array();
 	/** Called with every write before it runs: what somebody else does meanwhile. */
 	public ?Closure $before_query = null;
-	private bool $dropped           = false;
+	/** What SHOW TABLE STATUS says of every table. */
+	public string $engine = 'InnoDB';
+	/** Whether the plugin asked wpdb to keep its errors out of the log. */
+	public bool $suppressed = false;
+	private bool $dropped   = false;
+	private bool $gone      = false;
 
 	private SQLite3 $db;
 
@@ -92,8 +107,19 @@ final class SqliteWpdb {
 		if ( '' !== $this->dropConnectionAt && 1 === preg_match( $this->dropConnectionAt, $sql ) ) {
 			$this->dropConnectionAt = '';
 			$this->dropped          = true;
+			$this->gone             = true;
 			$this->db->exec( 'ROLLBACK' );
 		}
+		if ( ! $this->gone ) {
+			return;
+		}
+		if ( 0 === $this->reconnect_retries && ! $this->always_reconnects ) {
+			$this->dropped = false;
+			// As wpdb::check_connection(): dead_db() and wp_die(), which ends the process.
+			apply_filters( 'wp_die_handler', static fn (): never => exit( 1 ) )( 'Error establishing a database connection', 'Database Error', array() );
+		}
+		$this->gone = false;
+		$this->dbh  = null === $this->dbh ? null : new stdClass();
 	}
 
 	public function query( string $sql ): int|bool {
@@ -107,7 +133,7 @@ final class SqliteWpdb {
 			return 0;
 		}
 		if ( 1 === preg_match( '/^\s*(?:UPDATE|DELETE\s+FROM|INSERT\s+INTO)\s+(\S+)/i', $sql, $match ) && '' !== $this->failWritesTo && str_ends_with( $match[1], $this->failWritesTo ) ) {
-			$this->last_error = 'write refused';
+			$this->last_error = $this->writeError;
 			return false;
 		}
 		try {
@@ -121,9 +147,18 @@ final class SqliteWpdb {
 		}
 	}
 
+	public function suppress_errors( bool $suppress = true ): bool {
+		$before           = $this->suppressed;
+		$this->suppressed = $suppress;
+		return $before;
+	}
+
 	/** @return list<array<string,string|null>> */
 	public function get_results( string $sql, string $output = 'OBJECT' ): array {
 		unset( $output );
+		if ( 1 === preg_match( "/^SHOW TABLE STATUS LIKE '(.+)'$/", $sql, $match ) ) {
+			return array( array( 'Name' => str_replace( '\\', '', $match[1] ), 'Engine' => $this->engine ) );
+		}
 		$this->maybe_drop_connection( $sql );
 		try {
 			$result = $this->db->query( $this->translate( $sql ) );
@@ -154,7 +189,12 @@ final class SqliteWpdb {
 	}
 
 	public function get_var( string $sql ): ?string {
-		if ( str_contains( $sql, 'GET_LOCK' ) || str_contains( $sql, 'RELEASE_LOCK' ) ) {
+		if ( 1 === preg_match( "/\b(GET|RELEASE)_LOCK\('([^']+)'/", $sql, $match ) ) {
+			if ( 'GET' === $match[1] ) {
+				$this->locks[ $match[2] ] = true;
+			} else {
+				unset( $this->locks[ $match[2] ] );
+			}
 			return '1';
 		}
 		if ( 'SELECT DATABASE()' === $sql ) {

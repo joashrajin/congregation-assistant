@@ -5131,7 +5131,7 @@ final class Import_Export {
 	 *
 	 * @throws \RuntimeException When a destination table is not transactional.
 	 */
-	private static function assert_transactional_destination(): void {
+	public static function assert_transactional_destination(): void {
 		global $wpdb;
 		foreach ( array_values( array_unique( Installer::tables() ) ) as $table ) {
 			$row = $wpdb->get_row(

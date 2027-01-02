@@ -543,7 +543,7 @@ final class Workbook_Parser {
 	 *
 	 * @return int Rating from one through five.
 	 */
-	private static function rating( string $type ): int {
+	public static function rating( string $type ): int {
 		$defaults = self::DEFAULT_RATINGS;
 		$stored   = self::stored_ratings();
 		if ( isset( $stored[ $type ] ) && is_numeric( $stored[ $type ] ) ) {

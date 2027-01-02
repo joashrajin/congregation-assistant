@@ -354,6 +354,68 @@ encrypted geometry, saved snapshots, allocations, dates, and history remain
 byte-identical; only `territories.number` changes. A replay with the deleted ID
 fails closed instead of deleting the territory that inherited its old number.
 
+## Importing a bundle from the hosted platform
+
+`wp clm import-migration` reads the encrypted `clm-migration-v1` file that the
+hosted platform or `wp clm export-migration` makes. It is a different tool from
+`wp clm import` above, for moving a congregation to its own, new WordPress site.
+
+It only adds. People, groups, weeks, parts and settings WordPress already has
+are never changed. Run it as the Coordinator, or as another account that has
+the same rights and every active group. Keep the file, the key file and the
+list of people outside the web roots, and the last two at mode `0600`.
+
+```bash
+# 1. Look first. This changes nothing and writes the list of new people.
+wp --user=coordinator-login clm import-migration \
+	--in=/srv/private-migration/riverside.clm-migration.enc \
+	--key-file=/srv/private-migration/transfer.key \
+	--dry-run --write-people-file=/srv/private-migration/people.csv
+
+# 2. Write brother or sister in the last column of the list, and look again.
+wp --user=coordinator-login clm import-migration \
+	--in=/srv/private-migration/riverside.clm-migration.enc \
+	--key-file=/srv/private-migration/transfer.key \
+	--people-file=/srv/private-migration/people.csv --dry-run
+
+# 3. The same without --dry-run imports. Then delete the three files.
+```
+
+The dry run makes the same checks as the import and names everything that would
+stop it. Nothing is stored unless everything is.
+
+- **Brother or sister** is never guessed. A bundle from WordPress says it; one
+  from the platform does not, so the list is needed. What the list says wins
+  over the bundle.
+- **Groups** are matched by name. A missing one is created. People without a
+  group stop the import until you add `--default-group=<name>`.
+- **The same name** under another id stops the import, because it may be the
+  same person. `--allow-same-names` adds them all the same.
+- **Elders and ministerial servants** are marked only where the bundle says so.
+  Coordinator, secretary and group overseer are login roles there; the summary
+  says how many people to check.
+- **The congregation's name and meeting days** are taken only where WordPress
+  has none stored. The days also stay when WordPress already has schedules.
+- **Midweek weeks** WordPress does not have are added with their parts and
+  names. The names are a draft, also in months that are over: publish each month
+  under Meeting schedule. Weekend parts and weeks of an archived month are left
+  out.
+- **Parts WordPress does not know** stop the import, and so do a week whose
+  heading is no date and a second week with the same dates. Each one is named.
+  Every part that was added by hand on the platform is of this kind (type
+  `standard`), and it cannot be changed there. Add `--skip-unknown` to import
+  everything else. The summary names what was left out; add it under Meeting
+  schedule. A later bundle does not bring these parts, because WordPress has
+  their week by then.
+- **Phones and web apps** are never taken over. Connect them again.
+- **The privacy notice** is never taken over, and neither are reports,
+  attendance, notices, talks, territories, emergency records and the other
+  modules. The summary counts what the bundle says about them.
+
+After an import the same bundle, or an older one, is refused. A newer one adds
+only what WordPress does not have. Somebody deleted in WordPress who is still on
+the platform would be added again, so look at the dry run before you import.
+
 ## Exports after cutover
 
 The overseer console provides browser exports for schedules (HTML/DOCX),

@@ -1476,7 +1476,7 @@ final class Settings {
 	 * @throws Domain_Error When a changed day would reinterpret persisted data.
 	 * @throws \RuntimeException When current settings or dependent data cannot be read safely.
 	 */
-	private static function assert_calendar_day_change_allowed( array $input, string $settings_table ): void {
+	public static function assert_calendar_day_change_allowed( array $input, string $settings_table ): void {
 		global $wpdb;
 		$day_keys      = array( 'midweekMeetingDay', 'circuitVisitMeetingDay', 'weekendMeetingDay' );
 		$calendar_keys = array_merge( $day_keys, array( 'cancellingEventTypes' ) );

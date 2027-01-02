@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.354
+Stable tag: 0.1.355
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -627,6 +627,16 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
+= 0.1.355 =
+
+* **Moving from the hosted platform** (`wp clm import-migration`, added in 0.1.353, is rewritten): the import only adds. People, groups, weeks, parts and settings that WordPress already has stay as they are. A dry run makes the same checks, lists where the bundle differs and names everything that is left out.
+* New people are no longer stored as brothers when the bundle doesn't say. The import stops, and a dry run with `--write-people-file` writes a list in which you mark each person brother or sister. Elders and ministerial servants are marked only where the bundle says so.
+* Names in imported weeks are a draft until you publish the month under **Meeting Program**.
+* Correction to 0.1.353: phones and web apps are not taken over. Connect them again after moving.
+* If the database connection is lost, nothing is imported and the same file can be used again. A bundle that isn't newer than the last one is refused. `--skip-unknown` leaves out parts that WordPress does not know and names them.
+* `wp clm export-migration` now includes brother or sister, the right meeting dates and the reader of the Congregation Bible Study.
+* Goes with Android app 0.103.0. Older apps keep working. The database does not change.
+
 = 0.1.354 =
 
 * **Field service:** an overseer can remind everybody on the page whose report is missing in one step (**Remind all missing**), after a confirmation, in WordPress, the web app and the Android app. Whoever has a report typed there or just saved is left out, and what is typed for others stays. **Copy no-app list** copies the names of those without a report and without the app, to ask them yourself.
@@ -709,15 +719,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * On the public forms a screen reader reads the name of a field, the hint and the error separately, and each message once. The star for "required" stands beside the name. A file that is too large is shown at the field of the file.
 * When the connection drops, the site is busy, or a page was open for too long, WordPress and the invitation forms say in plain words what happened and what to do next.
 * The warnings before a schedule is published and the boxes of the emergency form have borders that are easier to see, and the buttons of the public forms keep their border in high contrast mode.
-
-= 0.1.344 =
-
-* **Notices from publishers** on the Overview in WordPress now have a link that opens the schedule at the part itself, or the dialog to change the overseer.
-* **Monthly Reports and Field service** say for each missing report whether a reminder can be sent, was sent in the last 24 hours, or can't be because the publisher has no app. It is the same in WordPress, in the web app and on Android, and stays after a reload.
-* **Field service:** a search box finds a publisher by name, in the web app and on Android.
-* **Public talks:** where a Watchtower conductor is missing, the card has a button to choose one, in the web app and on Android.
-* **All dates** in the schedule says which months are not published yet.
-* When somebody is assigned to a part in WordPress, the people who are not available are folded away under one line.
-* The administrator web app shows the Overview sooner after it starts.
-* With a keyboard or a screen reader, the focus stays where you were when a page or dialog is drawn again, and what was saved is said inside the dialog.
-* Goes with Android app 0.100.0 and earlier. The database does not change.

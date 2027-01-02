@@ -222,6 +222,18 @@ if (! function_exists('add_filter')) {
 	}
 }
 
+if (! function_exists('remove_filter')) {
+	function remove_filter(string $hook, callable $callback, int $priority = 10): bool {
+		foreach ($GLOBALS['clm_test_filters'][$hook][$priority] ?? array() as $index => $registered) {
+			if ($registered['callback'] === $callback) {
+				unset($GLOBALS['clm_test_filters'][$hook][$priority][$index]);
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
 if (! function_exists('has_filter')) {
 	function has_filter(string $hook): bool {
 		foreach ($GLOBALS['clm_test_filters'][$hook] ?? array() as $callbacks) {
