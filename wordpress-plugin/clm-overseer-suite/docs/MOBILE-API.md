@@ -1446,7 +1446,7 @@ checks the period exactly as WordPress does, and also refuses:
 - more than 366 days (400 `away_period_too_long`);
 - the same start, end and days again (409 `away_period_exists`).
 
-Since plugin 0.1.352, a period covering a part the publisher already holds is
+Since plugin 0.1.354, a period covering a part the publisher already holds is
 saved immediately instead of being refused, and the HTTP 200 response includes
 an additive `clashes` list (soonest first) computed by the schedulers' own
 rules: a midweek part on its meeting's actual date, a support duty on the
