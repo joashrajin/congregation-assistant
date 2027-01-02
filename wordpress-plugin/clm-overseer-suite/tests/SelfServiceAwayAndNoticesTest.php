@@ -616,7 +616,7 @@ final class SelfServiceAwayAndNoticesTest extends TestCase {
 			'the first Android app with it'        => array( 'android', Mobile::MIN_AWAY_CLASH_ANDROID_APP_VERSION, true ),
 			'a test build of it'                   => array( 'android', Mobile::MIN_AWAY_CLASH_ANDROID_APP_VERSION . '-local-debug', true ),
 			'a later Android app'                  => array( 'android', '1.0', true ),
-			'a web page opened before the update'  => array( 'web', '0.1.350', false ),
+			'a web page opened before the update'  => array( 'web', '0.1.353', false ),
 			'the first web app with it'            => array( 'web', Mobile::MIN_AWAY_CLASH_WEB_APP_VERSION, true ),
 			'a phone that never said its version'  => array( 'android', '', false ),
 			'a version that cannot be read'        => array( 'web', 'newest', false ),

@@ -4,7 +4,7 @@ Tags: congregation, scheduling, privacy, field-service, territory
 Requires at least: 6.9
 Tested up to: 7.0
 Requires PHP: 8.2
-Stable tag: 0.1.351
+Stable tag: 0.1.354
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -627,7 +627,7 @@ diagnosed and retried; WordPress Multisite purge is not supported.
 
 The ten most recent releases are listed here. The full release history is in `changelog.txt`, included with the plugin.
 
-= 0.1.351 =
+= 0.1.354 =
 
 * **Field service:** an overseer can remind everybody on the page whose report is missing in one step (**Remind all missing**), after a confirmation, in WordPress, the web app and the Android app. Whoever has a report typed there or just saved is left out, and what is typed for others stays. **Copy no-app list** copies the names of those without a report and without the app, to ask them yourself.
 * If sending reminders fails before anybody was told, they can be sent again at once instead of after 24 hours.
@@ -638,6 +638,17 @@ The ten most recent releases are listed here. The full release history is in `ch
 * **Scan a QR code in the web app:** when a connect link is open on a computer, the web app on an iPhone or iPad can read its QR code with the camera. The pictures are read on the device and are not saved or sent.
 * Opening a connect link on an iPhone or iPad now shows three short steps.
 * Goes with Android app 0.103.0. Older apps keep working. The database does not change.
+
+= 0.1.353 =
+
+* Add `wp clm import-migration` (`CLM\OverseerSuite\Migration_Import`) to dry-run or atomically import encrypted `clm-migration-v1` bundles exported from Congregation Assistant Platform (`/workspace/export`), with strict envelope/key/schema/role-plan validation, symlink and web-root path checks, owner-only key-file enforcement, and audit logging without secrets (`migration.bundle_imported`).
+* Existing `CLM_TOKEN_KEY` carryover remains manual outside the bundle so connected mobile devices can keep authenticating without re-pairing. Newly inserted participants default to gender `M` because `clm-migration-v1` does not export gender and should be reviewed in WordPress; existing participants keep their stored gender on update.
+
+= 0.1.351 =
+
+* Add the Hall Bridge REST API (`clm-hall-bridge/v1`), encrypted `clm-migration-v1` CLI export, and a **Hall Bridge** tab in **Privacy & Access** for pairing, linking congregations by stable ID, and disconnecting partners.
+* Hardened Hall Bridge pairing, storage, and signing: reject conflicting active peer IDs (`409`), fail closed (`503`) on unreadable peer or pairing stores, persist peers before consuming pairing codes, return `501` when no push handler is registered, emit cleared cleaning week tombstones, validate outbound HTTPS partner URLs, use atomic nonce replay protection, and verify HMAC signatures against the full subfolder request path.
+* Hardened `wp clm export-migration` with capability checks, private non-web-root non-symlink path validation, exclusive `0600` file creation, and audit logging with rollback cleanup, and updated exported bundles to include `meetingParts`, real `sourceSite` and `roleKind` values, `meetingWeeks`, device metadata, and `deferredModules` counts.
 
 = 0.1.350 =
 
@@ -710,11 +721,3 @@ The ten most recent releases are listed here. The full release history is in `ch
 * The administrator web app shows the Overview sooner after it starts.
 * With a keyboard or a screen reader, the focus stays where you were when a page or dialog is drawn again, and what was saved is said inside the dialog.
 * Goes with Android app 0.100.0 and earlier. The database does not change.
-
-= 0.1.343 =
-
-* Retiring or deactivating a service group no longer blocks the midweek and support months that its people have a part in. Their parts go to the group each of them is in now, as when groups are combined, so names stay visible and the month can still be assigned, cleared, auto-filled and printed. For a month that is already blocked: activate the old group and deactivate it once more.
-
-= 0.1.342 =
-
-* When an overseer saves a family or its emergency details, what the family itself or another overseer saved meanwhile is no longer replaced. The save is refused with a message, in WordPress, in the web app and in the Android app, and what was typed stays on the screen to copy.

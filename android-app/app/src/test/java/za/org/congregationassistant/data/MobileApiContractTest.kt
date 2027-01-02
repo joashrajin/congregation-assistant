@@ -401,7 +401,7 @@ class MobileApiContractTest {
         ).forEach { (code, message) ->
             assertEquals(message, ApiException(409, code, "conflict").userMessage)
         }
-        // A plugin before 0.1.351 refuses away dates over a part, and says which part.
+        // A plugin before 0.1.354 refuses away dates over a part, and says which part.
         "You already have parts on these dates: Sun 13 Jan (Chairman). Choose other dates.".let { message ->
             assertEquals(message, ApiException(409, "clm_away_period_clashes", message).userMessage)
         }

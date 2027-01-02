@@ -936,7 +936,7 @@ for (const { kind, anchor, button = 0, candidates, part, holder, cleared } of [
 	});
 }
 
-// The last duties of the brothers who can have a weekend or a support duty (plugin 0.1.351), as WordPress and Android say them.
+// The last duties of the brothers who can have a weekend or a support duty (plugin 0.1.354), as WordPress and Android say them.
 for (const { kind, anchor, route, holder } of [
 	{ kind: 'weekend', anchor: 'talk:talk-fixture-1:watchtower_reader', route: 'public-talks/talk-fixture-1/candidates', holder: 'Jamie Example' },
 	{ kind: 'support', anchor: 'support:support-fixture-1:midweek support:support-fixture-1:weekend', route: 'support-roster/candidates', holder: 'Jordan Example' },

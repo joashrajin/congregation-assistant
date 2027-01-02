@@ -89,7 +89,7 @@ final class Mobile {
 	/** First Android version that shows which parts new away dates cover. */
 	public const MIN_AWAY_CLASH_ANDROID_APP_VERSION = '0.103.0';
 	/** First plugin (web app) version that shows which parts new away dates cover. */
-	public const MIN_AWAY_CLASH_WEB_APP_VERSION = '0.1.351';
+	public const MIN_AWAY_CLASH_WEB_APP_VERSION = '0.1.354';
 	private const APP_VERSION_HEADER_PATTERN    = '/^\d{1,4}(\.\d{1,4}){1,3}$/D';
 	/**
 	 * A one-time code made in WordPress works once, for 24 hours after it is

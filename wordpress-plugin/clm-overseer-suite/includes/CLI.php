@@ -50,6 +50,20 @@ final class CLI {
 				'shortdesc' => 'Report how the live database differs from this release, without changing anything.',
 			)
 		);
+		\WP_CLI::add_command(
+			'clm export-migration',
+			array( Migration_Export::class, 'export_command' ),
+			array(
+				'shortdesc' => 'Export an encrypted clm-migration-v1 bundle for Congregation Assistant Platform.',
+			)
+		);
+		\WP_CLI::add_command(
+			'clm import-migration',
+			array( Migration_Import::class, 'import_command' ),
+			array(
+				'shortdesc' => 'Dry-run or import an encrypted clm-migration-v1 bundle exported from Congregation Assistant Platform.',
+			)
+		);
 	}
 
 	/**

@@ -484,7 +484,7 @@ private val SELF_SERVICE_MESSAGE_CODES = setOf(
     "clm_away_start_too_far",
     "clm_away_period_exists",
     "clm_away_period_limit",
-    // A plugin before 0.1.351 refuses dates over a part instead of saving them and naming the part.
+    // A plugin before 0.1.354 refuses dates over a part instead of saving them and naming the part.
     "clm_away_period_clashes",
     "clm_away_period_not_yours",
     "clm_away_dates_unreadable",
@@ -3115,7 +3115,7 @@ internal class MobileApiClient(
     /** The publisher's current and upcoming away dates (plugin 0.1.177 and later). */
     suspend fun awayDates(): AwayDates = authenticatedJson(method = "GET", route = "/clm-mobile/v1/away-dates", decode = JsonCodec::awayDates)
 
-    /** Add an away period. The answer names the parts it covers; a plugin before 0.1.351 refuses it instead. */
+    /** Add an away period. The answer names the parts it covers; a plugin before 0.1.354 refuses it instead. */
     suspend fun addAwayDate(request: AwayPeriodRequest): AwayDates = authenticatedJson(
             method = "POST",
             route = "/clm-mobile/v1/away-dates",

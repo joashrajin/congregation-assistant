@@ -24,7 +24,9 @@ final class AuditLabelsTest extends TestCase {
 
 	/** Actions that are put together, by file and argument. An empty list: the caller's own action is passed on. */
 	private const COMPUTED = array(
+		'Admin.php|$action'                       => array( 'hall_bridge_pairing_created', 'hall_bridge_peer_linked', 'hall_bridge_peer_disconnected' ),
 		'Exports.php|$action'                     => array( 'emergency.export', 'export.stream' ),
+		'Hall_Bridge_Admin_Routes.php|$action'    => array( 'hall_bridge_pairing_created', 'hall_bridge_peer_linked', 'hall_bridge_peer_disconnected' ),
 		'Internal_Error_Log.php|$stage'           => array( 'system.internal_error' ),
 		'Jobs.php|$action'                        => array(),
 		'Maintenance.php|\'maintenance.helper_request_\' . $decision' => array( 'maintenance.helper_request_approve', 'maintenance.helper_request_decline' ),

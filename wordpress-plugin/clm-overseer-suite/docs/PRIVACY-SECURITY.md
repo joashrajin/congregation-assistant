@@ -1307,7 +1307,7 @@ publisher's own entries can be removed from the app. A period that covers a
 part the publisher already holds is saved as well: the answer names those
 parts to the publisher only, and the schedule is not changed by it. An app
 that can't show them (before Android app 0.103.0, or a web page opened before
-plugin 0.1.351) is refused instead, as before.
+plugin 0.1.354) is refused instead, as before.
 Audit events (`participant.away_self_add`, `participant.away_self_remove`)
 name only the publisher, never the dates.
 

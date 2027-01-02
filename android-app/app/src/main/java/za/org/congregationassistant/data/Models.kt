@@ -1027,7 +1027,7 @@ data class AwayDates(
     val maxLengthDays: Int,
     val latestStart: String,
     val noteMaxLength: Int,
-    /** Non-blocking clashes returned when saving an overlapping away period (plugin 0.1.351 and later). */
+    /** Non-blocking clashes returned when saving an overlapping away period (plugin 0.1.354 and later). */
     val clashes: List<AwayClash> = emptyList(),
 )
 
@@ -2252,7 +2252,7 @@ data class Candidate(
     val onSupportRoster: Boolean = false,
     /** For a midweek part; null for any other duty, and from a plugin older than 0.1.316. */
     val history: CandidateHistory? = null,
-    /** For a weekend or a support duty; null for any other duty, and from a plugin older than 0.1.351. */
+    /** For a weekend or a support duty; null for any other duty, and from a plugin older than 0.1.354. */
     val recentDuty: RecentDuty? = null,
     /**
      * What he does that day that keeps him from this duty: nobody is both the Watchtower conductor

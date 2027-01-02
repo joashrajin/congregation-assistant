@@ -757,6 +757,11 @@ final class Audit_Labels {
 			// System.
 			'export.stream'                                => __( 'File exported', 'clm-overseer-suite' ),
 			'export.failed'                                => __( 'Export failed', 'clm-overseer-suite' ),
+			'hall_bridge_pairing_created'                  => __( 'Hall Bridge pairing code created', 'clm-overseer-suite' ),
+			'hall_bridge_peer_linked'                      => __( 'Hall Bridge peer linked', 'clm-overseer-suite' ),
+			'hall_bridge_peer_disconnected'                => __( 'Hall Bridge peer disconnected', 'clm-overseer-suite' ),
+			'migration.export'                             => __( 'Encrypted migration bundle exported', 'clm-overseer-suite' ),
+			'migration.bundle_imported'                    => __( 'Encrypted migration bundle imported', 'clm-overseer-suite' ),
 			'migration.import'                             => __( 'Data from the old app imported', 'clm-overseer-suite' ),
 			'migration.import.group'                       => __( 'Data from the old app imported for a group', 'clm-overseer-suite' ),
 			'plugin.activated'                             => __( 'Plugin activated', 'clm-overseer-suite' ),

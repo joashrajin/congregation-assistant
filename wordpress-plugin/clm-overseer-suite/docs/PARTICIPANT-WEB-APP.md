@@ -13,7 +13,7 @@ This first phase is deliberately participant-only. It has:
   them: the person's coming away periods (those recorded in WordPress say so), adding one
   (first and last day, which meetings, an optional note), and removing one
   added in the app (`GET`/`POST /away-dates`, `POST /away-dates/remove`).
-  Since plugin 0.1.351 dates over a part the person already has are saved
+  Since plugin 0.1.354 dates over a part the person already has are saved
   too, and the dialog then lists those parts, each with **Can’t do this
   part?** where it can still be sent; sending or closing that comes back to
   the list;
