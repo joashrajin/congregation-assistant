@@ -38,7 +38,11 @@ final class SqliteWpdb {
 	public string $dropConnectionAt = '';
 	/** Called with every write before it runs: what somebody else does meanwhile. */
 	public ?Closure $before_query = null;
-	private bool $dropped           = false;
+	/** What SHOW TABLE STATUS says of every table. */
+	public string $engine = 'InnoDB';
+	/** Whether the plugin asked wpdb to keep its errors out of the log. */
+	public bool $suppressed = false;
+	private bool $dropped   = false;
 
 	private SQLite3 $db;
 
@@ -121,9 +125,18 @@ final class SqliteWpdb {
 		}
 	}
 
+	public function suppress_errors( bool $suppress = true ): bool {
+		$before           = $this->suppressed;
+		$this->suppressed = $suppress;
+		return $before;
+	}
+
 	/** @return list<array<string,string|null>> */
 	public function get_results( string $sql, string $output = 'OBJECT' ): array {
 		unset( $output );
+		if ( 1 === preg_match( "/^SHOW TABLE STATUS LIKE '(.+)'$/", $sql, $match ) ) {
+			return array( array( 'Name' => str_replace( '\\', '', $match[1] ), 'Engine' => $this->engine ) );
+		}
 		$this->maybe_drop_connection( $sql );
 		try {
 			$result = $this->db->query( $this->translate( $sql ) );

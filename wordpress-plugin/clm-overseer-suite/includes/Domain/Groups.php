@@ -335,9 +335,23 @@ final class Groups {
 	 * @return array<string,mixed> Shaped group record.
 	 */
 	public static function create( array $input ): array {
-		global $wpdb;
 		Security::require_cap( 'clm_manage_access' );
 		Security::require_browser_session();
+		return self::create_by_operator( $input );
+	}
+
+	/**
+	 * Create a group for a WP-CLI command, which has no browser login to ask for.
+	 *
+	 * Everything that answers a web request or a phone uses create().
+	 *
+	 * @param array<string,mixed> $input Validated request fields.
+	 *
+	 * @return array<string,mixed> Shaped group record.
+	 */
+	public static function create_by_operator( array $input ): array {
+		global $wpdb;
+		Security::require_cap( 'clm_manage_access' );
 		$id          = Input::uuid();
 		$now         = Input::now();
 		$active      = array_key_exists( 'active', $input ) ? (int) Input::boolean( $input['active'], 'active' ) : 1;

@@ -3344,6 +3344,16 @@ final class Schedule {
 	}
 
 	/**
+	 * Validate a part that an import brings, by the rules of create_part().
+	 *
+	 * @param array<string,mixed> $input Candidate meeting-part fields.
+	 * @return array<string,mixed> Columns to store.
+	 */
+	public static function prepare_import_part( array $input ): array {
+		return self::part_values( $input, true );
+	}
+
+	/**
 	 * Validate meeting-part values for persistence.
 	 *
 	 * @param array<string,mixed> $input    Candidate meeting-part fields.
