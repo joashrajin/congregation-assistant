@@ -189,6 +189,8 @@ import za.org.congregationassistant.data.TerritoryServantApprovalInput
 import za.org.congregationassistant.data.TerritoryServantState
 import za.org.congregationassistant.data.adminPairingBlockReason
 import za.org.congregationassistant.data.adminSessionRequiresSecureDevice
+import za.org.congregationassistant.data.afterNoticeRefused
+import za.org.congregationassistant.data.afterNoticeSent
 import za.org.congregationassistant.data.classroomLabel
 import za.org.congregationassistant.notifications.CongregationMessageInbox
 import za.org.congregationassistant.notifications.CongregationMessagePublisher
@@ -6806,28 +6808,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             // changed (409): reload, which can close the dialog, so say why on the screen as well.
             val stale = (result.exceptionOrNull() as? ApiException)?.status.let { it == 404 || it == 409 }
             state = if (notices != null) {
-                val sentTargets = notices.map { it.target }.toSet()
                 state.copy(
                     noticeSaving = false,
                     noticeSentCount = state.noticeSentCount + 1,
                     ownAssignments = state.ownAssignments.withOwnNotices(notices),
-                    awayDates = state.awayDates?.let { away ->
-                        away.copy(
-                            clashes = away.clashes.map { clash ->
-                                if (clash.noticeTarget != null && clash.noticeTarget in sentTargets) {
-                                    clash.copy(canNotify = false, alreadyNotified = true)
-                                } else {
-                                    clash
-                                }
-                            },
-                        )
-                    },
+                    awayDates = state.awayDates?.let { it.copy(clashes = it.clashes.afterNoticeSent(notices)) },
                     notice = "Sent. They can see that you can't do this part.",
                     error = null,
                 )
             } else {
                 val reason = result.exceptionOrNull()?.let(::readable)
-                state.copy(noticeSaving = false, noticeError = reason, error = if (stale) reason else state.error)
+                val code = (result.exceptionOrNull() as? ApiException)?.code.orEmpty()
+                state.copy(
+                    noticeSaving = false,
+                    noticeError = reason,
+                    error = if (stale) reason else state.error,
+                    awayDates = state.awayDates?.let { it.copy(clashes = it.clashes.afterNoticeRefused(target, code)) },
+                )
             }
             if (stale) {
                 state = state.copy(loading = true, adminDataFresh = false)

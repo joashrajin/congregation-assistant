@@ -9,6 +9,7 @@ use CLM\OverseerSuite\Domain\Participants;
 use CLM\OverseerSuite\Domain\Security;
 use CLM\OverseerSuite\Domain\Support_Digests;
 use CLM\OverseerSuite\Installer;
+use CLM\OverseerSuite\Mobile;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -99,6 +100,9 @@ final class SelfServiceWpdb {
 		$id = (string) ( $s['args'][ count( $s['args'] ) - 1 ] ?? '' );
 		if ( str_ends_with( $s['table'], 'clm_participants' ) ) {
 			return $this->participants[ $id ] ?? null;
+		}
+		if ( str_ends_with( $s['table'], 'clm_mobile_devices' ) ) {
+			return array( 'revoked_at' => null );
 		}
 		if ( str_ends_with( $s['table'], 'clm_assignment_notices' ) ) {
 			return $this->notices[ $id ] ?? null;
@@ -530,11 +534,137 @@ final class SelfServiceAwayAndNoticesTest extends TestCase {
 		self::assertSame( $keys, $private[ Participants::APP_ADDED_AWAY_FIELD ] );
 		// Every other private field is kept as it was.
 		self::assertSame( 'Private note', $private['notes'] );
-		// The same dates again are refused.
-		$this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-11', '2030-01-20' ) ), 'away_period_exists' );
+		// The same dates again with another note are refused.
+		$this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-11', '2030-01-20', 'both', 'Other' ) ), 'away_period_exists' );
 		// The audit names only the publisher, never the dates.
 		$audit = array_values( array_filter( $this->db->auditRows, static fn( array $row ): bool => 'participant.away_self_add' === ( $row['action_name'] ?? '' ) ) );
 		self::assertSame( array( '{"count":1}', '{"count":2}', '{"count":1}', '{"count":2}' ), array_column( $audit, 'metadata' ) );
+	}
+
+	/** The answer to a save was lost: the app asks again, and must still hear which parts the dates cover. */
+	public function test_saving_the_same_dates_again_answers_the_same_and_writes_nothing(): void {
+		$this->db->meetingParts['a-1'] = array(
+			'id'             => 'a-1',
+			'participant_id' => 'ada',
+			'role'           => 'student',
+			'title'          => 'Starting a conversation',
+			'week_id'        => 'week-1',
+		);
+		$period = self::period( '2030-01-08', '2030-01-12', 'both', 'Trip' );
+		$first  = Away_Self_Service::add( 'ada', $period );
+		$stored = $this->db->participants['ada']['private_payload_encrypted'];
+		$audits = count( $this->db->auditRows );
+		self::assertCount( 1, $first['clashes'] );
+
+		self::assertSame( $first, Away_Self_Service::add( 'ada', $period ) );
+		self::assertSame( $stored, $this->db->participants['ada']['private_payload_encrypted'] );
+		self::assertCount( $audits, $this->db->auditRows );
+
+		// Another note, or an app that can't show the parts, hears that the dates are there already.
+		$this->refused( fn() => Away_Self_Service::add( 'ada', array( 'note' => 'Other' ) + $period ), 'away_period_exists' );
+		$this->refused( fn() => Away_Self_Service::add( 'ada', $period, false ), 'away_period_exists' );
+		// So does somebody whose secretary entered the same days.
+		$this->publisher( 'ada', array( $period ) );
+		$this->refused( fn() => Away_Self_Service::add( 'ada', $period ), 'away_period_exists' );
+	}
+
+	/** An app that only says "saved" must not save over a part: the person would think there is none. */
+	public function test_an_app_that_cannot_show_the_parts_is_refused_and_told_which_they_are(): void {
+		$this->db->meetingParts['a-1'] = array(
+			'id'             => 'a-1',
+			'participant_id' => 'ada',
+			'role'           => 'student',
+			'title'          => 'Starting a conversation',
+			'week_id'        => 'week-1',
+		);
+		$error = $this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-08', '2030-01-12' ), false ), 'away_period_clashes' );
+		self::assertSame( 409, $error->status() );
+		self::assertSame(
+			'You already have parts on these dates: Thu 10 Jan (Starting a conversation). Choose other dates. If you can’t do one of those parts, tap “Can’t do this part?” on it in the Overview; once they’ve given it to someone else, you can add those days.',
+			$error->getMessage()
+		);
+		self::assertSame( array(), $this->stored_private( 'ada' )['awayPeriods'] );
+		// Dates without a part are saved as before.
+		self::assertSame( array(), Away_Self_Service::add( 'ada', self::period( '2030-01-11', '2030-01-12' ), false )['clashes'] );
+
+		// A host withdraws on the talk itself.
+		$this->db->talks['t-1'] = array(
+			'id'                               => 't-1',
+			'date'                             => '2030-01-20',
+			'title'                            => 'Keep on the watch',
+			'talk_number'                      => 12,
+			'status'                           => 'planned',
+			'is_local'                         => 0,
+			'speaker_participant_id'           => null,
+			'chairman_participant_id'          => null,
+			'watchtower_reader_participant_id' => null,
+		);
+		$this->db->hosts = array( 't-1' => 'ada' );
+		$hosting         = $this->refused( fn() => Away_Self_Service::add( 'ada', self::period( '2030-01-20', '2030-01-20' ), false ), 'away_period_clashes' );
+		self::assertSame(
+			'You already have parts on these dates: Sun 20 Jan (Hospitality host). Choose other dates. If you can’t host the visiting speaker, withdraw your hospitality on that talk first.',
+			$hosting->getMessage()
+		);
+	}
+
+	/**
+	 * @return array<string,array{string,string,bool}>
+	 */
+	public static function connected_apps(): array {
+		return array(
+			'the Android app before the warning'   => array( 'android', '0.102.0', false ),
+			'the first Android app with it'        => array( 'android', Mobile::MIN_AWAY_CLASH_ANDROID_APP_VERSION, true ),
+			'a test build of it'                   => array( 'android', Mobile::MIN_AWAY_CLASH_ANDROID_APP_VERSION . '-local-debug', true ),
+			'a later Android app'                  => array( 'android', '1.0', true ),
+			'a web page opened before the update'  => array( 'web', '0.1.350', false ),
+			'the first web app with it'            => array( 'web', Mobile::MIN_AWAY_CLASH_WEB_APP_VERSION, true ),
+			'a phone that never said its version'  => array( 'android', '', false ),
+			'a version that cannot be read'        => array( 'web', 'newest', false ),
+		);
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider( 'connected_apps' )]
+	public function test_dates_over_a_part_are_saved_only_from_an_app_that_shows_the_part( string $platform, string $version, bool $saved ): void {
+		$this->db->meetingParts['a-1'] = array(
+			'id'             => 'a-1',
+			'participant_id' => 'ada',
+			'role'           => 'student',
+			'title'          => 'Starting a conversation',
+			'week_id'        => 'week-1',
+		);
+		$device = new ReflectionProperty( Mobile::class, 'device' );
+		$device->setValue(
+			null,
+			array(
+				'id'             => 'device-1',
+				'participant_id' => 'ada',
+				'mode'           => 'participant',
+				'scopes'         => 'assignments:self',
+				'platform'       => $platform,
+				'app_version'    => $version,
+			)
+		);
+		try {
+			$add = static fn(): array => Mobile::add_away_date( self::period( '2030-01-08', '2030-01-12' ) );
+			if ( $saved ) {
+				self::assertSame( array( 'Starting a conversation' ), array_column( $add()['clashes'], 'label' ) );
+			} else {
+				$this->refused( $add, 'away_period_clashes' );
+			}
+			self::assertCount( $saved ? 1 : 0, $this->stored_private( 'ada' )['awayPeriods'] );
+		} finally {
+			$device->setValue( null, null );
+		}
+	}
+
+	/** The versions above must be ones that exist: a higher one would refuse every app. */
+	public function test_this_release_is_one_that_shows_the_parts(): void {
+		$gradle = (string) file_get_contents( dirname( __DIR__, 3 ) . '/android-app/app/build.gradle.kts' );
+		self::assertSame( 1, preg_match( '/versionName = "([0-9.]+)"/', $gradle, $android ) );
+		self::assertTrue( version_compare( $android[1], Mobile::MIN_AWAY_CLASH_ANDROID_APP_VERSION, '>=' ) );
+		$plugin = (string) file_get_contents( dirname( __DIR__ ) . '/clm-overseer-suite.php' );
+		self::assertSame( 1, preg_match( '/^ \* Version:\s*([0-9.]+)/m', $plugin, $web ) );
+		self::assertTrue( version_compare( $web[1], Mobile::MIN_AWAY_CLASH_WEB_APP_VERSION, '>=' ) );
 	}
 
 	public function test_service_leads_clash_only_with_an_absence_from_both_meetings(): void {

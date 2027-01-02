@@ -6,6 +6,7 @@ import { assertButtonsLabelInName } from "./support/label-in-name-guard.mjs";
 
 import {
 	accessibleLabel,
+	awayClashesAfterNotice,
 	awayDatesAddForm,
 	awayDatesClashWarning,
 	awayDatesPeriodList,
@@ -6124,15 +6125,64 @@ describe("shared UI builders", () => {
 				}
 			);
 			expect(warning.textContent).toContain("Parts already assigned on these dates");
-			expect(warning.textContent).toContain("Your away dates are saved, but you are still assigned to these parts until a planner replaces you.");
+			expect(warning.textContent).toContain("Your away dates are saved, but you still have these parts until a planner replaces you. Saving your dates does not tell the planner. For each part you can’t do, tap “Can’t do this part?”.");
 			expect(warning.textContent).toContain("Notice already sent.");
-			expect(warning.textContent).toContain("Too soon to notify in the app. Tell whoever schedules this part directly.");
+			expect(warning.textContent).toContain("This part is too soon to tell them in the app. Tell whoever schedules it directly.");
 			expect(warning.textContent).toContain("If you can’t host the visiting speaker, withdraw your hospitality on that talk.");
 			const buttons = [...warning.querySelectorAll("button")];
 			expect(buttons).toHaveLength(1);
 			expect(buttons[0].textContent).toBe("Can’t do this part?");
 			buttons[0].click();
 			expect(clicked).toEqual(["meeting:a-1"]);
+
+			// Without a part to tap the button for, it is not mentioned.
+			const host = { date: "2030-01-13", label: "Hospitality host", noticeTarget: null, canNotify: false, alreadyNotified: false, isHospitalityHost: true };
+			expect(awayDatesClashWarning(document, [host], { onCantDo: () => {} }).textContent).not.toContain("tap “Can’t do this part?”");
+		});
+
+		it("never makes a save look failed over a clash that cannot be read", () => {
+			const answer = (clashes) => parseAwayDates({
+				today: "2030-01-07",
+				periods: [],
+				canAdd: true,
+				maxLengthDays: 366,
+				latestStart: "2032-01-07",
+				noteMaxLength: 200,
+				clashes,
+			}).clashes;
+			const long = "x".repeat(450);
+			expect(answer([
+				{ date: "2030-01-10", label: long, noticeTarget: "meeting:a-1", canNotify: true },
+				{ date: "2030-01-11", label: "y".repeat(600), noticeTarget: "no target", canNotify: true },
+				{ date: "2030-02-30", label: "No such day" },
+				{ date: "2030-01-10", label: 7 },
+				{ date: "2030-01-10", label: "  " },
+				"nothing",
+				null,
+			])).toEqual([
+				{ date: "2030-01-10", label: long, noticeTarget: "meeting:a-1", canNotify: true, alreadyNotified: false, isHospitalityHost: false },
+				{ date: "2030-01-11", label: "y".repeat(500), noticeTarget: null, canNotify: false, alreadyNotified: false, isHospitalityHost: false },
+			]);
+			expect(answer("nothing")).toEqual([]);
+			expect(answer(null)).toEqual([]);
+		});
+
+		it("keeps the clashing parts in step with what became of a notice", () => {
+			const part = (noticeTarget, label) => ({ date: "2030-01-13", label, noticeTarget, canNotify: noticeTarget !== null, alreadyNotified: false, isHospitalityHost: noticeTarget === null });
+			const reading = part("meeting:a-1", "Bible Reading");
+			const chairman = part("talk:t-1:chairman", "Chairman");
+			const host = part(null, "Hospitality host");
+			const clashes = [reading, chairman, host];
+			const told = { ...chairman, canNotify: false, alreadyNotified: true };
+			const target = "talk:t-1:chairman";
+			expect(awayClashesAfterNotice(clashes)).toEqual(clashes);
+			expect(awayClashesAfterNotice(clashes, { notices: [{ target }] })).toEqual([reading, told, host]);
+			expect(awayClashesAfterNotice(clashes, { target, refusal: "clm_notice_exists" })).toEqual([reading, told, host]);
+			expect(awayClashesAfterNotice(clashes, { target, refusal: "notice_too_late" })).toEqual([reading, { ...chairman, canNotify: false }, host]);
+			for (const refusal of ["notice_part_not_found", "clm_notice_part_cancelled"]) {
+				expect(awayClashesAfterNotice(clashes, { target, refusal })).toEqual([reading, host]);
+			}
+			expect(awayClashesAfterNotice(clashes, { target, refusal: "unavailable" })).toEqual(clashes);
 		});
 
 		it("labels Remove buttons with date ranges when confirmInline is false", () => {

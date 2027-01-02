@@ -8276,36 +8276,25 @@ export function parseAwayDates(response) {
 			addedInApp: raw.addedInApp,
 		});
 	});
-	const rawClashes = response.clashes === undefined || response.clashes === null ? [] : response.clashes;
-	if (!Array.isArray(rawClashes) || rawClashes.length > 1000) {
-		throw new Error("Invalid away clashes.");
-	}
-	const clashes = rawClashes.map((raw) => {
-		if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-			throw new Error("Invalid away clash.");
-		}
-		if (typeof raw.date !== "string" || !isValidIsoDate(raw.date)) {
-			throw new Error("Invalid away clash date.");
-		}
-		const label = boundedCleanSingleLine(raw.label, "away clash label", 200, false);
-		let noticeTarget = null;
-		if (raw.noticeTarget !== null && raw.noticeTarget !== undefined) {
-			if (typeof raw.noticeTarget !== "string" || !validNoticeTarget(raw.noticeTarget)) {
-				throw new Error("Invalid away clash target.");
-			}
-			noticeTarget = raw.noticeTarget;
-		}
+	// The dates are saved when this answer comes: a part that cannot be read is left out, or shown
+	// without its button, and never makes the save look failed.
+	const clashes = (Array.isArray(response.clashes) ? response.clashes.slice(0, 1000) : []).flatMap((raw) => {
+		const label = typeof raw?.label === "string"
+			? Array.from(withoutInvisibleMarks(raw.label).replace(/\s+/gu, " ").trim()).slice(0, 500).join("")
+			: "";
+		if (label === "" || typeof raw.date !== "string" || !isValidIsoDate(raw.date)) return [];
+		const noticeTarget = typeof raw.noticeTarget === "string" && validNoticeTarget(raw.noticeTarget) ? raw.noticeTarget : null;
 		const isHospitalityHost = raw.isHospitalityHost === true;
 		const alreadyNotified = raw.alreadyNotified === true;
 		const canNotify = raw.canNotify === true && !isHospitalityHost && !alreadyNotified && noticeTarget !== null;
-		return Object.freeze({
+		return [Object.freeze({
 			date: raw.date,
 			label,
 			noticeTarget,
 			canNotify,
 			alreadyNotified,
 			isHospitalityHost,
-		});
+		})];
 	});
 	return Object.freeze({
 		today: response.today,
@@ -12513,10 +12502,11 @@ export function awayDatesPeriodList(
 export const AWAY_DATES_INTRO_TEXT = "Add the days you\u2019ll be away so planners avoid giving you new parts then. Any parts you already have stay yours until a planner replaces you.";
 export const AWAY_DATES_SAVED_TEXT = "Away dates saved.";
 export const AWAY_CLASH_TITLE = "Parts already assigned on these dates";
-export const AWAY_CLASH_BODY = "Your away dates are saved, but you are still assigned to these parts until a planner replaces you.";
+export const AWAY_CLASH_BODY = "Your away dates are saved, but you still have these parts until a planner replaces you. Saving your dates does not tell the planner.";
+export const AWAY_CLASH_ASK = "For each part you can\u2019t do, tap \u201cCan\u2019t do this part?\u201d.";
 export const AWAY_CLASH_HOSPITALITY_TEXT = "If you can\u2019t host the visiting speaker, withdraw your hospitality on that talk.";
 export const AWAY_CLASH_ALREADY_NOTIFIED_TEXT = "Notice already sent.";
-export const AWAY_CLASH_TOO_SOON_TEXT = "Too soon to notify in the app. Tell whoever schedules this part directly.";
+export const AWAY_CLASH_TOO_SOON_TEXT = "This part is too soon to tell them in the app. Tell whoever schedules it directly.";
 export const AWAY_CLASH_CANT_DO_LABEL = "Can\u2019t do this part?";
 
 /**
@@ -12542,10 +12532,11 @@ export function awayDatesClashWarning(
 	const panel = overviewNode(doc, "section", "clm-app-notice clm-app-notice--warning clm-away-clashes");
 	panel.setAttribute("role", "status");
 	panel.dataset.clmAwayClashes = "true";
-	panel.append(
-		overviewNode(doc, "h3", "clm-section-title", AWAY_CLASH_TITLE),
-		overviewNode(doc, "p", "clm-help", AWAY_CLASH_BODY)
-	);
+	const title = overviewNode(doc, "h3", "clm-section-title", AWAY_CLASH_TITLE);
+	// The dialog starts here after a save (see showAwayClashWarning).
+	title.setAttribute("tabindex", "-1");
+	const asks = typeof onCantDo === "function" && clashes.some((clash) => clash.canNotify && clash.noticeTarget);
+	panel.append(title, overviewNode(doc, "p", "clm-help", asks ? `${AWAY_CLASH_BODY} ${AWAY_CLASH_ASK}` : AWAY_CLASH_BODY));
 	const list = overviewNode(doc, "div", "clm-away-clash-list");
 	for (const clash of clashes) {
 		const row = overviewNode(doc, "article", "clm-app-card clm-away-clash-row");
@@ -12569,6 +12560,45 @@ export function awayDatesClashWarning(
 	}
 	panel.append(list);
 	return panel;
+}
+
+/**
+ * Bring the warning on screen, with the focus on its heading: the dialog is long, and VoiceOver
+ * does not read a live region that is put on the page already filled.
+ *
+ * @param {HTMLElement|null} warning From awayDatesClashWarning, on the page.
+ */
+export function showAwayClashWarning(warning) {
+	if (!warning) return;
+	warning.scrollIntoView?.({ block: "start" });
+	warning.querySelector?.("h3")?.focus?.({ preventScroll: true });
+}
+
+/**
+ * The clashing parts after "Can’t do this part?" was sent for one of them, refused or closed.
+ *
+ * @template {{noticeTarget: string|null, canNotify: boolean, alreadyNotified: boolean}} T
+ * @param {readonly T[]} clashes
+ * @param {{
+ *   notices?: readonly {target: string}[]|null,
+ *   target?: string|null,
+ *   refusal?: string,
+ * }} [after] The person's notices now, and the code WordPress refused [target] with.
+ * @returns {T[]}
+ */
+export function awayClashesAfterNotice(clashes, { notices = null, target = null, refusal = "" } = {}) {
+	const sent = new Set((notices ?? []).map((notice) => notice.target));
+	const code = String(refusal || "").replace(/^clm_/u, "");
+	return clashes.flatMap((clash) => {
+		if (clash.noticeTarget === null) return [clash];
+		const refused = clash.noticeTarget === target ? code : "";
+		if (sent.has(clash.noticeTarget) || refused === "notice_exists") {
+			return [{ ...clash, canNotify: false, alreadyNotified: true }];
+		}
+		// Somebody else has the part now, or its meeting was cancelled.
+		if (refused === "notice_part_not_found" || refused === "notice_part_cancelled") return [];
+		return [refused === "notice_too_late" ? { ...clash, canNotify: false } : clash];
+	});
 }
 
 /**

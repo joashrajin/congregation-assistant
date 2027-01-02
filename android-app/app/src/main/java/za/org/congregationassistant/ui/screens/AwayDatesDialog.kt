@@ -83,15 +83,30 @@ internal const val AWAY_DATES_INTRO_TEXT =
 internal const val AWAY_DATES_SAVED_TEXT = "Away dates saved."
 internal const val AWAY_CLASH_TITLE = "Parts already assigned on these dates"
 internal const val AWAY_CLASH_BODY =
-    "Your away dates are saved, but you are still assigned to these parts until a planner replaces you."
+    "Your away dates are saved, but you still have these parts until a planner replaces you. " +
+        "Saving your dates does not tell the planner."
+internal const val AWAY_CLASH_ASK = "For each part you can’t do, tap “Can’t do this part?”."
 internal const val AWAY_CLASH_HOSPITALITY_TEXT =
     "If you can’t host the visiting speaker, withdraw your hospitality on that talk."
 internal const val AWAY_CLASH_ALREADY_NOTIFIED_TEXT = "Notice already sent."
 internal const val AWAY_CLASH_TOO_SOON_TEXT =
-    "Too soon to notify in the app. Tell whoever schedules this part directly."
+    "This part is too soon to tell them in the app. Tell whoever schedules it directly."
 internal const val AWAY_CLASH_CANT_DO_LABEL = "Can’t do this part?"
 
 internal fun awayClashButtonTag(target: String) = "away-clash-cant-do:$target"
+
+/** What the warning says above the parts: what to tap too, while there is a part with the button ([canAsk]). */
+internal fun awayClashMessage(clashes: List<AwayClash>, canAsk: Boolean): String =
+    if (canAsk && clashes.any { it.canNotify && it.noticeTarget != null }) "$AWAY_CLASH_BODY $AWAY_CLASH_ASK" else AWAY_CLASH_BODY
+
+/** The button as TalkBack says it: several parts can have one. */
+internal fun awayClashButtonLabel(clash: AwayClash): String =
+    "$AWAY_CLASH_CANT_DO_LABEL ${clash.label}, ${awayRangeLabel(clash.date, clash.date)}"
+
+/** The most room the result below the list may take, in a dialog [available] high. */
+internal fun awayResultMaxHeight(available: Dp, showsClashes: Boolean): Dp =
+    // A phone on its side has no room for more: the list and the form must stay usable.
+    if (showsClashes && available >= 480.dp) minOf(280.dp, available / 2) else minOf(200.dp, available / 3)
 
 /** Build an [AssignmentOccurrence] from a non-blocking away clash so the existing notice dialog can open directly. */
 internal fun awayClashOccurrence(clash: AwayClash, terminology: ScheduleTerminology): AssignmentOccurrence? {
@@ -224,6 +239,8 @@ internal fun AwayDatesDialog(
     val removing = removingKey?.let { key -> state.dates?.periods?.firstOrNull { it.key == key } }
     // The clashing part whose notice dialog is open, kept by target so it survives a rotation.
     var noticeClashTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    // The same part as it was then: a refusal can take it off the list, and the dialog must stay to say why.
+    var noticeClash by remember { mutableStateOf<AwayClash?>(null) }
     // Cleared once per save, and not again when a rotation brings back what was typed after it.
     var clearedFor by rememberSaveable { mutableIntStateOf(state.addedCount) }
     LaunchedEffect(state.addedCount) {
@@ -244,11 +261,7 @@ internal fun AwayDatesDialog(
         ) {
             BoxWithConstraints {
                 // In landscape at large text the result below the list must leave the list room.
-                val resultMaxHeight = if (state.clashes.isNotEmpty() && state.saveError == null) {
-                    minOf(280.dp, maxHeight / 2)
-                } else {
-                    minOf(200.dp, maxHeight / 3)
-                }
+                val resultMaxHeight = awayResultMaxHeight(maxHeight, showsClashes = state.clashes.isNotEmpty() && state.saveError == null)
                 Column(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -342,6 +355,7 @@ internal fun AwayDatesDialog(
                             { clash: AwayClash ->
                                 onClearNoticeError()
                                 noticeClashTarget = clash.noticeTarget
+                                noticeClash = clash
                             }
                         },
                     )
@@ -359,6 +373,7 @@ internal fun AwayDatesDialog(
     val selfService = ownAssignments?.selfService
     val activeClash = noticeClashTarget?.let { target ->
         state.clashes.firstOrNull { it.noticeTarget == target }
+            ?: noticeClash?.takeIf { it.noticeTarget == target && noticeError != null }
     }
     val activeOccurrence = activeClash?.let { awayClashOccurrence(it, terminology) }
     val noticeToday = (selfService?.today ?: state.dates?.today)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
@@ -456,7 +471,7 @@ private fun AwaySaveResult(
         if (error == null && clashes.isNotEmpty()) {
             InfoPanel(
                 title = AWAY_CLASH_TITLE,
-                message = AWAY_CLASH_BODY,
+                message = awayClashMessage(clashes, canAsk = onCantDo != null),
                 severity = InfoPanelSeverity.Warning,
                 live = true,
                 modifier = Modifier.testTag(AWAY_CLASH_WARNING_TAG),
@@ -482,6 +497,7 @@ private fun AwaySaveResult(
                                     enabled = enabled,
                                     modifier = Modifier
                                         .heightIn(min = Dimens.minTouchTarget)
+                                        .semantics { contentDescription = awayClashButtonLabel(clash) }
                                         .testTag(awayClashButtonTag(clash.noticeTarget)),
                                 ) {
                                     Text(AWAY_CLASH_CANT_DO_LABEL)

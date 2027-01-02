@@ -1062,7 +1062,7 @@ encode as:
 | `GET /my-public-talk-outlines`, `POST /my-public-talk-outlines` | `assignments:self` | The signed-in approved speaker only, and only while suggestions are on. POST `{outlineIds}` replaces their pending suggestion and does not change the schedule |
 | `POST /public-talks/{id}/delete` | `public-talks:swap` | Delete a talk as WordPress's Delete does: `{"expectedVersion": n}` (the talk's `rowVersion` the phone showed). Answers `{"success": true}`; 409 `clm_version_conflict` when the talk changed since, 404 `clm_not_found` when it is gone. Since plugin 0.1.176, WordPress reads the phone and the duty again under the access lock first, so a phone revoked meanwhile deletes nothing (401). Since plugin 0.1.175 (app 0.26.0); an older plugin answers 404 `rest_no_route` |
 | `GET /away-dates` | `assignments:self` | The linked publisher's current and upcoming away dates (since plugin 0.1.177) |
-| `POST /away-dates` | `assignments:self` | Add an away period: exactly `{start, end, days, note}`. Answers 200 with the away dates plus an additive `clashes` list (`{date, label, noticeTarget, canNotify, alreadyNotified, isHospitalityHost}`) for any overlapping published parts; existing parts are never unassigned |
+| `POST /away-dates` | `assignments:self` | Add an away period: exactly `{start, end, days, note}`. Answers 200 with the away dates plus an additive `clashes` list (`{date, label, noticeTarget, canNotify, alreadyNotified, isHospitalityHost}`) for any overlapping published parts; existing parts are never unassigned. An app that can't show them gets 409 `away_period_clashes` instead |
 | `POST /away-dates/remove` | `assignments:self` | Remove an away period the publisher added in the app: exactly `{key}`, the period's `key` from `GET /away-dates` |
 | `POST /assignment-notices` | `assignments:self` | Tell whoever schedules a part that the publisher can't do it: exactly `{target, reason}`. Answers 201 with `{notices}` |
 | `POST /assignment-notices/{id}/withdraw` | `assignments:self` | Withdraw the publisher's own open notice ("I can do it after all" in the Android app) while its part is at least 7 days after the congregation's today; later: 409 `notice_too_late`. Since plugin 0.1.181; before that any open notice could be withdrawn |
@@ -1444,9 +1444,12 @@ checks the period exactly as WordPress does, and also refuses:
 - a start before today (400 `away_start_past`), or more than two years ahead
   (400 `away_start_too_far`);
 - more than 366 days (400 `away_period_too_long`);
-- the same start, end and days again (409 `away_period_exists`).
+- the same start, end and days again (409 `away_period_exists`), unless the
+  saved period is the publisher's own with the same note: that is the same
+  request after a lost answer, and it gets the same answer, `clashes`
+  included, without writing anything.
 
-Since plugin 0.1.351, a period covering a part the publisher already holds is
+Since plugin 0.1.351 (app 0.103.0), a period covering a part the publisher already holds is
 saved immediately instead of being refused, and the HTTP 200 response includes
 an additive `clashes` list (soonest first) computed by the schedulers' own
 rules: a midweek part on its meeting's actual date, a support duty on the
@@ -1456,8 +1459,15 @@ both meetings. Cancelled meetings and talks don't count, nor does a Bible Study
 part kept aside during a circuit visit or the opening and concluding comments
 that come with being chairman. Each clash entry carries `{date, label,
 noticeTarget, canNotify, alreadyNotified, isHospitalityHost}`. Existing
-published assignments are never unassigned or altered; publishers can open
-"Can't do this part?" for eligible clashes or withdraw hospitality on the talk.
+published assignments are never unassigned or altered, and nobody is told;
+publishers can open "Can't do this part?" for eligible clashes or withdraw
+hospitality on the talk.
+
+An Android app before 0.103.0, or a web page opened before plugin 0.1.351
+(WordPress goes by the version in `X-CLM-App-Version`), would only say that the
+dates were saved. It still gets the refusal: 409 `away_period_clashes`, whose
+message names up to four parts and says to choose other dates, or to tell the
+scheduler with "Can't do this part?", and nothing is saved.
 
 An unreadable availability record answers 409 `away_dates_unreadable`
 instead of showing no away dates. Periods are stored in the encrypted
@@ -4801,7 +4811,9 @@ kinds above.
   gets after the two minutes. Android's 15-minute check posts one notification
   per item, grouped, as for every inbox item.
 - **Not covered.** Away dates are written straight to the publisher's record
-  and need no answer, so nobody is told. Auxiliary pioneer applications tell
+  and need no answer, so nobody is told. Someone who already has a part on
+  those days is asked to send "Can't do this part?" for it, which does tell
+  whoever schedules it. Auxiliary pioneer applications tell
   their own approvers, whatever is chosen here, and so do notices that wait for
   approval: always the Coordinator and the Secretary. The WordPress console has
   no Inbox: there, requests show on the Overview and under Territory Admin as

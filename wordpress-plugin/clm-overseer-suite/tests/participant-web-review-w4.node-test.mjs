@@ -447,7 +447,8 @@ test('Away dates saves immediately with non-blocking clash warning and opens Can
 	const clashPanel = dialog.querySelector('[data-clm-away-clashes="true"]');
 	assert.ok(clashPanel, 'non-blocking clash warning panel is rendered below save confirmation');
 	assert.ok(clashPanel.textContent.includes('Parts already assigned on these dates'));
-	assert.ok(clashPanel.textContent.includes('Your away dates are saved, but you are still assigned to these parts until a planner replaces you.'));
+	assert.ok(clashPanel.textContent.includes('Your away dates are saved, but you still have these parts until a planner replaces you. Saving your dates does not tell the planner. For each part you can’t do, tap “Can’t do this part?”.'));
+	assert.equal(shell.doc.activeElement, clashPanel.querySelector('h3'), 'the dialog goes on at the warning');
 	assert.ok(clashPanel.textContent.includes('If you can’t host the visiting speaker, withdraw your hospitality on that talk.'));
 
 	const cantDoBtn = clashPanel.querySelector('[data-clm-away-clash-target="talk:t-1:chairman"]');
@@ -463,6 +464,70 @@ test('Away dates saves immediately with non-blocking clash warning and opens Can
 		() => shell.requests.some((request) => request.route === 'assignment-notices' && request.method === 'POST' && request.body.target === 'talk:t-1:chairman' && request.body.reason === 'Family trip'),
 		'notice sent via Assignment_Notices::send'
 	);
+});
+
+test('Can’t do this part? from the away dates comes back to the parts that are left, once sent, closed or refused', async (t) => {
+	const clash = (label, noticeTarget) => ({ date: '2030-01-13', label, noticeTarget, canNotify: true, alreadyNotified: false, isHospitalityHost: false });
+	const shell = await openShell(t, {
+		prefix: 'clm-w4-away-back-',
+		answer: ({ route, method, body }) => {
+			if (route === 'away-dates' && method === 'POST') {
+				return json({
+					...awayDates,
+					periods: [{ key: 'd'.repeat(64), start: body.start, end: body.end, days: body.days, note: body.note, addedInApp: true }],
+					clashes: [clash('Chairman', 'talk:t-1:chairman'), clash('Hall attendant', 'support:s-1:weekend'), clash('Closing prayer', 'talk:t-1:closing_prayer')],
+				});
+			}
+			if (route === 'assignment-notices' && method === 'POST') {
+				if (body.target === 'support:s-1:weekend') return json({ code: 'clm_notice_part_not_found', message: 'This part is no longer yours.' }, 404);
+				return json({
+					notices: [{ id: 'n-1', target: body.target, date: '2030-01-13', status: 'sent', sentAt: '2030-01-07T09:00:00Z', withdrawUntil: '2030-01-06' }],
+				});
+			}
+			return undefined;
+		},
+	});
+	rowOfMore(shell, 'away-dates').click();
+	await waitFor(() => buttonNamed(openDialog(shell.doc), 'Save away dates') !== null, 'the away dates form to load');
+	submit(shell.dom, openDialog(shell.doc).querySelector('form'));
+	const panel = () => openDialog(shell.doc)?.querySelector('[data-clm-away-clashes="true"]') ?? null;
+	const rows = () => [...panel().querySelectorAll('.clm-away-clash-row')].map((row) => [
+		row.querySelector('strong').textContent.split(' — ')[1],
+		row.lastElementChild.textContent,
+	]);
+	const ask = (target) => panel().querySelector(`[data-clm-away-clash-target="${target}"]`).click();
+	await waitFor(() => panel() !== null, 'the parts');
+	const cantDo = 'Can’t do this part?';
+	assert.deepEqual(rows(), [['Chairman', cantDo], ['Hall attendant', cantDo], ['Closing prayer', cantDo]]);
+
+	// The wrong one: closed again.
+	ask('talk:t-1:closing_prayer');
+	assert.equal(openDialog(shell.doc).querySelector('h2').textContent, cantDo);
+	buttonNamed(openDialog(shell.doc), 'Close').click();
+	assert.equal(openDialog(shell.doc).querySelector('h2').textContent, 'Away dates');
+	assert.equal(rows().length, 3);
+	assert.equal(shell.doc.activeElement, panel().querySelector('h3'));
+	assert.ok(openDialog(shell.doc).querySelector('.clm-away-list'), 'with the dates saved');
+
+	// Sent: the others are still there to do.
+	ask('talk:t-1:chairman');
+	submit(shell.dom, openDialog(shell.doc).querySelector('form'));
+	await waitFor(() => panel() !== null, 'the away dates again');
+	assert.deepEqual(rows(), [['Chairman', 'Notice already sent.'], ['Hall attendant', cantDo], ['Closing prayer', cantDo]]);
+	assert.equal(dialogNotice(openDialog(shell.doc)).textContent, 'Notice sent to the scheduler.');
+	assert.equal(shell.doc.activeElement, dialogNotice(openDialog(shell.doc)));
+
+	// Somebody else has it now: WordPress says so, and it is not in the list any more.
+	ask('support:s-1:weekend');
+	submit(shell.dom, openDialog(shell.doc).querySelector('form'));
+	await waitFor(() => dialogNotice(openDialog(shell.doc))?.textContent === 'This part is no longer yours.', 'the refusal');
+	buttonNamed(openDialog(shell.doc), 'Close').click();
+	assert.deepEqual(rows(), [['Chairman', 'Notice already sent.'], ['Closing prayer', cantDo]]);
+
+	// Closed for good, the focus is back where it all began.
+	buttonNamed(openDialog(shell.doc), 'Close').click();
+	assert.equal(openDialog(shell.doc), null);
+	assert.equal(shell.doc.activeElement?.dataset.clmMoreTarget, 'away-dates');
 });
 
 test('while a notice is being sent its dialog cannot be closed, and it starts at its heading', async (t) => {

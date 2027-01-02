@@ -24,7 +24,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  * meetings), the away period is still saved immediately and the overlapping
  * parts are returned as non-blocking clashes. Existing published parts are
  * never unassigned or altered; the publisher can send a "can't do this part"
- * notice for eligible clashes or withdraw hospitality on a talk.
+ * notice for eligible clashes or withdraw hospitality on a talk. Saving the
+ * dates tells nobody, so an app that can't show the clashes (an older one)
+ * still gets a refusal that names the parts.
  *
  * Periods are stored exactly as WordPress stores them, through the same
  * validation. The publisher can remove only the periods they added in the
@@ -39,6 +41,9 @@ final class Away_Self_Service {
 
 	/** Most assignment rows one clash check reads per schedule. */
 	private const CLASH_ROW_LIMIT = 1000;
+
+	/** Most clashing parts named in the refusal an older app gets. */
+	private const CLASH_NAMES = 4;
 
 	/** A clash that is hosting a visiting speaker, named as on the Overview. */
 	private const HOST_LABEL = 'Hospitality host';
@@ -85,12 +90,16 @@ final class Away_Self_Service {
 	/**
 	 * Add one away period, returning any overlapping published parts as non-blocking clashes.
 	 *
+	 * The same period with the same note again (the first answer was lost) gives
+	 * the same answer, clashes included, and writes nothing.
+	 *
 	 * @param string              $participant_id The device's publisher.
 	 * @param array<string,mixed> $input          Exactly start, end, days and note.
+	 * @param bool                $shows_clashes  Whether the app shows the `clashes` of the answer. One that doesn't is refused instead, with the parts in the message.
 	 * @return array<string,mixed> The away dates after the change, plus an additive `clashes` list.
-	 * @throws Domain_Error When the period is invalid or already saved.
+	 * @throws Domain_Error When the period is invalid or already saved, or covers a part and the app can't show that.
 	 */
-	public static function add( string $participant_id, array $input ): array {
+	public static function add( string $participant_id, array $input, bool $shows_clashes = true ): array {
 		Input::assert_exact_keys( $input, array( 'start', 'end', 'days', 'note' ), 'away period' );
 		foreach ( array( 'start', 'end', 'days', 'note' ) as $key ) {
 			if ( ! array_key_exists( $key, $input ) ) {
@@ -119,23 +128,37 @@ final class Away_Self_Service {
 		}
 		$clashes = array();
 		Access::with_provisioning_lock(
-			static function () use ( $participant_id, $period, &$clashes ): void {
+			static function () use ( $participant_id, $period, $shows_clashes, &$clashes ): void {
 				Db::transaction(
-					static function () use ( $participant_id, $period, &$clashes ): void {
-						$row   = Participants::lock_for_self_service( $participant_id );
-						$state = Participants::self_away_state( $row );
-						foreach ( $state['periods'] as $existing ) {
+					static function () use ( $participant_id, $period, $shows_clashes, &$clashes ): void {
+						$row      = Participants::lock_for_self_service( $participant_id );
+						$state    = Participants::self_away_state( $row );
+						$saved    = false;
+						$repeated = false;
+						foreach ( $state['periods'] as $index => $existing ) {
 							if (
 								$existing['start'] === $period['start'] && $existing['end'] === $period['end']
 								&& Congregation_Profile::normalize_away_scope( $existing['days'] ) === $period['days']
 							) {
-								throw new Domain_Error( 'These away dates are already saved.', 409, 'away_period_exists' );
+								$saved    = true;
+								$repeated = $repeated || ( true === $state['addedInApp'][ $index ] && $existing['note'] === $period['note'] );
 							}
+						}
+						if ( $saved && $repeated && $shows_clashes ) {
+							$clashes = self::clashes( $participant_id, $period['start'], $period['end'], $period['days'] );
+							return;
+						}
+						if ( $saved ) {
+							throw new Domain_Error( 'These away dates are already saved.', 409, 'away_period_exists' );
 						}
 						if ( count( $state['periods'] ) >= Participants::MAX_AWAY_PERIODS ) {
 							throw new Domain_Error( 'You have too many away dates saved. Ask the secretary to remove old ones.', 409, 'away_period_limit' );
 						}
-						$clashes   = self::clashes( $participant_id, $period['start'], $period['end'], $period['days'] );
+						$clashes = self::clashes( $participant_id, $period['start'], $period['end'], $period['days'] );
+						if ( ! $shows_clashes && array() !== $clashes ) {
+							// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Domain validation exceptions are serialized as JSON, not rendered as HTML.
+							throw new Domain_Error( self::clash_message( $clashes ), 409, 'away_period_clashes' );
+						}
 						$periods   = $state['periods'];
 						$periods[] = $period;
 						Participants::write_self_away_periods( $row, $periods, array_merge( $state['addedInApp'], array( true ) ) );
@@ -477,6 +500,28 @@ final class Away_Self_Service {
 		}
 		ksort( $unique, SORT_STRING );
 		return array_values( $unique );
+	}
+
+	/**
+	 * The refusal that names the clashing parts, for an app that can't show them after saving.
+	 *
+	 * @param array<int,array<string,mixed>> $clashes Clashing parts, soonest first.
+	 * @phpstan-param list<array{date:string,label:string,noticeTarget:?string,canNotify:bool,alreadyNotified:bool,isHospitalityHost:bool}> $clashes
+	 */
+	private static function clash_message( array $clashes ): string {
+		$named = array();
+		foreach ( array_slice( $clashes, 0, self::CLASH_NAMES ) as $clash ) {
+			$day     = \DateTimeImmutable::createFromFormat( '!Y-m-d', $clash['date'], new \DateTimeZone( 'UTC' ) );
+			$named[] = ( false === $day ? $clash['date'] : $day->format( 'D j M' ) ) . ' (' . $clash['label'] . ')';
+		}
+		$more = count( $clashes ) - count( $named );
+		$list = implode( ', ', $named ) . ( $more > 0 ? sprintf( ' and %d more', $more ) : '' );
+		// A host withdraws on the talk itself; the Overview's button is for the other parts.
+		$hosting = in_array( true, array_column( $clashes, 'isHospitalityHost' ), true );
+		$others  = in_array( false, array_column( $clashes, 'isHospitalityHost' ), true );
+		return 'You already have parts on these dates: ' . $list . '. Choose other dates.'
+			. ( $others ? ' If you can’t do one of those parts, tap “Can’t do this part?” on it in the Overview; once they’ve given it to someone else, you can add those days.' : '' )
+			. ( $hosting ? ' If you can’t host the visiting speaker, withdraw your hospitality on that talk first.' : '' );
 	}
 
 	/**

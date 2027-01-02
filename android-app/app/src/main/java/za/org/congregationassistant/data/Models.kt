@@ -1041,6 +1041,24 @@ data class AwayClash(
     val isHospitalityHost: Boolean = false,
 )
 
+/** The clashing parts once "Can’t do this part?" was sent: [notices] are the publisher's own now. */
+internal fun List<AwayClash>.afterNoticeSent(notices: List<OwnNotice>): List<AwayClash> {
+    val sent = notices.map { it.target }.toSet()
+    return map { if (it.noticeTarget != null && it.noticeTarget in sent) it.copy(canNotify = false, alreadyNotified = true) else it }
+}
+
+/** The clashing parts once WordPress refused a notice for [target] with [code]. */
+internal fun List<AwayClash>.afterNoticeRefused(target: String, code: String): List<AwayClash> = mapNotNull { clash ->
+    when {
+        clash.noticeTarget != target -> clash
+        code == "clm_notice_exists" -> clash.copy(canNotify = false, alreadyNotified = true)
+        code == "clm_notice_too_late" -> clash.copy(canNotify = false)
+        // Somebody else has the part now, or its meeting was cancelled.
+        code == "clm_notice_part_not_found" || code == "clm_notice_part_cancelled" -> null
+        else -> clash
+    }
+}
+
 data class AwayPeriod(
     /** Identifies one of the publisher's own periods when removing it; null for the secretary's. */
     val key: String?,

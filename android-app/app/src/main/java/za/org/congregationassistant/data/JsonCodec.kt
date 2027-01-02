@@ -1185,15 +1185,18 @@ object JsonCodec {
         )
     }
 
-    private fun awayClashList(array: JSONArray): List<AwayClash> {
-        require(array.length() <= 1_000) { "Too many away clashes" }
-        return List(array.length()) { index -> array.optJSONObject(index)?.let(::awayClashOrNull) }.filterNotNull()
-    }
+    /**
+     * The dates are saved when this answer comes: a part that cannot be read is left out, or shown
+     * without its button, and never makes the save look failed.
+     */
+    private fun awayClashList(array: JSONArray): List<AwayClash> =
+        List(minOf(array.length(), 1_000)) { index -> array.optJSONObject(index)?.let(::awayClashOrNull) }.filterNotNull()
 
     private fun awayClashOrNull(clash: JSONObject): AwayClash? {
-        val date = clash.nullableString("date")?.let(::dateOrNull)?.toString() ?: return null
-        val label = clash.optionalBoundedText("label", 200)?.trim()?.takeIf(String::isNotEmpty) ?: return null
-        val target = clash.nullableString("noticeTarget")?.takeIf(NOTICE_TARGET_PATTERN::matches)
+        val date = (clash.opt("date") as? String)?.let(::dateOrNull)?.toString() ?: return null
+        // A part is named by its title, which WordPress keeps up to 500 characters long.
+        val label = (clash.opt("label") as? String)?.trim()?.take(500)?.takeIf(String::isNotEmpty) ?: return null
+        val target = (clash.opt("noticeTarget") as? String)?.takeIf(NOTICE_TARGET_PATTERN::matches)
         val isHospitalityHost = clash.opt("isHospitalityHost") == true
         val alreadyNotified = clash.opt("alreadyNotified") == true
         val canNotify = clash.opt("canNotify") == true && !isHospitalityHost && !alreadyNotified && target != null

@@ -6169,20 +6169,24 @@ export async function mountAdminShell(handover) {
 	/**
 	 * The person's away dates, Remove on those added in the app, and a form to add more.
 	 * [shown], when given, is the list WordPress has just answered with (after a removal),
-	 * drawn at once instead of loaded.
+	 * drawn at once instead of loaded. [clashes] are the parts new dates cover, when coming back
+	 * from "Can’t do this part?" on one of them: WordPress names them only in its answer to the save.
 	 */
-	function openAwayDatesDialog(shown = null) {
+	function openAwayDatesDialog(shown = null, clashes = []) {
 		const parseAway = newerCoreFunction("parseAwayDates");
 		if (!parseAway) return;
 		// A page opened before an update holds a core without the shared builders: this shell's own copies then.
 		const buildPeriodList = newerCoreFunction("awayDatesPeriodList") || legacyAwayDatesPeriodList;
 		const buildAddForm = newerCoreFunction("awayDatesAddForm") || legacyAwayDatesAddForm;
 		const buildClashWarning = newerCoreFunction("awayDatesClashWarning");
+		const showClashWarning = newerCoreFunction("showAwayClashWarning");
+		const clashesAfterNotice = newerCoreFunction("awayClashesAfterNotice");
 		const shiftDate = newerCoreFunction("shiftIsoDate");
 		const daysLabel = newerCoreFunction("awayDaysLabel") || legacyAwayDaysLabel;
 		const introText = typeof coreNamespace.AWAY_DATES_INTRO_TEXT === "string"
 			? coreNamespace.AWAY_DATES_INTRO_TEXT
 			: "Add the days you\u2019ll be away so planners avoid giving you new parts then. Any parts you already have stay yours until a planner replaces you.";
+		let warning = null;
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", "Away dates"));
 			const body = element("div", "clm-dialog-stack");
@@ -6212,9 +6216,31 @@ export async function mountAdminShell(handover) {
 			};
 
 			const drawAwayContent = (data, clashes = []) => {
+				warning = buildClashWarning?.(document, clashes, {
+					formatDate: friendlyDate,
+					onCantDo: (clash) => {
+						if (!clash.noticeTarget || !state.overviewSelfService) return;
+						const overviewItem = state.overview?.items?.find((item) => item.id === clash.noticeTarget) || {
+							id: clash.noticeTarget,
+							title: clash.label,
+							roleLabel: clash.label,
+							occurrenceDate: clash.date,
+							askLabel: "Can\u2019t do this part?",
+						};
+						const until = state.overviewSelfService.noticeTargets?.[clash.noticeTarget]?.until
+							|| (shiftDate ? shiftDate(clash.date, -(state.overviewSelfService.noticeMinDays || 3)) : clash.date);
+						openSendNoticeDialog(overviewItem, until, ({ refusal = "" }) => {
+							openAwayDatesDialog(data, clashesAfterNotice
+								? clashesAfterNotice(clashes, { notices: state.overviewSelfService?.notices, target: clash.noticeTarget, refusal })
+								: clashes);
+						});
+					},
+				}) ?? null;
 				body.replaceChildren();
 				body.append(
 					element("p", "clm-help", introText),
+					// Above the list, which may be long: this is what there is to do now.
+					...(warning ? [warning] : []),
 					buildPeriodList(document, data.periods, {
 						formatDate: friendlyDate,
 						onRemove: (period, range) => {
@@ -6262,6 +6288,7 @@ export async function mountAdminShell(handover) {
 							if (state.dialog === overlay) drawAwayContent(updated, updated.clashes || []);
 							message("Away dates saved.", "success");
 							toast("Away dates saved.", "success");
+							if (state.dialog === overlay) showClashWarning?.(warning);
 						} catch (error) {
 							if (isScopeError(error)) {
 								if (state.dialog === overlay) closeDialog();
@@ -6275,33 +6302,15 @@ export async function mountAdminShell(handover) {
 					},
 				});
 				if (addSection) body.append(addSection);
-				if (buildClashWarning && Array.isArray(clashes) && clashes.length > 0) {
-					const warning = buildClashWarning(document, clashes, {
-						formatDate: friendlyDate,
-						onCantDo: (clash) => {
-							if (!clash.noticeTarget || !state.overviewSelfService) return;
-							const overviewItem = state.overview?.items?.find((item) => item.id === clash.noticeTarget) || {
-								id: clash.noticeTarget,
-								title: clash.label,
-								roleLabel: clash.label,
-								occurrenceDate: clash.date,
-								askLabel: "Can\u2019t do this part?",
-							};
-							const until = state.overviewSelfService.noticeTargets?.[clash.noticeTarget]?.until
-								|| (shiftDate ? shiftDate(clash.date, -(state.overviewSelfService.noticeMinDays || 3)) : clash.date);
-							openSendNoticeDialog(overviewItem, until);
-						},
-					});
-					if (warning) body.append(warning);
-				}
 			};
 
 			if (shown) {
-				drawAwayContent(shown);
+				drawAwayContent(shown, clashes);
 				return;
 			}
 			refreshList(false);
 		});
+		showClashWarning?.(warning);
 	}
 
 	/*
@@ -7744,9 +7753,12 @@ export async function mountAdminShell(handover) {
 		return item.roleLabel && item.roleLabel !== item.title ? `${item.title} (${item.roleLabel})` : item.title;
 	}
 
-	function openSendNoticeDialog(item, until) {
+	/** [goBack], from the Away dates dialog, opens that again once the notice is sent or this is closed ({ refusal }). */
+	function openSendNoticeDialog(item, until, goBack = null) {
 		const selfService = state.overviewSelfService;
 		if (!selfService) return;
+		// What WordPress refused the notice with, if it did.
+		let refusal = "";
 		openDialog((overlay) => {
 			overlay.append(element("h2", "clm-section-title", item.askLabel || "Can\u2019t do this part?"));
 			overlay.append(element("p", "", `${ownPartName(item)} on ${friendlyDate(item.occurrenceDate)}.`));
@@ -7790,9 +7802,12 @@ export async function mountAdminShell(handover) {
 							notices: parseOwn(response),
 						});
 					}
+					const back = state.dialog === dialog ? goBack : null;
 					if (state.dialog === dialog) closeDialog();
 					redrawOverview({ returnFocus: true });
-					message("Notice sent to the scheduler.", "success", true);
+					back?.({});
+					// Back in the Away dates dialog the focus stays on the parts, where this one now says so.
+					message("Notice sent to the scheduler.", "success", back === null, { inDialog: back !== null });
 					toast("Notice sent to the scheduler.", "success");
 					// The part is open again, and one more request waits.
 					readAgainAfterChange("schedule");
@@ -7801,6 +7816,7 @@ export async function mountAdminShell(handover) {
 						if (state.dialog === dialog) closeDialog();
 						await handleScopeError(error);
 					} else {
+						refusal = serverErrorCode(error);
 						if (!isRefusal(error)) readAgainAfterChange("schedule");
 						message(error instanceof Error ? error.message : "The notice could not be sent.", "error", true);
 					}
@@ -7809,7 +7825,7 @@ export async function mountAdminShell(handover) {
 				}
 			});
 			overlay.append(form);
-		});
+		}, null, undefined, { onCancel: () => goBack?.({ refusal }) });
 	}
 
 	function confirmWithdrawNotice(item, notice) {
