@@ -4,10 +4,15 @@ The full release history of Congregation Assistant, newest first. The readme lis
 
 == Changelog ==
 
-= 0.1.352 =
+= 0.1.354 =
 
 * **Field service:** overseers can send reminders to all visible missing publishers in one step (`Remind all missing`) with confirmation, and copy a plain-text follow-up list of publishers without the app (`Copy no-app list`), in WordPress, the iPhone/iPad web app, and the Android app. Unsaved report edits stay intact.
 * Goes with Android app 0.103.0. Older apps keep working. The database does not change.
+
+= 0.1.353 =
+
+* Add `wp clm import-migration` (`CLM\OverseerSuite\Migration_Import`) to dry-run or atomically import encrypted `clm-migration-v1` bundles exported from Congregation Assistant Platform (`/workspace/export`), with strict envelope/key/schema/role-plan validation, symlink and web-root path checks, owner-only key-file enforcement, and audit logging without secrets (`migration.bundle_imported`).
+* Existing `CLM_TOKEN_KEY` carryover remains manual outside the bundle so connected mobile devices can keep authenticating without re-pairing. Newly inserted participants default to gender `M` because `clm-migration-v1` does not export gender and should be reviewed in WordPress; existing participants keep their stored gender on update.
 
 = 0.1.351 =
 

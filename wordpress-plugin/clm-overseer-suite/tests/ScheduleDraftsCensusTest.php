@@ -113,6 +113,7 @@ final class ScheduleDraftsCensusTest extends TestCase {
 		'includes/Exports.php'                     => 'planners only: the page says that it is a draft',
 		'includes/Import_Export.php'               => 'counts every name on purpose: the import by an administrator',
 		'includes/Migration_Export.php'            => 'counts every name on purpose: encrypted migration export for administrators with manage_security',
+		'includes/Migration_Import.php'            => 'counts every name on purpose: encrypted migration import for administrators with manage_security',
 		'includes/Private_Media.php'               => 'counts every name on purpose: the media of a talk, for its speaker and whoever plans the talks',
 		'includes/Public_Forms.php'                => 'counts every name on purpose: a speaker who was sent the link of his own talk',
 		'includes/Rest/Oversight.php'              => 'planners only: a number of talks',
